@@ -1,0 +1,35 @@
+# Primeira implantação no Firebase grátis (datacon-dc547): publica as regras e os índices do Firestore e,
+# se informar um e-mail, cria a conta do PROPRIETÁRIO e manda para esse e-mail o link de criar a senha.
+# Segredo necessário: FIREBASE_SERVICE_ACCOUNT. Pode rodar de novo sempre que as regras mudarem.
+name: Implantar Firebase
+on:
+  workflow_dispatch:
+    inputs:
+      email_proprietario: { description: 'E-mail do proprietário (vazio = só publicar regras e índices)', required: false }
+      nome_proprietario: { description: 'Nome do proprietário', required: false }
+concurrency: implantar
+jobs:
+  implantar:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "::add-mask::${{ inputs.email_proprietario }}"
+        if: ${{ inputs.email_proprietario }}
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Credencial (só nesta execução)
+        env: { SA: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}" }
+        run: |
+          test -n "$SA" || { echo "Falta o segredo FIREBASE_SERVICE_ACCOUNT."; exit 1; }
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+      - name: Regras e índices do Firestore
+        env: { GOOGLE_APPLICATION_CREDENTIALS: "${{ runner.temp }}/sa.json" }
+        run: npx -y firebase-tools@13 deploy --project homolog --only firestore:rules,firestore:indexes --force --non-interactive
+      - name: Conta do proprietário
+        if: ${{ inputs.email_proprietario }}
+        env: { GOOGLE_APPLICATION_CREDENTIALS: "${{ runner.temp }}/sa.json", EMAIL: "${{ inputs.email_proprietario }}", NOME: "${{ inputs.nome_proprietario || 'Proprietário' }}" }
+        run: |
+          export DATACON_API_KEY=$(grep '^VITE_FB_API_KEY=' web/.env.pages | cut -d= -f2)
+          (cd tests && npm ci --silent) && node scripts/criar-proprietario.mjs "$EMAIL" "$NOME"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
