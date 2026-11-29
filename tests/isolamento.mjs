@@ -532,6 +532,118 @@ await teste('Administração empresarial: exclusiva do administrador da empresa 
   if (porLoja.resultado.faturamentoBruto > R.faturamentoBruto) throw new Error('visão por loja maior que a consolidada');
 });
 await teste('Auditoria íntegra depois da Etapa 6', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); });
+
+// =================== ETAPA 7: comissões, metas, campanhas, ranking e Minhas Metas ===================
+console.log('\nEtapa 7 — comissões, metas, campanhas e ranking');
+const comissaoDe = async (vendaId, uid, cond, oque) => { // os gatilhos do Firestore levam alguns segundos
+  for (let i = 0; i < 30; i++) { const d = await ADB.doc(`tenants/${EA.tid}/comissoes/${vendaId}_${uid}`).get(); if (d.exists && (!cond || cond(d.data()))) return d.data(); await espera(1500); }
+  throw new Error('comissão não calculada a tempo: ' + oque);
+};
+const hoje7 = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), mes7 = hoje7.slice(0, 7);
+const cx7 = await EA.adm.fn('abrirCaixa', { lojaId: EA.l1, valorInicial: 0 });
+const [ap7, ap8, ap9] = (await ger.fn('entradaAparelhos', { lojaId: EA.l1, tipo: 'ENTRADA', marca: 'Teste', modelo: 'Comissao', preco: 1000, custo: 600, itens: [{ imei: imei() }, { imei: imei() }, { imei: imei() }] })).criados;
+let v7 = null;
+await teste('Comissões: regras só do administrador; cálculo automático por aparelho, capa e gerente', async () => {
+  await negado(ger.fn('salvarRegraComissao', { nome: 'TESTE', categoria: 'APARELHO', calculo: 'PCT', valor: 1 }), 'gerente criando regra');
+  await negado(ven.fn('salvarRegraComissao', { nome: 'TESTE', categoria: 'APARELHO', calculo: 'PCT', valor: 1 }), 'vendedor criando regra');
+  await negado(listar(ven, `tenants/${EA.tid}/comissaoRegras`), 'vendedor lendo as regras');
+  await EA.adm.fn('salvarRegraComissao', { nome: 'TESTE 1% aparelhos', beneficiario: 'VENDEDOR', categoria: 'APARELHO', calculo: 'PCT', valor: 1 });
+  await EA.adm.fn('salvarRegraComissao', { nome: 'TESTE R$ 5 por capa', beneficiario: 'VENDEDOR', categoria: 'CAPA', calculo: 'FIXO', valor: 5 });
+  await EA.adm.fn('salvarRegraComissao', { nome: 'TESTE gerente 0,5%', beneficiario: 'GERENTE', categoria: 'TODAS', calculo: 'PCT', valor: 0.5 });
+  v7 = await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap7.id }, { itemTipo: 'ACESSORIO', itemId: capId, qtd: 2 }], pagamentos: [{ forma: 'PIX', valor: 1099.8 }] });
+  const prev = await comissaoDe(v7.id, ven.uid, null, 'venda aberta');
+  if (prev.status !== 'PREVISTA') throw new Error('venda aberta deveria dar comissão prevista: ' + prev.status);
+  await EA.adm.fn('confirmarPagamento', { vendaId: v7.id, caixaId: cx7.id, forma: 'PIX', valor: 1099.8, txid: 'E7TESTE' });
+  const c = await comissaoDe(v7.id, ven.uid, (x) => x.status === 'CONFIRMADA', 'venda paga no PIX');
+  if (Math.abs(c.total - 20) > 0.01) throw new Error('vendedor: esperado R$ 20 (1% de 1000 + 2 capas x 5), veio ' + c.total);
+  const g = (await ADB.collection(`tenants/${EA.tid}/comissoes`).where('vendaId', '==', v7.id).where('papel', '==', 'GERENTE').get()).docs[0];
+  if (!g || Math.abs(g.get('total') - 5.5) > 0.01) throw new Error('gerente: esperado R$ 5,50 (0,5% de 1.099,80)');
+});
+await teste('Comissões: cada um vê só as próprias; aprovação e pagamento só do administrador/financeiro', async () => {
+  await ler(ven, `tenants/${EA.tid}/comissoes/${v7.id}_${ven.uid}`);
+  const gid = (await ADB.collection(`tenants/${EA.tid}/comissoes`).where('vendaId', '==', v7.id).where('papel', '==', 'GERENTE').get()).docs[0].id;
+  await negado(ler(ven, `tenants/${EA.tid}/comissoes/${gid}`), 'vendedor vendo a comissão do gerente');
+  await negado(ler(ger, `tenants/${EA.tid}/comissoes/${v7.id}_${ven.uid}`), 'gerente vendo a comissão do vendedor');
+  await negado(listar(owner, `tenants/${EA.tid}/comissoes`), 'proprietário nas comissões');
+  await negado(listar(EB.adm, `tenants/${EA.tid}/comissoes`), 'empresa B nas comissões de A');
+  await negado(ven.fn('aprovarComissoes', { ids: [`${v7.id}_${ven.uid}`] }), 'vendedor aprovando');
+  await negado(ger.fn('aprovarComissoes', { ids: [`${v7.id}_${ven.uid}`] }), 'gerente aprovando');
+  await EA.adm.fn('aprovarComissoes', { ids: [`${v7.id}_${ven.uid}`] });
+  await negado(ger.fn('pagarComissoes', { uid: ven.uid, ids: [`${v7.id}_${ven.uid}`] }), 'gerente pagando');
+  const p = await EA.adm.fn('pagarComissoes', { uid: ven.uid, ids: [`${v7.id}_${ven.uid}`], data: hoje7, forma: 'PIX' });
+  const t = await ADB.doc(`tenants/${EA.tid}/titulos/${p.tituloId}`).get();
+  if (t.get('origem') !== 'COMISSAO' || t.get('status') !== 'PAGO' || Math.abs(t.get('valor') - 20) > 0.01) throw new Error('pagamento não lançado no financeiro');
+  await recusado(EA.adm.fn('pagarComissoes', { uid: ven.uid, ids: [`${v7.id}_${ven.uid}`] }), /aprovadas/, 'pagar duas vezes');
+});
+await teste('Comissões: devolução depois de paga gera ajuste negativo; não paga é recalculada', async () => {
+  await EA.adm.fn('registrarDevolucao', { vendaId: v7.id, tipo: 'DEVOLUCAO', estornoForma: 'PIX', motivo: 'TESTE capas devolvidas', itens: [{ itemId: capId, qtd: 2 }] });
+  let aj = null;
+  for (let i = 0; i < 30 && !aj; i++) { const d = await ADB.doc(`tenants/${EA.tid}/comissoes/${v7.id}_${ven.uid}_aj1`).get(); if (d.exists) aj = d.data(); else await espera(1500); }
+  if (!aj || Math.abs(aj.total + 10) > 0.01 || aj.status !== 'CONFIRMADA') throw new Error('ajuste de -R$ 10 não gerado: ' + JSON.stringify(aj));
+  const g = (await ADB.collection(`tenants/${EA.tid}/comissoes`).where('vendaId', '==', v7.id).where('papel', '==', 'GERENTE').get()).docs[0];
+  if (Math.abs(g.get('total') - 5) > 0.01) throw new Error('comissão do gerente não recalculada (esperado R$ 5,00): ' + g.get('total'));
+});
+await teste('Comissões: cartão fica pendente até receber; confirma quando os recebíveis são baixados', async () => {
+  const v8 = await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap8.id }], pagamentos: [{ forma: 'CREDITO', valor: 1000, parcelas: 2 }] });
+  await EA.adm.fn('confirmarPagamento', { vendaId: v8.id, caixaId: cx7.id, forma: 'CREDITO', valor: 1000, parcelas: 2, nsu: '778899', bandeira: 'VISA' });
+  await comissaoDe(v8.id, ven.uid, (x) => x.status === 'PENDENTE', 'cartão a receber');
+  const ts = await ADB.collection(`tenants/${EA.tid}/titulos`).where('vendaId', '==', v8.id).get();
+  for (const t of ts.docs) await EA.adm.fn('baixarTitulo', { id: t.id, data: hoje7 });
+  await comissaoDe(v8.id, ven.uid, (x) => x.status === 'CONFIRMADA', 'recebíveis baixados');
+});
+await teste('Metas: definidas só pelo administrador; vendedor vê só a própria; número igual ao do ranking', async () => {
+  const itens = [{ indicador: 'aparelhos', alvo: 2, faixas: [{ pct: 100, valor: 50 }] }, { indicador: 'capas', alvo: 10, faixas: [{ pct: 100, valor: 30 }] }];
+  await negado(ger.fn('salvarMeta', { mes: mes7, alvoTipo: 'VENDEDOR', alvoId: ven.uid, itens }), 'gerente definindo meta');
+  await negado(listar(ven, `tenants/${EA.tid}/metas`), 'vendedor lendo as metas cadastradas');
+  await EA.adm.fn('salvarMeta', { mes: mes7, alvoTipo: 'VENDEDOR', alvoId: ven.uid, itens, bonusExtra: 100 });
+  await EA.adm.fn('salvarMeta', { mes: mes7, alvoTipo: 'GERENTE', alvoId: ger.uid, itens: [{ indicador: 'faturamento', alvo: 5000, faixas: [] }] });
+  await EA.adm.fn('salvarMeta', { mes: mes7, alvoTipo: 'LOJA', alvoId: EA.l2, itens: [{ indicador: 'faturamento', alvo: 5000, faixas: [] }] });
+  const pv = await ven.fn('painelMetas', { mes: mes7 });
+  if (pv.metas.length !== 1 || pv.metas[0].alvo.id !== ven.uid) throw new Error('vendedor vendo meta de outros: ' + pv.metas.map((m) => m.alvo.nome));
+  const real = pv.metas[0].linhas.find((l) => l.indicador === 'aparelhos').realizado;
+  if (real < 2 || pv.metas[0].bonus < 50) throw new Error('realizado/bonificação incoerentes: ' + JSON.stringify(pv.metas[0]));
+  const pg = await ger.fn('painelMetas', { mes: mes7 });
+  if (!pg.metas.some((m) => m.alvo.id === ger.uid) || pg.metas.some((m) => m.alvo.id === EA.l2)) throw new Error('gerente: metas fora do alcance');
+  await negado(owner.fn('painelMetas', { mes: mes7 }), 'proprietário nas metas');
+  const rk = await ven.fn('ranking', { periodo: 'MES', criterio: 'aparelhos', entidade: 'VENDEDOR' });
+  const eu = rk.classificacao.find((x) => x.id === ven.uid);
+  if (!eu || eu.valor !== real) throw new Error(`ranking (${eu?.valor}) diferente da meta (${real})`);
+  const rd = await ven.fn('ranking', { periodo: 'DIA', criterio: 'faturamento', entidade: 'LOJA' });
+  if (rd.classificacao.some((x) => x.id === EA.l2)) throw new Error('vendedor vendo ranking de loja não autorizada');
+  await recusado(EA.adm.fn('fecharMesMetas', { mes: mes7 }), /já terminou/, 'fechar o mês atual');
+});
+await teste('Campanhas: só o administrador cria; comissão extra entra na venda; encerramento congela o resultado', async () => {
+  const ontem = new Date(Date.now() - 3 * 3600e3 - 864e5).toISOString().slice(0, 10);
+  const k = { nome: 'TESTE Campanha', de: hoje7, ate: hoje7, participantes: 'VENDEDOR', criterio: 'aparelhos', premios: [{ posicao: 1, descricao: 'R$ 100', valor: 100 }], comissaoExtra: { beneficiario: 'VENDEDOR', categoria: 'APARELHO', marca: 'TESTE', calculo: 'FIXO', valor: 15 } };
+  await negado(ger.fn('salvarCampanha', k), 'gerente criando campanha');
+  const { id } = await EA.adm.fn('salvarCampanha', k);
+  const v9 = await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap9.id }], pagamentos: [{ forma: 'DINHEIRO', valor: 1000 }] });
+  await EA.adm.fn('confirmarPagamento', { vendaId: v9.id, caixaId: cx7.id, forma: 'DINHEIRO', valor: 1000 });
+  const c = await comissaoDe(v9.id, ven.uid, (x) => x.status === 'CONFIRMADA', 'venda na campanha');
+  if (!c.linhas.some((l) => l.regra === 'Campanha TESTE Campanha' && l.valor === 15) || Math.abs(c.total - 25) > 0.01) throw new Error('comissão extra da campanha não aplicada: ' + JSON.stringify(c.linhas));
+  const r = await ven.fn('resultadoCampanha', { id });
+  if (r.classificacao[0]?.id !== ven.uid || r.classificacao[0].premio?.valor !== 100) throw new Error('classificação da campanha: ' + JSON.stringify(r.classificacao));
+  await recusado(EA.adm.fn('encerrarCampanha', { id }), /ainda não terminou/, 'encerrar antes do fim');
+  const k2 = await EA.adm.fn('salvarCampanha', { ...k, nome: 'TESTE Campanha passada', de: ontem, ate: ontem, comissaoExtra: null });
+  await EA.adm.fn('encerrarCampanha', { id: k2.id });
+  if ((await ADB.doc(`tenants/${EA.tid}/campanhas/${k2.id}`).get()).get('status') !== 'ENCERRADA') throw new Error('campanha não encerrada');
+  await EA.adm.fn('encerrarCampanha', { id, cancelar: true, motivo: 'TESTE limpeza' });
+});
+await teste('Minhas Metas: integração só do administrador, só https, segredo cifrado e falha registrada', async () => {
+  const seg = 'T'.repeat(40);
+  await negado(ger.fn('salvarIntegracaoMetas', { ativo: true, url: 'https://exemplo.invalid/api/metas', segredo: seg }), 'gerente ligando a integração');
+  await negado(owner.fn('salvarIntegracaoMetas', { ativo: true, url: 'https://exemplo.invalid/api/metas', segredo: seg }), 'proprietário ligando a integração');
+  await recusado(EA.adm.fn('salvarIntegracaoMetas', { ativo: true, url: 'http://exemplo.invalid/api/metas', segredo: seg }), /https/, 'endereço sem https');
+  await recusado(EA.adm.fn('salvarIntegracaoMetas', { ativo: true, url: 'https://exemplo.invalid/api/metas', segredo: 'curto' }), /32/, 'segredo curto');
+  await EA.adm.fn('salvarIntegracaoMetas', { ativo: true, url: 'https://exemplo.invalid/api/metas', segredo: seg });
+  const m = await ADB.doc(`tenants/${EA.tid}/meta/integracaoMetas`).get();
+  if (JSON.stringify(m.data()).includes(seg)) throw new Error('segredo gravado sem criptografia');
+  const r = await EA.adm.fn('enviarMinhasMetasAgora');
+  if (r.ok || !r.mensagem) throw new Error('envio para endereço inexistente deveria falhar com mensagem');
+  if (!(await EA.adm.fn('statusIntegracaoMetas')).ultimoEnvio) throw new Error('falha não registrada');
+  await EA.adm.fn('salvarIntegracaoMetas', { ativo: false, url: '' });
+});
+await teste('Auditoria íntegra depois da Etapa 7', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); });
 console.log('11. IA tentando responder sobre outra empresa: pendente (DATACON Intelligence, Etapa 9).');
 
 fs.writeFileSync('resultado-isolamento.json', JSON.stringify({ projeto: cfg.projectId, em: new Date().toISOString(), empresas: [EA.tid, EB.tid], resultado }, null, 2));

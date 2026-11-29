@@ -173,6 +173,25 @@ service cloud.firestore {
         allow read: if podeVer(tid, 'compras.ver', ['GERENTE', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
         allow write: if false;
       }
+      // Comissões: administrador e financeiro veem todas; cada pessoa vê só as próprias (valores de pagamento são pessoais)
+      match /comissoes/{id} {
+        allow read: if podeVer(tid, 'comissoes.ver', ['GERENTE', 'VENDEDOR', 'FINANCEIRO'])
+          && (veTodasAsLojas(tid) || resource.data.uid == request.auth.uid);
+        allow write: if false;
+      }
+      match /comissaoRegras/{id} {
+        allow read: if podeVer(tid, 'comissoes.alterar', []);
+        allow write: if false;
+      }
+      // Metas cadastradas: só quem administra; gerente e vendedor consultam pelo painel (função filtra o que cada um vê)
+      match /metas/{id} {
+        allow read: if podeVer(tid, 'metas.cadastrar', []);
+        allow write: if false;
+      }
+      match /campanhas/{id} {
+        allow read: if podeVer(tid, 'campanhas.ver', ['GERENTE', 'VENDEDOR']);
+        allow write: if false;
+      }
       // cpfs, indices (IMEI, serial, código de barras), meta (contadores e ponteiro da auditoria) e qualquer outra coleção: somente o servidor.
       match /{outra}/{id} { allow read, write: if false; }
     }

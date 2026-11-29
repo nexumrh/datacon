@@ -38,3 +38,13 @@ Repita para `datacon-homolog` e, depois de aprovado, para `datacon-prod`.
    em produção.
 11. **Backup**: em Firestore > Recuperação de desastres, ative backups diários (retenção de 14 dias) e a recuperação
     pontual (PITR, 7 dias). O teste de restauração é feito na homologação.
+12. **Gatilhos do Firestore (comissões)**: no primeiro deploy das funções `comissaoPorVenda` e `comissaoPorRecebivel`
+    o Firebase pede para ativar o Eventarc e dar permissão à conta de serviço; aceite (é automático no `firebase deploy`).
+13. **Integração com o Minhas Metas** (só para a empresa que usa o app Minhas Metas da NexumCell):
+    - gere um segredo longo (ex.: `openssl rand -hex 32`);
+    - no servidor da NexumCell (Cloudflare), crie o segredo `DATACON_METAS_SEGREDO` com esse valor e publique o
+      `servidor-colar.js` novo;
+    - no DATACON, o administrador da empresa abre **Metas → Integração com o app Minhas Metas**, informa o endereço
+      `https://SEU-SERVIDOR/api/metas` e o mesmo segredo, liga e toca em **Enviar agora**;
+    - as pessoas precisam estar cadastradas no Minhas Metas com o mesmo CPF; o retorno mostra quantas foram atualizadas
+      e quais CPFs não existem lá.

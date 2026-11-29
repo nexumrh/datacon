@@ -77,7 +77,7 @@ async function montarItens(c: CtxEmpresa, lojaId: string, entrada: any[]) {
     const precoUnit = Number(s.get('preco')) || 0, desconto = r2(Math.max(0, Number(e.desconto) || 0));
     if (desconto > precoUnit * qtd) throw erro('invalid-argument', 'Desconto maior que o valor do item.');
     itens.push(tipo === 'APARELHO'
-      ? { itemTipo: tipo, itemId: id, codigo: s.get('codigo'), descricao: `${s.get('marca')} ${s.get('modelo')} ${s.get('capacidade') || ''} ${s.get('cor') || ''}`.trim(), imei: s.get('imei'), imei2: s.get('imei2') || null, serial: s.get('serial') || null, qtd, precoUnit, desconto, total: r2(precoUnit - desconto) }
+      ? { itemTipo: tipo, itemId: id, codigo: s.get('codigo'), marca: String(s.get('marca') || '').toUpperCase(), descricao: `${s.get('marca')} ${s.get('modelo')} ${s.get('capacidade') || ''} ${s.get('cor') || ''}`.trim(), imei: s.get('imei'), imei2: s.get('imei2') || null, serial: s.get('serial') || null, qtd, precoUnit, desconto, total: r2(precoUnit - desconto) }
       : { itemTipo: tipo, itemId: id, codigo: s.get('codigo'), descricao: s.get('descricao') || `${s.get('tipoProduto') || ''} ${s.get('modeloCompativel') || ''}`.trim(), qtd, precoUnit, desconto, total: r2(precoUnit * qtd - desconto) });
   }
   return itens;

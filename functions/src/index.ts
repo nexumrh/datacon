@@ -15,3 +15,4 @@ export { importarArquivoConciliacao, executarConciliacao, confirmarConciliacao }
 export { salvarConfigFiscal, emitirNfce, consultarNfce, cancelarNfce } from './fiscal';
 export { criarPedidoCompra, aprovarPedidoCompra, enviarPedidoCompra, cancelarPedidoCompra, receberPedidoCompra } from './compras';
 export { painelEmpresarial } from './gestao';
+export { comissaoPorVenda, comissaoPorRecebivel, salvarRegraComissao, recalcularComissoes, aprovarComissoes, pagarComissoes, salvarMeta, excluirMeta, painelMetas, fecharMesMetas, salvarCampanha, resultadoCampanha, encerrarCampanha, ranking, salvarIntegracaoMetas, statusIntegracaoMetas, enviarMinhasMetasAgora, integracaoMetasAgendada } from './comissoes';

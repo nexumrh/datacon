@@ -1,0 +1,459 @@
+/**
+ * Comissões, metas (DATACON + integração Minhas Metas), campanhas e ranking (documento master, itens 32 a 34).
+ *
+ * Comissão: calculada sozinha a cada mudança da venda ou dos recebíveis dela (gatilhos do Firestore), pela regra mais
+ * específica da empresa e pelas campanhas vigentes. Prevista → Pendente → Confirmada seguem a venda; Aprovada e Paga
+ * são decisões do administrador ou do financeiro. Venda cancelada ou devolvida depois de paga gera ajuste negativo.
+ * Metas, campanhas e ranking contam só vendas válidas (pagas, descontando devoluções).
+ */
+import { createHmac } from 'node:crypto';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { FieldValue } from 'firebase-admin/firestore';
+import { db, erro, exigirEmpresa, exigirPermissao, CtxEmpresa, agora, REGIAO } from './contexto';
+import { chamada, notificar } from './comum';
+import { prepararAuditoria } from './lib/auditoria';
+import { texto } from './lib/valida';
+import { r2 } from './lib/vendas';
+import { cifrar, decifrar } from './lib/cifra';
+import { chaveDaEmpresa } from './chaves';
+import {
+  calcularComissoes, situacaoCalculada, transicao, Regra, Campanha, CATEGORIAS, INDICADORES, zerados, somarVenda, Indicadores,
+  progressoMeta, diasDoMes, limitesMes, CRITERIOS, valorCriterio, classificar, premiar, ABERTAS, VALIDAS, ItemMeta,
+} from './lib/comissoes';
+
+const T = (tid: string) => db.collection('tenants').doc(tid);
+const col = (c: CtxEmpresa, n: string) => c.tenantRef.collection(n);
+const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DATA = /^\d{4}-\d{2}-\d{2}$/;
+const BR = 3 * 3600e3;
+const mesDe = (ms: number) => new Date(ms - BR).toISOString().slice(0, 7);
+const mesAtual = () => mesDe(agora());
+const diaMs = (s: string, fim = false) => Date.parse(s + 'T00:00:00Z') + BR + (fim ? 864e5 - 1 : 0);
+const evento = (c: { nome: string; uid: string }, e: string, obs?: string) => ({ em: agora(), por: c.nome, uid: c.uid, evento: e, obs: obs || null });
+
+// =====================================================================================================================
+// Cálculo automático
+// =====================================================================================================================
+
+async function regrasECampanhas(tid: string) {
+  const [r, k] = await Promise.all([T(tid).collection('comissaoRegras').where('ativo', '==', true).get(), T(tid).collection('campanhas').where('status', '==', 'ATIVA').get()]);
+  return { regras: r.docs.map((d) => ({ id: d.id, ...d.data() }) as Regra), campanhas: k.docs.map((d) => ({ id: d.id, ...d.data() }) as Campanha) };
+}
+
+/** Recalcula as comissões de uma venda (idempotente: pode rodar quantas vezes for preciso). */
+export async function recalcularVenda(tid: string, vendaId: string, rc?: { regras: Regra[]; campanhas: Campanha[] }) {
+  const { regras, campanhas } = rc || (await regrasECampanhas(tid));
+  const vRef = T(tid).collection('vendas').doc(vendaId), C = T(tid).collection('comissoes');
+  await db.runTransaction(async (tx) => {
+    const vs = await tx.get(vRef);
+    const ex = await tx.get(C.where('vendaId', '==', vendaId).where('tipo', '==', 'VENDA'));
+    if (!vs.exists) return;
+    const v: any = vs.data();
+    if (v.tipo === 'ORCAMENTO' && !ex.size) return;
+    const abertos = (await tx.get(T(tid).collection('titulos').where('vendaId', '==', vendaId).where('status', '==', 'ABERTO'))).docs.filter((t) => t.get('tipo') === 'RECEBER').length;
+    const sit = situacaoCalculada(v, abertos), calc = sit ? calcularComissoes(v, regras, campanhas) : [];
+    const atuais: Record<string, FirebaseFirestore.QueryDocumentSnapshot> = {};
+    ex.docs.forEach((d) => { atuais[d.get('uid')] = d; });
+    const uids = new Set([...Object.keys(atuais), ...calc.map((x) => x.uid)]);
+    const competencia = mesDe(v.pagaEm || v.criadoEm);
+    for (const uid of uids) {
+      const cal = calc.find((x) => x.uid === uid), at = atuais[uid];
+      const atual = at ? { status: at.get('status'), total: at.get('total'), pagoTotal: r2((at.get('pagoTotal') ?? at.get('total')) + (at.get('ajustes') || 0)) } : null;
+      const t = transicao(atual, { status: sit, total: cal?.total || 0 });
+      const ref = at?.ref || C.doc(`${vendaId}_${uid}`);
+      if (t.acao === 'GRAVAR') {
+        const base = { tipo: 'VENDA', vendaId, protocolo: v.protocolo, lojaId: v.lojaId, lojaNome: v.lojaNome, uid, nome: cal!.nome, papel: cal!.papel, mes: competencia, linhas: cal!.linhas, total: cal!.total, status: t.status, atualizadoEm: agora() };
+        if (at) tx.update(ref, { ...base, historico: FieldValue.arrayUnion({ em: agora(), por: 'DATACON', evento: `Recalculada: ${t.status} R$ ${cal!.total.toFixed(2)}` }) });
+        else tx.create(ref, { ...base, criadoEm: agora(), historico: [{ em: agora(), por: 'DATACON', evento: `Calculada: ${t.status} R$ ${cal!.total.toFixed(2)}` }] });
+      } else if (t.acao === 'ESTORNAR') {
+        tx.update(ref, { status: 'ESTORNADA', atualizadoEm: agora(), historico: FieldValue.arrayUnion({ em: agora(), por: 'DATACON', evento: `Estornada: venda ${v.status.toLowerCase()}` }) });
+      } else if (t.acao === 'AJUSTE') {
+        const n = (at!.get('ajustesQtd') || 0) + 1;
+        tx.create(C.doc(`${vendaId}_${uid}_aj${n}`), { tipo: 'AJUSTE', vendaId, protocolo: v.protocolo, lojaId: v.lojaId, lojaNome: v.lojaNome, uid, nome: at!.get('nome'), papel: at!.get('papel'), mes: mesAtual(),
+          linhas: [{ descricao: `Ajuste da comissão já paga (venda ${v.protocolo} ${v.status === 'CANCELADA' ? 'cancelada' : 'com devolução'})`, base: 0, regra: 'Ajuste', valor: t.ajuste }],
+          total: t.ajuste, status: 'CONFIRMADA', criadoEm: agora(), atualizadoEm: agora(), historico: [{ em: agora(), por: 'DATACON', evento: `Ajuste de R$ ${t.ajuste!.toFixed(2)} a descontar no próximo pagamento` }] });
+        tx.update(ref, { ajustes: r2((at!.get('ajustes') || 0) + t.ajuste!), ajustesQtd: n, atualizadoEm: agora() });
+        notificar(tx, tid, uid, 'COMISSAO', `Ajuste de R$ ${t.ajuste!.toFixed(2)} na sua comissão (venda ${v.protocolo}).`, vendaId, v.lojaId);
+      }
+    }
+  });
+}
+
+export const comissaoPorVenda = onDocumentWritten({ document: 'tenants/{tid}/vendas/{vid}', region: REGIAO }, async (ev) => {
+  const a = ev.data?.before?.data(), d = ev.data?.after?.data();
+  if (!d) return;
+  // só recalcula quando muda o que afeta a comissão
+  if (a && a.status === d.status && a.total === d.total && (a.devolucoes || []).length === (d.devolucoes || []).length && a.vendedorUid === d.vendedorUid) return;
+  await recalcularVenda(ev.params.tid, ev.params.vid);
+});
+export const comissaoPorRecebivel = onDocumentWritten({ document: 'tenants/{tid}/titulos/{id}', region: REGIAO }, async (ev) => {
+  const a = ev.data?.before?.data(), d = ev.data?.after?.data(), t = d || a;
+  if (!t?.vendaId || t.tipo !== 'RECEBER' || a?.status === d?.status) return;
+  await recalcularVenda(ev.params.tid, t.vendaId);
+});
+
+// =====================================================================================================================
+// Regras, aprovação e pagamento
+// =====================================================================================================================
+
+export const salvarRegraComissao = chamada('salvarRegraComissao', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, 'comissoes.alterar');
+  const r: Omit<Regra, 'id'> = {
+    nome: texto(d.nome, 80), ativo: d.ativo !== false, beneficiario: d.beneficiario === 'GERENTE' ? 'GERENTE' : 'VENDEDOR',
+    categoria: d.categoria in CATEGORIAS ? d.categoria : 'TODAS', calculo: d.calculo === 'FIXO' ? 'FIXO' : 'PCT', valor: r2(Number(d.valor)),
+    lojaId: d.lojaId ? String(d.lojaId) : null, uid: d.uid ? String(d.uid) : null, marca: texto(d.marca, 40).toUpperCase() || null,
+    de: DATA.test(d.de || '') ? diaMs(d.de) : null, ate: DATA.test(d.ate || '') ? diaMs(d.ate, true) : null,
+  };
+  if (!r.nome) throw erro('invalid-argument', 'Dê um nome à regra.');
+  if (!(r.valor > 0) || (r.calculo === 'PCT' && r.valor > 50)) throw erro('invalid-argument', 'Valor inválido (percentual de 0,01 a 50).');
+  if (r.lojaId && !(await col(c, 'lojas').doc(r.lojaId).get()).exists) throw erro('invalid-argument', 'Loja inválida.');
+  let nomePessoa: string | null = null;
+  if (r.uid) { const m = await col(c, 'membros').doc(r.uid).get(); if (!m.exists) throw erro('invalid-argument', 'Pessoa inválida.'); nomePessoa = m.get('nome'); }
+  const ref = d.id ? col(c, 'comissaoRegras').doc(String(d.id)) : col(c, 'comissaoRegras').doc();
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(ref);
+    if (d.id && !ant.exists) throw erro('not-found', 'Regra não encontrada.');
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(ref, { ...r, nomePessoa, atualizadoEm: agora(), atualizadoPor: c.nome, ...(ant.exists ? {} : { criadoEm: agora() }) }, { merge: true });
+    a.registrar({ operacao: ant.exists ? 'Regra de comissão alterada' : 'Regra de comissão criada', uid: c.uid, nome: c.nome, papel: c.papel, loja: r.lojaId, alvo: r.nome, antes: ant.exists ? ant.data() : null, depois: r });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+
+/** Recalcula as comissões do mês (depois de mudar regras). O que já foi pago não muda: vira ajuste se o valor cair. */
+export const recalcularComissoes = chamada('recalcularComissoes', async (req) => {
+  const c = await exigirEmpresa(req), mes = String(req.data?.mes || mesAtual());
+  exigirPermissao(c, 'comissoes.alterar');
+  if (!MES.test(mes)) throw erro('invalid-argument', 'Mês inválido.');
+  const { de, ate } = limitesMes(mes);
+  const [pagas, abertas] = await Promise.all([col(c, 'vendas').where('pagaEm', '>=', de).where('pagaEm', '<=', ate).get(), col(c, 'vendas').where('status', 'in', ABERTAS).get()]);
+  const ids = [...new Set([...pagas.docs, ...abertas.docs].map((d) => d.id))], rc = await regrasECampanhas(c.tid);
+  for (const id of ids) await recalcularVenda(c.tid, id, rc);
+  return { vendas: ids.length };
+});
+
+export const aprovarComissoes = chamada('aprovarComissoes', async (req) => {
+  const c = await exigirEmpresa(req), ids: string[] = (Array.isArray(req.data?.ids) ? req.data.ids : []).map(String).slice(0, 300);
+  exigirPermissao(c, 'comissoes.aprovar');
+  if (!ids.length) throw erro('invalid-argument', 'Escolha as comissões.');
+  return db.runTransaction(async (tx) => {
+    const ss = await Promise.all(ids.map((id) => tx.get(col(c, 'comissoes').doc(id))));
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const ok = ss.filter((s) => s.exists && s.get('status') === 'CONFIRMADA');
+    if (ok.length !== ids.length) throw erro('failed-precondition', 'Só comissão confirmada (venda paga e recebida) pode ser aprovada.');
+    ok.forEach((s) => tx.update(s.ref, { status: 'APROVADA', aprovadoPor: c.nome, aprovadoUid: c.uid, aprovadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, 'Aprovada')) }));
+    a.registrar({ operacao: 'Comissões aprovadas', uid: c.uid, nome: c.nome, papel: c.papel, alvo: `${ok.length} comissão(ões)`, autorizacao: c.uid, depois: { itens: ok.map((s) => `${s.get('nome')} ${s.get('protocolo') || s.get('tipo')} R$ ${s.get('total')}`) } });
+    a.fechar();
+    return { aprovadas: ok.length };
+  });
+});
+
+/** Paga as comissões aprovadas de uma pessoa: soma ajustes, lança a conta paga no financeiro (despesa variável). */
+export const pagarComissoes = chamada('pagarComissoes', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, uid = String(d.uid || ''), ids: string[] = (Array.isArray(d.ids) ? d.ids : []).map(String).slice(0, 300);
+  exigirPermissao(c, 'comissoes.aprovar'); exigirPermissao(c, 'financeiro.cadastrar');
+  const data = DATA.test(d.data || '') ? diaMs(d.data) + 12 * 3600e3 : agora();
+  if (!uid || !ids.length) throw erro('invalid-argument', 'Escolha a pessoa e as comissões.');
+  const tRef = col(c, 'titulos').doc();
+  return db.runTransaction(async (tx) => {
+    const ss = await Promise.all(ids.map((id) => tx.get(col(c, 'comissoes').doc(id))));
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    if (ss.some((s) => !s.exists || s.get('uid') !== uid || s.get('status') !== 'APROVADA')) throw erro('failed-precondition', 'Só comissões aprovadas da mesma pessoa podem ser pagas juntas.');
+    const total = r2(ss.reduce((s, x) => s + (Number(x.get('total')) || 0), 0));
+    if (!(total > 0)) throw erro('failed-precondition', 'O total a pagar (com os ajustes) precisa ser maior que zero.');
+    const nome = ss[0].get('nome'), lojas = [...new Set(ss.map((s) => s.get('lojaId')))];
+    tx.create(tRef, { tipo: 'PAGAR', origem: 'COMISSAO', descricao: `Comissões de ${nome} (${ss.length})`, categoria: 'Comissões', natureza: 'VARIAVEL', lojaId: lojas.length === 1 ? lojas[0] : null,
+      valor: total, vencimento: data, competencia: data, status: 'PAGO', valorPago: total, juros: 0, desconto: 0, pagoEm: data, formaBaixa: texto(d.forma, 30) || 'PIX', baixadoPor: c.nome, baixadoUid: c.uid, baixadoEm: agora(),
+      beneficiarioUid: uid, comissoes: ids, criadoEm: agora(), criadoPor: c.uid });
+    ss.forEach((s) => tx.update(s.ref, { status: 'PAGA', pagoTotal: s.get('total'), pagoEm: data, pagamentoId: tRef.id, historico: FieldValue.arrayUnion(evento(c, 'Paga', `R$ ${total.toFixed(2)} no pagamento`)) }));
+    notificar(tx, c.tid, uid, 'COMISSAO', `Pagamento de comissões: R$ ${total.toFixed(2)}.`, tRef.id);
+    a.registrar({ operacao: 'Comissões pagas', uid: c.uid, nome: c.nome, papel: c.papel, alvo: nome, autorizacao: c.uid, depois: { total, comissoes: ss.length, titulo: tRef.id } });
+    a.fechar();
+    return { total, tituloId: tRef.id };
+  });
+});
+
+// =====================================================================================================================
+// Metas
+// =====================================================================================================================
+
+type Alvo = { tipo: 'VENDEDOR' | 'GERENTE' | 'LOJA'; id: string; nome: string; lojaId: string | null };
+
+export const salvarMeta = chamada('salvarMeta', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, mes = String(d.mes || '');
+  exigirPermissao(c, 'metas.cadastrar');
+  if (!MES.test(mes) || mes < mesAtual()) throw erro('invalid-argument', 'Escolha o mês atual ou um mês futuro.');
+  const tipo = ['VENDEDOR', 'GERENTE', 'LOJA'].includes(d.alvoTipo) ? d.alvoTipo : null, id = String(d.alvoId || '');
+  if (!tipo || !id) throw erro('invalid-argument', 'Escolha para quem é a meta.');
+  let alvo: Alvo;
+  if (tipo === 'LOJA') { const l = await col(c, 'lojas').doc(id).get(); if (!l.exists) throw erro('invalid-argument', 'Loja inválida.'); alvo = { tipo, id, nome: l.get('nome'), lojaId: id }; }
+  else {
+    const m = await col(c, 'membros').doc(id).get();
+    if (!m.exists || m.get('papel') !== tipo || m.get('status') !== 'ATIVO') throw erro('invalid-argument', `Escolha um ${tipo === 'GERENTE' ? 'gerente' : 'vendedor'} ativo.`);
+    alvo = { tipo, id, nome: m.get('nome'), lojaId: (m.get('lojas') || [])[0] || null };
+  }
+  const itens: ItemMeta[] = (Array.isArray(d.itens) ? d.itens : []).slice(0, 10).map((x: any) => ({
+    indicador: String(x?.indicador || ''), alvo: r2(Number(x?.alvo) || 0),
+    faixas: (Array.isArray(x?.faixas) ? x.faixas : []).slice(0, 5).map((f: any) => ({ pct: Math.max(1, Math.min(300, Math.round(Number(f?.pct) || 0))), valor: r2(Math.max(0, Number(f?.valor) || 0)) })).filter((f: any) => f.pct).sort((a: any, b: any) => a.pct - b.pct),
+  })).filter((x: ItemMeta) => x.indicador in INDICADORES && x.alvo > 0);
+  if (!itens.length || new Set(itens.map((i) => i.indicador)).size !== itens.length) throw erro('invalid-argument', 'Informe ao menos um indicador com valor, sem repetir.');
+  const ref = col(c, 'metas').doc(`${mes}_${tipo}_${id}`);
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(ref);
+    if (ant.get('fechamento')) throw erro('failed-precondition', 'O mês desta meta já foi fechado.');
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(ref, { mes, alvo, itens, bonusExtra: r2(Math.max(0, Number(d.bonusExtra) || 0)), atualizadoEm: agora(), atualizadoPor: c.nome, ...(ant.exists ? {} : { criadoEm: agora() }) }, { merge: true });
+    if (tipo !== 'LOJA') notificar(tx, c.tid, id, 'META', `Sua meta de ${mes.slice(5)}/${mes.slice(0, 4)} foi ${ant.exists ? 'atualizada' : 'definida'}.`);
+    a.registrar({ operacao: ant.exists ? 'Meta alterada' : 'Meta definida', uid: c.uid, nome: c.nome, papel: c.papel, loja: alvo.lojaId, alvo: `${alvo.nome} ${mes}`, antes: ant.exists ? { itens: ant.get('itens') } : null, depois: { itens } });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+
+export const excluirMeta = chamada('excluirMeta', async (req) => {
+  const c = await exigirEmpresa(req); exigirPermissao(c, 'metas.cadastrar');
+  const ref = col(c, 'metas').doc(String(req.data?.id || ''));
+  await db.runTransaction(async (tx) => {
+    const m = await tx.get(ref); if (!m.exists) throw erro('not-found', 'Meta não encontrada.');
+    if (m.get('fechamento')) throw erro('failed-precondition', 'Meta de mês fechado faz parte do histórico e não pode ser excluída.');
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.delete(ref);
+    a.registrar({ operacao: 'Meta excluída', uid: c.uid, nome: c.nome, papel: c.papel, alvo: `${m.get('alvo').nome} ${m.get('mes')}`, antes: { itens: m.get('itens') } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+/** Vendas válidas pagas no período, agregadas por vendedor, gerente e loja. */
+async function realizados(tid: string, de: number, ate: number, filtro?: { categoria?: string | null; marca?: string | null }, lojas?: string[] | null) {
+  const vs = (await T(tid).collection('vendas').where('pagaEm', '>=', de).where('pagaEm', '<=', ate).get()).docs.map((d) => d.data() as any)
+    .filter((v) => VALIDAS.includes(v.status) && (!lojas || lojas.includes(v.lojaId)));
+  const por = { VENDEDOR: {} as Record<string, Indicadores & { nome: string }>, GERENTE: {} as Record<string, Indicadores & { nome: string }>, LOJA: {} as Record<string, Indicadores & { nome: string }> };
+  const add = (m: Record<string, any>, k: string, nome: string, v: any) => { if (!k) return; m[k] ??= { ...zerados(), nome }; somarVenda(m[k], v, filtro); };
+  for (const v of vs) { add(por.VENDEDOR, v.vendedorUid, v.vendedorNome, v); add(por.GERENTE, v.gerenteUid, v.gerenteNome, v); add(por.LOJA, v.lojaId, v.lojaNome, v); }
+  return por;
+}
+const doAlvo = (por: Awaited<ReturnType<typeof realizados>>, a: Alvo): Indicadores => (por[a.tipo][a.id] as Indicadores) || zerados();
+
+/** Quem vê qual meta: administrador todas; gerente as das suas lojas e a própria; vendedor a própria e a da loja dele. */
+function vejoMeta(c: CtxEmpresa, a: Alvo) {
+  if (c.escopo === 'todas') return true;
+  if (a.id === c.uid) return true;
+  if (a.tipo === 'LOJA') return c.lojas.includes(a.id);
+  return c.papel === 'GERENTE' && a.tipo === 'VENDEDOR' && !!a.lojaId && c.lojas.includes(a.lojaId);
+}
+
+export const painelMetas = chamada('painelMetas', async (req) => {
+  const c = await exigirEmpresa(req), mes = String(req.data?.mes || mesAtual());
+  exigirPermissao(c, 'metas.ver');
+  if (!MES.test(mes)) throw erro('invalid-argument', 'Mês inválido.');
+  const ms = (await col(c, 'metas').where('mes', '==', mes).get()).docs.map((d) => ({ id: d.id, ...(d.data() as any) })).filter((m) => vejoMeta(c, m.alvo));
+  const { de, ate } = limitesMes(mes), dias = diasDoMes(mes, agora());
+  const por = ms.some((m) => !m.fechamento) ? await realizados(c.tid, de, ate) : null;
+  const metas = ms.map((m) => ({ id: m.id, mes, alvo: m.alvo, bonusExtra: m.bonusExtra, fechado: !!m.fechamento,
+    ...(m.fechamento ? m.fechamento.progresso : progressoMeta(m.itens, doAlvo(por!, m.alvo), dias.passados, dias.total, m.bonusExtra)) }))
+    .sort((a, b) => a.alvo.tipo.localeCompare(b.alvo.tipo) || a.alvo.nome.localeCompare(b.alvo.nome));
+  return { mes, dias, metas, podeEditar: c.escopo === 'todas' && mes >= mesAtual() };
+});
+
+/** Fecha o mês: congela o resultado das metas (histórico) e lança as bonificações como comissões confirmadas. */
+export const fecharMesMetas = chamada('fecharMesMetas', async (req) => {
+  const c = await exigirEmpresa(req), mes = String(req.data?.mes || '');
+  exigirPermissao(c, 'metas.aprovar');
+  if (!MES.test(mes) || mes >= mesAtual()) throw erro('failed-precondition', 'Só dá para fechar um mês que já terminou.');
+  const { de, ate } = limitesMes(mes), dias = diasDoMes(mes, agora()), por = await realizados(c.tid, de, ate);
+  const ms = await col(c, 'metas').where('mes', '==', mes).get();
+  const abertas = ms.docs.filter((m) => !m.get('fechamento'));
+  if (!abertas.length) throw erro('failed-precondition', 'Não há metas abertas neste mês.');
+  return db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    let bonus = 0;
+    for (const m of abertas) {
+      const alvo = m.get('alvo') as Alvo, p = progressoMeta(m.get('itens'), doAlvo(por, alvo), dias.passados, dias.total, m.get('bonusExtra'));
+      tx.update(m.ref, { fechamento: { em: agora(), por: c.nome, progresso: p } });
+      if (alvo.tipo !== 'LOJA' && p.bonus > 0) {
+        bonus += p.bonus;
+        tx.set(col(c, 'comissoes').doc(`bonus_${m.id}`), { tipo: 'BONUS_META', metaId: m.id, uid: alvo.id, nome: alvo.nome, papel: alvo.tipo, lojaId: alvo.lojaId, lojaNome: null, mes,
+          linhas: p.linhas.filter((l) => l.bonus).map((l) => ({ descricao: `${l.nome}: ${l.pct}% da meta`, base: l.realizado, regra: 'Bonificação por meta', valor: l.bonus }))
+            .concat(p.bonus > p.linhas.reduce((s, l) => s + l.bonus, 0) ? [{ descricao: 'Bônus extra: todas as metas batidas', base: 0, regra: 'Bonificação por meta', valor: r2(p.bonus - p.linhas.reduce((s, l) => s + l.bonus, 0)) }] : []),
+          total: p.bonus, status: 'CONFIRMADA', criadoEm: agora(), atualizadoEm: agora(), historico: [evento(c, 'Bonificação lançada no fechamento do mês')] });
+        notificar(tx, c.tid, alvo.id, 'META', `Mês ${mes.slice(5)}/${mes.slice(0, 4)} fechado: ${p.atingidas} de ${p.total} metas, bonificação de R$ ${p.bonus.toFixed(2)}.`);
+      }
+    }
+    a.registrar({ operacao: 'Mês de metas fechado', uid: c.uid, nome: c.nome, papel: c.papel, alvo: mes, autorizacao: c.uid, depois: { metas: abertas.length, bonificacoes: r2(bonus) } });
+    a.fechar();
+    return { metas: abertas.length, bonificacoes: r2(bonus) };
+  });
+});
+
+// =====================================================================================================================
+// Campanhas e ranking
+// =====================================================================================================================
+
+export const salvarCampanha = chamada('salvarCampanha', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, 'campanhas.cadastrar');
+  if (!DATA.test(d.de || '') || !DATA.test(d.ate || '') || d.ate < d.de) throw erro('invalid-argument', 'Informe o período da campanha.');
+  const cx = d.comissaoExtra && Number(d.comissaoExtra.valor) > 0 ? { beneficiario: d.comissaoExtra.beneficiario === 'GERENTE' ? 'GERENTE' : 'VENDEDOR', categoria: d.comissaoExtra.categoria in CATEGORIAS ? d.comissaoExtra.categoria : 'TODAS', marca: texto(d.comissaoExtra.marca, 40).toUpperCase() || null, calculo: d.comissaoExtra.calculo === 'PCT' ? 'PCT' : 'FIXO', valor: r2(Number(d.comissaoExtra.valor)) } : null;
+  if (cx && cx.calculo === 'PCT' && cx.valor > 50) throw erro('invalid-argument', 'Percentual da comissão extra acima de 50%.');
+  const camp = {
+    nome: texto(d.nome, 80), descricao: texto(d.descricao, 500), regras: texto(d.regras, 2000), de: diaMs(d.de), ate: diaMs(d.ate, true), dataDe: d.de, dataAte: d.ate,
+    lojaIds: (Array.isArray(d.lojaIds) ? d.lojaIds : []).map(String).slice(0, 50), participantes: ['VENDEDOR', 'GERENTE', 'LOJA'].includes(d.participantes) ? d.participantes : 'VENDEDOR',
+    criterio: ['aparelhos', 'faturamento', 'acessorios', 'capas', 'peliculas'].includes(d.criterio) ? d.criterio : 'aparelhos',
+    filtro: { categoria: d.filtro?.categoria in CATEGORIAS ? d.filtro.categoria : null, marca: texto(d.filtro?.marca, 40).toUpperCase() || null },
+    metaMinima: r2(Math.max(0, Number(d.metaMinima) || 0)),
+    premios: (Array.isArray(d.premios) ? d.premios : []).slice(0, 10).map((p: any) => ({ posicao: Math.max(1, Math.floor(Number(p?.posicao) || 1)), descricao: texto(p?.descricao, 120), valor: r2(Math.max(0, Number(p?.valor) || 0)) })).filter((p: any) => p.descricao || p.valor),
+    comissaoExtra: cx,
+  };
+  if (!camp.nome) throw erro('invalid-argument', 'Dê um nome à campanha.');
+  if (!camp.premios.length && !cx) throw erro('invalid-argument', 'Defina a premiação ou a comissão extra da campanha.');
+  const ref = d.id ? col(c, 'campanhas').doc(String(d.id)) : col(c, 'campanhas').doc();
+  const lojasAviso: string[] = camp.lojaIds.length ? camp.lojaIds : (await col(c, 'lojas').where('situacao', '==', 'ATIVA').get()).docs.map((l) => l.id);
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(ref);
+    if (d.id && (!ant.exists || ant.get('status') !== 'ATIVA')) throw erro('failed-precondition', 'Só campanha ativa pode ser alterada.');
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(ref, { ...camp, status: 'ATIVA', atualizadoEm: agora(), atualizadoPor: c.nome, ...(ant.exists ? {} : { criadoEm: agora(), criadoPor: c.nome }) }, { merge: true });
+    if (!ant.exists) lojasAviso.slice(0, 50).forEach((l) => notificar(tx, c.tid, 'LOJA', 'CAMPANHA', `Nova campanha: ${camp.nome} (${d.de.split('-').reverse().join('/')} a ${d.ate.split('-').reverse().join('/')}).`, ref.id, l));
+    a.registrar({ operacao: ant.exists ? 'Campanha alterada' : 'Campanha criada', uid: c.uid, nome: c.nome, papel: c.papel, alvo: camp.nome, depois: { ...camp, regras: undefined } });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+
+async function apurarCampanha(c: CtxEmpresa, k: any) {
+  const por = await realizados(c.tid, k.de, k.ate, k.filtro, k.lojaIds?.length ? k.lojaIds : null);
+  const l = Object.entries(por[k.participantes as 'VENDEDOR']).map(([id, ind]) => ({ id, nome: ind.nome, valor: r2(valorCriterio(k.criterio, ind)) }));
+  return premiar(classificar(l), k.premios || [], k.metaMinima || 0);
+}
+
+export const resultadoCampanha = chamada('resultadoCampanha', async (req) => {
+  const c = await exigirEmpresa(req); exigirPermissao(c, 'campanhas.ver');
+  const k = await col(c, 'campanhas').doc(String(req.data?.id || '')).get();
+  if (!k.exists) throw erro('not-found', 'Campanha não encontrada.');
+  if (c.escopo !== 'todas' && k.get('lojaIds')?.length && !k.get('lojaIds').some((l: string) => c.lojas.includes(l))) throw erro('permission-denied', 'Esta campanha não é das suas lojas.');
+  return { classificacao: k.get('resultado')?.classificacao || (await apurarCampanha(c, k.data())), encerrada: !!k.get('resultado') };
+});
+
+export const encerrarCampanha = chamada('encerrarCampanha', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}; exigirPermissao(c, 'campanhas.cadastrar');
+  const ref = col(c, 'campanhas').doc(String(d.id || '')), k0 = await ref.get();
+  if (!k0.exists || k0.get('status') !== 'ATIVA') throw erro('failed-precondition', 'Campanha não está ativa.');
+  if (d.cancelar === true) {
+    const motivo = texto(d.motivo, 300); if (!motivo) throw erro('invalid-argument', 'Informe o motivo do cancelamento.');
+    await db.runTransaction(async (tx) => { await tx.get(ref); const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`); tx.update(ref, { status: 'CANCELADA', canceladaPor: c.nome, canceladaEm: agora(), motivo }); a.registrar({ operacao: 'Campanha cancelada', uid: c.uid, nome: c.nome, papel: c.papel, alvo: k0.get('nome'), motivo }); a.fechar(); });
+    return { ok: true };
+  }
+  if (agora() < k0.get('ate')) throw erro('failed-precondition', 'A campanha ainda não terminou.');
+  const classificacao = await apurarCampanha(c, k0.data());
+  return db.runTransaction(async (tx) => {
+    const k = await tx.get(ref); if (k.get('status') !== 'ATIVA') throw erro('failed-precondition', 'Campanha já encerrada.');
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: 'ENCERRADA', resultado: { em: agora(), por: c.nome, classificacao } });
+    for (const x of classificacao) {
+      if (!x.premio) continue;
+      if (k.get('participantes') !== 'LOJA') notificar(tx, c.tid, x.id, 'CAMPANHA', `Campanha ${k.get('nome')}: você ficou em ${x.posicao}º e ganhou ${x.premio.descricao || 'R$ ' + x.premio.valor.toFixed(2)}.`, ref.id);
+      if (k.get('participantes') !== 'LOJA' && x.premio.valor > 0) tx.set(col(c, 'comissoes').doc(`premio_${ref.id}_${x.id}`), { tipo: 'PREMIO_CAMPANHA', campanhaId: ref.id, uid: x.id, nome: x.nome, papel: k.get('participantes'), lojaId: null, lojaNome: null, mes: mesAtual(),
+        linhas: [{ descricao: `${x.posicao}º lugar na campanha ${k.get('nome')}`, base: x.valor, regra: 'Premiação de campanha', valor: x.premio.valor }], total: x.premio.valor, status: 'CONFIRMADA', criadoEm: agora(), atualizadoEm: agora(), historico: [evento(c, 'Prêmio lançado no encerramento da campanha')] });
+    }
+    a.registrar({ operacao: 'Campanha encerrada', uid: c.uid, nome: c.nome, papel: c.papel, alvo: k.get('nome'), depois: { premiados: classificacao.filter((x) => x.premio).map((x) => `${x.posicao}º ${x.nome}`) } });
+    a.fechar();
+    return { classificacao };
+  });
+});
+
+/** Ranking diário, semanal ou mensal por vendedor, gerente ou loja. Quem não vê a empresa toda vê o das suas lojas. */
+export const ranking = chamada('ranking', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}; exigirPermissao(c, 'ranking.ver');
+  const periodo = ['DIA', 'SEMANA', 'MES'].includes(d.periodo) ? d.periodo : 'MES', criterio = d.criterio in CRITERIOS ? d.criterio : 'aparelhos';
+  const entidade: Alvo['tipo'] = ['VENDEDOR', 'GERENTE', 'LOJA'].includes(d.entidade) ? d.entidade : 'VENDEDOR';
+  const ref = DATA.test(d.data || '') ? d.data : new Date(agora() - BR).toISOString().slice(0, 10);
+  if ((criterio === 'metas' || criterio === 'desempenho') && periodo !== 'MES') throw erro('invalid-argument', 'Metas e desempenho são apurados no mês.');
+  let de: number, ate: number;
+  if (periodo === 'DIA') { de = diaMs(ref); ate = diaMs(ref, true); }
+  else if (periodo === 'SEMANA') { const x = new Date(ref + 'T12:00:00Z'), dow = (x.getUTCDay() + 6) % 7, seg = new Date(x.getTime() - dow * 864e5).toISOString().slice(0, 10); de = diaMs(seg); ate = de + 7 * 864e5 - 1; }
+  else ({ de, ate } = limitesMes(ref.slice(0, 7)));
+  let lojas: string[] | null = c.escopo === 'todas' ? null : c.lojas;
+  if (d.lojaId) { if (lojas && !lojas.includes(d.lojaId)) throw erro('permission-denied', 'Esta loja não está entre as suas lojas autorizadas.'); lojas = [String(d.lojaId)]; }
+  const por = await realizados(c.tid, de, ate, undefined, lojas);
+  const metas: Record<string, { atingidas: number; desempenho: number }> = {}, nomes: Record<string, string> = {};
+  if (criterio === 'metas' || criterio === 'desempenho') {
+    const mes = ref.slice(0, 7), dias = diasDoMes(mes, agora());
+    (await col(c, 'metas').where('mes', '==', mes).get()).docs.forEach((m) => { const a = m.get('alvo') as Alvo; if (a.tipo !== entidade || (lojas && !(a.tipo === 'LOJA' ? lojas.includes(a.id) : a.lojaId && lojas.includes(a.lojaId)))) return; nomes[a.id] = a.nome; metas[a.id] = m.get('fechamento')?.progresso || progressoMeta(m.get('itens'), doAlvo(por, a), dias.passados, dias.total); });
+  }
+  const ids = new Set([...Object.keys(por[entidade]), ...Object.keys(metas)]);
+  const l = [...ids].map((id) => ({ id, nome: (por[entidade][id] as any)?.nome || nomes[id] || '', valor: r2(valorCriterio(criterio, (por[entidade][id] as Indicadores) || zerados(), metas[id])) }));
+  return { periodo, de, ate, criterio, entidade, classificacao: classificar(l).slice(0, 100) };
+});
+
+// =====================================================================================================================
+// Integração com o app Minhas Metas (item 33): envia, assinado, o realizado do mês de cada pessoa por CPF.
+// Só vendas válidas e confirmadas. Liga quem administra a empresa; a plataforma não participa.
+// =====================================================================================================================
+
+const metaInt = (tid: string) => T(tid).collection('meta').doc('integracaoMetas');
+
+export const salvarIntegracaoMetas = chamada('salvarIntegracaoMetas', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, 'configuracoes.alterar'); exigirPermissao(c, 'metas.cadastrar');
+  const ativo = d.ativo === true, url = String(d.url || '').trim(), segredo = String(d.segredo || '');
+  if (ativo && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro('invalid-argument', 'Informe o endereço https do servidor do Minhas Metas.');
+  if (segredo && segredo.length < 32) throw erro('invalid-argument', 'O segredo compartilhado precisa ter pelo menos 32 caracteres.');
+  const ant = await metaInt(c.tid).get();
+  if (ativo && !segredo && !ant.get('segredo')) throw erro('invalid-argument', 'Informe o segredo compartilhado com o Minhas Metas.');
+  const k = segredo ? await chaveDaEmpresa(c.tid) : null;
+  await db.runTransaction(async (tx) => {
+    await tx.get(metaInt(c.tid));
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(metaInt(c.tid), { ativo, url, ...(k ? { segredo: cifrar(k, segredo) } : {}), atualizadoEm: agora(), atualizadoPor: c.nome }, { merge: true });
+    tx.set(db.collection('integracoesAtivas').doc(c.tid), { metas: ativo, em: agora() }, { merge: true });
+    a.registrar({ operacao: ativo ? 'Integração Minhas Metas ligada' : 'Integração Minhas Metas desligada', uid: c.uid, nome: c.nome, papel: c.papel, alvo: url || null, depois: { ativo, url, segredoTrocado: !!segredo } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+/** Monta e envia o realizado do mês. Pessoas sem venda vão com zero (cancelamento e devolução também zeram). */
+export async function enviarMinhasMetas(tid: string, mes: string) {
+  const cfg = await metaInt(tid).get();
+  if (!cfg.get('ativo') || !cfg.get('url') || !cfg.get('segredo')) return { ok: false, erro: 'Integração desligada.' };
+  const segredo = decifrar<string>(await chaveDaEmpresa(tid), cfg.get('segredo'));
+  const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
+  const ms = (await T(tid).collection('membros').where('status', '==', 'ATIVO').get()).docs.filter((m) => ['VENDEDOR', 'GERENTE'].includes(m.get('papel')) && m.get('cpf'));
+  const pessoas = ms.map((m) => { const i = (por.VENDEDOR[m.id] as Indicadores) || zerados(); return { cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento }; });
+  const corpo = JSON.stringify({ origem: 'DATACON', acao: 'datacon', empresa: tid, mes, enviadoEm: agora(), pessoas }), ts = String(agora());
+  const assinatura = createHmac('sha256', segredo).update(`${ts}.${corpo}`).digest('hex');
+  let ok = false, msg = '';
+  try {
+    const r = await fetch(cfg.get('url'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': assinatura }, body: corpo, signal: AbortSignal.timeout(15000) });
+    const j: any = await r.json().catch(() => ({}));
+    ok = r.ok; msg = ok ? `${j.gravados ?? 0} pessoa(s) atualizada(s) no Minhas Metas${j.semCadastro?.length ? `; ${j.semCadastro.length} CPF(s) não cadastrado(s) lá` : ''}` : (j.erro || `HTTP ${r.status}`);
+  } catch (e: any) { msg = e?.name === 'TimeoutError' ? 'O servidor do Minhas Metas não respondeu.' : String(e?.message || e); }
+  await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length } }, { merge: true });
+  return { ok, mensagem: msg, pessoas: pessoas.length };
+}
+
+export const statusIntegracaoMetas = chamada('statusIntegracaoMetas', async (req) => {
+  const c = await exigirEmpresa(req); exigirPermissao(c, 'configuracoes.alterar');
+  const m = await metaInt(c.tid).get();
+  return { ativo: !!m.get('ativo'), url: m.get('url') || '', temSegredo: !!m.get('segredo'), ultimoEnvio: m.get('ultimoEnvio') || null, atualizadoPor: m.get('atualizadoPor') || null };
+});
+
+export const enviarMinhasMetasAgora = chamada('enviarMinhasMetasAgora', async (req) => {
+  const c = await exigirEmpresa(req); exigirPermissao(c, 'configuracoes.alterar');
+  return enviarMinhasMetas(c.tid, mesAtual());
+});
+
+export const integracaoMetasAgendada = onSchedule({ schedule: 'every 60 minutes', region: REGIAO, timeZone: 'America/Sao_Paulo' }, async () => {
+  const ts = await db.collection('integracoesAtivas').where('metas', '==', true).get();
+  const hoje = new Date(agora() - BR), mes = mesAtual(), ant = mesDe(agora() - 6 * 864e5);
+  for (const t of ts.docs) {
+    const e = await T(t.id).get(); if (e.get('situacao') !== 'ATIVA') continue;
+    // nos primeiros dias do mês reenvia também o anterior (devoluções e recebimentos atrasados)
+    if (hoje.getUTCDate() <= 5 && ant !== mes) await enviarMinhasMetas(t.id, ant).catch(() => null);
+    await enviarMinhasMetas(t.id, mes).catch(() => null);
+  }
+});

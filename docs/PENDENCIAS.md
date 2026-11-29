@@ -81,6 +81,20 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 | Recebimento conferido: pedido x nota fiscal x quantidade recebida, divergências registradas, recebimento parcial | Código pronto; teste real escrito |
 | Entrada no estoque pelo recebimento (aparelhos por IMEI com custo do pedido; acessórios por saldo) e contas a pagar pela condição combinada | Código pronto; teste real escrito |
 
+## Etapa 7 (comissões, metas, campanhas, ranking e Minhas Metas) — situação
+| Item | Situação |
+|---|---|
+| Regras de comissão por aparelho, capa, película, acessório, vendedor, gerente, loja, marca e vigência; vale a mais específica | Código pronto; núcleo testado; teste real escrito |
+| Cálculo automático a cada mudança da venda ou dos recebíveis (gatilhos), só com vendas válidas; desconto geral rateado; devolução descontada | Código pronto; núcleo testado; teste real escrito |
+| Situações Prevista, Pendente, Confirmada, Aprovada, Paga (e Estornada); aprovação e pagamento só de administrador/financeiro; pagamento vira conta paga no financeiro | Código pronto; teste real escrito |
+| Devolução ou cancelamento depois de paga: ajuste negativo descontado no próximo pagamento; recálculo do mês depois de mudar regra | Código pronto; núcleo testado; teste real escrito |
+| Cada pessoa vê só as próprias comissões; administrador e financeiro veem todas | Regras escritas; teste real escrito |
+| Metas individuais, de gerentes e de lojas por mês (aparelhos, capas, películas, acessórios, faturamento), com bonificação por faixa e bônus extra | Código pronto; núcleo testado; teste real escrito |
+| Projeção para o fim do mês, histórico (fechamento do mês congela o resultado) e bonificações lançadas como comissões | Código pronto; núcleo testado |
+| Campanhas com período, lojas, regras, critério, filtro de produto e marca, mínimo, premiação, comissão extra; resultado ao vivo; encerramento com prêmio | Código pronto; núcleo testado; teste real escrito |
+| Ranking diário, semanal e mensal por vendedor, gerente e loja (aparelhos, faturamento, acessórios, metas atingidas, desempenho) | Código pronto; núcleo testado; teste real confere que bate com a meta |
+| Integração Minhas Metas: envio assinado (HMAC) de hora em hora do realizado por CPF, só vendas válidas e pagas | DATACON: código pronto, teste real da configuração e da falha escrito. Servidor NexumCell: recepção pronta e testada localmente (assinatura, prazo, gravação, soma com as vendas NexumCell); **envio real depende** do segredo publicado nos dois lados |
+
 ## Dependências externas
 - Plano Blaze do Firebase (Functions, Storage, backups).
 - Cloud KMS: chave `dados-clientes` para a criptografia dos dados pessoais (ver IMPLANTACAO.md, passo 7).

@@ -113,3 +113,15 @@ dos dados pessoais com chave no Cloud KMS (cada abertura registrada). Ver PENDEN
 - Gravação só pelas Functions (`criarPedidoCompra`, `aprovarPedidoCompra`, `enviarPedidoCompra`, `cancelarPedidoCompra`, `receberPedidoCompra`). Leitura: `compras.ver` (administrador, gerente e financeiro por padrão) restrita às lojas autorizadas.
 - O recebimento usa a mesma rotina da entrada manual (`prepararEntrada`), então IMEI duplicado, código, etiqueta, custo e auditoria seguem as mesmas regras. As contas a pagar saem com `origem: COMPRA` e ficam fora das despesas do resultado (já estão no custo das mercadorias).
 - `painelEmpresarial` calcula tudo no servidor a partir de vendas, custos, devoluções e títulos; nada é guardado pronto, então o número sempre bate com a origem.
+
+## Etapa 7 — comissões, metas, campanhas, ranking e Minhas Metas
+- `comissaoRegras/{id}` (só o administrador lê), `comissoes/{vendaId}_{uid}` (tipo VENDA), `{vendaId}_{uid}_ajN` (AJUSTE),
+  `bonus_{metaId}` (BONUS_META) e `premio_{campanhaId}_{uid}` (PREMIO_CAMPANHA). Gravação só pelo servidor.
+- Os gatilhos `comissaoPorVenda` e `comissaoPorRecebivel` recalculam a comissão da venda numa transação idempotente
+  (`lib/comissoes.ts`: itens válidos, regra mais específica, campanhas, situação e transição). Aprovada/Paga são manuais.
+- `metas/{mes}_{TIPO}_{id}`: indicadores e faixas. O realizado é calculado no servidor (`painelMetas`) a partir das vendas
+  válidas pagas no mês; o fechamento grava o resultado congelado (`fechamento.progresso`).
+- `campanhas/{id}`: leitura por quem tem `campanhas.ver`; resultado e ranking calculados no servidor por escopo de lojas.
+- Minhas Metas: `meta/integracaoMetas` (endereço e segredo cifrado com a chave da empresa) e `integracoesAtivas/{tid}`
+  (só o indicador, para a rotina horária achar as empresas). Corpo JSON assinado com HMAC-SHA256 de `ts.corpo`
+  (cabeçalhos `X-Datacon-Ts` e `X-Datacon-Assinatura`); o servidor da NexumCell recusa assinatura errada ou fora de 5 min.
