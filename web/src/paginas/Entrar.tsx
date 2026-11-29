@@ -82,7 +82,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
   const campoLoja = <label className={`en-campo${etapa === 'loja' ? ' en-ativo' : ''}`}>
     {caixa ? <Calculator size={22} /> : <IdCard size={22} />}
     <select value={etapa === 'loja' ? escolha : ''} onChange={(e) => setEscolha(e.target.value)} disabled={etapa !== 'loja'} aria-label={caixa ? 'Loja do caixa' : 'Credencial'} required={etapa === 'loja'}>
-      <option value="">{etapa === 'loja' ? (caixa ? 'Escolha a loja' : 'Escolha a credencial') : caixa ? (lembrada ? nomeLoja(lembrada, false) : 'Caixa — loja') : 'Credencial'}</option>
+      <option value="">{etapa === 'loja' ? (caixa ? 'Escolha a loja' : 'Escolha a credencial') : caixa ? (lembrada ? nomeLoja(lembrada, false) : 'Caixa — nome da loja') : 'Credencial'}</option>
       {lojas.map((l) => <option key={l.tenantId + l.lojaId} value={`${l.tenantId}/${l.lojaId}`}>{nomeLoja(l, varias)}</option>)}
     </select>
     <ChevronDown size={20} className="en-seta" />
