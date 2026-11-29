@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
-import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getFunctions, httpsCallable, httpsCallableFromURL } from 'firebase/functions';
 
 const cfg = {
   apiKey: import.meta.env.VITE_FB_API_KEY, authDomain: import.meta.env.VITE_FB_AUTH_DOMAIN, projectId: import.meta.env.VITE_FB_PROJECT_ID,
@@ -16,10 +16,13 @@ auth.languageCode = 'pt';
 // Cache local persistente: base do modo contingência (item 45). As escritas críticas continuam pelo servidor.
 export const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 export const fns = getFunctions(app, 'southamerica-east1');
+/** Servidor: no plano grátis é o Worker da Cloudflare (VITE_SERVIDOR_URL); sem ele, as Cloud Functions do projeto. */
+export const SERVIDOR = String(import.meta.env.VITE_SERVIDOR_URL || '').replace(/\/$/, '');
+export const funcao = (nome: string) => (SERVIDOR ? httpsCallableFromURL(fns, `${SERVIDOR}/${nome}`, { timeout: 60000 }) : httpsCallable(fns, nome));
 
 /** Chama uma Cloud Function e devolve a mensagem do servidor em português quando falha. */
 export async function api<T = any>(nome: string, dados: Record<string, unknown> = {}): Promise<T> {
-  try { return (await httpsCallable(fns, nome)(dados)).data as T; }
+  try { return (await funcao(nome)(dados)).data as T; }
   catch (e: any) {
     const m = String(e?.message || '');
     if (e?.code === 'functions/unavailable' || /network|Failed to fetch/i.test(m)) throw new Error('Sem conexão com o servidor. Verifique a internet e tente de novo.');

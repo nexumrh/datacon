@@ -5,7 +5,7 @@
  */
 import { KeyManagementServiceClient } from '@google-cloud/kms';
 import { defineString } from 'firebase-functions/params';
-import { randomBytes } from 'crypto';
+import { randomBytes } from 'node:crypto';
 import { db, erro } from './contexto';
 
 export const KMS_CHAVE = defineString('KMS_CHAVE', { default: '', description: 'projects/PROJETO/locations/southamerica-east1/keyRings/datacon/cryptoKeys/dados-clientes' });

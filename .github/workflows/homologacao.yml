@@ -1,7 +1,7 @@
-# Publicação na HOMOLOGAÇÃO + roteiro completo de isolamento (os 12 testes obrigatórios e os das Etapas 2 a 9).
-# Rodar manualmente (Actions → Homologação → Run workflow). Produção só depois de tudo aprovado.
-# Segredos do repositório: FIREBASE_SA_HOMOLOG (JSON da conta de serviço), WEB_CONFIG_HOMOLOG (firebaseConfig em JSON),
-# ENV_WEB_HOMOLOG (conteúdo do web/.env.homolog).
+# Homologação no plano grátis: publica regras e índices do Firestore e roda o roteiro completo de isolamento
+# (os 12 testes obrigatórios e os das Etapas 2 a 10) contra o Firebase datacon-dc547 e o Worker da Cloudflare.
+# Rodar manualmente (Actions → Homologação → Run workflow), depois de colar o servidor-colar.js novo no Worker.
+# Segredo: FIREBASE_SERVICE_ACCOUNT. Variável: SERVIDOR_URL.
 name: Homologação
 on: workflow_dispatch
 concurrency: homologacao
@@ -14,20 +14,21 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Credenciais (só nesta execução)
-        env: { SA: "${{ secrets.FIREBASE_SA_HOMOLOG }}", WEBCFG: "${{ secrets.WEB_CONFIG_HOMOLOG }}", ENVWEB: "${{ secrets.ENV_WEB_HOMOLOG }}" }
+        env: { SA: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}" }
         run: |
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
-          printf '%s' "$WEBCFG" > tests/web-config-homolog.json
-          printf '%s' "$ENVWEB" > web/.env.homolog
-      - name: Compilar e testar
+          node -e "const f=require('fs');const e=Object.fromEntries(f.readFileSync('web/.env.pages','utf8').split('\n').filter(l=>/^VITE_FB_/.test(l)).map(l=>l.split('=')));f.writeFileSync('tests/web-config-homolog.json',JSON.stringify({apiKey:e.VITE_FB_API_KEY,authDomain:e.VITE_FB_AUTH_DOMAIN,projectId:e.VITE_FB_PROJECT_ID,storageBucket:e.VITE_FB_STORAGE_BUCKET,messagingSenderId:e.VITE_FB_MESSAGING_SENDER_ID,appId:e.VITE_FB_APP_ID}))"
+      - name: Compilar e testar (unidade)
         run: |
           (cd functions && npm ci && npm run build && npm test)
-          (cd web && npm ci && npm run build:homolog)
-      - name: Publicar na homologação
+          (cd servidor && npm ci && npm run build && git diff --exit-code -- servidor-colar.js rotinas.mjs || { echo "servidor-colar.js/rotinas.mjs desatualizados: rode npm run build em servidor/ e faça commit."; exit 1; })
+      - name: Publicar regras e índices do Firestore
         env: { GOOGLE_APPLICATION_CREDENTIALS: "${{ runner.temp }}/sa.json" }
-        run: npx -y firebase-tools@13 deploy --project homolog --only firestore,storage,functions,hosting --force --non-interactive
+        run: npx -y firebase-tools@13 deploy --project homolog --only firestore:rules,firestore:indexes --force --non-interactive
+      - name: Servidor no ar
+        run: curl -fsS "${{ vars.SERVIDOR_URL }}/saude"
       - name: Roteiro de isolamento
-        env: { GOOGLE_APPLICATION_CREDENTIALS: "${{ runner.temp }}/sa.json", DATACON_WEB_CONFIG: web-config-homolog.json }
+        env: { GOOGLE_APPLICATION_CREDENTIALS: "${{ runner.temp }}/sa.json", DATACON_WEB_CONFIG: web-config-homolog.json, DATACON_SERVIDOR_URL: "${{ vars.SERVIDOR_URL }}", DATACON_PROJETO_TESTE: datacon-dc547 }
         working-directory: tests
         run: npm ci && node isolamento.mjs
       - name: Resultado
@@ -36,4 +37,4 @@ jobs:
         with: { name: resultado-isolamento, path: tests/resultado-isolamento.json, if-no-files-found: ignore }
       - name: Apagar credenciais
         if: always()
-        run: rm -f "$RUNNER_TEMP/sa.json" tests/web-config-homolog.json web/.env.homolog tests/segredos-teste.json
+        run: rm -f "$RUNNER_TEMP/sa.json" tests/web-config-homolog.json tests/segredos-teste.json

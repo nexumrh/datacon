@@ -1,29 +1,33 @@
-import { useState } from 'react';
-import { multiFactor, TotpMultiFactorGenerator, TotpSecret, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
+import { useEffect, useState } from 'react';
+import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import QRCode from 'qrcode';
-import { auth, msgAuth } from '../fb';
+import { auth, msgAuth, api } from '../fb';
 import { useSessao } from '../sessao';
 import { Aviso, Campo, Topo, BotaoAcao, useToast } from '../ui';
 
-/** Minha conta: verificação em duas etapas (aplicativo autenticador) e troca de senha. */
+/** Minha conta: verificação em duas etapas (aplicativo autenticador, conferida pelo servidor DATACON) e troca de senha. */
 export default function Seguranca({ obrigatorio }: { obrigatorio?: boolean }) {
   const s = useSessao(), toast = useToast();
-  const [segredo, setSegredo] = useState<TotpSecret | null>(null); const [qr, setQr] = useState(''); const [codigo, setCodigo] = useState('');
+  const [status, setStatus] = useState<{ ativo: boolean } | null>(null);
+  const [segredo, setSegredo] = useState(''); const [qr, setQr] = useState(''); const [codigo, setCodigo] = useState(''); const [codDesl, setCodDesl] = useState('');
   const [atual, setAtual] = useState(''); const [nova, setNova] = useState(''); const [erro, setErro] = useState('');
-  const fatores = s.user ? multiFactor(s.user).enrolledFactors : [];
+  useEffect(() => { api<{ ativo: boolean }>('status2fa').then(setStatus).catch((e) => setErro(e.message)); }, []);
 
   async function iniciar() {
     setErro('');
-    try {
-      const sessao = await multiFactor(auth.currentUser!).getSession();
-      const sg = await TotpMultiFactorGenerator.generateSecret(sessao);
-      setSegredo(sg); setQr(await QRCode.toDataURL(sg.generateQrCodeUrl(auth.currentUser!.email || 'DATACON', 'DATACON'), { margin: 1, width: 220 }));
-    } catch (e: any) { setErro(e?.code === 'auth/operation-not-allowed' ? 'A verificação em duas etapas ainda não foi ligada no Firebase (Identity Platform > MFA > TOTP).' : msgAuth(e)); }
+    try { const r = await api<{ segredo: string; url: string }>('iniciar2fa'); setSegredo(r.segredo); setQr(await QRCode.toDataURL(r.url, { margin: 1, width: 220 })); }
+    catch (e: any) { setErro(e.message); }
   }
   async function confirmar() {
-    await multiFactor(auth.currentUser!).enroll(TotpMultiFactorGenerator.assertionForEnrollment(segredo!, codigo), 'Aplicativo autenticador');
-    toast('Verificação em duas etapas ativada. Entre de novo para continuar.');
-    setTimeout(() => s.sair(), 1500);
+    await api('confirmar2fa', { codigo });
+    await auth.currentUser!.getIdToken(true);
+    setStatus({ ativo: true }); setSegredo(''); setCodigo('');
+    toast('Verificação em duas etapas ativada. Nos próximos logins o código será pedido.');
+  }
+  async function desligar() {
+    await api('desativar2fa', { codigo: codDesl });
+    await auth.currentUser!.getIdToken(true);
+    setStatus({ ativo: false }); setCodDesl(''); toast('Verificação em duas etapas desligada.');
   }
   async function trocarSenha() {
     if (nova.length < 8 || !/[A-Za-z]/.test(nova) || !/\d/.test(nova)) throw new Error('A nova senha precisa ter ao menos 8 caracteres, com letras e números.');
@@ -33,16 +37,22 @@ export default function Seguranca({ obrigatorio }: { obrigatorio?: boolean }) {
   }
   return <div className="col">
     <Topo titulo="Minha conta e segurança" sub={s.user?.email?.endsWith('@cpf.datacon.app') ? 'Acesso por CPF' : s.user?.email || ''} />
-    {obrigatorio && <Aviso tipo="alerta">A administração da plataforma só funciona com a verificação em duas etapas. Cadastre o aplicativo autenticador e entre de novo.</Aviso>}
+    {obrigatorio && <Aviso tipo="alerta">A administração da plataforma só funciona com a verificação em duas etapas. Cadastre o aplicativo autenticador para continuar.</Aviso>}
     <div className="card col">
       <h2>Verificação em duas etapas</h2>
-      {fatores.length ? <Aviso tipo="ok">Ativada com {fatores.map((f) => f.displayName || 'autenticador').join(', ')}.</Aviso> : !segredo ? <>
+      {erro && <Aviso tipo="erro">{erro}</Aviso>}
+      {!status ? <p className="mut" style={{ margin: 0 }}>Carregando…</p> : status.ativo ? <>
+        <Aviso tipo="ok">Ativada com o aplicativo autenticador.</Aviso>
+        {!s.plat && <div className="linha">
+          <input className="inp" inputMode="numeric" maxLength={6} placeholder="Código atual" value={codDesl} onChange={(e) => setCodDesl(e.target.value.replace(/\D/g, ''))} style={{ maxWidth: 160 }} aria-label="Código para desligar" />
+          <BotaoAcao classe="btn sec" acao={desligar} desabilitado={codDesl.length !== 6}>Desligar</BotaoAcao>
+        </div>}
+      </> : !segredo ? <>
         <p className="mut" style={{ margin: 0 }}>Além da senha, o login pede um código do aplicativo autenticador do seu celular (Google Authenticator, Microsoft Authenticator ou outro).</p>
-        {erro && <Aviso tipo="erro">{erro}</Aviso>}
         <div><button className="btn" onClick={iniciar}>Ativar agora</button></div>
       </> : <>
         <p style={{ margin: 0 }}>1. No aplicativo autenticador, leia este QR Code (ou digite a chave).</p>
-        <div className="linha"><img src={qr} alt="QR Code do autenticador" width={180} height={180} /><span className="mono" style={{ wordBreak: 'break-all', maxWidth: 260 }}>{segredo.secretKey}</span></div>
+        <div className="linha"><img src={qr} alt="QR Code do autenticador" width={180} height={180} /><span className="mono" style={{ wordBreak: 'break-all', maxWidth: 260 }}>{segredo}</span></div>
         <Campo rotulo="2. Digite o código de 6 números que aparece no aplicativo"><input className="inp" inputMode="numeric" maxLength={6} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} style={{ maxWidth: 180 }} /></Campo>
         <div><BotaoAcao acao={confirmar} desabilitado={codigo.length !== 6}>Confirmar</BotaoAcao></div>
       </>}

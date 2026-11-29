@@ -1,0 +1,10 @@
+# Só para quem preferir publicar pela linha de comando (npx wrangler deploy). Pelo painel basta colar o servidor-colar.js.
+name = "datacon"
+main = "servidor-colar.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ORIGENS = "https://nexumrh.github.io"
+APP_URL = "https://nexumrh.github.io/datacon"
+# Segredos (npx wrangler secret put NOME): FIREBASE_SERVICE_ACCOUNT, CHAVE_MESTRA

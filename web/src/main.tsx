@@ -5,6 +5,7 @@ import './estilo.css';
 import { ProvedorSessao, useSessao } from './sessao';
 import { ProvedorToast } from './ui';
 import Entrar from './paginas/Entrar';
+import Codigo from './paginas/Codigo';
 import Cadastro from './paginas/Cadastro';
 import Ativar from './paginas/Ativar';
 import Empresas from './paginas/Empresas';
@@ -13,12 +14,13 @@ import AppEmpresa from './empresa/App';
 import { iniciarContingencia } from './contingencia';
 
 iniciarContingencia();
-if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => null); });
+if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => { navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => null); });
 
 function Exige({ children, quem }: { children: JSX.Element; quem: 'logado' | 'plataforma' | 'empresa' }) {
   const s = useSessao();
   if (s.carregando) return <div className="acesso"><div className="card"><p className="mut">Carregando…</p></div></div>;
   if (!s.user) return <Navigate to="/entrar" replace />;
+  if (s.precisaCodigo) return <Codigo />;
   if (quem === 'plataforma' && !s.plat) return <Navigate to="/empresas" replace />;
   if (quem === 'empresa' && s.plat) return <Navigate to="/plataforma" replace />;
   if (quem === 'empresa' && !s.tid) return <Navigate to="/empresas" replace />;
@@ -31,7 +33,7 @@ function Raiz() {
 }
 
 ReactDOM.createRoot(document.getElementById('raiz')!).render(
-  <React.StrictMode><ProvedorToast><ProvedorSessao><BrowserRouter><Routes>
+  <React.StrictMode><ProvedorToast><ProvedorSessao><BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || undefined}><Routes>
     <Route path="/" element={<Raiz />} />
     <Route path="/entrar" element={<Entrar />} />
     <Route path="/cadastro" element={<Cadastro />} />

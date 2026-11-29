@@ -14,3 +14,9 @@ jobs:
       - name: Site
         working-directory: web
         run: npm ci && npx tsc -p tsconfig.json --noEmit && npm run build
+      - name: Servidor do Worker (empacotado em dia e sobe sem erro)
+        working-directory: servidor
+        run: |
+          npm ci && npm run build
+          git diff --exit-code -- servidor-colar.js rotinas.mjs || { echo "Rode npm run build em servidor/ e faça commit dos arquivos gerados."; exit 1; }
+          node --input-type=module -e "const w=(await import('./servidor-colar.js')).default; const r=await w.fetch(new Request('https://x/saude'),{},{waitUntil(){}}); if(r.status!==200) process.exit(1); console.log(await r.text())"

@@ -1,0 +1,7024 @@
+// DATACON — servidor para o Cloudflare Workers (cole este arquivo inteiro no editor do Worker). Gerado por servidor/build.mjs; não edite à mão.
+import { Buffer } from "node:buffer"; globalThis.Buffer ??= Buffer;
+var __defProp = Object.defineProperty;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+
+// compat/env.js
+import { AsyncLocalStorage } from "node:async_hooks";
+var contexto = new AsyncLocalStorage();
+var ENV = {};
+var definirEnv = (e) => {
+  ENV = e || {};
+  globalThis.process ??= { env: {} };
+  Object.assign(globalThis.process.env, Object.fromEntries(Object.entries(ENV).filter(([, v]) => typeof v === "string")));
+};
+var env = (k, padrao) => ENV[k] ?? globalThis.process?.env?.[k] ?? padrao;
+function registrarEscrita(caminho2, tipo) {
+  const c = contexto.getStore();
+  if (c) c.escritas.push({ caminho: caminho2, tipo });
+}
+
+// compat/firestore.js
+var conta = () => {
+  const raw = env("FIREBASE_SERVICE_ACCOUNT");
+  if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT n\xE3o configurado");
+  return typeof raw === "string" ? JSON.parse(raw) : raw;
+};
+var projeto = () => conta().project_id;
+var b64url = (buf) => {
+  const s = typeof buf === "string" ? btoa(unescape(encodeURIComponent(buf))) : btoa(String.fromCharCode(...new Uint8Array(buf)));
+  return s.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+var pemParaDer = (pem) => Uint8Array.from(atob(pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+var cacheToken = null;
+async function tokenAcesso() {
+  if (cacheToken && cacheToken.exp > Date.now() + 6e4) return cacheToken.t;
+  const sa = conta(), agora2 = Math.floor(Date.now() / 1e3);
+  const cab = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const corpo = b64url(JSON.stringify({ iss: sa.client_email, scope: "https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/firebase https://www.googleapis.com/auth/cloud-platform", aud: "https://oauth2.googleapis.com/token", iat: agora2, exp: agora2 + 3600 }));
+  const chave = await crypto.subtle.importKey("pkcs8", pemParaDer(sa.private_key), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const ass = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", chave, new TextEncoder().encode(cab + "." + corpo));
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=" + cab + "." + corpo + "." + b64url(ass) });
+  const j = await r.json();
+  if (!j.access_token) throw new Error("Login da conta de servi\xE7o falhou: " + JSON.stringify(j));
+  cacheToken = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1e3 };
+  return cacheToken.t;
+}
+var Sentinela = class {
+  constructor(tipo, valor) {
+    this.tipo = tipo;
+    this.valor = valor;
+  }
+};
+var FieldValue = {
+  arrayUnion: (...v) => new Sentinela("arrayUnion", v),
+  arrayRemove: (...v) => new Sentinela("arrayRemove", v),
+  increment: (n) => new Sentinela("increment", n),
+  delete: () => new Sentinela("delete"),
+  serverTimestamp: () => new Sentinela("serverTimestamp")
+};
+var Timestamp = class _Timestamp {
+  constructor(ms) {
+    this._ms = ms;
+  }
+  static now() {
+    return new _Timestamp(Date.now());
+  }
+  static fromMillis(ms) {
+    return new _Timestamp(ms);
+  }
+  static fromDate(d) {
+    return new _Timestamp(d.getTime());
+  }
+  toMillis() {
+    return this._ms;
+  }
+  toDate() {
+    return new Date(this._ms);
+  }
+  get seconds() {
+    return Math.floor(this._ms / 1e3);
+  }
+};
+var ehObjetoSimples = (v) => v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && !(v instanceof Timestamp) && !(v instanceof Sentinela) && !(v instanceof Uint8Array) && !(v instanceof DocumentReference);
+function paraFs(v) {
+  if (v === null || v === void 0) return { nullValue: null };
+  if (typeof v === "boolean") return { booleanValue: v };
+  if (typeof v === "number") return Number.isInteger(v) && Math.abs(v) < 2 ** 53 ? { integerValue: String(v) } : { doubleValue: v };
+  if (typeof v === "bigint") return { integerValue: String(v) };
+  if (typeof v === "string") return { stringValue: v };
+  if (v instanceof Date) return { timestampValue: v.toISOString() };
+  if (v instanceof Timestamp) return { timestampValue: new Date(v._ms).toISOString() };
+  if (v instanceof Uint8Array) {
+    let s = "";
+    for (let i = 0; i < v.length; i += 32768) s += String.fromCharCode(...v.subarray(i, i + 32768));
+    return { bytesValue: btoa(s) };
+  }
+  if (v instanceof DocumentReference) return { referenceValue: v._nome };
+  if (Array.isArray(v)) return { arrayValue: { values: v.filter((x) => x !== void 0).map(paraFs) } };
+  if (typeof v === "object") return { mapValue: { fields: campos(v) } };
+  return { stringValue: String(v) };
+}
+var campos = (o) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== void 0 && !(x instanceof Sentinela)).map(([k, x]) => [k, paraFs(x)]));
+function deFs(v) {
+  if (!v) return null;
+  if ("nullValue" in v) return null;
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return Number(v.doubleValue);
+  if ("stringValue" in v) return v.stringValue;
+  if ("timestampValue" in v) return new Timestamp(Date.parse(v.timestampValue));
+  if ("bytesValue" in v) {
+    const b = atob(v.bytesValue), u = new Uint8Array(b.length);
+    for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    return Buffer.from(u);
+  }
+  if ("arrayValue" in v) return (v.arrayValue.values || []).map(deFs);
+  if ("mapValue" in v) return Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, deFs(x)]));
+  if ("referenceValue" in v) return v.referenceValue;
+  if ("geoPointValue" in v) return v.geoPointValue;
+  return null;
+}
+var seg = (k) => /^[A-Za-z_][A-Za-z_0-9]*$/.test(k) ? k : "`" + String(k).replace(/[`\\]/g, (c) => "\\" + c) + "`";
+var caminho = (partes) => partes.map(seg).join(".");
+var caminhoPonto = (k) => caminho(String(k).split("."));
+var raiz = () => `projects/${projeto()}/databases/(default)/documents`;
+var URL_FS = "https://firestore.googleapis.com/v1/";
+async function rest(cam, corpo, metodo = "POST") {
+  for (let t = 0; ; t++) {
+    const r = await fetch(URL_FS + cam, { method: corpo === void 0 ? "GET" : metodo, headers: { Authorization: "Bearer " + await tokenAcesso(), "Content-Type": "application/json" }, body: corpo === void 0 ? void 0 : JSON.stringify(corpo) });
+    const txt = await r.text();
+    let j = {};
+    try {
+      j = txt ? JSON.parse(txt) : {};
+    } catch {
+      j = {};
+    }
+    if (r.ok) return j;
+    const msg = (Array.isArray(j) ? j[0]?.error?.message : j.error?.message) || txt.slice(0, 300);
+    if ((r.status === 503 || r.status === 429) && t < 3) {
+      await new Promise((ok) => setTimeout(ok, 300 * (t + 1)));
+      continue;
+    }
+    const e = new Error("Firestore " + r.status + ": " + msg);
+    e.status = r.status;
+    e.code = r.status === 409 ? "aborted" : r.status === 404 ? "not-found" : r.status === 400 && /ALREADY_EXISTS|already exists/i.test(msg) ? "already-exists" : r.status;
+    if (r.status === 409 && /already exists/i.test(msg)) e.code = "already-exists";
+    if (/FAILED_PRECONDITION|requires an index/i.test(msg) && /index/i.test(msg)) e.message = "\xCDndice do Firestore faltando: " + msg;
+    throw e;
+  }
+}
+function montarEscrita(ref, op, dados, opcoes) {
+  if (op === "delete") return { delete: ref._nome };
+  const transformacoes = [], mascara = [], fields = {};
+  const aplicar = (partes, v) => {
+    let o = fields;
+    for (let i = 0; i < partes.length - 1; i++) {
+      o[partes[i]] ??= {};
+      o = o[partes[i]];
+    }
+    o[partes[partes.length - 1]] = v;
+  };
+  const sentinela = (partes, s) => {
+    const fp = caminho(partes);
+    if (s.tipo === "delete") {
+      mascara.push(fp);
+      return;
+    }
+    if (s.tipo === "arrayUnion") transformacoes.push({ fieldPath: fp, appendMissingElements: { values: s.valor.map(paraFs) } });
+    else if (s.tipo === "arrayRemove") transformacoes.push({ fieldPath: fp, removeAllFromArray: { values: s.valor.map(paraFs) } });
+    else if (s.tipo === "increment") transformacoes.push({ fieldPath: fp, increment: paraFs(s.valor) });
+    else if (s.tipo === "serverTimestamp") transformacoes.push({ fieldPath: fp, setToServerValue: "REQUEST_TIME" });
+  };
+  const percorrer = (partes, v, profundo, noMask) => {
+    if (v instanceof Sentinela) {
+      sentinela(partes, v);
+      return;
+    }
+    if (v === void 0) return;
+    if (profundo && ehObjetoSimples(v) && Object.keys(v).length) {
+      for (const [k, x] of Object.entries(v)) percorrer([...partes, k], x, true, noMask);
+      return;
+    }
+    if (ehObjetoSimples(v) && temSentinela(v)) {
+      const limpo = semSentinelas(v);
+      aplicar(partes, limpo);
+      if (!noMask) mascara.push(caminho(partes));
+      for (const [p, s] of sentinelasDe(v, partes)) sentinela(p, s);
+      return;
+    }
+    aplicar(partes, v);
+    if (!noMask) mascara.push(caminho(partes));
+  };
+  const w = {};
+  if (op === "update") {
+    for (const [k, v] of Object.entries(dados)) percorrer(String(k).split("."), v, false, false);
+    w.updateMask = { fieldPaths: mascara };
+    w.currentDocument = { exists: true };
+  } else if (op === "set" && opcoes?.merge) {
+    for (const [k, v] of Object.entries(dados)) percorrer([k], v, true, false);
+    w.updateMask = { fieldPaths: mascara };
+  } else {
+    for (const [k, v] of Object.entries(dados)) percorrer([k], v, false, true);
+    if (op === "create") w.currentDocument = { exists: false };
+  }
+  w.update = { name: ref._nome, fields: campos(fields) };
+  if (transformacoes.length) w.updateTransforms = transformacoes;
+  return w;
+}
+var temSentinela = (o) => Object.values(o).some((x) => x instanceof Sentinela || ehObjetoSimples(x) && temSentinela(x));
+var semSentinelas = (o) => Object.fromEntries(Object.entries(o).filter(([, x]) => !(x instanceof Sentinela)).map(([k, x]) => [k, ehObjetoSimples(x) ? semSentinelas(x) : x]));
+var sentinelasDe = (o, base) => Object.entries(o).flatMap(([k, x]) => x instanceof Sentinela ? [[[...base, k], x]] : ehObjetoSimples(x) ? sentinelasDe(x, [...base, k]) : []);
+async function commit(escritas, transacao) {
+  if (!escritas.length && !transacao) return;
+  await rest(`${raiz()}:commit`, { writes: escritas.map((e) => e.w), ...transacao ? { transaction: transacao } : {} });
+  for (const e of escritas) registrarEscrita(e.caminho, e.tipo);
+}
+var pegar = (o, campo) => String(campo).split(".").reduce((a, k) => a == null ? void 0 : a[k], o);
+var DocumentSnapshot = class {
+  constructor(ref, doc) {
+    this.ref = ref;
+    this.id = ref.id;
+    this._doc = doc;
+    this.exists = !!doc;
+    this._dados = doc ? deFs({ mapValue: { fields: doc.fields || {} } }) : void 0;
+    this.createTime = doc?.createTime ? new Timestamp(Date.parse(doc.createTime)) : void 0;
+    this.updateTime = doc?.updateTime ? new Timestamp(Date.parse(doc.updateTime)) : void 0;
+  }
+  data() {
+    return this._doc ? deFs({ mapValue: { fields: this._doc.fields || {} } }) : void 0;
+  }
+  get(campo) {
+    return this._dados ? pegar(this._dados, campo) : void 0;
+  }
+};
+var QuerySnapshot = class {
+  constructor(docs) {
+    this.docs = docs;
+    this.size = docs.length;
+    this.empty = !docs.length;
+  }
+  forEach(f) {
+    this.docs.forEach(f);
+  }
+};
+var DocumentReference = class {
+  constructor(db2, cam) {
+    this.db = db2;
+    this.path = cam;
+    const p = cam.split("/");
+    this.id = p[p.length - 1];
+  }
+  get _nome() {
+    return `${raiz()}/${this.path}`;
+  }
+  get parent() {
+    return new CollectionReference(this.db, this.path.split("/").slice(0, -1).join("/"));
+  }
+  collection(sub) {
+    return new CollectionReference(this.db, `${this.path}/${sub}`);
+  }
+  async get() {
+    return (await this.db.getAll(this))[0];
+  }
+  async set(d, o) {
+    await commit([{ w: montarEscrita(this, "set", d, o), caminho: this.path, tipo: "escrita" }]);
+  }
+  async update(d) {
+    await commit([{ w: montarEscrita(this, "update", d), caminho: this.path, tipo: "escrita" }]);
+  }
+  async create(d) {
+    await commit([{ w: montarEscrita(this, "create", d), caminho: this.path, tipo: "criacao" }]);
+  }
+  async delete() {
+    await commit([{ w: montarEscrita(this, "delete"), caminho: this.path, tipo: "exclusao" }]);
+  }
+};
+var OPS = { "==": "EQUAL", "!=": "NOT_EQUAL", "<": "LESS_THAN", "<=": "LESS_THAN_OR_EQUAL", ">": "GREATER_THAN", ">=": "GREATER_THAN_OR_EQUAL", in: "IN", "not-in": "NOT_IN", "array-contains": "ARRAY_CONTAINS", "array-contains-any": "ARRAY_CONTAINS_ANY" };
+var Query = class _Query {
+  constructor(db2, colPath, grupo = false, filtros = [], ordens = [], lim = 0, depois = null) {
+    Object.assign(this, { db: db2, colPath, grupo, filtros, ordens, lim, depois });
+  }
+  _c(m) {
+    return new _Query(this.db, this.colPath, this.grupo, m.filtros ?? this.filtros, m.ordens ?? this.ordens, m.lim ?? this.lim, m.depois ?? this.depois);
+  }
+  where(c, op, v) {
+    if (!OPS[op]) throw new Error("Operador n\xE3o suportado: " + op);
+    return this._c({ filtros: [...this.filtros, [c, op, v]] });
+  }
+  orderBy(c, d = "asc") {
+    return this._c({ ordens: [...this.ordens, [c, d]] });
+  }
+  limit(n) {
+    return this._c({ lim: n });
+  }
+  startAfter(s) {
+    return this._c({ depois: s });
+  }
+  _consulta() {
+    const partes = this.colPath.split("/"), colId = partes[partes.length - 1], pai = partes.slice(0, -1).join("/");
+    const q = { from: [{ collectionId: colId, allDescendants: this.grupo }] };
+    const f = this.filtros.map(([c, op, v]) => ({ fieldFilter: { field: { fieldPath: caminhoPonto(c) }, op: OPS[op], value: paraFs(v) } }));
+    if (f.length === 1) q.where = f[0];
+    else if (f.length > 1) q.where = { compositeFilter: { op: "AND", filters: f } };
+    const ordens = [...this.ordens];
+    if (this.depois && !ordens.some(([c]) => c === "__name__")) ordens.push(["__name__", ordens.length ? ordens[ordens.length - 1][1] : "asc"]);
+    if (ordens.length) q.orderBy = ordens.map(([c, d]) => ({ field: { fieldPath: c === "__name__" ? "__name__" : caminhoPonto(c) }, direction: d === "desc" ? "DESCENDING" : "ASCENDING" }));
+    if (this.depois) q.startAt = { before: false, values: ordens.map(([c]) => c === "__name__" ? { referenceValue: this.depois.ref._nome } : paraFs(this.depois.get(c))) };
+    if (this.lim) q.limit = this.lim;
+    return { pai: this.grupo ? raiz() : pai ? `${raiz()}/${pai}` : raiz(), q };
+  }
+  async _executar(transacao) {
+    const { pai, q } = this._consulta();
+    const r = await rest(`${pai}:runQuery`, { structuredQuery: q, ...transacao ? { transaction: transacao } : {} });
+    const docs = (Array.isArray(r) ? r : []).filter((x) => x.document).map((x) => new DocumentSnapshot(new DocumentReference(this.db, x.document.name.slice(raiz().length + 1)), x.document));
+    return new QuerySnapshot(docs);
+  }
+  get() {
+    return this._executar();
+  }
+};
+var CollectionReference = class extends Query {
+  constructor(db2, cam) {
+    super(db2, cam);
+    this.path = cam;
+    const p = cam.split("/");
+    this.id = p[p.length - 1];
+  }
+  doc(id2) {
+    return new DocumentReference(this.db, `${this.path}/${id2 ?? autoId()}`);
+  }
+  async add(d) {
+    const r = this.doc();
+    await r.create(d);
+    return r;
+  }
+};
+var autoId = () => {
+  const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", b = crypto.getRandomValues(new Uint8Array(20));
+  return [...b].map((x) => a[x % 62]).join("");
+};
+async function lerDocs(refs, transacao) {
+  if (!refs.length) return [];
+  const r = await rest(`${raiz()}:batchGet`, { documents: refs.map((x) => x._nome), ...transacao ? { transaction: transacao } : {} });
+  const porNome = {};
+  for (const x of Array.isArray(r) ? r : []) if (x.found) porNome[x.found.name] = x.found;
+  return refs.map((x) => new DocumentSnapshot(x, porNome[x._nome] || null));
+}
+var WriteBatch = class {
+  constructor() {
+    this.e = [];
+  }
+  set(ref, d, o) {
+    this.e.push({ w: montarEscrita(ref, "set", d, o), caminho: ref.path, tipo: "escrita" });
+    return this;
+  }
+  update(ref, d) {
+    this.e.push({ w: montarEscrita(ref, "update", d), caminho: ref.path, tipo: "escrita" });
+    return this;
+  }
+  create(ref, d) {
+    this.e.push({ w: montarEscrita(ref, "create", d), caminho: ref.path, tipo: "criacao" });
+    return this;
+  }
+  delete(ref) {
+    this.e.push({ w: montarEscrita(ref, "delete"), caminho: ref.path, tipo: "exclusao" });
+    return this;
+  }
+  async commit() {
+    for (let i = 0; i < this.e.length; i += 450) await commit(this.e.slice(i, i + 450));
+  }
+};
+var Transaction = class extends WriteBatch {
+  constructor(id2) {
+    super();
+    this.id = id2;
+  }
+  async get(alvo) {
+    if (alvo instanceof Query && !(alvo instanceof DocumentReference)) return alvo._executar(this.id);
+    return (await lerDocs([alvo], this.id))[0];
+  }
+  getAll(...refs) {
+    return lerDocs(refs.flat(), this.id);
+  }
+};
+var Firestore = class {
+  collection(p) {
+    return new CollectionReference(this, p);
+  }
+  doc(p) {
+    return new DocumentReference(this, p);
+  }
+  collectionGroup(id2) {
+    return new Query(this, id2, true);
+  }
+  batch() {
+    return new WriteBatch();
+  }
+  getAll(...refs) {
+    return lerDocs(refs.flat());
+  }
+  async runTransaction(fn) {
+    for (let t = 0; t < 6; t++) {
+      const { transaction } = await rest(`${raiz()}:beginTransaction`, {});
+      const tx = new Transaction(transaction);
+      let r;
+      try {
+        r = await fn(tx);
+      } catch (e) {
+        await rest(`${raiz()}:rollback`, { transaction }).catch(() => null);
+        throw e;
+      }
+      try {
+        await commit(tx.e, transaction);
+        return r;
+      } catch (e) {
+        if (e.code !== "aborted" || t === 5) throw e;
+        await new Promise((ok) => setTimeout(ok, 100 * 2 ** t + Math.random() * 100));
+      }
+    }
+  }
+};
+var instancia = null;
+var getFirestore = () => instancia ??= new Firestore();
+
+// compat/auth.js
+var IT = () => `https://identitytoolkit.googleapis.com/v1/projects/${projeto()}`;
+async function it(cam, corpo) {
+  const r = await fetch(`${IT()}${cam}`, { method: "POST", headers: { Authorization: "Bearer " + await tokenAcesso(), "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const m = String(j.error?.message || r.status);
+    throw Object.assign(new Error("Auth: " + m), { code: /EMAIL_EXISTS/.test(m) ? "auth/email-already-exists" : /USER_NOT_FOUND|EMAIL_NOT_FOUND/.test(m) ? "auth/user-not-found" : /INVALID_EMAIL/.test(m) ? "auth/invalid-email" : /WEAK_PASSWORD/.test(m) ? "auth/invalid-password" : "auth/internal-error" });
+  }
+  return j;
+}
+var usuario = (u) => ({ uid: u.localId, email: u.email, displayName: u.displayName, disabled: !!u.disabled, emailVerified: !!u.emailVerified, customClaims: u.customAttributes ? JSON.parse(u.customAttributes) : {}, tokensValidAfterTime: u.validSince ? new Date(Number(u.validSince) * 1e3).toUTCString() : void 0, metadata: { creationTime: u.createdAt, lastSignInTime: u.lastLoginAt } });
+async function procurar(filtro) {
+  const j = await it("/accounts:lookup", filtro);
+  if (!j.users?.length) throw Object.assign(new Error("Usu\xE1rio n\xE3o encontrado"), { code: "auth/user-not-found" });
+  return usuario(j.users[0]);
+}
+var chaves = { em: 0, k: {} };
+async function chavePublica(kid) {
+  if (!chaves.k[kid] || Date.now() - chaves.em > 36e5) {
+    const r = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+    const j = await r.json();
+    chaves = { em: Date.now(), k: Object.fromEntries((j.keys || []).map((k) => [k.kid, k])) };
+  }
+  const jwk = chaves.k[kid];
+  if (!jwk) throw Object.assign(new Error("Chave do token desconhecida"), { code: "auth/argument-error" });
+  return crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+}
+var deB64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+async function verifyIdToken(token) {
+  const [h, p, s] = String(token || "").split(".");
+  if (!s) throw Object.assign(new Error("Login ausente"), { code: "auth/argument-error" });
+  const cab = JSON.parse(new TextDecoder().decode(deB64url(h))), c = JSON.parse(new TextDecoder().decode(deB64url(p)));
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", await chavePublica(cab.kid), deB64url(s), new TextEncoder().encode(h + "." + p));
+  const agora2 = Date.now() / 1e3, pid = projeto();
+  if (!ok || cab.alg !== "RS256" || c.aud !== pid || c.iss !== "https://securetoken.google.com/" + pid || c.exp < agora2 || c.iat > agora2 + 300 || !c.sub)
+    throw Object.assign(new Error("Login inv\xE1lido ou vencido"), { code: "auth/id-token-expired" });
+  return { ...c, uid: c.sub };
+}
+var auth = {
+  verifyIdToken,
+  getUser: (uid) => procurar({ localId: [uid] }),
+  getUserByEmail: (email) => procurar({ email: [email] }),
+  async createUser(d) {
+    const j = await it("/accounts", { email: d.email, password: d.password, displayName: d.displayName, disabled: d.disabled, emailVerified: d.emailVerified });
+    return auth.getUser(j.localId);
+  },
+  async updateUser(uid, d) {
+    await it("/accounts:update", { localId: uid, ...d.password ? { password: d.password } : {}, ...d.email ? { email: d.email } : {}, ...d.displayName !== void 0 ? { displayName: d.displayName } : {}, ...d.disabled !== void 0 ? { disableUser: !!d.disabled } : {}, ...d.emailVerified !== void 0 ? { emailVerified: d.emailVerified } : {} });
+    return auth.getUser(uid);
+  },
+  async setCustomUserClaims(uid, claims) {
+    await it("/accounts:update", { localId: uid, customAttributes: JSON.stringify(claims || {}) });
+  },
+  async revokeRefreshTokens(uid) {
+    await it("/accounts:update", { localId: uid, validSince: String(Math.floor(Date.now() / 1e3)) });
+  },
+  async generatePasswordResetLink(email) {
+    const j = await it("/accounts:sendOobCode", { requestType: "PASSWORD_RESET", email, returnOobLink: true });
+    return j.oobLink;
+  },
+  async generateEmailVerificationLink(email) {
+    const j = await it("/accounts:sendOobCode", { requestType: "VERIFY_EMAIL", email, returnOobLink: true });
+    return j.oobLink;
+  }
+};
+var getAuth = () => auth;
+
+// compat/functions.js
+var HttpsError = class extends Error {
+  constructor(code, message, details) {
+    super(message);
+    this.code = code;
+    this.details = details;
+    this.httpErrorCode = { status: STATUS[code] || "INTERNAL" };
+  }
+};
+var STATUS = { ok: "OK", cancelled: "CANCELLED", unknown: "UNKNOWN", "invalid-argument": "INVALID_ARGUMENT", "deadline-exceeded": "DEADLINE_EXCEEDED", "not-found": "NOT_FOUND", "already-exists": "ALREADY_EXISTS", "permission-denied": "PERMISSION_DENIED", "resource-exhausted": "RESOURCE_EXHAUSTED", "failed-precondition": "FAILED_PRECONDITION", aborted: "ABORTED", "out-of-range": "OUT_OF_RANGE", unimplemented: "UNIMPLEMENTED", internal: "INTERNAL", unavailable: "UNAVAILABLE", "data-loss": "DATA_LOSS", unauthenticated: "UNAUTHENTICATED" };
+var STATUS_HTTP = { INVALID_ARGUMENT: 400, FAILED_PRECONDITION: 400, OUT_OF_RANGE: 400, UNAUTHENTICATED: 401, PERMISSION_DENIED: 403, NOT_FOUND: 404, ABORTED: 409, ALREADY_EXISTS: 409, RESOURCE_EXHAUSTED: 429, CANCELLED: 499, UNIMPLEMENTED: 501, UNAVAILABLE: 503, DEADLINE_EXCEEDED: 504, INTERNAL: 500, UNKNOWN: 500, DATA_LOSS: 500 };
+var onCall = (_o, handler) => ({ __datacon: "chamada", handler: handler || _o });
+var onSchedule = (o, handler) => ({ __datacon: "rotina", agenda: typeof o === "string" ? o : o.schedule, handler, run: (e) => handler(e || {}) });
+var onDocumentWritten = (o, handler) => ({ __datacon: "gatilho", tipo: "escrita", padrao: typeof o === "string" ? o : o.document, handler });
+var onDocumentCreated = (o, handler) => ({ __datacon: "gatilho", tipo: "criacao", padrao: typeof o === "string" ? o : o.document, handler });
+var beforeUserSignedIn = () => ({ __datacon: "ignorar" });
+var defineString = (nome, o = {}) => ({ value: () => String(env(nome, "") || (nome === "KMS_CHAVE" && env("CHAVE_MESTRA") ? "cloudflare/CHAVE_MESTRA" : o.default ?? "")), name: nome });
+
+// ../functions/src/index.ts
+var src_exports = {};
+__export(src_exports, {
+  abrirAssistencia: () => abrirAssistencia,
+  abrirCaixa: () => abrirCaixa,
+  abrirChamado: () => abrirChamado,
+  abrirInventario: () => abrirInventario,
+  ajustarPeloInventario: () => ajustarPeloInventario,
+  alertasGarantia: () => alertasGarantia,
+  alertasIdadeEstoque: () => alertasIdadeEstoque,
+  alterarAparelho: () => alterarAparelho,
+  alterarSituacaoEmpresa: () => alterarSituacaoEmpresa,
+  alterarSituacaoLoja: () => alterarSituacaoLoja,
+  alterarUsuario: () => alterarUsuario,
+  analisarAlerta: () => analisarAlerta,
+  analisarFraudesAgora: () => analisarFraudesAgora,
+  analiseFraudes: () => analiseFraudes,
+  anonimizarCliente: () => anonimizarCliente,
+  antesDoLogin: () => antesDoLogin,
+  aprovarComissoes: () => aprovarComissoes,
+  aprovarConvite: () => aprovarConvite,
+  aprovarEmpresa: () => aprovarEmpresa,
+  aprovarPedidoCompra: () => aprovarPedidoCompra,
+  aprovarTransferencia: () => aprovarTransferencia,
+  aprovarUsuarioPlataforma: () => aprovarUsuarioPlataforma,
+  ativarConta: () => ativarConta,
+  atualizarAssistencia: () => atualizarAssistencia,
+  atualizarChamado: () => atualizarChamado,
+  autorizarDesconto: () => autorizarDesconto,
+  avaliarChamado: () => avaliarChamado,
+  avisoNovaVenda: () => avisoNovaVenda,
+  avisosPeriodicos: () => avisosPeriodicos,
+  baixarDocumento: () => baixarDocumento,
+  baixarTitulo: () => baixarTitulo,
+  bloquearAcessoPlataforma: () => bloquearAcessoPlataforma,
+  bloquearUsuario: () => bloquearUsuario,
+  buscarClientePorCpf: () => buscarClientePorCpf,
+  cadastrarUsuario: () => cadastrarUsuario,
+  caixaAtual: () => caixaAtual,
+  cancelamentoAdministrativo: () => cancelamentoAdministrativo,
+  cancelarInventario: () => cancelarInventario,
+  cancelarNfce: () => cancelarNfce,
+  cancelarPedidoCompra: () => cancelarPedidoCompra,
+  cancelarTitulo: () => cancelarTitulo,
+  cancelarTransferencia: () => cancelarTransferencia,
+  cancelarVenda: () => cancelarVenda,
+  comissaoPorRecebivel: () => comissaoPorRecebivel,
+  comissaoPorVenda: () => comissaoPorVenda,
+  concederAcessoSuporte: () => concederAcessoSuporte,
+  concluirChamado: () => concluirChamado,
+  confirmar2fa: () => confirmar2fa,
+  confirmarConciliacao: () => confirmarConciliacao,
+  confirmarPagamento: () => confirmarPagamento,
+  consultaDelegada: () => consultaDelegada,
+  consultarGarantia: () => consultarGarantia,
+  consultarNfce: () => consultarNfce,
+  consultarOrdemAdministrativa: () => consultarOrdemAdministrativa,
+  converterOrcamento: () => converterOrcamento,
+  criarPedidoCompra: () => criarPedidoCompra,
+  criarVenda: () => criarVenda,
+  definirAssinatura: () => definirAssinatura,
+  definirContagem: () => definirContagem,
+  desativar2fa: () => desativar2fa,
+  emitirNfce: () => emitirNfce,
+  encerrarCampanha: () => encerrarCampanha,
+  entradaAparelhos: () => entradaAparelhos,
+  enviarDocumento: () => enviarDocumento,
+  enviarMinhasMetasAgora: () => enviarMinhasMetasAgora,
+  enviarPedidoCompra: () => enviarPedidoCompra,
+  enviarTransferencia: () => enviarTransferencia,
+  enviarWebhookAviso: () => enviarWebhookAviso,
+  excluirDocumento: () => excluirDocumento,
+  excluirMeta: () => excluirMeta,
+  executarConciliacao: () => executarConciliacao,
+  expirarAcessosDelegados: () => expirarAcessosDelegados,
+  expirarVendas: () => expirarVendas,
+  exportacaoSemanal: () => exportacaoSemanal,
+  exportarAgora: () => exportarAgora,
+  fecharCaixa: () => fecharCaixa,
+  fecharMesMetas: () => fecharMesMetas,
+  finalizarInventario: () => finalizarInventario,
+  fluxoCaixa: () => fluxoCaixa,
+  garantiasVencendo: () => garantiasVencendo,
+  historicoCliente: () => historicoCliente,
+  historicoItem: () => historicoItem,
+  importarArquivoConciliacao: () => importarArquivoConciliacao,
+  iniciar2fa: () => iniciar2fa,
+  integracaoMetasAgendada: () => integracaoMetasAgendada,
+  linkNovaSenha: () => linkNovaSenha,
+  listarEquipeLoja: () => listarEquipeLoja,
+  localizarItem: () => localizarItem,
+  lojasDaEmpresa: () => lojasDaEmpresa,
+  marcarChamadoLidoPlataforma: () => marcarChamadoLidoPlataforma,
+  marcarPerdida: () => marcarPerdida,
+  mensagemChamado: () => mensagemChamado,
+  minhasAtividades: () => minhasAtividades,
+  minhasEmpresas: () => minhasEmpresas,
+  movimentarAcessorio: () => movimentarAcessorio,
+  movimentarAparelho: () => movimentarAparelho,
+  movimentoCaixa: () => movimentoCaixa,
+  novoLinkAtivacao: () => novoLinkAtivacao,
+  pagarComissoes: () => pagarComissoes,
+  pagarEstorno: () => pagarEstorno,
+  painelEmpresarial: () => painelEmpresarial,
+  painelMetas: () => painelMetas,
+  pedirAtendente: () => pedirAtendente,
+  perguntarIA: () => perguntarIA,
+  ranking: () => ranking2,
+  reativarReserva: () => reativarReserva,
+  recalcularComissoes: () => recalcularComissoes,
+  receberPedidoCompra: () => receberPedidoCompra,
+  receberTransferencia: () => receberTransferencia,
+  registrarAntecipacao: () => registrarAntecipacao,
+  registrarContagem: () => registrarContagem,
+  registrarDevolucao: () => registrarDevolucao,
+  registrarEtiquetas: () => registrarEtiquetas,
+  relatorioCaixa: () => relatorioCaixa,
+  relatorioEstoque: () => relatorioEstoque,
+  reprovarEmpresa: () => reprovarEmpresa,
+  responderChamadoPlataforma: () => responderChamadoPlataforma,
+  resultadoCampanha: () => resultadoCampanha,
+  resumoDiario: () => resumoDiario,
+  revogarAcessoSuporte: () => revogarAcessoSuporte,
+  salvarAcessorio: () => salvarAcessorio,
+  salvarCampanha: () => salvarCampanha,
+  salvarCliente: () => salvarCliente,
+  salvarConfigFiscal: () => salvarConfigFiscal,
+  salvarConfigIA: () => salvarConfigIA,
+  salvarConfigPlataforma: () => salvarConfigPlataforma,
+  salvarConfiguracoes: () => salvarConfiguracoes,
+  salvarFornecedor: () => salvarFornecedor,
+  salvarIntegracaoCrm: () => salvarIntegracaoCrm,
+  salvarIntegracaoMetas: () => salvarIntegracaoMetas,
+  salvarLoja: () => salvarLoja,
+  salvarMembroPlataforma: () => salvarMembroPlataforma,
+  salvarMeta: () => salvarMeta,
+  salvarPlano: () => salvarPlano,
+  salvarPreferenciasAvisos: () => salvarPreferenciasAvisos,
+  salvarProvedorIA: () => salvarProvedorIA,
+  salvarRegraComissao: () => salvarRegraComissao,
+  salvarTaxas: () => salvarTaxas,
+  salvarTitulo: () => salvarTitulo,
+  salvarWebhookAvisos: () => salvarWebhookAvisos,
+  selecionarEmpresa: () => selecionarEmpresa,
+  separarTransferencia: () => separarTransferencia,
+  solicitarCadastroEmpresa: () => solicitarCadastroEmpresa,
+  solicitarCancelamento: () => solicitarCancelamento,
+  solicitarTransferencia: () => solicitarTransferencia,
+  status2fa: () => status2fa,
+  statusIA: () => statusIA,
+  statusIntegracaoCrm: () => statusIntegracaoCrm,
+  statusIntegracaoMetas: () => statusIntegracaoMetas,
+  statusProvedorIA: () => statusProvedorIA,
+  statusWebhookAvisos: () => statusWebhookAvisos,
+  suporteSincronizarCrm: () => suporteSincronizarCrm,
+  verAtivacao: () => verAtivacao,
+  verCliente: () => verCliente,
+  verificacaoIntegridade: () => verificacaoIntegridade,
+  verificar2fa: () => verificar2fa,
+  verificarAuditoria: () => verificarAuditoria,
+  verificarAuditoriaPlataforma: () => verificarAuditoriaPlataforma,
+  verificarIntegridadeAgora: () => verificarIntegridadeAgora
+});
+
+// compat/app.js
+var initializeApp = () => ({});
+var getApps = () => [{}];
+
+// ../functions/src/lib/perms.ts
+var PAPEIS_EMPRESA = ["ADMIN", "GERENTE", "VENDEDOR", "CAIXA", "FINANCEIRO", "SUPORTE_INT"];
+var NOME_PAPEL = {
+  ADMIN: "Administrador da empresa",
+  GERENTE: "Gerente",
+  VENDEDOR: "Vendedor",
+  CAIXA: "Operador de caixa",
+  FINANCEIRO: "Financeiro",
+  SUPORTE_INT: "Suporte interno"
+};
+var ACOES = ["ver", "cadastrar", "alterar", "excluir", "aprovar", "transferir", "receber", "relatorios", "cancelar"];
+var MODULOS = {
+  vendas: "Vendas",
+  estoque: "Estoque (aparelhos, capas, pel\xEDculas e acess\xF3rios)",
+  custos: "Custos dos produtos",
+  etiquetas: "Etiquetas",
+  movimentacoes: "Movimenta\xE7\xF5es",
+  inventario: "Invent\xE1rio",
+  transferencias: "Transfer\xEAncias",
+  protocolos: "Ordens e protocolos",
+  devolucoes: "Trocas, devolu\xE7\xF5es e estornos",
+  caixa: "DATACON CAIXA",
+  clientes: "Clientes",
+  garantias: "Garantias e assist\xEAncia",
+  lojas: "Lojas",
+  usuarios: "Gerentes e vendedores",
+  fornecedores: "Fornecedores",
+  compras: "Compras",
+  financeiro: "Financeiro",
+  comissoes: "Comiss\xF5es",
+  metas: "Minhas Metas",
+  campanhas: "Campanhas",
+  ranking: "Ranking",
+  suporte: "Suporte DATACON",
+  relatorios: "Relat\xF3rios",
+  auditoria: "Auditoria",
+  intelligence: "DATACON Intelligence",
+  administracao: "Administra\xE7\xE3o empresarial",
+  configuracoes: "Configura\xE7\xF5es",
+  acessoSuporte: "Acesso do suporte aos dados",
+  documentos: "Documentos digitais"
+};
+var P = (mod, ...a) => a.map((x) => `${mod}.${x}`);
+var PADRAO = {
+  GERENTE: [
+    ...P("lojas", "ver"),
+    ...P("usuarios", "ver", "cadastrar"),
+    ...P("fornecedores", "ver"),
+    ...P("compras", "ver", "cadastrar", "receber"),
+    ...P("estoque", "ver", "cadastrar", "alterar"),
+    ...P("etiquetas", "ver", "cadastrar"),
+    ...P("movimentacoes", "ver", "cadastrar"),
+    ...P("inventario", "ver", "cadastrar"),
+    ...P("transferencias", "ver", "cadastrar", "transferir"),
+    ...P("vendas", "ver", "cadastrar", "aprovar", "relatorios"),
+    ...P("devolucoes", "ver", "cadastrar"),
+    ...P("protocolos", "ver"),
+    ...P("clientes", "ver", "cadastrar", "alterar"),
+    ...P("garantias", "ver", "cadastrar"),
+    ...P("metas", "ver"),
+    ...P("campanhas", "ver"),
+    ...P("ranking", "ver"),
+    ...P("comissoes", "ver"),
+    ...P("suporte", "ver", "cadastrar"),
+    ...P("relatorios", "ver"),
+    ...P("intelligence", "ver"),
+    ...P("documentos", "ver", "cadastrar")
+  ],
+  VENDEDOR: [
+    ...P("lojas", "ver"),
+    ...P("vendas", "ver", "cadastrar"),
+    ...P("estoque", "ver"),
+    ...P("protocolos", "ver"),
+    ...P("clientes", "ver", "cadastrar"),
+    ...P("garantias", "ver"),
+    ...P("metas", "ver"),
+    ...P("comissoes", "ver"),
+    ...P("ranking", "ver"),
+    ...P("campanhas", "ver"),
+    ...P("suporte", "ver", "cadastrar")
+  ],
+  CAIXA: [
+    ...P("lojas", "ver"),
+    ...P("caixa", "ver", "cadastrar", "receber"),
+    ...P("estoque", "ver"),
+    ...P("vendas", "ver"),
+    ...P("protocolos", "ver"),
+    ...P("clientes", "ver"),
+    ...P("suporte", "ver", "cadastrar")
+  ],
+  FINANCEIRO: [
+    ...P("financeiro", "ver", "cadastrar", "alterar", "aprovar", "relatorios"),
+    ...P("custos", "ver"),
+    ...P("estoque", "ver"),
+    ...P("movimentacoes", "ver"),
+    ...P("caixa", "ver", "relatorios"),
+    ...P("vendas", "ver", "relatorios"),
+    ...P("protocolos", "ver"),
+    ...P("fornecedores", "ver", "cadastrar", "alterar"),
+    ...P("compras", "ver", "cadastrar", "alterar", "receber"),
+    ...P("comissoes", "ver", "aprovar"),
+    ...P("lojas", "ver"),
+    ...P("relatorios", "ver"),
+    ...P("suporte", "ver", "cadastrar"),
+    ...P("documentos", "ver", "cadastrar")
+  ],
+  SUPORTE_INT: [...P("suporte", "ver", "cadastrar", "alterar"), ...P("protocolos", "ver"), ...P("usuarios", "ver"), ...P("lojas", "ver")]
+};
+var ESCOPO = {
+  ADMIN: "todas",
+  FINANCEIRO: "todas",
+  GERENTE: "lojas",
+  CAIXA: "lojas",
+  SUPORTE_INT: "todas",
+  VENDEDOR: "proprio"
+};
+var NUNCA = {
+  VENDEDOR: ["custos.ver", "protocolos.cancelar", "protocolos.excluir", "vendas.excluir", "auditoria.ver", "financeiro.ver", "administracao.ver", "acessoSuporte.ver", "configuracoes.ver"]
+};
+var NINGUEM = ["auditoria.alterar", "auditoria.excluir", "auditoria.cadastrar"];
+function pode(papel, chave, overrides) {
+  if (NINGUEM.includes(chave)) return false;
+  if (papel === "ADMIN") return true;
+  if (!PAPEIS_EMPRESA.includes(papel)) return false;
+  const p = papel;
+  if (NUNCA[p]?.includes(chave)) return false;
+  const ov = overrides?.[p]?.[chave];
+  if (typeof ov === "boolean") return ov;
+  return PADRAO[p]?.includes(chave) ?? false;
+}
+function limparOverrides(entrada) {
+  const out = {};
+  if (!entrada || typeof entrada !== "object") return out;
+  for (const [papel, mapa] of Object.entries(entrada)) {
+    if (papel === "ADMIN" || !PAPEIS_EMPRESA.includes(papel) || !mapa || typeof mapa !== "object") continue;
+    const p = papel;
+    for (const [chave, v] of Object.entries(mapa)) {
+      const [mod, acao] = chave.split(".");
+      if (!(mod in MODULOS) || !ACOES.includes(acao) || typeof v !== "boolean") continue;
+      if (v && (NUNCA[p]?.includes(chave) || NINGUEM.includes(chave))) continue;
+      (out[p] ??= {})[chave] = v;
+    }
+  }
+  return out;
+}
+function podeCadastrarPapel(quem2, alvo, overrides) {
+  if (!PAPEIS_EMPRESA.includes(alvo)) return false;
+  if (quem2 === "ADMIN") return true;
+  if (quem2 === "GERENTE") return alvo === "VENDEDOR" && pode(quem2, "usuarios.cadastrar", overrides);
+  return false;
+}
+
+// ../functions/src/contexto.ts
+if (!getApps().length) initializeApp();
+var db = getFirestore();
+var auth2 = getAuth();
+var REGIAO = "southamerica-east1";
+var erro = (codigo3, msg) => new HttpsError(codigo3, msg);
+function exigirLogin(req) {
+  if (!req.auth?.uid) throw erro("unauthenticated", "Entre no DATACON para continuar.");
+  return req.auth.uid;
+}
+var loginComDoisFatores = (req) => req.auth?.token.mfa === req.auth?.token.auth_time || !!req.auth?.token.firebase?.sign_in_second_factor;
+function exigirCodigoSeAtivo(req) {
+  if (req.auth?.token.exige2fa && !loginComDoisFatores(req)) throw erro("unauthenticated", "Digite o c\xF3digo do aplicativo autenticador para continuar.");
+}
+async function exigirPlataforma(req, papeis = ["OWNER"]) {
+  const uid = exigirLogin(req);
+  const papel = req.auth.token.plat;
+  if (!papel || !papeis.includes(papel)) throw erro("permission-denied", "Fun\xE7\xE3o exclusiva da administra\xE7\xE3o da plataforma.");
+  if (!loginComDoisFatores(req)) throw erro("failed-precondition", "Ative e use a verifica\xE7\xE3o em duas etapas para acessar a administra\xE7\xE3o da plataforma.");
+  const u = await db.collection("plataforma").doc("equipe").collection("usuarios").doc(uid).get();
+  if (!u.exists || u.get("ativo") !== true || u.get("papel") !== papel) throw erro("permission-denied", "Acesso da plataforma inativo.");
+  return { uid, papel, nome: String(u.get("nome") || "") };
+}
+async function exigirEmpresa(req) {
+  const uid = exigirLogin(req);
+  if (req.auth.token.plat) throw erro("permission-denied", "Contas da plataforma n\xE3o acessam dados de empresas.");
+  exigirCodigoSeAtivo(req);
+  const tid = req.auth.token.tid;
+  if (!tid) throw erro("failed-precondition", "Selecione a empresa para continuar.");
+  const tenantRef = db.collection("tenants").doc(tid);
+  const [t, m] = await Promise.all([tenantRef.get(), tenantRef.collection("membros").doc(uid).get()]);
+  if (!t.exists) throw erro("permission-denied", "Empresa n\xE3o encontrada.");
+  if (t.get("situacao") !== "ATIVA") throw erro("permission-denied", "O ambiente desta empresa est\xE1 suspenso. Fale com o administrador da empresa.");
+  if (!m.exists || m.get("status") !== "ATIVO") throw erro("permission-denied", "Seu acesso a esta empresa est\xE1 bloqueado ou pendente.");
+  const papel = m.get("papel");
+  return {
+    uid,
+    tid,
+    papel,
+    nome: String(m.get("nome") || ""),
+    lojas: m.get("lojas") || [],
+    escopo: ESCOPO[papel] || "proprio",
+    overrides: t.get("permissoes") || {},
+    tenantRef,
+    empresaNome: String(t.get("nome") || "")
+  };
+}
+function exigirPermissao(c, chave) {
+  if (!pode(c.papel, chave, c.overrides)) throw erro("permission-denied", "Seu perfil n\xE3o tem permiss\xE3o para esta opera\xE7\xE3o.");
+}
+function exigirLoja(c, lojaId) {
+  if (c.escopo === "todas") return;
+  if (!c.lojas.includes(lojaId)) throw erro("permission-denied", "Esta loja n\xE3o est\xE1 entre as suas lojas autorizadas.");
+}
+var agora = () => Date.now();
+
+// ../functions/src/comum.ts
+import { randomBytes } from "node:crypto";
+
+// ../functions/src/lib/cadeia.ts
+import { createHash } from "node:crypto";
+function estavel(v) {
+  if (v === null || v === void 0) return "null";
+  if (typeof v === "number") return Number.isFinite(v) ? JSON.stringify(v) : "null";
+  if (typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return "[" + v.map(estavel).join(",") + "]";
+  const o = v;
+  return "{" + Object.keys(o).filter((k) => o[k] !== void 0).sort().map((k) => JSON.stringify(k) + ":" + estavel(o[k])).join(",") + "}";
+}
+var sha256 = (s) => createHash("sha256").update(s, "utf8").digest("hex");
+var GENESE = "0".repeat(64);
+function hashDo(r) {
+  const { hash: _h, ...resto } = r;
+  return sha256(r.prevHash + "|" + estavel(resto));
+}
+function verificarCadeia(regs) {
+  const l = [...regs].sort((a, b) => a.seq - b.seq);
+  let prev = GENESE;
+  for (let i = 0; i < l.length; i++) {
+    const r = l[i];
+    if (r.seq !== i + 1) return { ok: false, total: l.length, quebraEm: i + 1, motivo: `registro ${i + 1} ausente (sequ\xEAncia pulou para ${r.seq})` };
+    if (r.prevHash !== prev) return { ok: false, total: l.length, quebraEm: r.seq, motivo: "encadeamento divergente" };
+    if (hashDo(r) !== r.hash) return { ok: false, total: l.length, quebraEm: r.seq, motivo: "conte\xFAdo alterado" };
+    prev = r.hash;
+  }
+  return { ok: true, total: l.length };
+}
+
+// ../functions/src/comum.ts
+var APP_URL = defineString("APP_URL", { default: "https://datacon-homolog.web.app" });
+var observadores = {};
+function aoRecusar(nome, f) {
+  observadores[nome] = f;
+}
+var IDEMPOTENTES = /* @__PURE__ */ new Set(["criarVenda", "registrarContagem", "abrirChamado", "confirmarPagamento", "movimentarAcessorio"]);
+async function comIdempotencia(nome, req, fn) {
+  const chave = req.data?._idem, tid = req.auth?.token?.tid, uid = req.auth?.uid;
+  if (!IDEMPOTENTES.has(nome) || typeof chave !== "string" || !/^[A-Za-z0-9-]{16,64}$/.test(chave) || !tid || !uid || req.auth?.token?.plat) return fn(req);
+  const ref = db.collection("tenants").doc(String(tid)).collection("idempotencia").doc(`${uid}_${chave}`);
+  try {
+    await ref.create({ fn: nome, status: "PROCESSANDO", em: agora(), expira: new Date(agora() + 30 * 864e5) });
+  } catch {
+    const s = await ref.get();
+    if (s.get("fn") !== nome) throw new HttpsError("invalid-argument", "Chave de opera\xE7\xE3o reutilizada em outra opera\xE7\xE3o.");
+    if (s.get("status") === "OK") return s.get("resultado");
+    throw new HttpsError("aborted", "Esta opera\xE7\xE3o j\xE1 est\xE1 sendo processada. Aguarde alguns segundos.");
+  }
+  try {
+    const r = await fn(req);
+    await ref.set({ fn: nome, status: "OK", resultado: JSON.parse(JSON.stringify(r ?? null)), em: agora(), expira: new Date(agora() + 30 * 864e5) });
+    return r;
+  } catch (e) {
+    await ref.delete().catch(() => null);
+    throw e;
+  }
+}
+function chamada(nome, fn) {
+  return onCall({ region: REGIAO, cors: true }, async (req) => {
+    try {
+      return await comIdempotencia(nome, req, fn);
+    } catch (e) {
+      if (e instanceof HttpsError) {
+        if (observadores[nome]) await observadores[nome](req, e).catch(() => null);
+        throw e;
+      }
+      const ref = db.collection("plataforma").doc("tecnico").collection("erros").doc();
+      await ref.set({ funcao: nome, em: agora(), mensagem: String(e?.message || e).slice(0, 500), uid: req.auth?.uid || null }).catch(() => {
+      });
+      throw new HttpsError("internal", `N\xE3o foi poss\xEDvel concluir a opera\xE7\xE3o. C\xF3digo do erro: ${ref.id}`);
+    }
+  });
+}
+function novoToken() {
+  const token = randomBytes(24).toString("base64url");
+  return { token, hash: sha256(token) };
+}
+function notificar(tx, tid, para, tipo, texto2, ref, lojaId) {
+  tx.create(db.collection("tenants").doc(tid).collection("notificacoes").doc(), { para, tipo, texto: texto2, ref: ref || null, lojaId: lojaId || null, lida: false, em: agora() });
+}
+var senhaForte = (s) => typeof s === "string" && s.length >= 8 && s.length <= 128 && /[A-Za-z]/.test(s) && /\d/.test(s);
+
+// ../functions/src/lib/auditoria.ts
+async function prepararAuditoria(db2, tx, escopo) {
+  const base = escopo === "plataforma" ? db2.collection("plataforma").doc("auditoria") : db2.doc(escopo);
+  const meta = escopo === "plataforma" ? db2.collection("plataforma").doc("auditoriaMeta") : base.collection("meta").doc("auditoria");
+  const col12 = escopo === "plataforma" ? db2.collection("plataforma").doc("auditoria").collection("registros") : base.collection("auditoria");
+  const snap = await tx.get(meta);
+  let seq = snap.exists ? Number(snap.get("seq")) || 0 : 0;
+  let prev = snap.exists ? String(snap.get("ultimoHash") || GENESE) : GENESE;
+  let usado = false;
+  return {
+    registrar(d) {
+      seq += 1;
+      const r = {
+        seq,
+        em: Date.now(),
+        escopo,
+        operacao: d.operacao,
+        uid: d.uid,
+        nome: d.nome ?? "",
+        papel: d.papel ?? "",
+        loja: d.loja ?? null,
+        alvo: d.alvo ?? null,
+        motivo: d.motivo ?? null,
+        protocolo: d.protocolo ?? null,
+        autorizacao: d.autorizacao ?? null,
+        antes: d.antes ?? null,
+        depois: d.depois ?? null,
+        prevHash: prev
+      };
+      r.hash = hashDo(r);
+      prev = r.hash;
+      tx.create(col12.doc(String(seq).padStart(10, "0")), r);
+      usado = true;
+      return r;
+    },
+    /** Grava o ponteiro da cadeia. Chamar uma vez, no fim da transação. */
+    fechar() {
+      if (usado) tx.set(meta, { seq, ultimoHash: prev, atualizadoEm: Date.now() });
+    }
+  };
+}
+function colecaoAuditoria(db2, escopo) {
+  return escopo === "plataforma" ? db2.collection("plataforma").doc("auditoria").collection("registros") : db2.doc(escopo).collection("auditoria");
+}
+
+// ../functions/src/lib/valida.ts
+var soDigitos = (v) => String(v ?? "").replace(/\D/g, "");
+function cpfValido(v) {
+  const c = soDigitos(v);
+  if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
+  const dv = (base, peso) => {
+    let s = 0;
+    for (let i = 0; i < base.length; i++) s += Number(base[i]) * (peso - i);
+    const r = s * 10 % 11;
+    return r === 10 ? 0 : r;
+  };
+  return dv(c.slice(0, 9), 10) === Number(c[9]) && dv(c.slice(0, 10), 11) === Number(c[10]);
+}
+function cnpjValido(v) {
+  const c = soDigitos(v);
+  if (c.length !== 14 || /^(\d)\1{13}$/.test(c)) return false;
+  const dv = (base) => {
+    const pesos = base.length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const s = base.split("").reduce((a, d, i) => a + Number(d) * pesos[i], 0);
+    const r = s % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return dv(c.slice(0, 12)) === Number(c[12]) && dv(c.slice(0, 13)) === Number(c[13]);
+}
+var emailValido = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v ?? "").trim());
+var DOMINIO_CPF = "cpf.datacon.app";
+var emailDoCpf = (cpf) => `${soDigitos(cpf)}@${DOMINIO_CPF}`;
+var codigo = (prefixo, n, largura = 5) => `${prefixo}-${String(n).padStart(largura, "0")}`;
+var texto = (v, max = 200) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
+var UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
+
+// ../functions/src/plataforma.ts
+var P2 = db.collection("plataforma");
+var EMPRESAS = P2.doc("registro").collection("empresas");
+var SOLIC = P2.doc("registro").collection("solicitacoes");
+var CNPJS = P2.doc("registro").collection("cnpjs");
+var PLANOS = P2.doc("registro").collection("planos");
+var EQUIPE = P2.doc("equipe").collection("usuarios");
+var CONFIG = P2.doc("config");
+var CONTADORES = P2.doc("contadores");
+var solicitarCadastroEmpresa = chamada("solicitarCadastroEmpresa", async (req) => {
+  const uid = exigirLogin(req);
+  if (req.auth.token.plat) throw erro("permission-denied", "Contas da plataforma n\xE3o solicitam cadastro de empresa.");
+  if (!req.auth.token.email_verified) throw erro("failed-precondition", "Confirme o seu e-mail antes de enviar a solicita\xE7\xE3o (enviamos um link para a sua caixa de entrada).");
+  const d = req.data || {};
+  const s = {
+    razaoSocial: texto(d.razaoSocial, 150),
+    nomeFantasia: texto(d.nomeFantasia, 100),
+    cnpj: soDigitos(d.cnpj),
+    cidade: texto(d.cidade, 80),
+    uf: texto(d.uf, 2).toUpperCase(),
+    qtdLojas: Math.max(1, Math.min(999, Number(d.qtdLojas) || 1)),
+    planoDesejado: texto(d.planoDesejado, 40),
+    responsavel: { nome: texto(d.responsavelNome, 120), cpf: soDigitos(d.responsavelCpf), telefone: soDigitos(d.responsavelTelefone), email: String(req.auth.token.email || "").toLowerCase() }
+  };
+  if (s.razaoSocial.length < 3) throw erro("invalid-argument", "Informe a raz\xE3o social.");
+  if (!cnpjValido(s.cnpj)) throw erro("invalid-argument", "CNPJ inv\xE1lido.");
+  if (!s.cidade || !UFS.includes(s.uf)) throw erro("invalid-argument", "Informe a cidade e a UF.");
+  if (s.responsavel.nome.split(" ").length < 2) throw erro("invalid-argument", "Informe o nome completo do respons\xE1vel.");
+  if (!cpfValido(s.responsavel.cpf)) throw erro("invalid-argument", "CPF do respons\xE1vel inv\xE1lido.");
+  if (s.responsavel.telefone.length < 10) throw erro("invalid-argument", "Informe o telefone do respons\xE1vel com DDD.");
+  if (d.aceiteTermos !== true) throw erro("invalid-argument", "\xC9 preciso aceitar os termos de uso e a pol\xEDtica de privacidade.");
+  const pend = await SOLIC.where("solicitanteUid", "==", uid).where("status", "==", "PENDENTE").limit(1).get();
+  if (!pend.empty) throw erro("already-exists", "Voc\xEA j\xE1 tem uma solicita\xE7\xE3o em an\xE1lise.");
+  const ref = SOLIC.doc();
+  await db.runTransaction(async (tx) => {
+    const cn = await tx.get(CNPJS.doc(s.cnpj));
+    if (cn.exists) throw erro("already-exists", "Este CNPJ j\xE1 possui ambiente no DATACON ou solicita\xE7\xE3o em an\xE1lise.");
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    tx.create(CNPJS.doc(s.cnpj), { situacao: "SOLICITADO", solicitacaoId: ref.id, em: agora() });
+    tx.create(ref, { ...s, status: "PENDENTE", solicitanteUid: uid, criadoEm: agora(), aceiteTermosEm: agora() });
+    tx.set(db.collection("contas").doc(uid), { email: s.responsavel.email, nome: s.responsavel.nome }, { merge: true });
+    a.registrar({ operacao: "Solicita\xE7\xE3o de cadastro de empresa", uid, nome: s.responsavel.nome, alvo: ref.id, depois: { razaoSocial: s.razaoSocial, cnpj: s.cnpj } });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+var aprovarEmpresa = chamada("aprovarEmpresa", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const id2 = String(req.data?.solicitacaoId || "");
+  if (!id2) throw erro("invalid-argument", "Solicita\xE7\xE3o n\xE3o informada.");
+  const r = await db.runTransaction(async (tx) => {
+    const sRef = SOLIC.doc(id2), cnt = CONTADORES;
+    const [s, c] = await Promise.all([tx.get(sRef), tx.get(cnt)]);
+    if (!s.exists) throw erro("not-found", "Solicita\xE7\xE3o n\xE3o encontrada.");
+    if (s.get("status") !== "PENDENTE") throw erro("failed-precondition", "Esta solicita\xE7\xE3o j\xE1 foi analisada.");
+    const n = (Number(c.get("tenant")) || 0) + 1, tid = codigo("TENANT", n, 4);
+    const aP = await prepararAuditoria(db, tx, "plataforma");
+    const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    const sol = s.data(), adminUid = String(sol.solicitanteUid), resp = sol.responsavel;
+    const nome = sol.nomeFantasia || sol.razaoSocial, T4 = db.collection("tenants").doc(tid);
+    tx.set(cnt, { tenant: n }, { merge: true });
+    tx.create(T4, {
+      nome,
+      situacao: "ATIVA",
+      criadoEm: agora(),
+      permissoes: {},
+      config: { vendedorExigeAprovacaoAdmin: true, descontoMaxVendedorPct: 0, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60 }
+    });
+    tx.create(T4.collection("membros").doc(adminUid), { nome: resp.nome, cpf: resp.cpf, email: resp.email, papel: "ADMIN", lojas: [], status: "ATIVO", criadoEm: agora(), origem: "CADASTRO_EMPRESA" });
+    tx.create(T4.collection("cpfs").doc(resp.cpf), { uid: adminUid });
+    tx.create(EMPRESAS.doc(tid), {
+      tenantId: tid,
+      razaoSocial: sol.razaoSocial,
+      nomeFantasia: sol.nomeFantasia,
+      cnpj: sol.cnpj,
+      cidade: sol.cidade,
+      uf: sol.uf,
+      situacao: "ATIVA",
+      plano: sol.planoDesejado || null,
+      assinatura: { situacao: "SEM_PLANO" },
+      limiteLojas: null,
+      limiteUsuarios: null,
+      qtdLojas: 0,
+      qtdUsuarios: 1,
+      adminUid,
+      responsavelNome: resp.nome,
+      responsavelEmail: resp.email,
+      criadoEm: agora(),
+      solicitacaoId: id2
+    });
+    tx.set(CNPJS.doc(sol.cnpj), { situacao: "ATIVO", tenantId: tid }, { merge: true });
+    tx.update(sRef, { status: "APROVADA", analisadoPor: p.uid, analisadoEm: agora(), tenantId: tid });
+    tx.set(db.collection("contas").doc(adminUid), { tenants: FieldValue.arrayUnion(tid) }, { merge: true });
+    aP.registrar({ operacao: "Empresa aprovada e ambiente criado", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: tid, depois: { solicitacaoId: id2, razaoSocial: sol.razaoSocial } });
+    aT.registrar({ operacao: "Ambiente da empresa criado", uid: p.uid, nome: "Plataforma DATACON", papel: "PLATAFORMA", alvo: tid, depois: { administrador: resp.nome } });
+    notificar(tx, tid, adminUid, "APROVACAO_CADASTRO", `Cadastro aprovado. O ambiente ${tid} da ${nome} est\xE1 pronto: configure a empresa e cadastre as lojas.`);
+    aP.fechar();
+    aT.fechar();
+    return { tid };
+  });
+  return r;
+});
+var reprovarEmpresa = chamada("reprovarEmpresa", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const id2 = String(req.data?.solicitacaoId || ""), motivo = texto(req.data?.motivo, 500);
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo da reprova\xE7\xE3o.");
+  await db.runTransaction(async (tx) => {
+    const sRef = SOLIC.doc(id2), s = await tx.get(sRef);
+    if (!s.exists) throw erro("not-found", "Solicita\xE7\xE3o n\xE3o encontrada.");
+    if (s.get("status") !== "PENDENTE") throw erro("failed-precondition", "Esta solicita\xE7\xE3o j\xE1 foi analisada.");
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    tx.update(sRef, { status: "REPROVADA", motivo, analisadoPor: p.uid, analisadoEm: agora() });
+    tx.delete(CNPJS.doc(String(s.get("cnpj"))));
+    a.registrar({ operacao: "Solicita\xE7\xE3o de empresa reprovada", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: id2, motivo });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var alterarSituacaoEmpresa = chamada("alterarSituacaoEmpresa", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const tid = String(req.data?.tenantId || ""), situacao2 = String(req.data?.situacao || ""), motivo = texto(req.data?.motivo, 500);
+  if (!["ATIVA", "SUSPENSA"].includes(situacao2)) throw erro("invalid-argument", "Situa\xE7\xE3o inv\xE1lida.");
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
+  await db.runTransaction(async (tx) => {
+    const e = await tx.get(EMPRESAS.doc(tid));
+    if (!e.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
+    if (e.get("situacao") === situacao2) throw erro("failed-precondition", `A empresa j\xE1 est\xE1 ${situacao2 === "ATIVA" ? "ativa" : "suspensa"}.`);
+    const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    tx.update(EMPRESAS.doc(tid), { situacao: situacao2, situacaoMotivo: motivo, situacaoEm: agora() });
+    tx.update(db.collection("tenants").doc(tid), { situacao: situacao2 });
+    const op = situacao2 === "ATIVA" ? "Ambiente da empresa reativado" : "Ambiente da empresa suspenso";
+    aP.registrar({ operacao: op, uid: p.uid, nome: p.nome, papel: "OWNER", alvo: tid, motivo, antes: { situacao: e.get("situacao") }, depois: { situacao: situacao2 } });
+    aT.registrar({ operacao: op, uid: p.uid, nome: "Plataforma DATACON", papel: "PLATAFORMA", alvo: tid, motivo });
+    notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", `${op} pela plataforma. Motivo: ${motivo}`);
+    aP.fechar();
+    aT.fechar();
+  });
+  return { ok: true };
+});
+var salvarPlano = chamada("salvarPlano", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const d = req.data || {};
+  const plano = {
+    nome: texto(d.nome, 60),
+    valorMensal: Math.max(0, Math.round(Number(d.valorMensal) * 100) / 100 || 0),
+    limiteLojas: d.limiteLojas ? Math.max(1, Math.floor(Number(d.limiteLojas))) : null,
+    limiteUsuarios: d.limiteUsuarios ? Math.max(1, Math.floor(Number(d.limiteUsuarios))) : null,
+    descricao: texto(d.descricao, 300),
+    ativo: d.ativo !== false,
+    atualizadoEm: agora()
+  };
+  if (plano.nome.length < 2) throw erro("invalid-argument", "Informe o nome do plano.");
+  const ref = d.id ? PLANOS.doc(String(d.id)) : PLANOS.doc();
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(ref), a = await prepararAuditoria(db, tx, "plataforma");
+    tx.set(ref, plano, { merge: true });
+    a.registrar({ operacao: ant.exists ? "Plano alterado" : "Plano criado", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: ref.id, antes: ant.data() || null, depois: plano });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+var definirAssinatura = chamada("definirAssinatura", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const d = req.data || {}, tid = String(d.tenantId || "");
+  const situacao2 = String(d.situacao || "");
+  if (!["EM_DIA", "PENDENTE", "ATRASADA", "CANCELADA", "CORTESIA"].includes(situacao2)) throw erro("invalid-argument", "Situa\xE7\xE3o da assinatura inv\xE1lida.");
+  await db.runTransaction(async (tx) => {
+    const [e, pl] = await Promise.all([tx.get(EMPRESAS.doc(tid)), d.planoId ? tx.get(PLANOS.doc(String(d.planoId))) : Promise.resolve(null)]);
+    if (!e.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
+    if (d.planoId && !pl?.exists) throw erro("not-found", "Plano n\xE3o encontrado.");
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    const assinatura = { situacao: situacao2, planoId: d.planoId || null, valor: Math.max(0, Number(d.valor) || Number(pl?.get("valorMensal")) || 0), diaVencimento: Math.min(28, Math.max(1, Number(d.diaVencimento) || 10)), atualizadaEm: agora() };
+    tx.update(EMPRESAS.doc(tid), { assinatura, plano: pl?.get("nome") || e.get("plano") || null, limiteLojas: pl?.get("limiteLojas") ?? null, limiteUsuarios: pl?.get("limiteUsuarios") ?? null });
+    a.registrar({ operacao: "Assinatura alterada", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: tid, antes: e.get("assinatura") || null, depois: assinatura });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var salvarMembroPlataforma = chamada("salvarMembroPlataforma", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const d = req.data || {}, email = String(d.email || "").trim().toLowerCase(), nome = texto(d.nome, 120);
+  if (d.uid) {
+    const uid = String(d.uid), ativo = d.ativo === true;
+    if (uid === p.uid) throw erro("failed-precondition", "Voc\xEA n\xE3o pode desativar o pr\xF3prio acesso.");
+    await db.runTransaction(async (tx) => {
+      const u = await tx.get(EQUIPE.doc(uid));
+      if (!u.exists || u.get("papel") === "OWNER") throw erro("failed-precondition", "S\xF3 a equipe de suporte pode ser alterada aqui.");
+      const a = await prepararAuditoria(db, tx, "plataforma");
+      tx.update(EQUIPE.doc(uid), { ativo });
+      a.registrar({ operacao: ativo ? "Acesso de suporte reativado" : "Acesso de suporte desativado", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: uid });
+      a.fechar();
+    });
+    if (!ativo) await auth2.revokeRefreshTokens(uid);
+    return { ok: true };
+  }
+  if (!emailValido(email) || nome.length < 3) throw erro("invalid-argument", "Informe nome e e-mail v\xE1lidos.");
+  let user;
+  try {
+    user = await auth2.getUserByEmail(email);
+  } catch {
+    user = await auth2.createUser({ email, displayName: nome, emailVerified: false });
+  }
+  const cl = user.customClaims || {};
+  if (cl.tid) throw erro("failed-precondition", "Este e-mail j\xE1 \xE9 usado por um usu\xE1rio de empresa. Use outro e-mail para a equipe da plataforma.");
+  await auth2.setCustomUserClaims(user.uid, { ...cl.exige2fa ? { exige2fa: true, mfa: cl.mfa } : {}, plat: "SUPORTE" });
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    tx.set(EQUIPE.doc(user.uid), { nome, email, papel: "SUPORTE", ativo: true, criadoEm: agora(), criadoPor: p.uid });
+    a.registrar({ operacao: "Membro de suporte cadastrado", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: user.uid, depois: { nome, email } });
+    a.fechar();
+  });
+  const link = await auth2.generatePasswordResetLink(email);
+  return { uid: user.uid, link };
+});
+var bloquearAcessoPlataforma = chamada("bloquearAcessoPlataforma", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const d = req.data || {}, bloquear = d.bloquear === true, motivo = texto(d.motivo, 300);
+  const login = String(d.login || "").trim();
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
+  const email = login.includes("@") ? login.toLowerCase() : emailDoCpf(login);
+  let user;
+  try {
+    user = await auth2.getUserByEmail(email);
+  } catch {
+    throw erro("not-found", "Nenhuma conta com este login.");
+  }
+  if ((user.customClaims || {}).plat === "OWNER") throw erro("failed-precondition", "A conta do propriet\xE1rio n\xE3o pode ser bloqueada.");
+  await auth2.updateUser(user.uid, { disabled: bloquear });
+  if (bloquear) await auth2.revokeRefreshTokens(user.uid);
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    tx.set(db.collection("contas").doc(user.uid), { bloqueadoPlataforma: bloquear, bloqueioMotivo: motivo, bloqueioEm: agora() }, { merge: true });
+    a.registrar({ operacao: bloquear ? "Acesso \xE0 plataforma bloqueado" : "Acesso \xE0 plataforma desbloqueado", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: user.uid, motivo });
+    a.fechar();
+  });
+  return { ok: true, nome: user.displayName || "" };
+});
+var salvarConfigPlataforma = chamada("salvarConfigPlataforma", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const cfg = { aprovarUsuariosEmpresas: req.data?.aprovarUsuariosEmpresas === true, atualizadoEm: agora() };
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(CONFIG), a = await prepararAuditoria(db, tx, "plataforma");
+    tx.set(CONFIG, cfg, { merge: true });
+    a.registrar({ operacao: "Configura\xE7\xE3o da plataforma alterada", uid: p.uid, nome: p.nome, papel: "OWNER", antes: ant.data() || null, depois: cfg });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var REFS = { EMPRESAS, SOLIC, CNPJS, PLANOS, EQUIPE, CONFIG, CONTADORES };
+
+// ../functions/src/empresa.ts
+var salvarConfiguracoes = chamada("salvarConfiguracoes", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "configuracoes.alterar");
+  const d = req.data || {};
+  const config = {
+    vendedorExigeAprovacaoAdmin: d.vendedorExigeAprovacaoAdmin !== false,
+    descontoMaxVendedorPct: Math.max(0, Math.min(100, Number(d.descontoMaxVendedorPct) || 0)),
+    descontoMaxGerentePct: Math.max(0, Math.min(100, Number(d.descontoMaxGerentePct) || 0)),
+    parcelasMax: [10, 12].includes(Number(d.parcelasMax)) ? Number(d.parcelasMax) : 12,
+    validadeOrcamentoDias: Math.max(1, Math.min(60, Number(d.validadeOrcamentoDias) || 7)),
+    reservaMinutos: Math.max(10, Math.min(72 * 60, Number(d.reservaMinutos) || 60)),
+    garantiaDias: Math.max(90, Math.min(1095, Number(d.garantiaDias) || 90))
+  };
+  const permissoes = limparOverrides(d.permissoes);
+  await db.runTransaction(async (tx) => {
+    const t = await tx.get(c.tenantRef), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(c.tenantRef, { ...Object.fromEntries(Object.entries(config).map(([k, v]) => [`config.${k}`, v])), permissoes });
+    a.registrar({ operacao: "Configura\xE7\xF5es e permiss\xF5es alteradas", uid: c.uid, nome: c.nome, papel: c.papel, antes: { config: t.get("config"), permissoes: t.get("permissoes") }, depois: { config, permissoes } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var salvarLoja = chamada("salvarLoja", async (req) => {
+  const c = await exigirEmpresa(req);
+  const d = req.data || {}, novo = !d.id;
+  exigirPermissao(c, novo ? "lojas.cadastrar" : "lojas.alterar");
+  const loja = {
+    nome: texto(d.nome, 100),
+    cnpj: soDigitos(d.cnpj) || null,
+    endereco: { logradouro: texto(d.logradouro, 150), numero: texto(d.numero, 20), bairro: texto(d.bairro, 80), cidade: texto(d.cidade, 80), uf: texto(d.uf, 2).toUpperCase(), cep: soDigitos(d.cep) },
+    telefone: soDigitos(d.telefone),
+    responsavel: texto(d.responsavel, 120),
+    atualizadoEm: agora()
+  };
+  if (loja.nome.length < 2) throw erro("invalid-argument", "Informe o nome da loja.");
+  if (loja.cnpj && !cnpjValido(loja.cnpj)) throw erro("invalid-argument", "CNPJ da loja inv\xE1lido.");
+  if (!loja.endereco.logradouro || !loja.endereco.cidade || !UFS.includes(loja.endereco.uf)) throw erro("invalid-argument", "Informe o endere\xE7o completo (rua, cidade e UF).");
+  const L = c.tenantRef.collection("lojas"), ref = novo ? L.doc() : L.doc(String(d.id));
+  const r = await db.runTransaction(async (tx) => {
+    const cont = c.tenantRef.collection("meta").doc("contadores");
+    const [ant, ct, emp] = await Promise.all([tx.get(ref), tx.get(cont), tx.get(REFS.EMPRESAS.doc(c.tid))]);
+    if (!novo && !ant.exists) throw erro("not-found", "Loja n\xE3o encontrada.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    if (novo) {
+      const lim = emp.get("limiteLojas"), qtd = Number(emp.get("qtdLojas")) || 0;
+      if (lim && qtd >= lim) throw erro("resource-exhausted", `O plano da empresa permite ${lim} loja(s). Fale com o suporte DATACON para ampliar.`);
+      const n = (Number(ct.get("loja")) || 0) + 1;
+      tx.set(cont, { loja: n }, { merge: true });
+      tx.create(ref, { ...loja, codigo: codigo("LOJ", n, 3), situacao: "ATIVA", criadoEm: agora(), criadoPor: c.uid });
+      tx.update(REFS.EMPRESAS.doc(c.tid), { qtdLojas: qtd + 1 });
+    } else tx.update(ref, loja);
+    a.registrar({ operacao: novo ? "Loja cadastrada" : "Loja alterada", uid: c.uid, nome: c.nome, papel: c.papel, loja: ref.id, alvo: ref.id, antes: ant.data() || null, depois: loja });
+    a.fechar();
+    return { id: ref.id };
+  });
+  return r;
+});
+var alterarSituacaoLoja = chamada("alterarSituacaoLoja", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "lojas.alterar");
+  const id2 = String(req.data?.id || ""), situacao2 = String(req.data?.situacao || ""), motivo = texto(req.data?.motivo, 300);
+  if (!["ATIVA", "INATIVA"].includes(situacao2)) throw erro("invalid-argument", "Situa\xE7\xE3o inv\xE1lida.");
+  if (motivo.length < 3) throw erro("invalid-argument", "Informe o motivo.");
+  await db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection("lojas").doc(id2), l = await tx.get(ref);
+    if (!l.exists) throw erro("not-found", "Loja n\xE3o encontrada.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { situacao: situacao2, situacaoMotivo: motivo, situacaoEm: agora() });
+    a.registrar({ operacao: situacao2 === "ATIVA" ? "Loja reativada" : "Loja desativada", uid: c.uid, nome: c.nome, papel: c.papel, loja: id2, alvo: id2, motivo, antes: { situacao: l.get("situacao") }, depois: { situacao: situacao2 } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var lojasDaEmpresa = chamada("lojasDaEmpresa", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "transferencias.ver");
+  const s = await c.tenantRef.collection("lojas").orderBy("codigo").get();
+  return { lojas: s.docs.map((d) => ({ id: d.id, codigo: d.get("codigo"), nome: d.get("nome"), situacao: d.get("situacao"), minha: c.escopo === "todas" || c.lojas.includes(d.id) })) };
+});
+
+// ../functions/src/usuarios.ts
+var ATIVACOES = db.collection("ativacoes");
+var CPFS = db.collection("cpfs");
+var HORAS_ATIVACAO = 72;
+var loginPorEmail = (papel) => papel === "ADMIN";
+async function lojasValidas(c, lojas, papel) {
+  const l = Array.isArray(lojas) ? [...new Set(lojas.map(String))].slice(0, 50) : [];
+  if (["ADMIN", "FINANCEIRO", "SUPORTE_INT"].includes(papel)) return [];
+  if (!l.length) throw erro("invalid-argument", "Escolha ao menos uma loja para este usu\xE1rio.");
+  const snaps = await db.getAll(...l.map((id2) => c.tenantRef.collection("lojas").doc(id2)));
+  for (const s of snaps) {
+    if (!s.exists) throw erro("invalid-argument", "Loja inexistente na empresa.");
+    if (s.get("situacao") !== "ATIVA") throw erro("invalid-argument", `A loja ${s.get("nome")} est\xE1 inativa.`);
+    if (c.escopo !== "todas" && !c.lojas.includes(s.id)) throw erro("permission-denied", "Voc\xEA s\xF3 cadastra usu\xE1rios nas suas lojas.");
+  }
+  return l;
+}
+function emitirAtivacao(tx, tid, conviteId) {
+  const { token, hash } = novoToken(), expiraEm = agora() + HORAS_ATIVACAO * 36e5;
+  tx.set(ATIVACOES.doc(hash), { tid, conviteId, expiraEm, criadoEm: agora() });
+  return { link: `${APP_URL.value()}/ativar?t=${token}`, expiraEm, hash };
+}
+var cadastrarUsuario = chamada("cadastrarUsuario", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "usuarios.cadastrar");
+  const d = req.data || {}, papel = String(d.papel || "");
+  if (!PAPEIS_EMPRESA.includes(papel)) throw erro("invalid-argument", "Perfil inv\xE1lido.");
+  if (!podeCadastrarPapel(c.papel, papel, c.overrides)) throw erro("permission-denied", `Seu perfil n\xE3o cadastra ${NOME_PAPEL[papel].toLowerCase()}.`);
+  const nome = texto(d.nome, 120), cpf = soDigitos(d.cpf), email = String(d.email || "").trim().toLowerCase(), telefone = soDigitos(d.telefone);
+  if (nome.split(" ").length < 2) throw erro("invalid-argument", "Informe o nome completo.");
+  if (!cpfValido(cpf)) throw erro("invalid-argument", "CPF inv\xE1lido.");
+  if (loginPorEmail(papel) && !emailValido(email)) throw erro("invalid-argument", "O administrador entra com e-mail: informe um e-mail v\xE1lido.");
+  if (email && !emailValido(email)) throw erro("invalid-argument", "E-mail inv\xE1lido.");
+  const lojas = await lojasValidas(c, d.lojas, papel);
+  const conv = c.tenantRef.collection("convites").doc();
+  return db.runTransaction(async (tx) => {
+    const [ix, t, emp, cfgP] = await Promise.all([tx.get(c.tenantRef.collection("cpfs").doc(cpf)), tx.get(c.tenantRef), tx.get(REFS.EMPRESAS.doc(c.tid)), tx.get(REFS.CONFIG)]);
+    if (ix.exists) throw erro("already-exists", "Este CPF j\xE1 est\xE1 cadastrado nesta empresa.");
+    const lim = emp.get("limiteUsuarios"), qtd = Number(emp.get("qtdUsuarios")) || 0;
+    if (lim && qtd >= lim) throw erro("resource-exhausted", `O plano da empresa permite ${lim} usu\xE1rio(s).`);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const precisaAdmin = c.papel !== "ADMIN" && t.get("config.vendedorExigeAprovacaoAdmin") !== false;
+    const precisaPlat = cfgP.get("aprovarUsuariosEmpresas") === true && papel !== "ADMIN";
+    let status = precisaAdmin ? "PENDENTE_ADMIN" : precisaPlat ? "PENDENTE_PLATAFORMA" : "AGUARDANDO_ATIVACAO";
+    let ativ = null;
+    if (status === "AGUARDANDO_ATIVACAO") ativ = emitirAtivacao(tx, c.tid, conv.id);
+    tx.create(conv, { nome, cpf, email: email || null, telefone, papel, lojas, status, criadoPor: c.uid, criadoPorNome: c.nome, criadoEm: agora(), tokenHash: ativ?.hash || null, ativacaoExpira: ativ?.expiraEm || null });
+    tx.create(c.tenantRef.collection("cpfs").doc(cpf), { conviteId: conv.id });
+    if (status === "PENDENTE_PLATAFORMA") tx.create(REFS.CONFIG.collection("aprovacoesUsuarios").doc(`${c.tid}_${conv.id}`), { tenantId: c.tid, conviteId: conv.id, empresaNome: c.empresaNome, nome, papel, status: "PENDENTE", em: agora() });
+    if (status === "PENDENTE_ADMIN") notificar(tx, c.tid, "ADMIN", "APROVACAO_USUARIO", `${c.nome} cadastrou ${nome} como ${NOME_PAPEL[papel].toLowerCase()}. Aprove ou reprove em Gerentes e vendedores.`, conv.id);
+    a.registrar({ operacao: "Usu\xE1rio cadastrado", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojas[0] || null, alvo: conv.id, depois: { nome, papel, lojas, status } });
+    a.fechar();
+    return { conviteId: conv.id, status, link: ativ?.link || null, expiraEm: ativ?.expiraEm || null };
+  });
+});
+var aprovarConvite = chamada("aprovarConvite", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "usuarios.aprovar");
+  const id2 = String(req.data?.conviteId || ""), aprovar = req.data?.aprovar === true, motivo = texto(req.data?.motivo, 300);
+  if (!aprovar && motivo.length < 3) throw erro("invalid-argument", "Informe o motivo da reprova\xE7\xE3o.");
+  return db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection("convites").doc(id2), [cv, cfgP] = await Promise.all([tx.get(ref), tx.get(REFS.CONFIG)]);
+    if (!cv.exists) throw erro("not-found", "Cadastro n\xE3o encontrado.");
+    if (cv.get("status") !== "PENDENTE_ADMIN") throw erro("failed-precondition", "Este cadastro n\xE3o est\xE1 aguardando aprova\xE7\xE3o da empresa.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    let out = { status: "REPROVADO" };
+    if (!aprovar) {
+      tx.update(ref, { status: "REPROVADO", motivo, analisadoPor: c.uid, analisadoEm: agora() });
+      tx.delete(c.tenantRef.collection("cpfs").doc(String(cv.get("cpf"))));
+    } else if (cfgP.get("aprovarUsuariosEmpresas") === true) {
+      tx.update(ref, { status: "PENDENTE_PLATAFORMA", analisadoPor: c.uid, analisadoEm: agora() });
+      tx.create(REFS.CONFIG.collection("aprovacoesUsuarios").doc(`${c.tid}_${id2}`), { tenantId: c.tid, conviteId: id2, empresaNome: c.empresaNome, nome: cv.get("nome"), papel: cv.get("papel"), status: "PENDENTE", em: agora() });
+      out = { status: "PENDENTE_PLATAFORMA" };
+    } else {
+      const at = emitirAtivacao(tx, c.tid, id2);
+      tx.update(ref, { status: "AGUARDANDO_ATIVACAO", analisadoPor: c.uid, analisadoEm: agora(), tokenHash: at.hash, ativacaoExpira: at.expiraEm });
+      out = { status: "AGUARDANDO_ATIVACAO", link: at.link };
+    }
+    notificar(tx, c.tid, String(cv.get("criadoPor")), "APROVACAO_USUARIO", `O cadastro de ${cv.get("nome")} foi ${aprovar ? "aprovado" : "reprovado"}${motivo ? ": " + motivo : ""}.`, id2);
+    a.registrar({ operacao: aprovar ? "Cadastro de usu\xE1rio aprovado" : "Cadastro de usu\xE1rio reprovado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: id2, motivo: motivo || null });
+    a.fechar();
+    return out;
+  });
+});
+var aprovarUsuarioPlataforma = chamada("aprovarUsuarioPlataforma", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const id2 = String(req.data?.id || ""), aprovar = req.data?.aprovar === true, motivo = texto(req.data?.motivo, 300);
+  if (!aprovar && motivo.length < 3) throw erro("invalid-argument", "Informe o motivo.");
+  await db.runTransaction(async (tx) => {
+    const apRef = REFS.CONFIG.collection("aprovacoesUsuarios").doc(id2), ap = await tx.get(apRef);
+    if (!ap.exists || ap.get("status") !== "PENDENTE") throw erro("failed-precondition", "Aprova\xE7\xE3o n\xE3o est\xE1 pendente.");
+    const tid = String(ap.get("tenantId")), cRef = db.collection("tenants").doc(tid).collection("convites").doc(String(ap.get("conviteId")));
+    const cv = await tx.get(cRef);
+    const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    tx.update(apRef, { status: aprovar ? "APROVADO" : "REPROVADO", motivo: motivo || null, analisadoPor: p.uid, analisadoEm: agora() });
+    if (aprovar) {
+      const at = emitirAtivacao(tx, tid, cRef.id);
+      tx.update(cRef, { status: "AGUARDANDO_ATIVACAO", tokenHash: at.hash, ativacaoExpira: at.expiraEm, linkPendente: true });
+      notificar(tx, tid, String(cv.get("criadoPor")), "APROVACAO_USUARIO", `A plataforma liberou o acesso de ${ap.get("nome")}. Gere o link de ativa\xE7\xE3o em Gerentes e vendedores.`, cRef.id);
+    } else {
+      tx.update(cRef, { status: "REPROVADO", motivo });
+      tx.delete(db.collection("tenants").doc(tid).collection("cpfs").doc(String(cv.get("cpf"))));
+    }
+    aP.registrar({ operacao: aprovar ? "Usu\xE1rio de empresa liberado pela plataforma" : "Usu\xE1rio de empresa reprovado pela plataforma", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: id2, motivo: motivo || null });
+    aT.registrar({ operacao: aprovar ? "Plataforma liberou o usu\xE1rio" : "Plataforma reprovou o usu\xE1rio", uid: p.uid, nome: "Plataforma DATACON", papel: "PLATAFORMA", alvo: cRef.id, motivo: motivo || null });
+    aP.fechar();
+    aT.fechar();
+  });
+  return { ok: true };
+});
+var novoLinkAtivacao = chamada("novoLinkAtivacao", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "usuarios.cadastrar");
+  const id2 = String(req.data?.conviteId || "");
+  return db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection("convites").doc(id2), cv = await tx.get(ref);
+    if (!cv.exists) throw erro("not-found", "Cadastro n\xE3o encontrado.");
+    if (c.papel !== "ADMIN" && cv.get("criadoPor") !== c.uid) throw erro("permission-denied", "Voc\xEA s\xF3 gera o link dos cadastros que fez.");
+    if (cv.get("status") !== "AGUARDANDO_ATIVACAO") throw erro("failed-precondition", "Este cadastro n\xE3o est\xE1 aguardando ativa\xE7\xE3o.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    if (cv.get("tokenHash")) tx.delete(ATIVACOES.doc(String(cv.get("tokenHash"))));
+    const at = emitirAtivacao(tx, c.tid, id2);
+    tx.update(ref, { tokenHash: at.hash, ativacaoExpira: at.expiraEm, linkPendente: false });
+    a.registrar({ operacao: "Link de ativa\xE7\xE3o gerado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: id2 });
+    a.fechar();
+    return { link: at.link, expiraEm: at.expiraEm };
+  });
+});
+var verAtivacao = chamada("verAtivacao", async (req) => {
+  const token = String(req.data?.token || "");
+  const at = token ? await ATIVACOES.doc(sha256(token)).get() : null;
+  if (!at?.exists || Number(at.get("expiraEm")) < agora()) throw erro("not-found", "Link inv\xE1lido ou vencido. Pe\xE7a um novo link a quem fez o seu cadastro.");
+  const tid = String(at.get("tid"));
+  const [cv, t] = await Promise.all([db.collection("tenants").doc(tid).collection("convites").doc(String(at.get("conviteId"))).get(), db.collection("tenants").doc(tid).get()]);
+  if (!cv.exists || cv.get("status") !== "AGUARDANDO_ATIVACAO") throw erro("not-found", "Este link j\xE1 foi usado.");
+  const cpf = String(cv.get("cpf")), papel = String(cv.get("papel"));
+  const login = loginPorEmail(papel) ? String(cv.get("email")) : emailDoCpf(cpf);
+  let jaTemConta = false;
+  try {
+    await auth2.getUserByEmail(login);
+    jaTemConta = true;
+  } catch {
+  }
+  return { primeiroNome: String(cv.get("nome")).split(" ")[0], papel: NOME_PAPEL[papel], empresa: t.get("nome"), loginPorEmail: loginPorEmail(papel), jaTemConta, cpfFinal: cpf.slice(-2) };
+});
+var ativarConta = chamada("ativarConta", async (req) => {
+  const token = String(req.data?.token || ""), senha = req.data?.senha;
+  const hash = sha256(token), atRef = ATIVACOES.doc(hash), at = token ? await atRef.get() : null;
+  if (!at?.exists || Number(at.get("expiraEm")) < agora()) throw erro("not-found", "Link inv\xE1lido ou vencido.");
+  const tid = String(at.get("tid")), T4 = db.collection("tenants").doc(tid), cRef = T4.collection("convites").doc(String(at.get("conviteId")));
+  const cv = await cRef.get();
+  if (!cv.exists || cv.get("status") !== "AGUARDANDO_ATIVACAO" || cv.get("tokenHash") !== hash) throw erro("not-found", "Este link j\xE1 foi usado ou foi substitu\xEDdo por outro.");
+  const papel = String(cv.get("papel")), cpf = String(cv.get("cpf")), nome = String(cv.get("nome"));
+  const login = loginPorEmail(papel) ? String(cv.get("email")) : emailDoCpf(cpf);
+  let uid;
+  let existente = null;
+  try {
+    existente = await auth2.getUserByEmail(login);
+  } catch {
+  }
+  if (existente) {
+    if (req.auth?.uid !== existente.uid) throw erro("failed-precondition", "Voc\xEA j\xE1 tem conta no DATACON. Entre com o seu login e senha e abra este link de novo para incluir a nova empresa.");
+    if ((existente.customClaims || {}).plat) throw erro("failed-precondition", "Contas da plataforma n\xE3o podem ser usu\xE1rias de empresas.");
+    uid = existente.uid;
+  } else {
+    if (!senhaForte(senha)) throw erro("invalid-argument", "A senha precisa ter ao menos 8 caracteres, com letras e n\xFAmeros.");
+    const u = await auth2.createUser({ email: login, password: String(senha), displayName: nome, emailVerified: !loginPorEmail(papel) });
+    uid = u.uid;
+  }
+  await db.runTransaction(async (tx) => {
+    const [c2, emp, m] = await Promise.all([tx.get(cRef), tx.get(REFS.EMPRESAS.doc(tid)), tx.get(T4.collection("membros").doc(uid))]);
+    if (c2.get("status") !== "AGUARDANDO_ATIVACAO") throw erro("failed-precondition", "Este link j\xE1 foi usado.");
+    if (m.exists) throw erro("already-exists", "Voc\xEA j\xE1 \xE9 usu\xE1rio desta empresa.");
+    const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    tx.create(T4.collection("membros").doc(uid), { nome, cpf, email: cv.get("email") || null, telefone: cv.get("telefone") || "", papel, lojas: cv.get("lojas") || [], status: "ATIVO", criadoEm: agora(), criadoPor: cv.get("criadoPor"), conviteId: cRef.id });
+    tx.update(cRef, { status: "ATIVADO", uid, ativadoEm: agora(), tokenHash: null });
+    tx.set(T4.collection("cpfs").doc(cpf), { uid, conviteId: cRef.id });
+    tx.set(CPFS.doc(cpf), { uid }, { merge: true });
+    tx.set(db.collection("contas").doc(uid), { nome, cpf, tenants: FieldValue.arrayUnion(tid) }, { merge: true });
+    tx.update(REFS.EMPRESAS.doc(tid), { qtdUsuarios: (Number(emp.get("qtdUsuarios")) || 0) + 1 });
+    tx.delete(atRef);
+    notificar(tx, tid, String(cv.get("criadoPor")), "USUARIO_ATIVO", `${nome} ativou o acesso ao DATACON.`, uid);
+    a.registrar({ operacao: "Conta ativada", uid, nome, papel, loja: (cv.get("lojas") || [])[0] || null, alvo: uid });
+    a.fechar();
+  });
+  return { ok: true, login: loginPorEmail(papel) ? login : null };
+});
+var alterarUsuario = chamada("alterarUsuario", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "usuarios.alterar");
+  const uid = String(req.data?.uid || ""), papel = String(req.data?.papel || "");
+  if (!PAPEIS_EMPRESA.includes(papel)) throw erro("invalid-argument", "Perfil inv\xE1lido.");
+  if (uid === c.uid && papel !== c.papel) throw erro("failed-precondition", "Voc\xEA n\xE3o pode mudar o pr\xF3prio perfil.");
+  if (!podeCadastrarPapel(c.papel, papel, c.overrides)) throw erro("permission-denied", "Seu perfil n\xE3o define este perfil.");
+  const lojas = await lojasValidas(c, req.data?.lojas, papel);
+  await db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection("membros").doc(uid), m = await tx.get(ref);
+    if (!m.exists) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
+    if (c.papel !== "ADMIN" && (m.get("papel") !== "VENDEDOR" || !(m.get("lojas") || []).some((l) => c.lojas.includes(l)))) throw erro("permission-denied", "Voc\xEA s\xF3 altera vendedores das suas lojas.");
+    if (m.get("papel") === "ADMIN" && papel !== "ADMIN") {
+      const adm = await tx.get(c.tenantRef.collection("membros").where("papel", "==", "ADMIN").where("status", "==", "ATIVO"));
+      if (adm.size <= 1) throw erro("failed-precondition", "A empresa precisa ter ao menos um administrador ativo.");
+    }
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const depois = { papel, lojas };
+    tx.update(ref, { ...depois, atualizadoEm: agora() });
+    a.registrar({ operacao: "Perfil e lojas do usu\xE1rio alterados", uid: c.uid, nome: c.nome, papel: c.papel, alvo: uid, antes: { papel: m.get("papel"), lojas: m.get("lojas") }, depois });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var bloquearUsuario = chamada("bloquearUsuario", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "usuarios.aprovar");
+  const uid = String(req.data?.uid || ""), bloquear = req.data?.bloquear === true, motivo = texto(req.data?.motivo, 300);
+  if (uid === c.uid) throw erro("failed-precondition", "Voc\xEA n\xE3o pode bloquear o pr\xF3prio acesso.");
+  if (motivo.length < 3) throw erro("invalid-argument", "Informe o motivo.");
+  await db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection("membros").doc(uid), m = await tx.get(ref);
+    if (!m.exists) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
+    if (bloquear && m.get("papel") === "ADMIN") {
+      const adm = await tx.get(c.tenantRef.collection("membros").where("papel", "==", "ADMIN").where("status", "==", "ATIVO"));
+      if (adm.size <= 1) throw erro("failed-precondition", "A empresa precisa ter ao menos um administrador ativo.");
+    }
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: bloquear ? "BLOQUEADO" : "ATIVO", bloqueioMotivo: bloquear ? motivo : null, bloqueioEm: agora(), bloqueioPor: c.uid });
+    a.registrar({ operacao: bloquear ? "Usu\xE1rio bloqueado" : "Usu\xE1rio desbloqueado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: uid, motivo, antes: { status: m.get("status") }, depois: { status: bloquear ? "BLOQUEADO" : "ATIVO" } });
+    a.fechar();
+  });
+  if (bloquear) await auth2.revokeRefreshTokens(uid);
+  return { ok: true };
+});
+var linkNovaSenha = chamada("linkNovaSenha", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "usuarios.cadastrar");
+  const uid = String(req.data?.uid || "");
+  const m = await c.tenantRef.collection("membros").doc(uid).get();
+  if (!m.exists) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
+  if (c.papel !== "ADMIN" && (m.get("papel") !== "VENDEDOR" || !(m.get("lojas") || []).some((l) => c.lojas.includes(l)))) throw erro("permission-denied", "Voc\xEA s\xF3 gera senha para vendedores das suas lojas.");
+  if (m.get("status") !== "ATIVO") throw erro("failed-precondition", "Desbloqueie o usu\xE1rio antes.");
+  const u = await auth2.getUser(uid);
+  const link = await auth2.generatePasswordResetLink(u.email, { url: `${APP_URL.value()}/entrar` });
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    a.registrar({ operacao: "Link de nova senha gerado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: uid });
+    a.fechar();
+  });
+  return { link };
+});
+var listarEquipeLoja = chamada("listarEquipeLoja", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "usuarios.ver");
+  if (c.escopo === "todas") throw erro("failed-precondition", "Use a lista completa de usu\xE1rios.");
+  if (!c.lojas.length) return { itens: [] };
+  const s = await c.tenantRef.collection("membros").where("lojas", "array-contains-any", c.lojas.slice(0, 30)).get();
+  return { itens: s.docs.map((d) => ({ id: d.id, nome: d.get("nome"), papel: d.get("papel"), lojas: d.get("lojas") || [], status: d.get("status"), telefone: d.get("telefone") || "" })) };
+});
+var minhasEmpresas = chamada("minhasEmpresas", async (req) => {
+  const uid = exigirLogin(req);
+  if (req.auth.token.plat) return { plataforma: req.auth.token.plat, empresas: [] };
+  const conta2 = await db.collection("contas").doc(uid).get(), tids = conta2.get("tenants") || [];
+  const empresas = [];
+  for (const tid of tids.slice(0, 30)) {
+    const [t, m] = await Promise.all([db.collection("tenants").doc(tid).get(), db.collection("tenants").doc(tid).collection("membros").doc(uid).get()]);
+    if (!t.exists || !m.exists) continue;
+    empresas.push({ tenantId: tid, nome: t.get("nome"), situacao: t.get("situacao"), papel: m.get("papel"), papelNome: NOME_PAPEL[m.get("papel")], status: m.get("status") });
+  }
+  return { empresas, ativa: req.auth.token.tid || null };
+});
+var selecionarEmpresa = chamada("selecionarEmpresa", async (req) => {
+  const uid = exigirLogin(req);
+  exigirCodigoSeAtivo(req);
+  if (req.auth.token.plat) throw erro("permission-denied", "Contas da plataforma n\xE3o acessam empresas.");
+  const tid = String(req.data?.tenantId || "");
+  const T4 = db.collection("tenants").doc(tid);
+  const [t, m] = await Promise.all([T4.get(), T4.collection("membros").doc(uid).get()]);
+  if (!t.exists || !m.exists) throw erro("permission-denied", "Voc\xEA n\xE3o tem acesso a esta empresa.");
+  if (t.get("situacao") !== "ATIVA") throw erro("permission-denied", "O ambiente desta empresa est\xE1 suspenso.");
+  if (m.get("status") !== "ATIVO") throw erro("permission-denied", "Seu acesso a esta empresa est\xE1 bloqueado.");
+  const cl = (await auth2.getUser(uid)).customClaims || {};
+  await auth2.setCustomUserClaims(uid, { ...cl.exige2fa ? { exige2fa: true, mfa: cl.mfa } : {}, tid });
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    a.registrar({ operacao: "Acesso \xE0 empresa", uid, nome: m.get("nome"), papel: m.get("papel"), alvo: uid });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+// ../functions/src/delegado.ts
+var CONSULTAS = {
+  lojas: { col: "lojas", campos: ["codigo", "nome", "situacao", "endereco", "telefone", "responsavel"] },
+  usuarios: { col: "membros", campos: ["nome", "papel", "lojas", "status"] },
+  auditoria: { col: "auditoria", campos: ["seq", "em", "operacao", "nome", "papel", "loja", "alvo", "motivo"] }
+};
+var MODULOS_DELEGAVEIS = Object.keys(CONSULTAS);
+var concederAcessoSuporte = chamada("concederAcessoSuporte", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "acessoSuporte.cadastrar");
+  const d = req.data || {}, email = String(d.emailSuporte || "").trim().toLowerCase();
+  const modulos = (Array.isArray(d.modulos) ? d.modulos.map(String) : []).filter((m) => MODULOS_DELEGAVEIS.includes(m));
+  const horas = Math.floor(Number(d.horas));
+  const motivo = texto(d.motivo, 300), chamado = texto(d.chamado, 40);
+  if (!modulos.length) throw erro("invalid-argument", "Escolha ao menos um m\xF3dulo.");
+  if (!(horas >= 1 && horas <= 72)) throw erro("invalid-argument", "O prazo vai de 1 a 72 horas.");
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo da autoriza\xE7\xE3o.");
+  const eq = await REFS.EQUIPE.where("email", "==", email).where("ativo", "==", true).limit(1).get();
+  if (eq.empty) throw erro("not-found", "Este e-mail n\xE3o \xE9 de um membro ativo do suporte DATACON.");
+  const sup = eq.docs[0], expiraEm = agora() + horas * 36e5;
+  const ref = c.tenantRef.collection("acessosDelegados").doc();
+  await db.runTransaction(async (tx) => {
+    const aT = await prepararAuditoria(db, tx, `tenants/${c.tid}`), aP = await prepararAuditoria(db, tx, "plataforma");
+    const reg = { suporteUid: sup.id, suporteNome: sup.get("nome"), suporteEmail: email, modulos, inicio: agora(), expiraEm, motivo, chamado: chamado || null, status: "ATIVO", concedidoPor: c.uid, concedidoPorNome: c.nome };
+    tx.create(ref, reg);
+    tx.create(REFS.EQUIPE.doc(sup.id).collection("delegacoes").doc(`${c.tid}_${ref.id}`), { tenantId: c.tid, empresaNome: c.empresaNome, delegacaoId: ref.id, modulos, expiraEm, motivo, chamado: chamado || null, status: "ATIVO" });
+    aT.registrar({ operacao: "Acesso tempor\xE1rio concedido ao suporte DATACON", uid: c.uid, nome: c.nome, papel: c.papel, alvo: ref.id, motivo, autorizacao: ref.id, depois: { suporte: sup.get("nome"), modulos, horas } });
+    aP.registrar({ operacao: "Empresa concedeu acesso tempor\xE1rio ao suporte", uid: c.uid, nome: c.empresaNome, papel: "EMPRESA", alvo: `${c.tid}/${ref.id}`, autorizacao: ref.id, depois: { suporteUid: sup.id, modulos, expiraEm } });
+    aT.fechar();
+    aP.fechar();
+  });
+  return { id: ref.id, expiraEm };
+});
+var revogarAcessoSuporte = chamada("revogarAcessoSuporte", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "acessoSuporte.cadastrar");
+  const id2 = String(req.data?.id || "");
+  await db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection("acessosDelegados").doc(id2), g = await tx.get(ref);
+    if (!g.exists) throw erro("not-found", "Autoriza\xE7\xE3o n\xE3o encontrada.");
+    if (g.get("status") !== "ATIVO") throw erro("failed-precondition", "Esta autoriza\xE7\xE3o j\xE1 n\xE3o est\xE1 ativa.");
+    const aT = await prepararAuditoria(db, tx, `tenants/${c.tid}`), aP = await prepararAuditoria(db, tx, "plataforma");
+    tx.update(ref, { status: "REVOGADO", revogadoEm: agora(), revogadoPor: c.uid });
+    tx.set(REFS.EQUIPE.doc(String(g.get("suporteUid"))).collection("delegacoes").doc(`${c.tid}_${id2}`), { status: "REVOGADO" }, { merge: true });
+    aT.registrar({ operacao: "Acesso do suporte revogado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: id2, autorizacao: id2 });
+    aP.registrar({ operacao: "Empresa revogou o acesso do suporte", uid: c.uid, nome: c.empresaNome, papel: "EMPRESA", alvo: `${c.tid}/${id2}`, autorizacao: id2 });
+    aT.fechar();
+    aP.fechar();
+  });
+  return { ok: true };
+});
+var consultaDelegada = chamada("consultaDelegada", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
+  const tid = String(req.data?.tenantId || ""), id2 = String(req.data?.delegacaoId || ""), modulo = String(req.data?.modulo || "");
+  const T4 = db.collection("tenants").doc(tid), g = await T4.collection("acessosDelegados").doc(id2).get();
+  if (!g.exists || g.get("suporteUid") !== p.uid) throw erro("permission-denied", "N\xE3o h\xE1 autoriza\xE7\xE3o desta empresa para voc\xEA.");
+  if (g.get("status") !== "ATIVO" || Number(g.get("expiraEm")) < agora()) throw erro("permission-denied", "A autoriza\xE7\xE3o venceu ou foi revogada.");
+  if (!g.get("modulos").includes(modulo) || !CONSULTAS[modulo]) throw erro("permission-denied", "Este m\xF3dulo n\xE3o foi autorizado.");
+  const q = CONSULTAS[modulo];
+  let ref = T4.collection(q.col);
+  if (modulo === "auditoria") ref = ref.orderBy("seq", "desc");
+  const s = await ref.limit(100).get();
+  const itens = s.docs.map((d) => Object.fromEntries([["id", d.id], ...q.campos.map((k) => [k, d.get(k) ?? null])]));
+  await db.runTransaction(async (tx) => {
+    const aT = await prepararAuditoria(db, tx, `tenants/${tid}`), aP = await prepararAuditoria(db, tx, "plataforma");
+    aT.registrar({ operacao: `Consulta do suporte DATACON: ${modulo}`, uid: p.uid, nome: p.nome, papel: `PLATAFORMA_${p.papel}`, alvo: modulo, autorizacao: id2, depois: { registros: itens.length } });
+    aP.registrar({ operacao: `Consulta autorizada: ${modulo}`, uid: p.uid, nome: p.nome, papel: p.papel, alvo: tid, autorizacao: id2, depois: { registros: itens.length } });
+    aT.fechar();
+    aP.fechar();
+  });
+  return { modulo, itens };
+});
+var expirarAcessosDelegados = onSchedule({ schedule: "every 15 minutes", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  const s = await db.collectionGroup("acessosDelegados").where("status", "==", "ATIVO").where("expiraEm", "<", agora()).limit(200).get();
+  for (const d of s.docs) {
+    const tid = d.ref.parent.parent.id;
+    await db.runTransaction(async (tx) => {
+      const g = await tx.get(d.ref);
+      if (g.get("status") !== "ATIVO") return;
+      const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+      tx.update(d.ref, { status: "EXPIRADO", expiradoEm: agora() });
+      tx.set(REFS.EQUIPE.doc(String(g.get("suporteUid"))).collection("delegacoes").doc(`${tid}_${d.id}`), { status: "EXPIRADO" }, { merge: true });
+      aT.registrar({ operacao: "Acesso do suporte expirou", uid: "sistema", nome: "DATACON", papel: "SISTEMA", alvo: d.id, autorizacao: d.id });
+      aT.fechar();
+    });
+  }
+});
+
+// ../functions/src/seguranca.ts
+async function verificar(escopo) {
+  const col12 = colecaoAuditoria(db, escopo), regs = [];
+  let ultimo = null;
+  for (; ; ) {
+    let q = col12.orderBy("seq").limit(1e3);
+    if (ultimo) q = q.startAfter(ultimo);
+    const s = await q.get();
+    s.docs.forEach((d) => regs.push(d.data()));
+    if (s.size < 1e3) break;
+    ultimo = s.docs[s.docs.length - 1];
+  }
+  const meta = escopo === "plataforma" ? await db.collection("plataforma").doc("auditoriaMeta").get() : await db.doc(escopo).collection("meta").doc("auditoria").get();
+  const r = verificarCadeia(regs);
+  if (r.ok && meta.exists && (Number(meta.get("seq")) !== regs.length || regs.length && meta.get("ultimoHash") !== regs[regs.length - 1].hash)) return { ok: false, total: regs.length, motivo: "registros finais removidos" };
+  return r;
+}
+var verificarAuditoria = chamada("verificarAuditoria", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "auditoria.ver");
+  return verificar(`tenants/${c.tid}`);
+});
+var verificarAuditoriaPlataforma = chamada("verificarAuditoriaPlataforma", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  return verificar("plataforma");
+});
+var antesDoLogin = beforeUserSignedIn({ region: REGIAO }, async (ev2) => {
+  const uid = ev2.data?.uid;
+  if (!uid) return;
+  const conta2 = await db.collection("contas").doc(uid).get();
+  await db.collection("plataforma").doc("tecnico").collection("acessos").add({ uid, em: agora(), ip: ev2.ipAddress || null, navegador: String(ev2.userAgent || "").slice(0, 200), metodo: ev2.eventType || null, recusado: conta2.get("bloqueadoPlataforma") === true });
+  if (conta2.get("bloqueadoPlataforma") === true) throw new HttpsError("permission-denied", "Acesso bloqueado. Fale com o suporte DATACON.");
+});
+
+// ../functions/src/lib/analise.ts
+var DIA = 864e5;
+var ALERTAS_DIAS = [30, 60, 90];
+var diasDesde = (ms, agora2 = Date.now()) => Math.max(0, Math.floor((agora2 - ms) / DIA));
+function faixaIdade(dias) {
+  if (dias <= 30) return "RECENTE";
+  if (dias <= 60) return "INTERMEDIARIO";
+  if (dias <= 90) return "ANTIGO";
+  return "PARADO";
+}
+var marcoAlerta = (dias) => [...ALERTAS_DIAS].reverse().find((m) => dias >= m) || 0;
+var STATUS_FISICOS = ["DISPONIVEL", "RESERVADO", "DANIFICADO"];
+function divergencia(i) {
+  if (i.naoEsperado) return "NAO_ESPERADO";
+  if (i.contado < i.esperado) return "FALTANTE";
+  if (i.contado > i.esperado) return "EXCEDENTE";
+  if (i.danificado) return "DANIFICADO";
+  return "OK";
+}
+function resumoInventario(itens) {
+  const r = { OK: 0, FALTANTE: 0, EXCEDENTE: 0, NAO_ESPERADO: 0, DANIFICADO: 0 };
+  let unidadesFaltantes = 0, unidadesExcedentes = 0;
+  for (const i of itens) {
+    const d = divergencia(i);
+    r[d]++;
+    if (i.contado < i.esperado) unidadesFaltantes += i.esperado - i.contado;
+    if (i.contado > i.esperado) unidadesExcedentes += i.contado - i.esperado;
+  }
+  return { ...r, unidadesFaltantes, unidadesExcedentes, conferidos: itens.length };
+}
+function sugestaoReposicao(vendidos, diasPeriodo, saldo, diasCobertura) {
+  if (!(vendidos > 0) || !(diasPeriodo > 0)) return { mediaDia: 0, necessario: 0, sugerido: 0 };
+  const mediaDia = vendidos / diasPeriodo, necessario = Math.ceil(mediaDia * diasCobertura);
+  return { mediaDia: Math.round(mediaDia * 100) / 100, necessario, sugerido: Math.max(0, necessario - Math.max(0, saldo)) };
+}
+var NOME_ETAPA = { SOLICITACAO: "Solicita\xE7\xE3o", APROVACAO: "Aprova\xE7\xE3o", SEPARACAO: "Separa\xE7\xE3o", RESERVA: "Reserva", ENVIO: "Envio", RECEBIMENTO: "Confirma\xE7\xE3o de recebimento", ATUALIZACAO_ESTOQUE: "Atualiza\xE7\xE3o do estoque", RECUSA: "Recusada", CANCELAMENTO: "Cancelada" };
+var STATUS_TRANSF = {
+  SOLICITADA: { rotulo: "Aguardando aprova\xE7\xE3o", proximos: ["APROVADA", "RECUSADA", "CANCELADA"] },
+  APROVADA: { rotulo: "Aprovada: aguardando separa\xE7\xE3o", proximos: ["SEPARADA", "CANCELADA"] },
+  SEPARADA: { rotulo: "Separada e reservada: aguardando envio", proximos: ["EM_TRANSITO", "CANCELADA"] },
+  EM_TRANSITO: { rotulo: "Em tr\xE2nsito", proximos: ["RECEBIDA"] },
+  RECEBIDA: { rotulo: "Recebida", proximos: [] },
+  RECUSADA: { rotulo: "Recusada", proximos: [] },
+  CANCELADA: { rotulo: "Cancelada", proximos: [] }
+};
+var podeIr = (de, para) => STATUS_TRANSF[de]?.proximos.includes(para) ?? false;
+var disponivel = (qtd, reservado) => Math.max(0, (qtd || 0) - (reservado || 0));
+
+// ../functions/src/lib/estoque.ts
+function imeiValido(v) {
+  const d = soDigitos(v);
+  if (d.length !== 15 || /^(\d)\1{14}$/.test(d)) return false;
+  let s = 0;
+  for (let i = 0; i < 15; i++) {
+    let n = Number(d[i]);
+    if (i % 2 === 1) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    s += n;
+  }
+  return s % 10 === 0;
+}
+var serialNormal = (v) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 40);
+var TIPOS_ACESSORIO = { CAPA: "CAP", PELICULA: "PEL", OUTRO: "ACE" };
+var PREFIXO_APARELHO = "APA";
+var MOV_APARELHO = {
+  DANIFICADO: { rotulo: "Registrar como danificado", de: ["DISPONIVEL", "ASSISTENCIA"], para: "DANIFICADO" },
+  PERDIDO: { rotulo: "Registrar como perdido", de: ["DISPONIVEL", "DANIFICADO"], para: "PERDIDO" },
+  EXTRAVIADO: { rotulo: "Registrar como extraviado", de: ["DISPONIVEL", "DANIFICADO", "EM_TRANSFERENCIA"], para: "EXTRAVIADO" },
+  ASSISTENCIA: { rotulo: "Enviar para assist\xEAncia", de: ["DISPONIVEL", "DANIFICADO"], para: "ASSISTENCIA" },
+  RETORNO_ASSISTENCIA: { rotulo: "Retorno da assist\xEAncia", de: ["ASSISTENCIA"], para: "DISPONIVEL" },
+  DEVOLUCAO_FORNECEDOR: { rotulo: "Devolver ao fornecedor", de: ["DISPONIVEL", "DANIFICADO", "ASSISTENCIA"], para: "DEVOLVIDO_FORNECEDOR", aprovar: true },
+  AJUSTE_DISPONIVEL: { rotulo: "Ajuste autorizado: voltar a dispon\xEDvel", de: ["DANIFICADO", "PERDIDO", "EXTRAVIADO"], para: "DISPONIVEL", aprovar: true }
+};
+var MOV_ACESSORIO = {
+  COMPRA: { rotulo: "Entrada por compra", sinal: 1, documento: true },
+  ENTRADA: { rotulo: "Entrada (outras)", sinal: 1 },
+  DEVOLUCAO: { rotulo: "Devolu\xE7\xE3o de cliente", sinal: 1 },
+  SAIDA: { rotulo: "Sa\xEDda autorizada", sinal: -1 },
+  DANIFICADO: { rotulo: "Produto danificado", sinal: -1 },
+  PERDIDO: { rotulo: "Produto perdido", sinal: -1 },
+  EXTRAVIADO: { rotulo: "Produto extraviado", sinal: -1 },
+  DEVOLUCAO_FORNECEDOR: { rotulo: "Devolu\xE7\xE3o ao fornecedor", sinal: -1, aprovar: true },
+  AJUSTE: { rotulo: "Ajuste autorizado", sinal: 0, aprovar: true }
+};
+function novoSaldo(saldo, tipo, qtd) {
+  const m = MOV_ACESSORIO[tipo];
+  if (!m || !Number.isInteger(qtd) || qtd === 0) return null;
+  const delta = m.sinal === 0 ? qtd : m.sinal * Math.abs(qtd);
+  const r = saldo + delta;
+  return r < 0 ? null : r;
+}
+function termosBusca(...partes) {
+  return partes.map((p) => String(p ?? "")).join(" ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 500);
+}
+
+// ../functions/src/estoque.ts
+var MAX_LOTE = 50;
+var dinheiro = (v) => Math.round(Number(v) * 100) / 100;
+var col = (c, nome) => c.tenantRef.collection(nome);
+var idx = (c, chave) => c.tenantRef.collection("indices").doc(chave);
+var contadores = (c) => c.tenantRef.collection("meta").doc("contadores");
+async function lojaAtiva(c, lojaId) {
+  exigirLoja(c, lojaId);
+  const l = await col(c, "lojas").doc(lojaId).get();
+  if (!l.exists || l.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inexistente ou inativa.");
+  return l;
+}
+function mov(tx, c, d) {
+  const ref = col(c, "movimentacoes").doc();
+  tx.create(ref, { ...d, uid: c.uid, nome: c.nome, papel: c.papel, em: agora() });
+  return ref.id;
+}
+var salvarFornecedor = chamada("salvarFornecedor", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, novo = !d.id;
+  exigirPermissao(c, novo ? "fornecedores.cadastrar" : "fornecedores.alterar");
+  const f = {
+    nome: texto(d.nome, 120),
+    razaoSocial: texto(d.razaoSocial, 150),
+    cnpj: soDigitos(d.cnpj) || null,
+    contato: texto(d.contato, 120),
+    telefone: soDigitos(d.telefone),
+    email: String(d.email || "").trim().toLowerCase(),
+    cidade: texto(d.cidade, 80),
+    uf: texto(d.uf, 2).toUpperCase(),
+    observacoes: texto(d.observacoes, 500),
+    ativo: d.ativo !== false,
+    atualizadoEm: agora(),
+    condicoes: texto(d.condicoes, 300),
+    prazoEntregaDias: Math.max(0, Math.min(180, Math.floor(Number(d.prazoEntregaDias) || 0))),
+    prazoPagamentoDias: Math.max(0, Math.min(365, Math.floor(Number(d.prazoPagamentoDias) || 0))),
+    produtos: (Array.isArray(d.produtos) ? d.produtos : []).slice(0, 200).map((x) => ({ descricao: texto(x?.descricao, 120), codigo: texto(x?.codigo, 40), preco: dinheiro(x?.preco) || 0 })).filter((x) => x.descricao)
+  };
+  if (f.nome.length < 2) throw erro("invalid-argument", "Informe o nome do fornecedor.");
+  if (f.cnpj && !cnpjValido(f.cnpj)) throw erro("invalid-argument", "CNPJ inv\xE1lido.");
+  if (f.email && !emailValido(f.email)) throw erro("invalid-argument", "E-mail inv\xE1lido.");
+  if (f.uf && !UFS.includes(f.uf)) throw erro("invalid-argument", "UF inv\xE1lida.");
+  const ref = novo ? col(c, "fornecedores").doc() : col(c, "fornecedores").doc(String(d.id));
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(ref), ix = f.cnpj ? await tx.get(idx(c, "forn_" + f.cnpj)) : null;
+    if (!novo && !ant.exists) throw erro("not-found", "Fornecedor n\xE3o encontrado.");
+    if (ix?.exists && ix.get("id") !== ref.id) throw erro("already-exists", "J\xE1 existe fornecedor com este CNPJ.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    if (!novo && ant.get("cnpj") && ant.get("cnpj") !== f.cnpj) tx.delete(idx(c, "forn_" + ant.get("cnpj")));
+    if (f.cnpj) tx.set(idx(c, "forn_" + f.cnpj), { tipo: "FORNECEDOR", id: ref.id });
+    tx.set(ref, novo ? { ...f, criadoEm: agora() } : f, { merge: true });
+    a.registrar({ operacao: novo ? "Fornecedor cadastrado" : "Fornecedor alterado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: ref.id, antes: ant.data() || null, depois: f });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+async function fornecedorDe(c, id2) {
+  if (!id2) return { fornecedorId: null, fornecedorNome: "" };
+  const f = await col(c, "fornecedores").doc(String(id2)).get();
+  if (!f.exists) throw erro("invalid-argument", "Fornecedor n\xE3o encontrado.");
+  return { fornecedorId: f.id, fornecedorNome: String(f.get("nome")) };
+}
+var entradaAparelhos = chamada("entradaAparelhos", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "estoque.cadastrar");
+  const lojaId = String(d.lojaId || ""), loja = await lojaAtiva(c, lojaId);
+  const base = { marca: texto(d.marca, 40), modelo: texto(d.modelo, 80), cor: texto(d.cor, 40), capacidade: texto(d.capacidade, 20) };
+  if (!base.marca || !base.modelo) throw erro("invalid-argument", "Informe a marca e o modelo.");
+  const preco = dinheiro(d.preco), custo = dinheiro(d.custo);
+  if (!(preco > 0)) throw erro("invalid-argument", "Informe o pre\xE7o de venda.");
+  if (!(custo >= 0) || Number.isNaN(custo)) throw erro("invalid-argument", "Custo inv\xE1lido.");
+  const tipo = d.tipo === "ENTRADA" ? "ENTRADA" : "COMPRA", documento = texto(d.documento, 60);
+  if (tipo === "COMPRA" && !documento) throw erro("invalid-argument", "Na entrada por compra, informe o documento (n\xFAmero da nota fiscal).");
+  const forn = await fornecedorDe(c, d.fornecedorId);
+  const itens = normalizarItensAparelho(d.itens);
+  return db.runTransaction(async (tx) => {
+    const escrever = await prepararEntrada(tx, c, [{ lojaId, lojaNome: loja.get("nome"), base, preco, custo, forn, documento: documento || null, tipo, itens }]);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const [criados] = escrever();
+    a.registrar({ operacao: `Entrada de ${criados.length} aparelho(s)`, uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, motivo: tipo === "COMPRA" ? `Compra, documento ${documento}` : "Entrada", depois: { ...base, preco, custo, fornecedor: forn.fornecedorNome, itens: criados.map((x) => `${x.codigo} ${x.imei}`) } });
+    a.fechar();
+    return { criados };
+  });
+});
+function normalizarItensAparelho(entrada) {
+  const itens = (Array.isArray(entrada) ? entrada : []).map((i) => ({ imei: soDigitos(i?.imei), imei2: soDigitos(i?.imei2) || null, serial: serialNormal(i?.serial) || null }));
+  if (!itens.length) throw erro("invalid-argument", "Informe ao menos um aparelho (IMEI).");
+  if (itens.length > MAX_LOTE) throw erro("invalid-argument", `No m\xE1ximo ${MAX_LOTE} aparelhos por entrada.`);
+  const vistos2 = /* @__PURE__ */ new Set();
+  for (const [n, i] of itens.entries()) {
+    if (!imeiValido(i.imei)) throw erro("invalid-argument", `Aparelho ${n + 1}: IMEI ${i.imei || "(vazio)"} inv\xE1lido.`);
+    if (i.imei2 && !imeiValido(i.imei2)) throw erro("invalid-argument", `Aparelho ${n + 1}: IMEI 2 inv\xE1lido.`);
+    for (const k of [`imei_${i.imei}`, i.imei2 && `imei_${i.imei2}`, i.serial && `serial_${i.serial}`].filter(Boolean)) {
+      if (vistos2.has(k)) throw erro("invalid-argument", `IMEI ou serial repetido na lista (aparelho ${n + 1}).`);
+      vistos2.add(k);
+    }
+  }
+  return itens;
+}
+async function prepararEntrada(tx, c, lotes) {
+  const chaves2 = /* @__PURE__ */ new Set();
+  for (const l of lotes) for (const i of l.itens) [`imei_${i.imei}`, i.imei2 && `imei_${i.imei2}`, i.serial && `serial_${i.serial}`].filter(Boolean).forEach((k) => {
+    if (chaves2.has(k)) throw erro("invalid-argument", `IMEI ou serial repetido: ${String(k).split("_")[1]}.`);
+    chaves2.add(k);
+  });
+  const ixs = chaves2.size ? await tx.getAll(...[...chaves2].map((k) => idx(c, k))) : [];
+  const dup = ixs.find((s) => s.exists);
+  if (dup) throw erro("already-exists", `${dup.id.startsWith("imei_") ? "IMEI" : "Serial"} ${dup.id.split("_")[1]} j\xE1 est\xE1 cadastrado (${dup.get("codigo")}).`);
+  const ct = await tx.get(contadores(c));
+  return () => {
+    let n = Number(ct.get(PREFIXO_APARELHO)) || 0;
+    const saida = lotes.map((l) => l.itens.map((i) => {
+      const ref = col(c, "aparelhos").doc(), cod = codigo(PREFIXO_APARELHO, ++n);
+      tx.create(ref, {
+        codigo: cod,
+        ...i,
+        ...l.base,
+        ...l.forn,
+        documentoEntrada: l.documento,
+        pedidoCompra: l.pedido || null,
+        preco: l.preco,
+        lojaId: l.lojaId,
+        lojaNome: l.lojaNome,
+        status: "DISPONIVEL",
+        entradaEm: agora(),
+        ultimaMovEm: agora(),
+        criadoPor: c.uid,
+        busca: termosBusca(cod, l.base.marca, l.base.modelo, l.base.cor, l.base.capacidade, i.imei, i.imei2, i.serial)
+      });
+      tx.create(col(c, "custos").doc(ref.id), { itemTipo: "APARELHO", codigo: cod, custo: l.custo, em: agora() });
+      tx.create(idx(c, `imei_${i.imei}`), { tipo: "APARELHO", id: ref.id, codigo: cod });
+      if (i.imei2) tx.create(idx(c, `imei_${i.imei2}`), { tipo: "APARELHO", id: ref.id, codigo: cod });
+      if (i.serial) tx.create(idx(c, `serial_${i.serial}`), { tipo: "APARELHO", id: ref.id, codigo: cod });
+      mov(tx, c, { tipo: l.tipo, itemTipo: "APARELHO", itemId: ref.id, codigo: cod, imei: i.imei, descricao: `${l.base.marca} ${l.base.modelo}`, lojaId: l.lojaId, qtd: 1, statusAntes: null, statusDepois: "DISPONIVEL", documento: l.documento, fornecedorNome: l.forn.fornecedorNome, protocolo: l.pedido || null, motivo: null });
+      return { id: ref.id, codigo: cod, imei: i.imei };
+    }));
+    tx.set(contadores(c), { [PREFIXO_APARELHO]: n }, { merge: true });
+    return saida;
+  };
+}
+var movimentarAparelho = chamada("movimentarAparelho", async (req) => {
+  const c = await exigirEmpresa(req), id2 = String(req.data?.id || ""), tipo = String(req.data?.tipo || ""), motivo = texto(req.data?.motivo, 300);
+  const m = MOV_APARELHO[tipo];
+  if (!m) throw erro("invalid-argument", "Movimenta\xE7\xE3o inv\xE1lida.");
+  exigirPermissao(c, m.aprovar ? "estoque.aprovar" : "estoque.alterar");
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe a justificativa.");
+  await db.runTransaction(async (tx) => {
+    const ref = col(c, "aparelhos").doc(id2), ap = await tx.get(ref);
+    if (!ap.exists) throw erro("not-found", "Aparelho n\xE3o encontrado.");
+    exigirLoja(c, String(ap.get("lojaId")));
+    if (!m.de.includes(ap.get("status"))) throw erro("failed-precondition", `N\xE3o \xE9 poss\xEDvel "${m.rotulo.toLowerCase()}" com o aparelho na situa\xE7\xE3o ${ap.get("status")}.`);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: m.para, ultimaMovEm: agora() });
+    mov(tx, c, { tipo, itemTipo: "APARELHO", itemId: id2, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: `${ap.get("marca")} ${ap.get("modelo")}`, lojaId: ap.get("lojaId"), qtd: m.para === "DISPONIVEL" ? 1 : -1, statusAntes: ap.get("status"), statusDepois: m.para, motivo });
+    a.registrar({ operacao: `Aparelho: ${m.rotulo.toLowerCase()}`, uid: c.uid, nome: c.nome, papel: c.papel, loja: ap.get("lojaId"), alvo: ap.get("codigo"), motivo, antes: { status: ap.get("status") }, depois: { status: m.para }, autorizacao: m.aprovar ? c.uid : null });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var alterarAparelho = chamada("alterarAparelho", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, id2 = String(d.id || ""), motivo = texto(d.motivo, 300);
+  exigirPermissao(c, "estoque.alterar");
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo da altera\xE7\xE3o.");
+  await db.runTransaction(async (tx) => {
+    const ref = col(c, "aparelhos").doc(id2), ap = await tx.get(ref);
+    if (!ap.exists) throw erro("not-found", "Aparelho n\xE3o encontrado.");
+    exigirLoja(c, String(ap.get("lojaId")));
+    if (["VENDIDO", "DEVOLVIDO_FORNECEDOR"].includes(ap.get("status"))) throw erro("failed-precondition", "Aparelho vendido ou devolvido n\xE3o pode ter o cadastro alterado.");
+    const novo = {};
+    for (const k of ["marca", "modelo", "cor", "capacidade"]) if (d[k] !== void 0 && texto(d[k], 80) !== ap.get(k)) novo[k] = texto(d[k], 80);
+    if (d.preco !== void 0 && dinheiro(d.preco) !== ap.get("preco")) {
+      if (!(dinheiro(d.preco) > 0)) throw erro("invalid-argument", "Pre\xE7o inv\xE1lido.");
+      novo.preco = dinheiro(d.preco);
+    }
+    const trocas = [];
+    if (d.imei !== void 0 && soDigitos(d.imei) !== ap.get("imei")) {
+      if (!imeiValido(d.imei)) throw erro("invalid-argument", "IMEI inv\xE1lido.");
+      trocas.push(["imei", ap.get("imei"), soDigitos(d.imei)]);
+    }
+    if (d.imei2 !== void 0 && (soDigitos(d.imei2) || null) !== (ap.get("imei2") || null)) {
+      if (d.imei2 && !imeiValido(d.imei2)) throw erro("invalid-argument", "IMEI 2 inv\xE1lido.");
+      trocas.push(["imei2", ap.get("imei2") || null, soDigitos(d.imei2) || null]);
+    }
+    if (d.serial !== void 0 && (serialNormal(d.serial) || null) !== (ap.get("serial") || null)) trocas.push(["serial", ap.get("serial") || null, serialNormal(d.serial) || null]);
+    if (trocas.length && !pode(c.papel, "estoque.aprovar", c.overrides)) throw erro("permission-denied", "Trocar IMEI ou serial \xE9 um ajuste que exige autoriza\xE7\xE3o do administrador.");
+    const custoNovo = d.custo !== void 0 ? dinheiro(d.custo) : null;
+    if (custoNovo !== null && !pode(c.papel, "custos.alterar", c.overrides)) throw erro("permission-denied", "Seu perfil n\xE3o altera custos.");
+    const ixNovos = trocas.filter(([, , v]) => v).map(([k, , v]) => idx(c, `${k === "serial" ? "serial" : "imei"}_${v}`));
+    const ixSnaps = ixNovos.length ? await tx.getAll(...ixNovos) : [];
+    const dup = ixSnaps.find((s) => s.exists && s.get("id") !== id2);
+    if (dup) throw erro("already-exists", `${dup.id.split("_")[1]} j\xE1 est\xE1 cadastrado em ${dup.get("codigo")}.`);
+    const custoAnt = custoNovo !== null ? await tx.get(col(c, "custos").doc(id2)) : null;
+    if (!Object.keys(novo).length && !trocas.length && (custoNovo === null || custoAnt?.get("custo") === custoNovo)) throw erro("failed-precondition", "Nada foi alterado.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    for (const [k, antigo, v] of trocas) {
+      if (antigo) tx.delete(idx(c, `${k === "serial" ? "serial" : "imei"}_${antigo}`));
+      if (v) tx.set(idx(c, `${k === "serial" ? "serial" : "imei"}_${v}`), { tipo: "APARELHO", id: id2, codigo: ap.get("codigo") });
+      novo[k] = v;
+    }
+    const final = { ...ap.data(), ...novo };
+    if (Object.keys(novo).length) tx.update(ref, { ...novo, busca: termosBusca(final.codigo, final.marca, final.modelo, final.cor, final.capacidade, final.imei, final.imei2, final.serial) });
+    if (custoNovo !== null) tx.set(col(c, "custos").doc(id2), { itemTipo: "APARELHO", codigo: ap.get("codigo"), custo: custoNovo, em: agora() }, { merge: true });
+    mov(tx, c, { tipo: "CORRECAO_CADASTRO", itemTipo: "APARELHO", itemId: id2, codigo: ap.get("codigo"), imei: final.imei, descricao: `${final.marca} ${final.modelo}`, lojaId: ap.get("lojaId"), qtd: 0, statusAntes: ap.get("status"), statusDepois: ap.get("status"), motivo, campos: [...Object.keys(novo), ...custoNovo !== null ? ["custo"] : []] });
+    const antes = Object.fromEntries(Object.keys(novo).map((k) => [k, ap.get(k) ?? null]));
+    if (custoNovo !== null) antes.custo = custoAnt?.get("custo") ?? null;
+    a.registrar({ operacao: "Cadastro de aparelho corrigido", uid: c.uid, nome: c.nome, papel: c.papel, loja: ap.get("lojaId"), alvo: ap.get("codigo"), motivo, antes, depois: { ...novo, ...custoNovo !== null ? { custo: custoNovo } : {} }, autorizacao: trocas.length ? c.uid : null });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var salvarAcessorio = chamada("salvarAcessorio", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, novo = !d.id;
+  exigirPermissao(c, novo ? "estoque.cadastrar" : "estoque.alterar");
+  const tipo = String(d.tipo || "");
+  if (!(tipo in TIPOS_ACESSORIO)) throw erro("invalid-argument", "Tipo de acess\xF3rio inv\xE1lido.");
+  const f = {
+    tipo,
+    marca: texto(d.marca, 40),
+    modeloCompativel: texto(d.modeloCompativel, 120),
+    cor: texto(d.cor, 40),
+    tipoProduto: texto(d.tipoProduto, 60),
+    tamanho: texto(d.tamanho, 30),
+    categoria: texto(d.categoria, 60),
+    descricao: texto(d.descricao, 200),
+    preco: dinheiro(d.preco),
+    codigoBarras: soDigitos(d.codigoBarras) || null,
+    estoqueMinimo: Math.max(0, Math.floor(Number(d.estoqueMinimo) || 0)),
+    ativo: d.ativo !== false,
+    ncm: soDigitos(d.ncm) || null,
+    cest: soDigitos(d.cest) || null
+  };
+  if (f.ncm && f.ncm.length !== 8) throw erro("invalid-argument", "NCM precisa ter 8 d\xEDgitos.");
+  if (!(f.preco > 0)) throw erro("invalid-argument", "Informe o pre\xE7o de venda.");
+  if (tipo === "OUTRO" ? !f.categoria || !f.descricao : !f.modeloCompativel) throw erro("invalid-argument", tipo === "OUTRO" ? "Informe a categoria e a descri\xE7\xE3o." : "Informe o modelo compat\xEDvel.");
+  if (f.codigoBarras && (f.codigoBarras.length < 8 || f.codigoBarras.length > 14)) throw erro("invalid-argument", "C\xF3digo de barras do fabricante inv\xE1lido (8 a 14 n\xFAmeros).");
+  const forn = await fornecedorDe(c, d.fornecedorId);
+  const custo = d.custo !== void 0 && d.custo !== "" ? dinheiro(d.custo) : null;
+  if (custo !== null && (Number.isNaN(custo) || custo < 0)) throw erro("invalid-argument", "Custo inv\xE1lido.");
+  if (!novo && custo !== null && !pode(c.papel, "custos.alterar", c.overrides)) throw erro("permission-denied", "Seu perfil n\xE3o altera custos.");
+  const qtdInicial = novo ? Math.max(0, Math.floor(Number(d.qtdInicial) || 0)) : 0, lojaInicial = String(d.lojaId || "");
+  if (qtdInicial) {
+    await lojaAtiva(c, lojaInicial);
+    exigirPermissao(c, "movimentacoes.cadastrar");
+  }
+  const ref = novo ? col(c, "acessorios").doc() : col(c, "acessorios").doc(String(d.id));
+  return db.runTransaction(async (tx) => {
+    const [ant, ct, ix] = await Promise.all([tx.get(ref), tx.get(contadores(c)), f.codigoBarras ? tx.get(idx(c, "ean_" + f.codigoBarras)) : Promise.resolve(null)]);
+    if (!novo && !ant.exists) throw erro("not-found", "Produto n\xE3o encontrado.");
+    if (!novo && ant.get("tipo") !== tipo) throw erro("invalid-argument", "O tipo do produto n\xE3o pode ser trocado.");
+    if (ix?.exists && ix.get("id") !== ref.id) throw erro("already-exists", `C\xF3digo de barras j\xE1 usado em ${ix.get("codigo")}.`);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const pref = TIPOS_ACESSORIO[tipo];
+    let cod = ant.get("codigo");
+    if (novo) {
+      const n = (Number(ct.get(pref)) || 0) + 1;
+      cod = codigo(pref, n);
+      tx.set(contadores(c), { [pref]: n }, { merge: true });
+    }
+    if (!novo && ant.get("codigoBarras") && ant.get("codigoBarras") !== f.codigoBarras) tx.delete(idx(c, "ean_" + ant.get("codigoBarras")));
+    if (f.codigoBarras) tx.set(idx(c, "ean_" + f.codigoBarras), { tipo: "ACESSORIO", id: ref.id, codigo: cod });
+    const dados = { ...f, ...forn, codigo: cod, busca: termosBusca(cod, f.marca, f.modeloCompativel, f.cor, f.tipoProduto, f.tamanho, f.categoria, f.descricao, f.codigoBarras), atualizadoEm: agora() };
+    tx.set(ref, novo ? { ...dados, criadoEm: agora(), criadoPor: c.uid } : dados, { merge: true });
+    if (custo !== null) tx.set(col(c, "custos").doc(ref.id), { itemTipo: "ACESSORIO", codigo: cod, custo, em: agora() }, { merge: true });
+    if (qtdInicial) {
+      tx.create(col(c, "saldos").doc(`${lojaInicial}_${ref.id}`), { lojaId: lojaInicial, acessorioId: ref.id, codigo: cod, tipo, qtd: qtdInicial, atualizadoEm: agora() });
+      mov(tx, c, { tipo: "ENTRADA", itemTipo: "ACESSORIO", itemId: ref.id, codigo: cod, descricao: f.descricao || `${f.tipoProduto} ${f.modeloCompativel}`.trim(), lojaId: lojaInicial, qtd: qtdInicial, saldoAntes: 0, saldoDepois: qtdInicial, documento: texto(d.documento, 60) || null, motivo: "Quantidade inicial do cadastro" });
+    }
+    a.registrar({ operacao: novo ? "Produto cadastrado" : "Produto alterado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: cod, loja: qtdInicial ? lojaInicial : null, antes: ant.data() || null, depois: { ...f, fornecedor: forn.fornecedorNome, ...custo !== null ? { custo } : {}, ...qtdInicial ? { qtdInicial } : {} } });
+    a.fechar();
+    return { id: ref.id, codigo: cod };
+  });
+});
+var movimentarAcessorio = chamada("movimentarAcessorio", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, tipo = String(d.tipo || ""), m = MOV_ACESSORIO[tipo];
+  if (!m) throw erro("invalid-argument", "Movimenta\xE7\xE3o inv\xE1lida.");
+  exigirPermissao(c, m.aprovar ? "estoque.aprovar" : "movimentacoes.cadastrar");
+  const lojaId = String(d.lojaId || "");
+  await lojaAtiva(c, lojaId);
+  const qtd = Math.trunc(Number(d.qtd)), motivo = texto(d.motivo, 300), documento = texto(d.documento, 60);
+  if (!qtd || Math.abs(qtd) > 1e5) throw erro("invalid-argument", "Quantidade inv\xE1lida.");
+  if (m.sinal !== 0 && qtd < 0) throw erro("invalid-argument", "Informe a quantidade sem sinal.");
+  if (m.documento && !documento) throw erro("invalid-argument", "Informe o documento (n\xFAmero da nota fiscal).");
+  if (!["COMPRA", "ENTRADA"].includes(tipo) && motivo.length < 5) throw erro("invalid-argument", "Informe a justificativa.");
+  const aRef = col(c, "acessorios").doc(String(d.acessorioId || "")), sRef = col(c, "saldos").doc(`${lojaId}_${aRef.id}`);
+  return db.runTransaction(async (tx) => {
+    const [ac, sd] = await Promise.all([tx.get(aRef), tx.get(sRef)]);
+    if (!ac.exists) throw erro("not-found", "Produto n\xE3o encontrado.");
+    const antes = sd.exists ? Number(sd.get("qtd")) || 0 : 0, depois = novoSaldo(antes, tipo, qtd), reservado = sd.exists ? Number(sd.get("reservado")) || 0 : 0;
+    if (depois === null) throw erro("failed-precondition", `Saldo insuficiente: a loja tem ${antes} unidade(s).`);
+    if (depois < antes && depois < reservado) throw erro("failed-precondition", `${reservado} unidade(s) est\xE3o reservadas para transfer\xEAncia; dispon\xEDveis: ${disponivel(antes, reservado)}.`);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(sRef, { lojaId, acessorioId: aRef.id, codigo: ac.get("codigo"), tipo: ac.get("tipo"), qtd: depois, atualizadoEm: agora() }, { merge: true });
+    mov(tx, c, { tipo, itemTipo: "ACESSORIO", itemId: aRef.id, codigo: ac.get("codigo"), descricao: ac.get("descricao") || `${ac.get("tipoProduto")} ${ac.get("modeloCompativel")}`.trim(), lojaId, qtd: depois - antes, saldoAntes: antes, saldoDepois: depois, documento: documento || null, motivo: motivo || null });
+    if (depois < antes && depois <= (Number(ac.get("estoqueMinimo")) || 0)) notificar(tx, c.tid, "LOJA", depois === 0 ? "ESTOQUE_ESGOTADO" : "ESTOQUE_BAIXO", `${ac.get("codigo")} ${depois === 0 ? "esgotou" : `est\xE1 com estoque baixo (${depois})`} na loja.`, aRef.id, lojaId);
+    a.registrar({ operacao: `Estoque: ${m.rotulo.toLowerCase()}`, uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: ac.get("codigo"), motivo: motivo || (documento ? `Documento ${documento}` : null), antes: { saldo: antes }, depois: { saldo: depois }, autorizacao: m.aprovar ? c.uid : null });
+    a.fechar();
+    return { saldo: depois };
+  });
+});
+var localizarItem = chamada("localizarItem", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "estoque.ver");
+  const bruto = String(req.data?.termo || "").trim(), termo = bruto.toUpperCase();
+  if (termo.length < 3) throw erro("invalid-argument", "Digite ou leia ao menos 3 caracteres.");
+  const ids = [];
+  const m = termo.match(/^(APA|CAP|PEL|ACE)-?(\d{1,6})$/);
+  if (m) {
+    const cod = codigo(m[1], Number(m[2]));
+    const s = await col(c, m[1] === "APA" ? "aparelhos" : "acessorios").where("codigo", "==", cod).limit(1).get();
+    s.docs.forEach((x) => ids.push({ tipo: m[1] === "APA" ? "APARELHO" : "ACESSORIO", id: x.id }));
+  } else {
+    const dig = soDigitos(termo);
+    const chaves2 = [dig.length === 15 && `imei_${dig}`, `serial_${serialNormal(termo)}`, dig.length >= 8 && dig.length <= 14 && `ean_${dig}`].filter(Boolean);
+    const snaps = await db.getAll(...chaves2.map((k) => idx(c, k)));
+    snaps.filter((s) => s.exists).forEach((s) => ids.push({ tipo: s.get("tipo"), id: s.get("id") }));
+  }
+  const itens = [];
+  for (const i of ids) {
+    if (i.tipo === "APARELHO") {
+      const ap = await col(c, "aparelhos").doc(i.id).get();
+      if (!ap.exists) continue;
+      const noEscopo = c.escopo === "todas" || c.lojas.includes(ap.get("lojaId"));
+      itens.push(noEscopo ? { itemTipo: "APARELHO", id: ap.id, ...ap.data(), busca: void 0 } : { itemTipo: "APARELHO", id: ap.id, codigo: ap.get("codigo"), marca: ap.get("marca"), modelo: ap.get("modelo"), cor: ap.get("cor"), capacidade: ap.get("capacidade"), lojaNome: ap.get("lojaNome"), status: ap.get("status"), foraDasSuasLojas: true });
+    } else if (i.tipo === "ACESSORIO") {
+      const ac = await col(c, "acessorios").doc(i.id).get();
+      if (!ac.exists) continue;
+      const sd = await col(c, "saldos").where("acessorioId", "==", i.id).get();
+      const saldos = sd.docs.filter((x) => c.escopo === "todas" || c.lojas.includes(x.get("lojaId"))).map((x) => ({ lojaId: x.get("lojaId"), qtd: x.get("qtd"), reservado: x.get("reservado") || 0 }));
+      itens.push({ itemTipo: "ACESSORIO", id: ac.id, ...ac.data(), busca: void 0, saldos });
+    }
+  }
+  return { itens };
+});
+var historicoItem = chamada("historicoItem", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "movimentacoes.ver");
+  const id2 = String(req.data?.itemId || "");
+  const s = await col(c, "movimentacoes").where("itemId", "==", id2).orderBy("em", "desc").limit(300).get();
+  return { itens: s.docs.filter((d) => c.escopo === "todas" || c.lojas.includes(d.get("lojaId")) || c.lojas.includes(d.get("lojaDestinoId"))).map((d) => ({ id: d.id, ...d.data() })) };
+});
+var registrarEtiquetas = chamada("registrarEtiquetas", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "etiquetas.cadastrar");
+  const itens = (Array.isArray(req.data?.itens) ? req.data.itens : []).slice(0, 500).map((i) => ({ codigo: texto(i?.codigo, 20).toUpperCase(), descricao: texto(i?.descricao, 120), qtd: Math.max(1, Math.min(500, Math.floor(Number(i?.qtd) || 1))) }));
+  if (!itens.length || itens.some((i) => !/^(APA|CAP|PEL|ACE)-\d{5,}$/.test(i.codigo))) throw erro("invalid-argument", "Lista de etiquetas inv\xE1lida.");
+  const lojaId = req.data?.lojaId ? String(req.data.lojaId) : null;
+  if (lojaId) exigirLoja(c, lojaId);
+  const ref = await col(c, "etiquetas").add({ itens, total: itens.reduce((a, i) => a + i.qtd, 0), formato: texto(req.data?.formato, 20), lojaId, uid: c.uid, nome: c.nome, em: agora(), codigos: itens.map((i) => i.codigo) });
+  return { id: ref.id };
+});
+
+// ../functions/src/inventario.ts
+var col2 = (c, n) => c.tenantRef.collection(n);
+async function inventarioAberto(c, id2) {
+  const ref = col2(c, "inventarios").doc(id2), s = await ref.get();
+  if (!s.exists) throw erro("not-found", "Invent\xE1rio n\xE3o encontrado.");
+  exigirLoja(c, String(s.get("lojaId")));
+  return { ref, s };
+}
+async function resolver(c, termo) {
+  const t = termo.trim().toUpperCase(), m = t.match(/^(APA|CAP|PEL|ACE)-?(\d{1,6})$/);
+  if (m) {
+    const s = await col2(c, m[1] === "APA" ? "aparelhos" : "acessorios").where("codigo", "==", codigo(m[1], Number(m[2]))).limit(1).get();
+    return s.empty ? null : { tipo: m[1] === "APA" ? "APARELHO" : "ACESSORIO", id: s.docs[0].id };
+  }
+  const d = soDigitos(t);
+  const chaves2 = [d.length === 15 && `imei_${d}`, `serial_${serialNormal(t)}`, d.length >= 8 && d.length <= 14 && `ean_${d}`].filter(Boolean);
+  for (const s of await db.getAll(...chaves2.map((k) => col2(c, "indices").doc(k)))) if (s.exists) return { tipo: s.get("tipo"), id: s.get("id") };
+  return null;
+}
+var abrirInventario = chamada("abrirInventario", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "inventario.cadastrar");
+  const lojaId = String(d.lojaId || "");
+  exigirLoja(c, lojaId);
+  const escopo = ["APARELHOS", "ACESSORIOS", "TUDO"].includes(d.escopo) ? d.escopo : "TUDO";
+  const tipoAcessorio = ["CAPA", "PELICULA", "OUTRO"].includes(d.tipoAcessorio) ? d.tipoAcessorio : null;
+  const loja = await col2(c, "lojas").doc(lojaId).get();
+  if (!loja.exists || loja.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inv\xE1lida.");
+  const ab = await col2(c, "inventarios").where("lojaId", "==", lojaId).where("status", "==", "ABERTO").limit(1).get();
+  if (!ab.empty) throw erro("failed-precondition", `J\xE1 existe invent\xE1rio aberto nesta loja (${ab.docs[0].get("codigo")}). Finalize ou cancele antes.`);
+  const esperados = [];
+  if (escopo !== "ACESSORIOS") {
+    const ap = await col2(c, "aparelhos").where("lojaId", "==", lojaId).where("status", "in", STATUS_FISICOS).get();
+    ap.docs.forEach((x) => esperados.push({ itemTipo: "APARELHO", itemId: x.id, codigo: x.get("codigo"), imei: x.get("imei"), descricao: `${x.get("marca")} ${x.get("modelo")} ${x.get("capacidade") || ""} ${x.get("cor") || ""}`.trim(), statusSistema: x.get("status"), esperado: 1 }));
+  }
+  if (escopo !== "APARELHOS") {
+    let q = col2(c, "saldos").where("lojaId", "==", lojaId);
+    if (tipoAcessorio) q = q.where("tipo", "==", tipoAcessorio);
+    const sd = (await q.get()).docs.filter((x) => (Number(x.get("qtd")) || 0) > 0);
+    const prods = sd.length ? await db.getAll(...sd.map((x) => col2(c, "acessorios").doc(String(x.get("acessorioId"))))) : [];
+    sd.forEach((x, i) => esperados.push({ itemTipo: "ACESSORIO", itemId: x.get("acessorioId"), codigo: x.get("codigo"), descricao: prods[i].get("descricao") || `${prods[i].get("tipoProduto") || ""} ${prods[i].get("modeloCompativel") || ""}`.trim(), tipoAcessorio: x.get("tipo"), esperado: Number(x.get("qtd")) || 0 }));
+  }
+  const ref = col2(c, "inventarios").doc();
+  const cod = await db.runTransaction(async (tx) => {
+    const ct = await tx.get(col2(c, "meta").doc("contadores")), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const n = (Number(ct.get("INV")) || 0) + 1, k = codigo("INV", n);
+    tx.set(col2(c, "meta").doc("contadores"), { INV: n }, { merge: true });
+    tx.create(ref, { codigo: k, lojaId, lojaNome: loja.get("nome"), escopo, tipoAcessorio, status: "PREPARANDO", abertoPor: c.uid, abertoPorNome: c.nome, abertoEm: agora(), itensEsperados: esperados.length, unidadesEsperadas: esperados.reduce((s, x) => s + x.esperado, 0) });
+    a.registrar({ operacao: "Invent\xE1rio aberto", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: k, depois: { escopo, tipoAcessorio, itens: esperados.length } });
+    a.fechar();
+    return k;
+  });
+  for (let i = 0; i < esperados.length; i += 400) {
+    const b = db.batch();
+    esperados.slice(i, i + 400).forEach((x) => b.set(ref.collection("itens").doc(x.itemId), { ...x, contado: 0, danificado: false, naoEsperado: false, leituras: 0 }));
+    await b.commit();
+  }
+  await ref.update({ status: "ABERTO" });
+  return { id: ref.id, codigo: cod, itens: esperados.length };
+});
+var registrarContagem = chamada("registrarContagem", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "inventario.cadastrar");
+  const { ref, s } = await inventarioAberto(c, String(d.inventarioId || ""));
+  if (s.get("status") !== "ABERTO") throw erro("failed-precondition", "Este invent\xE1rio n\xE3o est\xE1 aberto para contagem.");
+  const termo = texto(d.termo, 60), qtd = Math.max(1, Math.min(1e4, Math.floor(Number(d.qtd) || 1))), danificado = d.danificado === true;
+  if (termo.length < 3) throw erro("invalid-argument", "Leitura inv\xE1lida.");
+  const r = await resolver(c, termo);
+  if (r && s.get("escopo") === "APARELHOS" && r.tipo === "ACESSORIO") throw erro("failed-precondition", "Este invent\xE1rio \xE9 s\xF3 de aparelhos.");
+  if (r && s.get("escopo") === "ACESSORIOS" && r.tipo === "APARELHO") throw erro("failed-precondition", "Este invent\xE1rio \xE9 s\xF3 de acess\xF3rios.");
+  return db.runTransaction(async (tx) => {
+    if (!r) {
+      const iRef2 = ref.collection("itens").doc("sem_" + termo.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 40)), it3 = await tx.get(iRef2);
+      if (it3.exists) return { resultado: "REPETIDO", item: it3.data() };
+      const novo2 = { itemTipo: "DESCONHECIDO", itemId: null, codigo: termo.toUpperCase(), descricao: "Sem entrada registrada no sistema", esperado: 0, contado: 1, naoEsperado: true, semCadastro: true, danificado, leituras: 1, ultimaLeituraEm: agora(), por: c.nome };
+      tx.set(iRef2, novo2);
+      return { resultado: "SEM_CADASTRO", item: novo2 };
+    }
+    const iRef = ref.collection("itens").doc(r.id), it2 = await tx.get(iRef);
+    if (r.tipo === "APARELHO") {
+      if (it2.exists && it2.get("contado") >= 1) {
+        tx.update(iRef, { leituras: (it2.get("leituras") || 0) + 1 });
+        return { resultado: "REPETIDO", item: it2.data() };
+      }
+      if (it2.exists) {
+        tx.update(iRef, { contado: 1, danificado, leituras: 1, ultimaLeituraEm: agora(), por: c.nome });
+        return { resultado: "OK", item: { ...it2.data(), contado: 1 } };
+      }
+      const ap = await tx.get(col2(c, "aparelhos").doc(r.id));
+      const novo2 = { itemTipo: "APARELHO", itemId: r.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: `${ap.get("marca")} ${ap.get("modelo")}`, statusSistema: ap.get("status"), lojaSistemaId: ap.get("lojaId"), lojaSistemaNome: ap.get("lojaNome"), esperado: 0, contado: 1, naoEsperado: true, danificado, leituras: 1, ultimaLeituraEm: agora(), por: c.nome };
+      tx.set(iRef, novo2);
+      return { resultado: "NAO_ESPERADO", item: novo2 };
+    }
+    if (it2.exists) {
+      const n = (it2.get("contado") || 0) + qtd;
+      tx.update(iRef, { contado: n, leituras: (it2.get("leituras") || 0) + 1, ultimaLeituraEm: agora(), por: c.nome });
+      return { resultado: "OK", item: { ...it2.data(), contado: n } };
+    }
+    const ac = await tx.get(col2(c, "acessorios").doc(r.id));
+    const novo = { itemTipo: "ACESSORIO", itemId: r.id, codigo: ac.get("codigo"), descricao: ac.get("descricao") || `${ac.get("tipoProduto") || ""} ${ac.get("modeloCompativel") || ""}`.trim(), tipoAcessorio: ac.get("tipo"), esperado: 0, contado: qtd, naoEsperado: false, danificado: false, leituras: 1, ultimaLeituraEm: agora(), por: c.nome };
+    tx.set(iRef, novo);
+    return { resultado: "OK", item: novo };
+  });
+});
+var definirContagem = chamada("definirContagem", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "inventario.cadastrar");
+  const { ref, s } = await inventarioAberto(c, String(req.data?.inventarioId || ""));
+  if (s.get("status") !== "ABERTO") throw erro("failed-precondition", "Este invent\xE1rio n\xE3o est\xE1 aberto.");
+  const iRef = ref.collection("itens").doc(String(req.data?.itemId || "")), it2 = await iRef.get();
+  if (!it2.exists) throw erro("not-found", "Item n\xE3o est\xE1 neste invent\xE1rio.");
+  const n = Math.max(0, Math.floor(Number(req.data?.contado) || 0));
+  if (it2.get("itemTipo") === "APARELHO" && n > 1) throw erro("invalid-argument", "Aparelho conta 0 ou 1.");
+  await iRef.update({ contado: n, danificado: req.data?.danificado === true, ultimaLeituraEm: agora(), por: c.nome, manual: true });
+  return { ok: true };
+});
+var finalizarInventario = chamada("finalizarInventario", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "inventario.cadastrar");
+  const { ref, s } = await inventarioAberto(c, String(req.data?.inventarioId || ""));
+  if (s.get("status") !== "ABERTO") throw erro("failed-precondition", "Este invent\xE1rio n\xE3o est\xE1 aberto.");
+  const itens = (await ref.collection("itens").get()).docs.map((x) => x.data());
+  const resumo2 = resumoInventario(itens);
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: "FINALIZADO", resumo: resumo2, finalizadoPor: c.uid, finalizadoPorNome: c.nome, finalizadoEm: agora() });
+    const div = resumo2.FALTANTE + resumo2.EXCEDENTE + resumo2.NAO_ESPERADO + resumo2.DANIFICADO;
+    if (div) notificar(tx, c.tid, "ADMIN", "DIVERGENCIA_ESTOQUE", `Invent\xE1rio ${s.get("codigo")} (${s.get("lojaNome")}) finalizado com ${div} diverg\xEAncia(s): ${resumo2.FALTANTE} faltante(s), ${resumo2.EXCEDENTE} excedente(s), ${resumo2.NAO_ESPERADO} n\xE3o esperado(s), ${resumo2.DANIFICADO} danificado(s).`, ref.id, s.get("lojaId"));
+    a.registrar({ operacao: "Invent\xE1rio finalizado", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: s.get("codigo"), depois: resumo2 });
+    a.fechar();
+  });
+  return { resumo: resumo2 };
+});
+var cancelarInventario = chamada("cancelarInventario", async (req) => {
+  const c = await exigirEmpresa(req), motivo = texto(req.data?.motivo, 300);
+  exigirPermissao(c, "inventario.cadastrar");
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
+  const { ref, s } = await inventarioAberto(c, String(req.data?.inventarioId || ""));
+  if (!["ABERTO", "PREPARANDO"].includes(s.get("status"))) throw erro("failed-precondition", "S\xF3 invent\xE1rio aberto pode ser cancelado.");
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: "CANCELADO", motivoCancelamento: motivo, canceladoPor: c.uid, canceladoEm: agora() });
+    a.registrar({ operacao: "Invent\xE1rio cancelado", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: s.get("codigo"), motivo });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var ajustarPeloInventario = chamada("ajustarPeloInventario", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, justificativa = texto(d.justificativa, 300), acao = String(d.acao || "");
+  exigirPermissao(c, "estoque.aprovar");
+  if (justificativa.length < 5) throw erro("invalid-argument", "Informe a justificativa do ajuste.");
+  const { ref, s } = await inventarioAberto(c, String(d.inventarioId || ""));
+  if (s.get("status") !== "FINALIZADO") throw erro("failed-precondition", "Ajustes s\xF3 depois de finalizar o invent\xE1rio.");
+  const lojaId = String(s.get("lojaId"));
+  return db.runTransaction(async (tx) => {
+    const iRef = ref.collection("itens").doc(String(d.itemId || "")), it2 = await tx.get(iRef);
+    if (!it2.exists) throw erro("not-found", "Item n\xE3o encontrado.");
+    if (it2.get("ajuste")) throw erro("failed-precondition", "Este item j\xE1 foi ajustado.");
+    const i = it2.data(), dv = divergencia(i);
+    const base = { uid: c.uid, nome: c.nome, papel: c.papel, em: agora(), motivo: justificativa, inventarioId: ref.id, inventario: s.get("codigo") };
+    const a0 = { operacao: "", loja: lojaId, alvo: i.codigo, motivo: justificativa, autorizacao: c.uid };
+    if (i.itemTipo === "APARELHO") {
+      const apRef = col2(c, "aparelhos").doc(i.itemId), ap = await tx.get(apRef), st = ap.get("status");
+      const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+      let para, novoLoja = {};
+      if (dv === "FALTANTE" && ["PERDIDO", "EXTRAVIADO"].includes(acao)) {
+        if (!["DISPONIVEL", "DANIFICADO"].includes(st)) throw erro("failed-precondition", `O aparelho est\xE1 ${st}: n\xE3o pode ser baixado pelo invent\xE1rio.`);
+        para = acao;
+      } else if (dv === "DANIFICADO" && acao === "DANIFICADO") {
+        if (st !== "DISPONIVEL") throw erro("failed-precondition", `O aparelho est\xE1 ${st}.`);
+        para = "DANIFICADO";
+      } else if (dv === "NAO_ESPERADO" && acao === "TRAZER_PARA_LOJA") {
+        if (["VENDIDO", "DEVOLVIDO_FORNECEDOR", "RESERVADO", "EM_TRANSFERENCIA"].includes(st)) throw erro("failed-precondition", `O aparelho est\xE1 ${st} no sistema: resolva pela venda ou transfer\xEAncia correspondente.`);
+        para = i.danificado ? "DANIFICADO" : "DISPONIVEL";
+        const lj = await col2(c, "lojas").doc(lojaId).get();
+        novoLoja = { lojaId, lojaNome: lj.get("nome") };
+      } else throw erro("invalid-argument", "Ajuste n\xE3o se aplica a este item.");
+      tx.update(apRef, { status: para, ultimaMovEm: agora(), ...novoLoja });
+      tx.create(col2(c, "movimentacoes").doc(), { ...base, tipo: "AJUSTE_INVENTARIO", itemTipo: "APARELHO", itemId: i.itemId, codigo: i.codigo, imei: ap.get("imei"), descricao: i.descricao, lojaId, lojaAnteriorId: novoLoja.lojaId ? ap.get("lojaId") : null, qtd: para === "DISPONIVEL" ? 1 : -1, statusAntes: st, statusDepois: para });
+      tx.update(iRef, { ajuste: { acao, por: c.nome, em: agora(), justificativa } });
+      a.registrar({ ...a0, operacao: `Ajuste de invent\xE1rio: aparelho ${para.toLowerCase()}`, uid: c.uid, nome: c.nome, papel: c.papel, antes: { status: st, loja: ap.get("lojaId") }, depois: { status: para, loja: lojaId } });
+      a.fechar();
+      return { ok: true };
+    }
+    if (i.itemTipo === "ACESSORIO" && acao === "AJUSTAR_SALDO" && ["FALTANTE", "EXCEDENTE"].includes(dv)) {
+      const sRef = col2(c, "saldos").doc(`${lojaId}_${i.itemId}`), sd = await tx.get(sRef);
+      const antes = sd.exists ? Number(sd.get("qtd")) || 0 : 0, reservado = sd.exists ? Number(sd.get("reservado")) || 0 : 0, depois = i.contado;
+      if (depois < reservado) throw erro("failed-precondition", `${reservado} unidade(s) est\xE3o reservadas para transfer\xEAncia (dispon\xEDvel ${disponivel(antes, reservado)}).`);
+      const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+      tx.set(sRef, { lojaId, acessorioId: i.itemId, codigo: i.codigo, tipo: i.tipoAcessorio, qtd: depois, atualizadoEm: agora() }, { merge: true });
+      tx.create(col2(c, "movimentacoes").doc(), { ...base, tipo: "AJUSTE_INVENTARIO", itemTipo: "ACESSORIO", itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId, qtd: depois - antes, saldoAntes: antes, saldoDepois: depois });
+      tx.update(iRef, { ajuste: { acao, por: c.nome, em: agora(), justificativa } });
+      a.registrar({ ...a0, operacao: "Ajuste de invent\xE1rio: saldo corrigido", uid: c.uid, nome: c.nome, papel: c.papel, antes: { saldo: antes }, depois: { saldo: depois } });
+      a.fechar();
+      return { ok: true };
+    }
+    throw erro("invalid-argument", i.semCadastro ? "Item sem cadastro: registre a entrada pelo estoque (com documento de origem)." : "Ajuste n\xE3o se aplica a este item.");
+  });
+});
+
+// ../functions/src/transferencias.ts
+var col3 = (c, n) => c.tenantRef.collection(n);
+var MAX = 50;
+var naLoja = (c, lojaId) => c.escopo === "todas" || c.lojas.includes(lojaId);
+var etapa = (c, e, obs) => ({ etapa: e, nome: NOME_ETAPA[e], em: agora(), uid: c.uid, por: c.nome, obs: obs || null });
+async function carregar(c, tx, id2) {
+  const ref = col3(c, "transferencias").doc(id2), t = await tx.get(ref);
+  if (!t.exists) throw erro("not-found", "Transfer\xEAncia n\xE3o encontrada.");
+  return { ref, t, d: t.data() };
+}
+function mudar(d, para) {
+  if (!podeIr(d.status, para)) throw erro("failed-precondition", `A transfer\xEAncia est\xE1 "${d.status}" e n\xE3o pode ir para "${para}".`);
+}
+var solicitarTransferencia = chamada("solicitarTransferencia", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "transferencias.cadastrar");
+  const origemId = String(d.origemId || ""), destinoId = String(d.destinoId || ""), obs = texto(d.obs, 300);
+  if (!origemId || origemId === destinoId) throw erro("invalid-argument", "Escolha lojas de origem e destino diferentes.");
+  if (!naLoja(c, origemId) && !naLoja(c, destinoId)) throw erro("permission-denied", "A origem ou o destino precisa ser uma das suas lojas.");
+  const [lo, ld] = await db.getAll(col3(c, "lojas").doc(origemId), col3(c, "lojas").doc(destinoId));
+  if (!lo.exists || !ld.exists || lo.get("situacao") !== "ATIVA" || ld.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inv\xE1lida ou inativa.");
+  const linhas = [];
+  for (const i of (Array.isArray(d.itens) ? d.itens : []).slice(0, MAX)) {
+    if (i?.tipo === "MODELO") {
+      const q = Math.floor(Number(i.qtd));
+      if (!(q >= 1 && q <= MAX) || !texto(i.modelo, 80)) throw erro("invalid-argument", "Modelo e quantidade de aparelhos inv\xE1lidos.");
+      linhas.push({ tipo: "MODELO", marca: texto(i.marca, 40), modelo: texto(i.modelo, 80), capacidade: texto(i.capacidade, 20), cor: texto(i.cor, 40), qtd: q });
+    } else if (i?.tipo === "APARELHO") {
+      const ap = await col3(c, "aparelhos").doc(String(i.id)).get();
+      if (!ap.exists || ap.get("lojaId") !== origemId) throw erro("invalid-argument", "Aparelho n\xE3o est\xE1 na loja de origem.");
+      linhas.push({ tipo: "APARELHO", id: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: `${ap.get("marca")} ${ap.get("modelo")}`, qtd: 1 });
+    } else if (i?.tipo === "ACESSORIO") {
+      const q = Math.floor(Number(i.qtd)), ac = await col3(c, "acessorios").doc(String(i.id)).get();
+      if (!ac.exists || !(q >= 1)) throw erro("invalid-argument", "Produto ou quantidade inv\xE1lidos.");
+      linhas.push({ tipo: "ACESSORIO", id: ac.id, codigo: ac.get("codigo"), descricao: ac.get("descricao") || `${ac.get("tipoProduto") || ""} ${ac.get("modeloCompativel") || ""}`.trim(), qtd: q });
+    } else throw erro("invalid-argument", "Item inv\xE1lido.");
+  }
+  if (!linhas.length) throw erro("invalid-argument", "Informe os itens da transfer\xEAncia.");
+  const ref = col3(c, "transferencias").doc();
+  return db.runTransaction(async (tx) => {
+    const ct = await tx.get(col3(c, "meta").doc("contadores")), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const n = (Number(ct.get("TRF")) || 0) + 1, protocolo = codigo("TRF", n, 6);
+    tx.set(col3(c, "meta").doc("contadores"), { TRF: n }, { merge: true });
+    tx.create(ref, { protocolo, origemId, origemNome: lo.get("nome"), destinoId, destinoNome: ld.get("nome"), lojas: [origemId, destinoId], linhas, status: "SOLICITADA", obs, solicitadoPor: c.uid, solicitadoPorNome: c.nome, criadoEm: agora(), atualizadoEm: agora(), etapas: [etapa(c, "SOLICITACAO", obs)] });
+    notificar(tx, c.tid, "ADMIN", "TRANSFERENCIA", `Transfer\xEAncia ${protocolo} solicitada: ${lo.get("nome")} \u2192 ${ld.get("nome")}. Aguardando aprova\xE7\xE3o.`, ref.id);
+    a.registrar({ operacao: "Transfer\xEAncia solicitada", uid: c.uid, nome: c.nome, papel: c.papel, loja: origemId, alvo: protocolo, protocolo, depois: { origem: lo.get("nome"), destino: ld.get("nome"), linhas } });
+    a.fechar();
+    return { id: ref.id, protocolo };
+  });
+});
+var aprovarTransferencia = chamada("aprovarTransferencia", async (req) => {
+  const c = await exigirEmpresa(req), aprovar = req.data?.aprovar === true, motivo = texto(req.data?.motivo, 300);
+  exigirPermissao(c, "transferencias.aprovar");
+  if (!aprovar && motivo.length < 5) throw erro("invalid-argument", "Informe o motivo da recusa.");
+  await db.runTransaction(async (tx) => {
+    const { ref, d } = await carregar(c, tx, String(req.data?.id || ""));
+    mudar(d, aprovar ? "APROVADA" : "RECUSADA");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: aprovar ? "APROVADA" : "RECUSADA", aprovadoPor: c.uid, aprovadoPorNome: c.nome, atualizadoEm: agora(), etapas: FieldValue.arrayUnion(etapa(c, aprovar ? "APROVACAO" : "RECUSA", motivo)) });
+    notificar(tx, c.tid, "LOJA", "TRANSFERENCIA", `Transfer\xEAncia ${d.protocolo} ${aprovar ? "aprovada: separe os itens" : "recusada"}.`, ref.id, d.origemId);
+    notificar(tx, c.tid, d.solicitadoPor, "TRANSFERENCIA", `Transfer\xEAncia ${d.protocolo} ${aprovar ? "aprovada" : "recusada" + (motivo ? ": " + motivo : "")}.`, ref.id);
+    a.registrar({ operacao: aprovar ? "Transfer\xEAncia aprovada" : "Transfer\xEAncia recusada", uid: c.uid, nome: c.nome, papel: c.papel, loja: d.origemId, alvo: d.protocolo, protocolo: d.protocolo, motivo: motivo || null, autorizacao: c.uid });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var separarTransferencia = chamada("separarTransferencia", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "transferencias.transferir");
+  const apIds = [...new Set((Array.isArray(d.aparelhos) ? d.aparelhos : []).map(String))].slice(0, MAX);
+  await db.runTransaction(async (tx) => {
+    const { ref, d: t } = await carregar(c, tx, String(d.id || ""));
+    mudar(t, "SEPARADA");
+    if (!naLoja(c, t.origemId)) throw erro("permission-denied", "A separa\xE7\xE3o \xE9 feita pela loja de origem.");
+    const aps = apIds.length ? await tx.getAll(...apIds.map((id2) => col3(c, "aparelhos").doc(id2))) : [];
+    for (const ap of aps) {
+      if (!ap.exists || ap.get("lojaId") !== t.origemId) throw erro("invalid-argument", `Aparelho ${ap.get?.("codigo") || ""} n\xE3o est\xE1 na loja de origem.`);
+      if (ap.get("status") !== "DISPONIVEL") throw erro("failed-precondition", `${ap.get("codigo")} est\xE1 ${ap.get("status")}, n\xE3o dispon\xEDvel.`);
+    }
+    const usados = /* @__PURE__ */ new Set();
+    for (const l of t.linhas.filter((x) => x.tipo === "APARELHO")) {
+      if (!apIds.includes(l.id)) throw erro("failed-precondition", `Falta separar ${l.codigo}.`);
+      usados.add(l.id);
+    }
+    for (const l of t.linhas.filter((x) => x.tipo === "MODELO")) {
+      const ok = aps.filter((ap) => !usados.has(ap.id) && ap.get("modelo").toLowerCase() === l.modelo.toLowerCase() && (!l.marca || ap.get("marca").toLowerCase() === l.marca.toLowerCase()) && (!l.capacidade || (ap.get("capacidade") || "").toLowerCase() === l.capacidade.toLowerCase()) && (!l.cor || (ap.get("cor") || "").toLowerCase() === l.cor.toLowerCase())).slice(0, l.qtd);
+      if (ok.length < l.qtd) throw erro("failed-precondition", `Faltam ${l.qtd - ok.length} aparelho(s) ${l.marca} ${l.modelo} ${l.capacidade} ${l.cor}`.trim() + ".");
+      ok.forEach((ap) => usados.add(ap.id));
+    }
+    if (usados.size !== aps.length) throw erro("failed-precondition", "H\xE1 aparelhos separados que n\xE3o fazem parte do pedido.");
+    const acs = t.linhas.filter((x) => x.tipo === "ACESSORIO");
+    const sds = acs.length ? await tx.getAll(...acs.map((l) => col3(c, "saldos").doc(`${t.origemId}_${l.id}`))) : [];
+    acs.forEach((l, i) => {
+      const s = sds[i], disp = s.exists ? disponivel(s.get("qtd"), s.get("reservado")) : 0;
+      if (disp < l.qtd) throw erro("failed-precondition", `${l.codigo}: a origem tem ${disp} dispon\xEDvel(is), pedido ${l.qtd}.`);
+    });
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const separados = aps.map((ap) => ({ id: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: `${ap.get("marca")} ${ap.get("modelo")} ${ap.get("capacidade") || ""} ${ap.get("cor") || ""}`.trim() }));
+    for (const ap of aps) {
+      tx.update(ap.ref, { status: "RESERVADO", reserva: { tipo: "TRANSFERENCIA", id: ref.id, protocolo: t.protocolo }, ultimaMovEm: agora() });
+      tx.create(col3(c, "movimentacoes").doc(), { tipo: "RESERVA_TRANSFERENCIA", itemTipo: "APARELHO", itemId: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: `${ap.get("marca")} ${ap.get("modelo")}`, lojaId: t.origemId, lojaDestinoId: t.destinoId, qtd: 0, statusAntes: "DISPONIVEL", statusDepois: "RESERVADO", protocolo: t.protocolo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora() });
+    }
+    acs.forEach((l, i) => tx.update(sds[i].ref, { reservado: (Number(sds[i].get("reservado")) || 0) + l.qtd, atualizadoEm: agora() }));
+    tx.update(ref, { status: "SEPARADA", separados, separadoPor: c.uid, separadoPorNome: c.nome, atualizadoEm: agora(), etapas: FieldValue.arrayUnion(etapa(c, "SEPARACAO", `${separados.length} aparelho(s), ${acs.reduce((s, l) => s + l.qtd, 0)} acess\xF3rio(s)`), { ...etapa(c, "RESERVA"), em: agora() + 1 }) });
+    a.registrar({ operacao: "Transfer\xEAncia separada e reservada", uid: c.uid, nome: c.nome, papel: c.papel, loja: t.origemId, alvo: t.protocolo, protocolo: t.protocolo, depois: { aparelhos: separados.map((x) => `${x.codigo} ${x.imei}`), acessorios: acs.map((l) => `${l.codigo} x${l.qtd}`) } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var enviarTransferencia = chamada("enviarTransferencia", async (req) => {
+  const c = await exigirEmpresa(req), obs = texto(req.data?.obs, 300);
+  exigirPermissao(c, "transferencias.transferir");
+  await db.runTransaction(async (tx) => {
+    const { ref, d: t } = await carregar(c, tx, String(req.data?.id || ""));
+    mudar(t, "EM_TRANSITO");
+    if (!naLoja(c, t.origemId)) throw erro("permission-denied", "O envio \xE9 feito pela loja de origem.");
+    const aps = t.separados.length ? await tx.getAll(...t.separados.map((x) => col3(c, "aparelhos").doc(x.id))) : [];
+    const acs = t.linhas.filter((x) => x.tipo === "ACESSORIO");
+    const sds = acs.length ? await tx.getAll(...acs.map((l) => col3(c, "saldos").doc(`${t.origemId}_${l.id}`))) : [];
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    for (const ap of aps) {
+      if (ap.get("status") !== "RESERVADO" || ap.get("reserva")?.id !== ref.id) throw erro("failed-precondition", `${ap.get("codigo")} n\xE3o est\xE1 reservado para esta transfer\xEAncia.`);
+      tx.update(ap.ref, { status: "EM_TRANSFERENCIA", lojaDestinoId: t.destinoId, ultimaMovEm: agora() });
+      tx.create(col3(c, "movimentacoes").doc(), { tipo: "TRANSFERENCIA_SAIDA", itemTipo: "APARELHO", itemId: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: `${ap.get("marca")} ${ap.get("modelo")}`, lojaId: t.origemId, lojaDestinoId: t.destinoId, qtd: -1, statusAntes: "RESERVADO", statusDepois: "EM_TRANSFERENCIA", protocolo: t.protocolo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora() });
+    }
+    acs.forEach((l, i) => {
+      const s = sds[i], antes = Number(s.get("qtd")) || 0, depois = antes - l.qtd;
+      if (depois < 0 || (Number(s.get("reservado")) || 0) < l.qtd) throw erro("failed-precondition", `${l.codigo}: reserva inconsistente.`);
+      tx.update(s.ref, { qtd: depois, reservado: (Number(s.get("reservado")) || 0) - l.qtd, atualizadoEm: agora() });
+      tx.create(col3(c, "movimentacoes").doc(), { tipo: "TRANSFERENCIA_SAIDA", itemTipo: "ACESSORIO", itemId: l.id, codigo: l.codigo, descricao: l.descricao, lojaId: t.origemId, lojaDestinoId: t.destinoId, qtd: -l.qtd, saldoAntes: antes, saldoDepois: depois, protocolo: t.protocolo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora() });
+    });
+    tx.update(ref, { status: "EM_TRANSITO", enviadoPor: c.uid, enviadoPorNome: c.nome, enviadoEm: agora(), atualizadoEm: agora(), etapas: FieldValue.arrayUnion(etapa(c, "ENVIO", obs)) });
+    notificar(tx, c.tid, "LOJA", "TRANSFERENCIA", `Transfer\xEAncia ${t.protocolo} enviada por ${t.origemNome}. Confirme o recebimento ao chegar.`, ref.id, t.destinoId);
+    a.registrar({ operacao: "Transfer\xEAncia enviada", uid: c.uid, nome: c.nome, papel: c.papel, loja: t.origemId, alvo: t.protocolo, protocolo: t.protocolo, motivo: obs || null });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var receberTransferencia = chamada("receberTransferencia", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, obs = texto(d.obs, 300);
+  exigirPermissao(c, "transferencias.transferir");
+  const recebidosAp = new Set((Array.isArray(d.aparelhos) ? d.aparelhos : []).map(String));
+  const recebidosAc = Object.fromEntries((Array.isArray(d.acessorios) ? d.acessorios : []).map((x) => [String(x.id), Math.max(0, Math.floor(Number(x.qtd) || 0))]));
+  return db.runTransaction(async (tx) => {
+    const { ref, d: t } = await carregar(c, tx, String(d.id || ""));
+    mudar(t, "RECEBIDA");
+    if (!naLoja(c, t.destinoId)) throw erro("permission-denied", "O recebimento \xE9 confirmado pela loja de destino.");
+    const lj = await tx.get(col3(c, "lojas").doc(t.destinoId));
+    const aps = t.separados.length ? await tx.getAll(...t.separados.map((x) => col3(c, "aparelhos").doc(x.id))) : [];
+    const acs = t.linhas.filter((x) => x.tipo === "ACESSORIO");
+    const sds = acs.length ? await tx.getAll(...acs.map((l) => col3(c, "saldos").doc(`${t.destinoId}_${l.id}`))) : [];
+    for (const k of recebidosAp) if (!t.separados.some((x) => x.id === k)) throw erro("invalid-argument", "Aparelho recebido n\xE3o faz parte desta transfer\xEAncia.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const divergencias = [];
+    for (const ap of aps) {
+      if (recebidosAp.has(ap.id)) {
+        tx.update(ap.ref, { status: "DISPONIVEL", lojaId: t.destinoId, lojaNome: lj.get("nome"), lojaDestinoId: FieldValue.delete(), reserva: FieldValue.delete(), ultimaMovEm: agora() });
+        tx.create(col3(c, "movimentacoes").doc(), { tipo: "TRANSFERENCIA_ENTRADA", itemTipo: "APARELHO", itemId: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: `${ap.get("marca")} ${ap.get("modelo")}`, lojaId: t.destinoId, lojaOrigemId: t.origemId, qtd: 1, statusAntes: "EM_TRANSFERENCIA", statusDepois: "DISPONIVEL", protocolo: t.protocolo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora() });
+      } else {
+        divergencias.push(`${ap.get("codigo")} (IMEI ${ap.get("imei")}) n\xE3o chegou`);
+        tx.create(col3(c, "movimentacoes").doc(), { tipo: "TRANSFERENCIA_DIVERGENCIA", itemTipo: "APARELHO", itemId: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: `${ap.get("marca")} ${ap.get("modelo")}`, lojaId: t.destinoId, lojaOrigemId: t.origemId, qtd: 0, statusAntes: "EM_TRANSFERENCIA", statusDepois: "EM_TRANSFERENCIA", motivo: "N\xE3o recebido na confer\xEAncia", protocolo: t.protocolo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora() });
+      }
+    }
+    acs.forEach((l, i) => {
+      const rec = Math.min(l.qtd, recebidosAc[l.id] ?? 0), s = sds[i], antes = s.exists ? Number(s.get("qtd")) || 0 : 0;
+      if (rec > 0) {
+        tx.set(s.ref, { lojaId: t.destinoId, acessorioId: l.id, codigo: l.codigo, tipo: s.exists ? s.get("tipo") : null, qtd: antes + rec, atualizadoEm: agora() }, { merge: true });
+        tx.create(col3(c, "movimentacoes").doc(), { tipo: "TRANSFERENCIA_ENTRADA", itemTipo: "ACESSORIO", itemId: l.id, codigo: l.codigo, descricao: l.descricao, lojaId: t.destinoId, lojaOrigemId: t.origemId, qtd: rec, saldoAntes: antes, saldoDepois: antes + rec, protocolo: t.protocolo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora() });
+      }
+      if (rec < l.qtd) {
+        divergencias.push(`${l.codigo}: enviados ${l.qtd}, recebidos ${rec}`);
+        tx.create(col3(c, "movimentacoes").doc(), { tipo: "TRANSFERENCIA_DIVERGENCIA", itemTipo: "ACESSORIO", itemId: l.id, codigo: l.codigo, descricao: l.descricao, lojaId: t.destinoId, lojaOrigemId: t.origemId, qtd: 0, saldoAntes: antes + rec, saldoDepois: antes + rec, motivo: `${l.qtd - rec} unidade(s) n\xE3o recebida(s)`, protocolo: t.protocolo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora() });
+      }
+    });
+    tx.update(ref, { status: "RECEBIDA", recebidoPor: c.uid, recebidoPorNome: c.nome, recebidoEm: agora(), divergencias, atualizadoEm: agora(), etapas: FieldValue.arrayUnion(etapa(c, "RECEBIMENTO", obs || (divergencias.length ? `${divergencias.length} diverg\xEAncia(s)` : "Tudo conferido")), { ...etapa(c, "ATUALIZACAO_ESTOQUE"), em: agora() + 1 }) });
+    if (divergencias.length) notificar(tx, c.tid, "ADMIN", "DIVERGENCIA_ESTOQUE", `Transfer\xEAncia ${t.protocolo} recebida com diverg\xEAncia: ${divergencias.join("; ")}.`, ref.id);
+    a.registrar({ operacao: divergencias.length ? "Transfer\xEAncia recebida com diverg\xEAncia" : "Transfer\xEAncia recebida", uid: c.uid, nome: c.nome, papel: c.papel, loja: t.destinoId, alvo: t.protocolo, protocolo: t.protocolo, motivo: obs || null, depois: { divergencias } });
+    a.fechar();
+    return { divergencias };
+  });
+});
+var cancelarTransferencia = chamada("cancelarTransferencia", async (req) => {
+  const c = await exigirEmpresa(req), motivo = texto(req.data?.motivo, 300);
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
+  await db.runTransaction(async (tx) => {
+    const { ref, d: t } = await carregar(c, tx, String(req.data?.id || ""));
+    mudar(t, "CANCELADA");
+    if (t.solicitadoPor !== c.uid && !pode(c.papel, "transferencias.aprovar", c.overrides)) throw erro("permission-denied", "S\xF3 quem solicitou ou quem aprova pode cancelar.");
+    const aps = t.status === "SEPARADA" && t.separados?.length ? await tx.getAll(...t.separados.map((x) => col3(c, "aparelhos").doc(x.id))) : [];
+    const acs = t.status === "SEPARADA" ? t.linhas.filter((x) => x.tipo === "ACESSORIO") : [];
+    const sds = acs.length ? await tx.getAll(...acs.map((l) => col3(c, "saldos").doc(`${t.origemId}_${l.id}`))) : [];
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    for (const ap of aps) if (ap.get("reserva")?.id === ref.id) {
+      tx.update(ap.ref, { status: "DISPONIVEL", reserva: FieldValue.delete(), ultimaMovEm: agora() });
+      tx.create(col3(c, "movimentacoes").doc(), { tipo: "RESERVA_LIBERADA", itemTipo: "APARELHO", itemId: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: `${ap.get("marca")} ${ap.get("modelo")}`, lojaId: t.origemId, qtd: 0, statusAntes: "RESERVADO", statusDepois: "DISPONIVEL", protocolo: t.protocolo, motivo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora() });
+    }
+    acs.forEach((l, i) => tx.update(sds[i].ref, { reservado: Math.max(0, (Number(sds[i].get("reservado")) || 0) - l.qtd), atualizadoEm: agora() }));
+    tx.update(ref, { status: "CANCELADA", canceladoPor: c.uid, atualizadoEm: agora(), etapas: FieldValue.arrayUnion(etapa(c, "CANCELAMENTO", motivo)) });
+    a.registrar({ operacao: "Transfer\xEAncia cancelada", uid: c.uid, nome: c.nome, papel: c.papel, loja: t.origemId, alvo: t.protocolo, protocolo: t.protocolo, motivo });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+// ../functions/src/relatorios.ts
+var col4 = (c, n) => c.tenantRef.collection(n);
+var TIPOS = ["ATUAL", "IDADE", "VENDIDOS", "NAO_VENDIDOS", "PERDIDOS", "EXTRAVIADOS", "DANIFICADOS", "SEM_ENTRADA", "BAIXO", "ESGOTADO", "DIVERGENCIAS", "SEM_MOVIMENTACAO", "REPOSICAO"];
+async function lojasAlvo(c, lojaId) {
+  const todas = (await col4(c, "lojas").get()).docs.map((d) => ({ id: d.id, nome: String(d.get("nome")) }));
+  const minhas = c.escopo === "todas" ? todas : todas.filter((l) => c.lojas.includes(l.id));
+  if (lojaId) {
+    if (!minhas.some((l) => l.id === lojaId)) throw erro("permission-denied", "Loja fora do seu acesso.");
+    return minhas.filter((l) => l.id === lojaId);
+  }
+  return minhas;
+}
+async function aparelhosDe(c, lojas, status) {
+  const out = [];
+  for (const l of lojas) out.push(...(await col4(c, "aparelhos").where("lojaId", "==", l).where("status", "in", status).limit(5e3).get()).docs);
+  return out;
+}
+var relatorioEstoque = chamada("relatorioEstoque", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "relatorios.ver");
+  exigirPermissao(c, "estoque.ver");
+  const tipo = String(req.data?.tipo || ""), lojaId = String(req.data?.lojaId || ""), diasSem = Math.max(7, Math.min(365, Number(req.data?.dias) || 60));
+  if (!TIPOS.includes(tipo)) throw erro("invalid-argument", "Relat\xF3rio inv\xE1lido.");
+  const lojas = await lojasAlvo(c, lojaId), ids = lojas.map((l) => l.id), nome = Object.fromEntries(lojas.map((l) => [l.id, l.nome]));
+  const verCusto = pode(c.papel, "custos.ver", c.overrides);
+  const ap = (d) => ({ codigo: d.get("codigo"), aparelho: `${d.get("marca")} ${d.get("modelo")} ${d.get("capacidade") || ""} ${d.get("cor") || ""}`.trim(), imei: d.get("imei"), serial: d.get("serial") || "", loja: nome[d.get("lojaId")] || d.get("lojaNome"), situacao: d.get("status"), preco: d.get("preco"), entrada: d.get("entradaEm"), dias: diasDesde(d.get("entradaEm")), ultimaMovimentacao: d.get("ultimaMovEm") });
+  const custos = async (idsItens) => {
+    if (!verCusto || !idsItens.length) return {};
+    const m = {};
+    for (let i = 0; i < idsItens.length; i += 300) (await db.getAll(...idsItens.slice(i, i + 300).map((x) => col4(c, "custos").doc(x)))).forEach((s) => {
+      if (s.exists) m[s.id] = s.get("custo");
+    });
+    return m;
+  };
+  if (["ATUAL", "IDADE", "NAO_VENDIDOS", "VENDIDOS", "PERDIDOS", "EXTRAVIADOS", "DANIFICADOS"].includes(tipo)) {
+    const st = { ATUAL: [...STATUS_FISICOS, "ASSISTENCIA", "EM_TRANSFERENCIA"], IDADE: ["DISPONIVEL"], NAO_VENDIDOS: ["DISPONIVEL", "RESERVADO"], VENDIDOS: ["VENDIDO"], PERDIDOS: ["PERDIDO"], EXTRAVIADOS: ["EXTRAVIADO"], DANIFICADOS: ["DANIFICADO"] }[tipo];
+    const docs = await aparelhosDe(c, ids, st), cs = await custos(docs.map((d) => d.id));
+    const linhas2 = docs.map((d) => ({ ...ap(d), faixa: faixaIdade(diasDesde(d.get("entradaEm"))), ...verCusto ? { custo: cs[d.id] ?? null } : {} })).sort((a, b) => b.dias - a.dias);
+    const porFaixa = { RECENTE: 0, INTERMEDIARIO: 0, ANTIGO: 0, PARADO: 0 };
+    linhas2.forEach((l) => porFaixa[l.faixa]++);
+    let acessorios = [];
+    if (tipo === "ATUAL") {
+      const sd = [];
+      for (const l of ids) sd.push(...(await col4(c, "saldos").where("lojaId", "==", l).get()).docs.filter((x) => (x.get("qtd") || 0) > 0));
+      const prods = sd.length ? await db.getAll(...[...new Set(sd.map((x) => String(x.get("acessorioId"))))].map((x) => col4(c, "acessorios").doc(x))) : [];
+      const pm = Object.fromEntries(prods.map((p) => [p.id, p])), csa = await custos([...new Set(sd.map((x) => String(x.get("acessorioId"))))]);
+      acessorios = sd.map((x) => {
+        const p = pm[x.get("acessorioId")];
+        return { codigo: x.get("codigo"), produto: p?.get("descricao") || `${p?.get("tipoProduto") || ""} ${p?.get("modeloCompativel") || ""}`.trim(), tipo: x.get("tipo"), loja: nome[x.get("lojaId")], quantidade: x.get("qtd"), reservado: x.get("reservado") || 0, preco: p?.get("preco") ?? null, ...verCusto ? { custo: csa[x.get("acessorioId")] ?? null } : {} };
+      });
+    }
+    const valorVenda = linhas2.reduce((s, l) => s + (l.preco || 0), 0) + acessorios.reduce((s, a) => s + (a.preco || 0) * a.quantidade, 0);
+    const valorCusto = verCusto ? linhas2.reduce((s, l) => s + (l.custo || 0), 0) + acessorios.reduce((s, a) => s + (a.custo || 0) * a.quantidade, 0) : null;
+    return { tipo, aparelhos: linhas2, acessorios, resumo: { aparelhos: linhas2.length, unidadesAcessorios: acessorios.reduce((s, a) => s + a.quantidade, 0), valorVenda, valorCusto, porFaixa } };
+  }
+  if (tipo === "BAIXO" || tipo === "ESGOTADO") {
+    const prods = (await col4(c, "acessorios").where("ativo", "==", true).get()).docs;
+    const linhas2 = [];
+    for (const l of ids) {
+      const sd = Object.fromEntries((await col4(c, "saldos").where("lojaId", "==", l).get()).docs.map((x) => [x.get("acessorioId"), x]));
+      for (const p of prods) {
+        const s = sd[p.id], q = s ? Number(s.get("qtd")) || 0 : 0, min = Number(p.get("estoqueMinimo")) || 0;
+        if (!s && !min) continue;
+        if (tipo === "ESGOTADO" ? q === 0 : q > 0 && q <= min) linhas2.push({ codigo: p.get("codigo"), produto: p.get("descricao") || `${p.get("tipoProduto") || ""} ${p.get("modeloCompativel") || ""}`.trim(), tipo: p.get("tipo"), loja: nome[l], quantidade: q, disponivel: s ? disponivel(q, s.get("reservado")) : 0, minimo: min });
+      }
+    }
+    return { tipo, acessorios: linhas2, resumo: { itens: linhas2.length } };
+  }
+  if (tipo === "DIVERGENCIAS" || tipo === "SEM_ENTRADA") {
+    const linhas2 = [];
+    for (const l of ids) {
+      const inv = await col4(c, "inventarios").where("lojaId", "==", l).where("status", "==", "FINALIZADO").orderBy("finalizadoEm", "desc").limit(10).get();
+      for (const i of inv.docs) for (const it2 of (await i.ref.collection("itens").get()).docs) {
+        const x = it2.data(), dv = divergencia(x);
+        if (tipo === "SEM_ENTRADA" ? x.semCadastro : dv !== "OK") linhas2.push({ origem: `Invent\xE1rio ${i.get("codigo")}`, data: i.get("finalizadoEm"), loja: nome[l], codigo: x.codigo, item: x.descricao, divergencia: dv, esperado: x.esperado, contado: x.contado, ajustado: x.ajuste ? `${x.ajuste.acao} por ${x.ajuste.por}` : "Pendente" });
+      }
+      if (tipo === "DIVERGENCIAS") {
+        const tr = await col4(c, "transferencias").where("destinoId", "==", l).where("status", "==", "RECEBIDA").orderBy("recebidoEm", "desc").limit(50).get();
+        tr.docs.filter((t) => (t.get("divergencias") || []).length).forEach((t) => t.get("divergencias").forEach((dv) => linhas2.push({ origem: `Transfer\xEAncia ${t.get("protocolo")}`, data: t.get("recebidoEm"), loja: nome[l], codigo: "", item: dv, divergencia: "TRANSFERENCIA", esperado: null, contado: null, ajustado: "" })));
+      }
+    }
+    return { tipo, divergencias: linhas2.sort((a, b) => b.data - a.data), resumo: { itens: linhas2.length } };
+  }
+  if (tipo === "SEM_MOVIMENTACAO") {
+    const limite = agora() - diasSem * DIA;
+    const docs = (await aparelhosDe(c, ids, ["DISPONIVEL", "DANIFICADO"])).filter((d) => (d.get("ultimaMovEm") || d.get("entradaEm")) < limite);
+    const acs = [];
+    for (const l of ids) (await col4(c, "saldos").where("lojaId", "==", l).get()).docs.filter((x) => (x.get("qtd") || 0) > 0 && (x.get("atualizadoEm") || 0) < limite).forEach((x) => acs.push({ codigo: x.get("codigo"), tipo: x.get("tipo"), loja: nome[l], quantidade: x.get("qtd"), ultimaMovimentacao: x.get("atualizadoEm") }));
+    return { tipo, dias: diasSem, aparelhos: docs.map(ap).sort((a, b) => a.ultimaMovimentacao - b.ultimaMovimentacao), acessorios: acs, resumo: { aparelhos: docs.length, acessorios: acs.length } };
+  }
+  const periodo2 = Math.max(7, Math.min(180, Number(req.data?.periodo) || 30)), cobertura = Math.max(7, Math.min(120, Number(req.data?.cobertura) || 15)), desde = agora() - periodo2 * DIA;
+  const vendas2 = {};
+  for (const l of ids) {
+    const mv = await col4(c, "movimentacoes").where("lojaId", "==", l).where("tipo", "==", "VENDA").where("em", ">=", desde).get();
+    for (const m of mv.docs) {
+      const ehAp = m.get("itemTipo") === "APARELHO", chave = `${l}|${ehAp ? m.get("descricao") : m.get("itemId")}`;
+      vendas2[chave] ??= { loja: l, item: m.get("descricao"), codigo: ehAp ? "" : m.get("codigo"), tipo: m.get("itemTipo"), vendidos: 0, chave: ehAp ? m.get("descricao") : m.get("itemId") };
+      vendas2[chave].vendidos += Math.abs(Number(m.get("qtd")) || 1);
+    }
+  }
+  const linhas = [];
+  for (const v of Object.values(vendas2)) {
+    let saldo = 0;
+    if (v.tipo === "APARELHO") saldo = (await col4(c, "aparelhos").where("lojaId", "==", v.loja).where("status", "==", "DISPONIVEL").get()).docs.filter((d) => `${d.get("marca")} ${d.get("modelo")}` === v.chave).length;
+    else {
+      const s = await col4(c, "saldos").doc(`${v.loja}_${v.chave}`).get();
+      saldo = s.exists ? disponivel(s.get("qtd"), s.get("reservado")) : 0;
+    }
+    const r = sugestaoReposicao(v.vendidos, periodo2, saldo, cobertura);
+    linhas.push({ loja: nome[v.loja], item: v.item, codigo: v.codigo, vendidosNoPeriodo: v.vendidos, mediaPorDia: r.mediaDia, saldoAtual: saldo, necessarioParaCobertura: r.necessario, sugestaoDeCompra: r.sugerido });
+  }
+  return { tipo, periodo: periodo2, cobertura, reposicao: linhas.sort((a, b) => b.sugestaoDeCompra - a.sugestaoDeCompra), resumo: { itens: linhas.length, semVendas: !linhas.length } };
+});
+var alertasIdadeEstoque = onSchedule({ schedule: "10 7 * * *", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  const tenants = await db.collection("tenants").where("situacao", "==", "ATIVA").get();
+  for (const t of tenants.docs) {
+    const aps = await t.ref.collection("aparelhos").where("status", "==", "DISPONIVEL").get();
+    const novos = {};
+    let lote = db.batch(), n = 0;
+    for (const a of aps.docs) {
+      const m = marcoAlerta(diasDesde(a.get("entradaEm")));
+      if (m && m > (Number(a.get("alertaIdade")) || 0)) {
+        ((novos[a.get("lojaId")] ??= {})[m] ??= []).push(a.get("codigo"));
+        lote.update(a.ref, { alertaIdade: m });
+        if (++n % 400 === 0) {
+          await lote.commit();
+          lote = db.batch();
+        }
+      }
+    }
+    for (const [lojaId, marcos] of Object.entries(novos)) for (const [m, cods] of Object.entries(marcos)) {
+      lote.create(t.ref.collection("notificacoes").doc(), { para: "LOJA", lojaId, tipo: Number(m) >= 90 ? "PRODUTO_PARADO" : "IDADE_ESTOQUE", texto: `${cods.length} aparelho(s) completaram ${m} dias em estoque: ${cods.slice(0, 8).join(", ")}${cods.length > 8 ? "\u2026" : ""}.`, ref: null, lida: false, em: agora() });
+      if (++n % 400 === 0) {
+        await lote.commit();
+        lote = db.batch();
+      }
+    }
+    await lote.commit();
+  }
+});
+
+// ../functions/src/lib/cifra.ts
+import { createCipheriv, createDecipheriv, createHmac, randomBytes as randomBytes2 } from "node:crypto";
+function cifrar(chave, dados) {
+  if (chave.length !== 32) throw new Error("chave inv\xE1lida");
+  const iv = randomBytes2(12), c = createCipheriv("aes-256-gcm", chave, iv);
+  const ct = Buffer.concat([c.update(JSON.stringify(dados), "utf8"), c.final()]);
+  return { v: 1, iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), ct: ct.toString("base64") };
+}
+function decifrar(chave, x) {
+  const d = createDecipheriv("aes-256-gcm", chave, Buffer.from(x.iv, "base64"));
+  d.setAuthTag(Buffer.from(x.tag, "base64"));
+  return JSON.parse(Buffer.concat([d.update(Buffer.from(x.ct, "base64")), d.final()]).toString("utf8"));
+}
+var hashBusca = (chave, valor) => createHmac("sha256", chave).update("busca|" + valor).digest("hex");
+
+// ../functions/src/lib/vendas.ts
+var FORMAS = { DINHEIRO: "Dinheiro", PIX: "PIX", DEBITO: "Cart\xE3o de d\xE9bito", CREDITO: "Cart\xE3o de cr\xE9dito", FINANCIAMENTO: "Financiamento (parceiro)", CREDITO_TROCA: "Cr\xE9dito de troca" };
+var STATUS_VENDA = {
+  ORCAMENTO: { rotulo: "Or\xE7amento", aberta: true },
+  ORCAMENTO_VENCIDO: { rotulo: "Or\xE7amento vencido", aberta: false },
+  DESCONTO_PENDENTE: { rotulo: "Desconto aguardando autoriza\xE7\xE3o", aberta: true },
+  AGUARDANDO_PAGAMENTO: { rotulo: "Aguardando pagamento", aberta: true },
+  RESERVA_VENCIDA: { rotulo: "Reserva vencida", aberta: true },
+  PAGA: { rotulo: "Paga", aberta: false },
+  PERDIDA: { rotulo: "Venda perdida", aberta: false },
+  CANCELADA: { rotulo: "Cancelada", aberta: false },
+  DEVOLVIDA: { rotulo: "Devolvida", aberta: false },
+  DEVOLVIDA_PARCIAL: { rotulo: "Devolvida em parte", aberta: false }
+};
+var RESERVAM = ["DESCONTO_PENDENTE", "AGUARDANDO_PAGAMENTO"];
+var r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+function totais(itens, descontoGeral = 0) {
+  const subtotal = r2(itens.reduce((s, i) => s + i.precoUnit * i.qtd, 0));
+  const descItens = r2(itens.reduce((s, i) => s + Math.max(0, i.desconto || 0), 0));
+  const descontoTotal = r2(Math.min(subtotal, descItens + Math.max(0, descontoGeral)));
+  const total2 = r2(subtotal - descontoTotal);
+  return { subtotal, descontoTotal, total: total2, descontoPct: subtotal ? r2(descontoTotal / subtotal * 100) : 0 };
+}
+function limiteDesconto(papel, cfg) {
+  if (papel === "ADMIN") return 100;
+  if (papel === "GERENTE") return Number(cfg.descontoMaxGerentePct) || 0;
+  return Number(cfg.descontoMaxVendedorPct) || 0;
+}
+function validarPagamentos(p, total2, parcelasMax) {
+  if (!p.length) return "Escolha a forma de pagamento.";
+  for (const x of p) {
+    if (!(x.forma in FORMAS) || x.forma === "CREDITO_TROCA") return "Forma de pagamento inv\xE1lida.";
+    if (!(x.valor > 0)) return "Valor de pagamento inv\xE1lido.";
+    const n = x.parcelas || 1;
+    if (!Number.isInteger(n) || n < 1 || n > (x.forma === "CREDITO" ? parcelasMax : x.forma === "FINANCIAMENTO" ? 48 : 1)) return x.forma === "CREDITO" ? `Parcelamento no cart\xE3o at\xE9 ${parcelasMax}x.` : "Quantidade de parcelas inv\xE1lida.";
+  }
+  if (Math.abs(r2(p.reduce((s, x) => s + x.valor, 0)) - r2(total2)) > 9e-3) return "A soma dos pagamentos precisa ser igual ao total da venda.";
+  return null;
+}
+var cpfMascarado = (cpf) => {
+  const d = String(cpf || "").replace(/\D/g, "");
+  return d.length === 11 ? `***.${d.slice(3, 6)}.***-${d.slice(9)}` : "";
+};
+function elegivelCancelamentoAdm(v) {
+  if (!STATUS_VENDA[v.status]?.aberta) return "A ordem n\xE3o est\xE1 aberta.";
+  if ((v.pagamentosConfirmados || 0) > 0) return "A ordem tem pagamento confirmado: o cancelamento segue as regras de estorno da empresa.";
+  if (v.notaFiscal) return "A ordem tem documento fiscal autorizado: siga a legisla\xE7\xE3o fiscal para cancelamento.";
+  return null;
+}
+
+// compat/kms.js
+import { createCipheriv as createCipheriv2, createDecipheriv as createDecipheriv2, randomBytes as randomBytes3 } from "node:crypto";
+var mestra = () => {
+  const k = Buffer.from(String(env("CHAVE_MESTRA") || ""), "base64");
+  if (k.length !== 32) throw new Error("CHAVE_MESTRA ausente ou inv\xE1lida (precisa de 32 bytes em base64).");
+  return k;
+};
+var KeyManagementServiceClient = class {
+  async encrypt({ plaintext, additionalAuthenticatedData }) {
+    const iv = randomBytes3(12), c = createCipheriv2("aes-256-gcm", mestra(), iv);
+    if (additionalAuthenticatedData) c.setAAD(Buffer.from(additionalAuthenticatedData));
+    const ct = Buffer.concat([c.update(Buffer.from(plaintext)), c.final()]);
+    return [{ ciphertext: Buffer.concat([Buffer.from([1]), iv, c.getAuthTag(), ct]) }];
+  }
+  async decrypt({ ciphertext, additionalAuthenticatedData }) {
+    const b = Buffer.from(ciphertext);
+    if (b[0] !== 1) throw new Error("Formato de chave desconhecido");
+    const d = createDecipheriv2("aes-256-gcm", mestra(), b.subarray(1, 13));
+    d.setAuthTag(b.subarray(13, 29));
+    if (additionalAuthenticatedData) d.setAAD(Buffer.from(additionalAuthenticatedData));
+    return [{ plaintext: Buffer.concat([d.update(b.subarray(29)), d.final()]) }];
+  }
+};
+
+// ../functions/src/chaves.ts
+import { randomBytes as randomBytes4 } from "node:crypto";
+var KMS_CHAVE = defineString("KMS_CHAVE", { default: "", description: "projects/PROJETO/locations/southamerica-east1/keyRings/datacon/cryptoKeys/dados-clientes" });
+var kms = null;
+var cache = /* @__PURE__ */ new Map();
+async function chaveDaEmpresa(tid) {
+  return envelope(tid, db.collection("tenants").doc(tid).collection("meta").doc("chave"), tid);
+}
+async function chaveDaPlataforma() {
+  return envelope("__plataforma__", db.collection("plataforma").doc("chave"), "DATACON-PLATAFORMA");
+}
+async function envelope(id2, ref, aadTxt) {
+  const tid = id2;
+  const c = cache.get(tid);
+  if (c && Date.now() - c.em < 10 * 6e4) return c.k;
+  const nome = KMS_CHAVE.value();
+  if (!nome) throw erro("failed-precondition", "A prote\xE7\xE3o de dados de clientes (Cloud KMS) ainda n\xE3o foi configurada neste ambiente. Fale com o suporte DATACON.");
+  kms ??= new KeyManagementServiceClient();
+  const aad = Buffer.from(aadTxt);
+  let s = await ref.get();
+  if (!s.exists) {
+    const dek = randomBytes4(32);
+    const [r] = await kms.encrypt({ name: nome, plaintext: dek, additionalAuthenticatedData: aad });
+    try {
+      await ref.create({ cifrada: Buffer.from(r.ciphertext).toString("base64"), kms: nome, criadaEm: Date.now() });
+    } catch {
+    }
+    s = await ref.get();
+  }
+  const [d] = await kms.decrypt({ name: String(s.get("kms")), ciphertext: Buffer.from(String(s.get("cifrada")), "base64"), additionalAuthenticatedData: aad });
+  const k = Buffer.from(d.plaintext);
+  cache.set(tid, { k, em: Date.now() });
+  return k;
+}
+
+// ../functions/src/clientes.ts
+var col5 = (c, n) => c.tenantRef.collection(n);
+function dadosPessoais(d) {
+  const p = {
+    cpf: soDigitos(d.cpf),
+    telefone: soDigitos(d.telefone),
+    email: String(d.email || "").trim().toLowerCase(),
+    nascimento: texto(d.nascimento, 10),
+    endereco: { logradouro: texto(d.logradouro, 150), numero: texto(d.numero, 20), bairro: texto(d.bairro, 80), cidade: texto(d.cidade, 80), uf: texto(d.uf, 2).toUpperCase(), cep: soDigitos(d.cep) }
+  };
+  if (!cpfValido(p.cpf)) throw erro("invalid-argument", "CPF inv\xE1lido.");
+  if (p.telefone && p.telefone.length < 10) throw erro("invalid-argument", "Telefone inv\xE1lido (com DDD).");
+  if (p.email && !emailValido(p.email)) throw erro("invalid-argument", "E-mail inv\xE1lido.");
+  if (p.nascimento && !/^\d{4}-\d{2}-\d{2}$/.test(p.nascimento)) throw erro("invalid-argument", "Data de nascimento inv\xE1lida.");
+  if (p.endereco.uf && !UFS.includes(p.endereco.uf)) throw erro("invalid-argument", "UF inv\xE1lida.");
+  return p;
+}
+var salvarCliente = chamada("salvarCliente", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, novo = !d.id;
+  exigirPermissao(c, novo ? "clientes.cadastrar" : "clientes.alterar");
+  const nome = texto(d.nome, 120);
+  if (nome.split(" ").length < 2) throw erro("invalid-argument", "Informe o nome completo do cliente.");
+  const p = dadosPessoais(d), k = await chaveDaEmpresa(c.tid), h = hashBusca(k, p.cpf);
+  const publico = {
+    nome,
+    busca: termosBusca(nome),
+    cpfHash: h,
+    cpfMasc: cpfMascarado(p.cpf),
+    telefoneFinal: p.telefone.slice(-4),
+    dados: cifrar(k, p),
+    preferencias: texto(d.preferencias, 300),
+    consentimento: { marketing: d.consentimentoMarketing === true, em: agora(), por: c.uid },
+    atualizadoEm: agora()
+  };
+  const ref = novo ? col5(c, "clientes").doc() : col5(c, "clientes").doc(String(d.id));
+  await db.runTransaction(async (tx) => {
+    const [ant, ix] = await Promise.all([tx.get(ref), tx.get(col5(c, "indices").doc("cli_" + h))]);
+    if (!novo && (!ant.exists || ant.get("anonimizado"))) throw erro("not-found", "Cliente n\xE3o encontrado.");
+    if (ix.exists && ix.get("id") !== ref.id) throw erro("already-exists", "J\xE1 existe cliente com este CPF.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    if (!novo && ant.get("cpfHash") !== h) tx.delete(col5(c, "indices").doc("cli_" + ant.get("cpfHash")));
+    tx.set(col5(c, "indices").doc("cli_" + h), { tipo: "CLIENTE", id: ref.id });
+    tx.set(ref, novo ? { ...publico, criadoEm: agora(), criadoPor: c.uid, lojaOrigemId: d.lojaId || null, compras: 0, ultimaCompraEm: null, anonimizado: false } : publico, { merge: true });
+    a.registrar({ operacao: novo ? "Cliente cadastrado" : "Cadastro de cliente alterado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: ref.id, antes: ant.exists ? { nome: ant.get("nome") } : null, depois: { nome, cpf: publico.cpfMasc } });
+    a.fechar();
+  });
+  return { id: ref.id, cpfMasc: publico.cpfMasc };
+});
+var buscarClientePorCpf = chamada("buscarClientePorCpf", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "clientes.ver");
+  const cpf = soDigitos(req.data?.cpf);
+  if (!cpfValido(cpf)) throw erro("invalid-argument", "CPF inv\xE1lido.");
+  const ix = await col5(c, "indices").doc("cli_" + hashBusca(await chaveDaEmpresa(c.tid), cpf)).get();
+  if (!ix.exists) return { cliente: null };
+  const cl = await col5(c, "clientes").doc(String(ix.get("id"))).get();
+  return { cliente: cl.exists && !cl.get("anonimizado") ? { id: cl.id, nome: cl.get("nome"), cpfMasc: cl.get("cpfMasc"), compras: cl.get("compras") || 0 } : null };
+});
+var verCliente = chamada("verCliente", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "clientes.ver");
+  const ref = col5(c, "clientes").doc(String(req.data?.id || "")), cl = await ref.get();
+  if (!cl.exists || cl.get("anonimizado")) throw erro("not-found", "Cliente n\xE3o encontrado.");
+  const finalidade = ["ATENDIMENTO", "VENDA", "GARANTIA", "COBRANCA", "CADASTRO"].includes(req.data?.finalidade) ? req.data.finalidade : "ATENDIMENTO";
+  const dados = decifrar(await chaveDaEmpresa(c.tid), cl.get("dados"));
+  await col5(c, "acessosClientes").add({ clienteId: cl.id, uid: c.uid, nome: c.nome, papel: c.papel, finalidade, em: agora() });
+  return { id: cl.id, nome: cl.get("nome"), ...dados, preferencias: cl.get("preferencias") || "", consentimento: cl.get("consentimento"), compras: cl.get("compras") || 0, ultimaCompraEm: cl.get("ultimaCompraEm"), criadoEm: cl.get("criadoEm") };
+});
+var anonimizarCliente = chamada("anonimizarCliente", async (req) => {
+  const c = await exigirEmpresa(req), motivo = texto(req.data?.motivo, 300);
+  exigirPermissao(c, "clientes.excluir");
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo (ex.: pedido do titular, protocolo n\xBA...).");
+  const ref = col5(c, "clientes").doc(String(req.data?.id || ""));
+  const vendas2 = await col5(c, "vendas").where("clienteId", "==", ref.id).limit(400).get();
+  const k = await chaveDaEmpresa(c.tid);
+  await db.runTransaction(async (tx) => {
+    const cl = await tx.get(ref);
+    if (!cl.exists || cl.get("anonimizado")) throw erro("not-found", "Cliente n\xE3o encontrado.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.delete(col5(c, "indices").doc("cli_" + cl.get("cpfHash")));
+    tx.set(ref, { nome: "Cliente anonimizado", busca: "", cpfHash: null, cpfMasc: "", telefoneFinal: "", dados: cifrar(k, {}), preferencias: "", anonimizado: true, anonimizadoEm: agora(), anonimizadoPor: c.uid, motivoAnonimizacao: motivo }, { merge: true });
+    vendas2.docs.forEach((v) => tx.update(v.ref, { clienteNome: "Cliente anonimizado", clienteCpfMasc: "" }));
+    a.registrar({ operacao: "Cliente anonimizado (LGPD)", uid: c.uid, nome: c.nome, papel: c.papel, alvo: ref.id, motivo, depois: { vendasPreservadas: vendas2.size } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var historicoCliente = chamada("historicoCliente", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "clientes.ver");
+  const cid = String(req.data?.id || "");
+  const s = await col5(c, "vendas").where("clienteId", "==", cid).orderBy("criadoEm", "desc").limit(200).get();
+  const vg = pode(c.papel, "garantias.ver", c.overrides);
+  const visiveis = s.docs.filter((d) => (c.escopo === "todas" || c.lojas.includes(d.get("lojaId"))) && (c.escopo !== "proprio" || d.get("vendedorUid") === c.uid));
+  const apIds = vg ? visiveis.filter((d) => ["PAGA", "DEVOLVIDA_PARCIAL"].includes(d.get("status"))).flatMap((d) => (d.get("itens") || []).filter((i) => i.itemTipo === "APARELHO").map((i) => i.itemId)).slice(0, 100) : [];
+  const aps = apIds.length ? await db.getAll(...apIds.map((i) => col5(c, "aparelhos").doc(i))) : [];
+  const garantias = aps.filter((a) => a.exists && a.get("status") === "VENDIDO" && a.get("venda")?.clienteId === cid).map((a) => ({ aparelhoId: a.id, codigo: a.get("codigo"), imei: a.get("imei"), descricao: `${a.get("marca")} ${a.get("modelo")}`, protocolo: a.get("venda")?.protocolo, garantiaAte: a.get("garantiaAte") || null, emGarantia: (a.get("garantiaAte") || 0) >= Date.now() }));
+  const assistencias = vg ? (await col5(c, "assistencias").where("cliente.id", "==", cid).orderBy("criadoEm", "desc").limit(50).get()).docs.filter((a) => c.escopo === "todas" || c.lojas.includes(a.get("lojaId"))).map((a) => ({ id: a.id, codigo: a.get("codigo"), status: a.get("status"), aparelho: a.get("aparelho")?.descricao, defeito: a.get("defeito"), criadoEm: a.get("criadoEm") })) : [];
+  return { garantias, assistencias, itens: s.docs.filter((d) => (c.escopo === "todas" || c.lojas.includes(d.get("lojaId"))) && (c.escopo !== "proprio" || d.get("vendedorUid") === c.uid)).map((d) => ({ id: d.id, protocolo: d.get("protocolo"), status: d.get("status"), tipo: d.get("tipo"), total: d.get("total"), criadoEm: d.get("criadoEm"), lojaNome: d.get("lojaNome"), vendedorNome: d.get("vendedorNome"), itens: (d.get("itens") || []).map((i) => ({ codigo: i.codigo, descricao: i.descricao, imei: i.imei || null, qtd: i.qtd })) })) };
+});
+
+// ../functions/src/lib/financeiro.ts
+var FORMAS_CAIXA = ["DINHEIRO", "PIX", "DEBITO", "CREDITO", "FINANCIAMENTO"];
+function esperadoCaixa(valorInicial, l) {
+  const e = Object.fromEntries(FORMAS_CAIXA.map((f) => [f, 0]));
+  e.DINHEIRO = valorInicial;
+  const t = { recebido: 0, sangrias: 0, suprimentos: 0, estornos: 0 };
+  for (const x of l) {
+    const v = Math.abs(x.valor);
+    if (x.tipo === "RECEBIMENTO") {
+      e[x.forma] = (e[x.forma] || 0) + v;
+      t.recebido += v;
+    }
+    if (x.tipo === "SUPRIMENTO") {
+      e.DINHEIRO += v;
+      t.suprimentos += v;
+    }
+    if (x.tipo === "SANGRIA") {
+      e.DINHEIRO -= v;
+      t.sangrias += v;
+    }
+    if (x.tipo === "ESTORNO") {
+      if (x.forma in e) e[x.forma] -= v;
+      t.estornos += v;
+    }
+  }
+  for (const k of Object.keys(e)) e[k] = r2(e[k]);
+  return { esperado: e, totais: { recebido: r2(t.recebido), sangrias: r2(t.sangrias), suprimentos: r2(t.suprimentos), estornos: r2(t.estornos) } };
+}
+function divergenciasCaixa(esperado, contado) {
+  return Object.keys(esperado).map((f) => ({ forma: f, esperado: esperado[f], contado: r2(Number(contado[f]) || 0), diferenca: r2((Number(contado[f]) || 0) - esperado[f]) })).filter((d) => Math.abs(d.diferenca) > 9e-3 || d.esperado !== 0);
+}
+function taxaPara(t, forma, parcelas) {
+  if (forma === "DEBITO") return Number(t.debito) || 0;
+  if (forma === "CREDITO") return parcelas <= 1 ? Number(t.creditoVista) || 0 : Number(t.creditoParcelado?.[String(parcelas)] ?? t.creditoParcelado?.padrao) || 0;
+  if (forma === "FINANCIAMENTO") return Number(t.financiamento) || 0;
+  return 0;
+}
+function recebiveis(forma, valor, parcelas, data, t) {
+  if (!["DEBITO", "CREDITO", "FINANCIAMENTO"].includes(forma)) return [];
+  const n = forma === "CREDITO" ? Math.max(1, parcelas) : 1, taxa = taxaPara(t, forma, parcelas), dia = 864e5;
+  const prazo = forma === "DEBITO" ? Number(t.prazoDebitoDias ?? 1) : forma === "FINANCIAMENTO" ? Number(t.prazoFinanciamentoDias ?? 30) : Number(t.prazoCreditoDias ?? 30);
+  const bruto = r2(valor / n), out = [];
+  for (let i = 1; i <= n; i++) {
+    const b = i === n ? r2(valor - bruto * (n - 1)) : bruto, tx = r2(b * taxa / 100);
+    out.push({ parcela: i, de: n, bruto: b, taxa: tx, liquido: r2(b - tx), vencimento: data + (forma === "CREDITO" ? prazo * i : prazo) * dia });
+  }
+  return out;
+}
+function lerOfx(texto2) {
+  const out = [];
+  for (const bloco of texto2.split(/<STMTTRN>/i).slice(1)) {
+    const tag = (t) => (bloco.match(new RegExp(`<${t}>([^<\\r\\n]*)`, "i"))?.[1] || "").trim();
+    const d = tag("DTPOSTED"), valor = Number(tag("TRNAMT").replace(",", "."));
+    if (!/^\d{8}/.test(d) || Number.isNaN(valor)) continue;
+    out.push({ data: Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), 12), valor: r2(valor), descricao: tag("MEMO") || tag("NAME"), id: tag("FITID") });
+  }
+  return out;
+}
+function lerCsv(texto2) {
+  const linhas = texto2.replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim());
+  if (linhas.length < 2) return [];
+  const sep = (linhas[0].match(/;/g)?.length || 0) >= (linhas[0].match(/,/g)?.length || 0) ? ";" : ",";
+  const partir = (l) => {
+    const r = [];
+    let c = "", q = false;
+    for (const ch of l) {
+      if (ch === '"') q = !q;
+      else if (ch === sep && !q) {
+        r.push(c);
+        c = "";
+      } else c += ch;
+    }
+    r.push(c);
+    return r.map((x) => x.trim());
+  };
+  const cab = partir(linhas[0]).map((h) => h.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, "_"));
+  return linhas.slice(1).map((l) => {
+    const v = partir(l);
+    return Object.fromEntries(cab.map((h, i) => [h, v[i] ?? ""]));
+  });
+}
+var numeroBr = (s) => {
+  const t = String(s || "").replace(/[R$\s]/g, "");
+  return r2(Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t));
+};
+function dataBr(s) {
+  const m = String(s || "").match(/^(\d{2})\/(\d{2})\/(\d{4})/) || null, iso = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return Date.UTC(+m[3], +m[2] - 1, +m[1], 12);
+  if (iso) return Date.UTC(+iso[1], +iso[2] - 1, +iso[3], 12);
+  return null;
+}
+function lerAdquirente(texto2) {
+  return lerCsv(texto2).map((r) => {
+    const bruto = numeroBr(r.valor_bruto || r.valor || r.bruto), liquido = r.valor_liquido || r.liquido ? numeroBr(r.valor_liquido || r.liquido) : bruto;
+    return { data: dataBr(r.data || r.data_venda) || 0, nsu: (r.nsu || r.doc || "").replace(/\D/g, ""), autorizacao: (r.autorizacao || r.codigo_autorizacao || r.aut || "").toUpperCase(), bruto, taxa: r.taxa ? numeroBr(r.taxa) : r2(bruto - liquido), liquido, parcelas: Math.max(1, parseInt(r.parcelas || "1", 10) || 1), bandeira: r.bandeira || "" };
+  }).filter((x) => x.data && x.bruto > 0);
+}
+var mesmoValor = (a, b) => Math.abs(a - b) < 0.011;
+var DIAS = (n) => n * 864e5;
+function conciliar(pagamentos, adquirente, extrato) {
+  const resultados = [];
+  const usadosA = /* @__PURE__ */ new Set(), usadosE = /* @__PURE__ */ new Set();
+  const duplicados = [];
+  const vistos2 = /* @__PURE__ */ new Map();
+  for (const p of pagamentos) for (const k of [p.nsu && `NSU ${p.nsu}`, p.txid && `PIX ${p.txid}`].filter(Boolean)) {
+    if (vistos2.has(k)) duplicados.push(`${k} usado em ${vistos2.get(k)} e ${p.chave}`);
+    else vistos2.set(k, p.chave);
+  }
+  for (const p of pagamentos) {
+    if (["DEBITO", "CREDITO"].includes(p.forma)) {
+      const i = adquirente.findIndex((a2, n) => !usadosA.has(n) && (p.nsu && a2.nsu === p.nsu.replace(/\D/g, "") || p.autorizacao && a2.autorizacao === p.autorizacao.toUpperCase()));
+      if (i < 0) {
+        resultados.push({ chave: p.chave, situacao: "PENDENTE", detalhe: "N\xE3o encontrado no arquivo da adquirente" });
+        continue;
+      }
+      usadosA.add(i);
+      const a = adquirente[i];
+      resultados.push(mesmoValor(a.bruto, p.valor) ? { chave: p.chave, situacao: "CONCILIADO", origem: "ADQUIRENTE", taxa: a.taxa, liquido: a.liquido } : { chave: p.chave, situacao: "DIVERGENTE", origem: "ADQUIRENTE", detalhe: `Valor na adquirente ${a.bruto.toFixed(2)}, na venda ${p.valor.toFixed(2)}` });
+    } else if (p.forma === "PIX") {
+      let i = p.txid ? extrato.findIndex((e, n) => !usadosE.has(n) && e.valor > 0 && (e.descricao.toUpperCase().includes(p.txid.toUpperCase()) || e.id.toUpperCase() === p.txid.toUpperCase())) : -1;
+      if (i >= 0) {
+        usadosE.add(i);
+        resultados.push(mesmoValor(extrato[i].valor, p.valor) ? { chave: p.chave, situacao: "CONCILIADO", origem: "BANCO" } : { chave: p.chave, situacao: "DIVERGENTE", origem: "BANCO", detalhe: `Valor no banco ${extrato[i].valor.toFixed(2)}` });
+        continue;
+      }
+      i = extrato.findIndex((e, n) => !usadosE.has(n) && mesmoValor(e.valor, p.valor) && Math.abs(e.data - p.em) <= DIAS(1));
+      if (i >= 0) {
+        usadosE.add(i);
+        resultados.push({ chave: p.chave, situacao: "SUGESTAO", origem: "BANCO", detalhe: `Cr\xE9dito de ${extrato[i].valor.toFixed(2)} em ${new Date(extrato[i].data).toISOString().slice(0, 10)}: confirme` });
+        continue;
+      }
+      resultados.push({ chave: p.chave, situacao: "PENDENTE", detalhe: "PIX n\xE3o encontrado no extrato" });
+    }
+  }
+  const semVenda = adquirente.filter((_, n) => !usadosA.has(n)).map((a) => `Adquirente: NSU ${a.nsu} de ${a.bruto.toFixed(2)} sem venda correspondente`);
+  return { resultados, duplicados, semVenda };
+}
+function fluxo(movs) {
+  const dias = {};
+  for (const m of movs) {
+    const k = new Date(m.data - 3 * 36e5).toISOString().slice(0, 10), d = dias[k] ??= { entradas: 0, saidas: 0, previstoEntradas: 0, previstoSaidas: 0 };
+    if (m.realizado) {
+      if (m.valor >= 0) d.entradas += m.valor;
+      else d.saidas += -m.valor;
+    } else {
+      if (m.valor >= 0) d.previstoEntradas += m.valor;
+      else d.previstoSaidas += -m.valor;
+    }
+  }
+  let saldo = 0;
+  return Object.keys(dias).sort().map((k) => {
+    const d = dias[k];
+    saldo += d.entradas - d.saidas + d.previstoEntradas - d.previstoSaidas;
+    return { dia: k, entradas: r2(d.entradas), saidas: r2(d.saidas), previstoEntradas: r2(d.previstoEntradas), previstoSaidas: r2(d.previstoSaidas), saldoAcumulado: r2(saldo) };
+  });
+}
+
+// ../functions/src/caixa.ts
+var col6 = (c, n) => c.tenantRef.collection(n);
+async function caixaDoOperador(c, caixaId, tx) {
+  const ref = col6(c, "caixas").doc(caixaId || "-"), s = tx ? await tx.get(ref) : await ref.get();
+  if (!caixaId || !s.exists) throw erro("failed-precondition", "Abra o caixa antes de receber.");
+  if (s.get("status") !== "ABERTO") throw erro("failed-precondition", "Este caixa j\xE1 foi fechado.");
+  if (s.get("operadorUid") !== c.uid) throw erro("permission-denied", "Este caixa \xE9 de outro operador.");
+  return s;
+}
+var abrirCaixa = chamada("abrirCaixa", async (req) => {
+  const c = await exigirEmpresa(req), lojaId = String(req.data?.lojaId || ""), valorInicial = r2(Number(req.data?.valorInicial) || 0);
+  exigirPermissao(c, "caixa.cadastrar");
+  exigirLoja(c, lojaId);
+  if (valorInicial < 0) throw erro("invalid-argument", "Valor inicial inv\xE1lido.");
+  const loja = await col6(c, "lojas").doc(lojaId).get();
+  if (!loja.exists || loja.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inv\xE1lida.");
+  const ab = await col6(c, "caixas").where("operadorUid", "==", c.uid).where("status", "==", "ABERTO").limit(1).get();
+  if (!ab.empty) throw erro("failed-precondition", `Voc\xEA j\xE1 tem o caixa ${ab.docs[0].get("codigo")} aberto. Feche-o antes.`);
+  const ref = col6(c, "caixas").doc();
+  return db.runTransaction(async (tx) => {
+    const ct = await tx.get(col6(c, "meta").doc("contadores")), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const n = (Number(ct.get("CX")) || 0) + 1, cod = codigo("CX", n, 6);
+    tx.set(col6(c, "meta").doc("contadores"), { CX: n }, { merge: true });
+    tx.create(ref, { codigo: cod, lojaId, lojaNome: loja.get("nome"), operadorUid: c.uid, operadorNome: c.nome, valorInicial, status: "ABERTO", abertoEm: agora(), obs: texto(req.data?.obs, 200) });
+    a.registrar({ operacao: "Caixa aberto", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: cod, depois: { valorInicial } });
+    a.fechar();
+    return { id: ref.id, codigo: cod };
+  });
+});
+var caixaAtual = chamada("caixaAtual", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "caixa.ver");
+  const ab = await col6(c, "caixas").where("operadorUid", "==", c.uid).where("status", "==", "ABERTO").limit(1).get();
+  if (ab.empty) return { caixa: null };
+  const cx = ab.docs[0], l = (await col6(c, "lancamentosCaixa").where("caixaId", "==", cx.id).get()).docs.map((d) => d.data());
+  return { caixa: { id: cx.id, ...cx.data(), ...esperadoCaixa(cx.get("valorInicial"), l) } };
+});
+var movimentoCaixa = chamada("movimentoCaixa", async (req) => {
+  const c = await exigirEmpresa(req), tipo = req.data?.tipo === "SUPRIMENTO" ? "SUPRIMENTO" : "SANGRIA", valor = r2(Number(req.data?.valor) || 0), motivo = texto(req.data?.motivo, 200);
+  exigirPermissao(c, "caixa.cadastrar");
+  if (!(valor > 0)) throw erro("invalid-argument", "Valor inv\xE1lido.");
+  if (motivo.length < 3) throw erro("invalid-argument", "Informe o motivo.");
+  const lanc = (await col6(c, "lancamentosCaixa").where("caixaId", "==", String(req.data?.caixaId || "")).get()).docs.map((d) => d.data());
+  return db.runTransaction(async (tx) => {
+    const cx = await caixaDoOperador(c, String(req.data?.caixaId || ""), tx);
+    const din = esperadoCaixa(cx.get("valorInicial"), lanc).esperado.DINHEIRO;
+    if (tipo === "SANGRIA" && valor > din + 9e-3) throw erro("failed-precondition", `O caixa tem ${din.toFixed(2)} em dinheiro.`);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.create(col6(c, "lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: cx.get("lojaId"), tipo, forma: "DINHEIRO", valor: tipo === "SANGRIA" ? -valor : valor, motivo, uid: c.uid, nome: c.nome, em: agora() });
+    a.registrar({ operacao: tipo === "SANGRIA" ? "Sangria de caixa" : "Suprimento de caixa", uid: c.uid, nome: c.nome, papel: c.papel, loja: cx.get("lojaId"), alvo: cx.get("codigo"), motivo, depois: { valor } });
+    a.fechar();
+    return { ok: true };
+  });
+});
+var pagarEstorno = chamada("pagarEstorno", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "caixa.receber");
+  const forma = String(d.forma || ""), comprovante = texto(d.comprovante, 60);
+  if (!["DINHEIRO", "PIX", "ESTORNO_CARTAO", "FINANCIAMENTO"].includes(forma)) throw erro("invalid-argument", "Forma de estorno inv\xE1lida.");
+  if (forma !== "DINHEIRO" && !comprovante) throw erro("invalid-argument", "Informe o comprovante (ID do PIX, protocolo do estorno no cart\xE3o ou do cancelamento no financiamento).");
+  const ref = col6(c, "vendas").doc(String(d.vendaId || ""));
+  const lanc = (await col6(c, "lancamentosCaixa").where("caixaId", "==", String(d.caixaId || "")).get()).docs.map((x) => x.data());
+  return db.runTransaction(async (tx) => {
+    const cx = await caixaDoOperador(c, String(d.caixaId || ""), tx), s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Venda n\xE3o encontrada.");
+    const v = s.data();
+    exigirLoja(c, v.lojaId);
+    if (cx.get("lojaId") !== v.lojaId) throw erro("failed-precondition", "O estorno \xE9 pago no caixa da loja da venda.");
+    let valor = 0;
+    const upd = { atualizadoEm: agora() };
+    if (d.origem === "CANCELAMENTO") {
+      if (v.estornoCancelamento?.status !== "PENDENTE_CAIXA") throw erro("failed-precondition", "N\xE3o h\xE1 estorno de cancelamento pendente.");
+      valor = v.estornoCancelamento.valor;
+      upd.estornoCancelamento = { ...v.estornoCancelamento, status: "PAGO", forma, comprovante: comprovante || null, pagoPor: c.nome, pagoUid: c.uid, pagoEm: agora(), caixaId: cx.id };
+    } else {
+      const i = (v.devolucoes || []).findIndex((x) => x.id === String(d.devolucaoId) && x.estorno?.status === "PENDENTE_CAIXA");
+      if (i < 0) throw erro("failed-precondition", "N\xE3o h\xE1 estorno pendente para esta devolu\xE7\xE3o.");
+      valor = v.devolucoes[i].estorno.valor;
+      upd.devolucoes = v.devolucoes.map((x, k) => k === i ? { ...x, estorno: { ...x.estorno, status: "PAGO", forma, comprovante: comprovante || null, pagoPor: c.nome, pagoUid: c.uid, pagoEm: agora(), caixaId: cx.id } } : x);
+    }
+    if (forma === "DINHEIRO") {
+      const din = esperadoCaixa(cx.get("valorInicial"), lanc).esperado.DINHEIRO;
+      if (valor > din + 9e-3) throw erro("failed-precondition", `O caixa tem ${din.toFixed(2)} em dinheiro.`);
+    }
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const devs = upd.devolucoes || v.devolucoes || [], canc = upd.estornoCancelamento || v.estornoCancelamento;
+    upd.estornoPendente = devs.some((x) => x.estorno?.status === "PENDENTE_CAIXA") || canc?.status === "PENDENTE_CAIXA";
+    upd.historico = FieldValue.arrayUnion({ evento: `Estorno pago: R$ ${valor.toFixed(2)} (${forma})`, em: agora(), uid: c.uid, por: c.nome, obs: comprovante || null });
+    tx.update(ref, upd);
+    tx.create(col6(c, "lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: v.lojaId, tipo: "ESTORNO", forma, valor: -valor, vendaId: ref.id, protocolo: v.protocolo, comprovante: comprovante || null, uid: c.uid, nome: c.nome, em: agora() });
+    a.registrar({ operacao: "Estorno pago no caixa", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, depois: { valor, forma, comprovante, caixa: cx.get("codigo") } });
+    a.fechar();
+    return { valor };
+  });
+});
+var fecharCaixa = chamada("fecharCaixa", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, caixaId = String(d.caixaId || ""), obs = texto(d.obs, 300);
+  exigirPermissao(c, "caixa.cadastrar");
+  const contado = Object.fromEntries(Object.entries(d.contado || {}).map(([k, v]) => [k, r2(Number(v) || 0)]));
+  const lanc = (await col6(c, "lancamentosCaixa").where("caixaId", "==", caixaId).get()).docs.map((x) => x.data());
+  return db.runTransaction(async (tx) => {
+    const ref = col6(c, "caixas").doc(caixaId), cx = await tx.get(ref);
+    if (!cx.exists || cx.get("status") !== "ABERTO") throw erro("failed-precondition", "Caixa n\xE3o est\xE1 aberto.");
+    if (cx.get("operadorUid") !== c.uid && !pode(c.papel, "caixa.aprovar", c.overrides)) throw erro("permission-denied", "S\xF3 o operador ou o administrador fecha este caixa.");
+    exigirLoja(c, cx.get("lojaId"));
+    const { esperado, totais: totais2 } = esperadoCaixa(cx.get("valorInicial"), lanc), div = divergenciasCaixa(esperado, contado);
+    const comDiferenca = div.filter((x) => Math.abs(x.diferenca) > 9e-3);
+    if (comDiferenca.length && obs.length < 5) throw erro("invalid-argument", "H\xE1 diferen\xE7a entre o esperado e o contado: explique na observa\xE7\xE3o.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: "FECHADO", fechadoEm: agora(), fechadoPor: c.nome, fechadoUid: c.uid, fechamento: { esperado, contado, divergencias: div, totais: totais2, obs, quantidadeLancamentos: lanc.length } });
+    if (comDiferenca.length) notificar(tx, c.tid, "ADMIN", "DIVERGENCIA_CAIXA", `Caixa ${cx.get("codigo")} (${cx.get("lojaNome")}, ${cx.get("operadorNome")}) fechado com diferen\xE7a: ${comDiferenca.map((x) => `${x.forma} ${x.diferenca > 0 ? "+" : ""}${x.diferenca.toFixed(2)}`).join(", ")}.`, ref.id, cx.get("lojaId"));
+    a.registrar({ operacao: comDiferenca.length ? "Caixa fechado com diverg\xEAncia" : "Caixa fechado", uid: c.uid, nome: c.nome, papel: c.papel, loja: cx.get("lojaId"), alvo: cx.get("codigo"), motivo: obs || null, depois: { esperado, contado, totais: totais2 } });
+    a.fechar();
+    return { esperado, contado, divergencias: div, totais: totais2 };
+  });
+});
+var relatorioCaixa = chamada("relatorioCaixa", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "caixa.relatorios");
+  const de = Number(req.data?.de) || agora() - 30 * 864e5, ate = Number(req.data?.ate) || agora(), lojaId = String(req.data?.lojaId || "");
+  if (lojaId) exigirLoja(c, lojaId);
+  let q = col6(c, "caixas").where("abertoEm", ">=", de).where("abertoEm", "<=", ate);
+  const s = await q.orderBy("abertoEm", "desc").limit(1e3).get();
+  const caixas = s.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => (!lojaId || x.lojaId === lojaId) && (c.escopo === "todas" || c.lojas.includes(x.lojaId)));
+  const porOperador = {};
+  for (const x of caixas) {
+    const k = `${x.lojaNome} \xB7 ${x.operadorNome}`, o = porOperador[k] ??= { loja: x.lojaNome, operador: x.operadorNome, caixas: 0, recebido: 0, sangrias: 0, estornos: 0, diferenca: 0 };
+    o.caixas++;
+    o.recebido += x.fechamento?.totais?.recebido || 0;
+    o.sangrias += x.fechamento?.totais?.sangrias || 0;
+    o.estornos += x.fechamento?.totais?.estornos || 0;
+    o.diferenca += (x.fechamento?.divergencias || []).reduce((t, dd) => t + dd.diferenca, 0);
+  }
+  return { caixas, porOperador: Object.values(porOperador).map((o) => ({ ...o, recebido: r2(o.recebido), sangrias: r2(o.sangrias), estornos: r2(o.estornos), diferenca: r2(o.diferenca) })) };
+});
+
+// ../functions/src/vendas.ts
+var MAX_ITENS = 30;
+var MOTIVOS_PERDA = { PRECO: "Pre\xE7o", SEM_ESTOQUE: "Sem o produto desejado", CREDITO_NEGADO: "Cr\xE9dito ou financiamento negado", DESISTENCIA: "Cliente desistiu", CONCORRENCIA: "Comprou na concorr\xEAncia", PAGAMENTO_NAO_CONFIRMADO: "Pagamento n\xE3o confirmado", OUTRO: "Outro" };
+var evento = (quem2, ev2, obs) => ({ evento: ev2, em: agora(), uid: quem2.uid, por: quem2.nome, obs: obs || null });
+async function lerItens(tx, T4, v) {
+  const aps = v.itens.filter((i) => i.itemTipo === "APARELHO"), acs = v.itens.filter((i) => i.itemTipo === "ACESSORIO");
+  const sAp = aps.length ? await tx.getAll(...aps.map((i) => T4.collection("aparelhos").doc(i.itemId))) : [];
+  const sSd = acs.length ? await tx.getAll(...acs.map((i) => T4.collection("saldos").doc(`${v.lojaId}_${i.itemId}`))) : [];
+  return { aps, acs, sAp, sSd };
+}
+function conferirDisponiveis(v, id2, L) {
+  L.sAp.forEach((s) => {
+    if (!s.exists || s.get("lojaId") !== v.lojaId) throw erro("failed-precondition", `${s.get?.("codigo") || "Aparelho"} n\xE3o est\xE1 nesta loja.`);
+    const meu = s.get("status") === "RESERVADO" && s.get("reserva")?.id === id2;
+    if (s.get("status") !== "DISPONIVEL" && !meu) throw erro("failed-precondition", `${s.get("codigo")} n\xE3o est\xE1 dispon\xEDvel (${s.get("status")}).`);
+  });
+  L.acs.forEach((i, n) => {
+    const s = L.sSd[n], q = s.exists ? Number(s.get("qtd")) || 0 : 0, r = s.exists ? Number(s.get("reservado")) || 0 : 0;
+    if (disponivel(q, r) < i.qtd) throw erro("failed-precondition", `${i.codigo}: dispon\xEDvel ${disponivel(q, r)}, pedido ${i.qtd}.`);
+  });
+}
+function reservar(tx, T4, v, id2, L, quem2) {
+  L.sAp.forEach((s) => {
+    if (s.get("status") === "RESERVADO") return;
+    tx.update(s.ref, { status: "RESERVADO", reserva: { tipo: "VENDA", id: id2, protocolo: v.protocolo }, ultimaMovEm: agora() });
+    tx.create(T4.collection("movimentacoes").doc(), { tipo: "RESERVA_VENDA", itemTipo: "APARELHO", itemId: s.id, codigo: s.get("codigo"), imei: s.get("imei"), descricao: `${s.get("marca")} ${s.get("modelo")}`, lojaId: v.lojaId, qtd: 0, statusAntes: "DISPONIVEL", statusDepois: "RESERVADO", protocolo: v.protocolo, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
+  });
+  L.acs.forEach((i, n) => {
+    const s = L.sSd[n];
+    tx.update(s.ref, { reservado: (Number(s.get("reservado")) || 0) + i.qtd, atualizadoEm: agora() });
+  });
+}
+function liberar(tx, T4, v, id2, L, quem2, motivo) {
+  if (!v.reservado) return;
+  L.sAp.forEach((s) => {
+    if (s.get("status") !== "RESERVADO" || s.get("reserva")?.id !== id2) return;
+    tx.update(s.ref, { status: "DISPONIVEL", reserva: FieldValue.delete(), ultimaMovEm: agora() });
+    tx.create(T4.collection("movimentacoes").doc(), { tipo: "RESERVA_LIBERADA", itemTipo: "APARELHO", itemId: s.id, codigo: s.get("codigo"), imei: s.get("imei"), descricao: `${s.get("marca")} ${s.get("modelo")}`, lojaId: v.lojaId, qtd: 0, statusAntes: "RESERVADO", statusDepois: "DISPONIVEL", protocolo: v.protocolo, motivo, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
+  });
+  L.acs.forEach((i, n) => {
+    const s = L.sSd[n];
+    if (s.exists) tx.update(s.ref, { reservado: Math.max(0, (Number(s.get("reservado")) || 0) - i.qtd), atualizadoEm: agora() });
+  });
+}
+async function montarItens(c, lojaId, entrada) {
+  if (!entrada.length || entrada.length > MAX_ITENS) throw erro("invalid-argument", `Informe de 1 a ${MAX_ITENS} itens.`);
+  const itens = [], vistos2 = /* @__PURE__ */ new Set();
+  for (const e of entrada) {
+    const tipo = e?.itemTipo === "APARELHO" ? "APARELHO" : e?.itemTipo === "ACESSORIO" ? "ACESSORIO" : null, id2 = String(e?.itemId || "");
+    if (!tipo || !id2 || vistos2.has(id2)) throw erro("invalid-argument", "Item inv\xE1lido ou repetido.");
+    vistos2.add(id2);
+    const s = await c.tenantRef.collection(tipo === "APARELHO" ? "aparelhos" : "acessorios").doc(id2).get();
+    if (!s.exists) throw erro("invalid-argument", "Produto n\xE3o encontrado.");
+    const qtd = tipo === "APARELHO" ? 1 : Math.floor(Number(e.qtd));
+    if (!(qtd >= 1 && qtd <= 1e3)) throw erro("invalid-argument", "Quantidade inv\xE1lida.");
+    if (tipo === "APARELHO" && s.get("lojaId") !== lojaId) throw erro("failed-precondition", `${s.get("codigo")} est\xE1 em outra loja.`);
+    const precoUnit = Number(s.get("preco")) || 0, desconto = r2(Math.max(0, Number(e.desconto) || 0));
+    if (desconto > precoUnit * qtd) throw erro("invalid-argument", "Desconto maior que o valor do item.");
+    itens.push(tipo === "APARELHO" ? { itemTipo: tipo, itemId: id2, codigo: s.get("codigo"), marca: String(s.get("marca") || "").toUpperCase(), descricao: `${s.get("marca")} ${s.get("modelo")} ${s.get("capacidade") || ""} ${s.get("cor") || ""}`.trim(), imei: s.get("imei"), imei2: s.get("imei2") || null, serial: s.get("serial") || null, qtd, precoUnit, desconto, total: r2(precoUnit - desconto) } : { itemTipo: tipo, itemId: id2, codigo: s.get("codigo"), descricao: s.get("descricao") || `${s.get("tipoProduto") || ""} ${s.get("modeloCompativel") || ""}`.trim(), qtd, precoUnit, desconto, total: r2(precoUnit * qtd - desconto) });
+  }
+  return itens;
+}
+function limparPagamentos(p) {
+  return (Array.isArray(p) ? p : []).slice(0, 5).map((x) => ({ forma: String(x?.forma || ""), valor: r2(Number(x?.valor) || 0), parcelas: Math.floor(Number(x?.parcelas) || 1), parceiro: texto(x?.parceiro, 60) || null }));
+}
+async function gerenteDaLoja(c, lojaId) {
+  if (c.papel === "GERENTE") return { uid: c.uid, nome: c.nome };
+  const g = await c.tenantRef.collection("membros").where("papel", "==", "GERENTE").where("lojas", "array-contains", lojaId).where("status", "==", "ATIVO").limit(1).get();
+  return g.empty ? { uid: null, nome: "" } : { uid: g.docs[0].id, nome: String(g.docs[0].get("nome")) };
+}
+var criarVenda = chamada("criarVenda", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "vendas.cadastrar");
+  const lojaId = String(d.lojaId || "");
+  exigirLoja(c, lojaId);
+  const ehOrc = d.tipo === "ORCAMENTO", reservarOrc = ehOrc && d.reservar === true, obs = texto(d.obs, 300);
+  const [loja, t] = await Promise.all([c.tenantRef.collection("lojas").doc(lojaId).get(), c.tenantRef.get()]);
+  if (!loja.exists || loja.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inv\xE1lida.");
+  const cfg = t.get("config") || {};
+  const itens = await montarItens(c, lojaId, Array.isArray(d.itens) ? d.itens : []);
+  const tot = totais(itens, Number(d.descontoGeral) || 0);
+  let cliente = null;
+  if (d.clienteId) {
+    const cl = await c.tenantRef.collection("clientes").doc(String(d.clienteId)).get();
+    if (!cl.exists || cl.get("anonimizado")) throw erro("invalid-argument", "Cliente n\xE3o encontrado.");
+    cliente = { id: cl.id, nome: cl.get("nome"), cpfMasc: cl.get("cpfMasc") };
+  }
+  if (!ehOrc && !cliente) throw erro("invalid-argument", "Selecione o cliente da venda.");
+  let credito = 0, trocaDe = null;
+  if (d.trocaDe) {
+    const vt = await c.tenantRef.collection("vendas").doc(String(d.trocaDe)).get();
+    const disp = r2((vt.get("creditoTroca") || 0) - (vt.get("creditoTrocaUsado") || 0));
+    if (!vt.exists || !(disp > 0)) throw erro("failed-precondition", "N\xE3o h\xE1 cr\xE9dito de troca dispon\xEDvel nesta ordem.");
+    credito = Math.min(disp, tot.total);
+    trocaDe = { id: vt.id, protocolo: vt.get("protocolo") };
+  }
+  const pagamentos = limparPagamentos(d.pagamentos);
+  if (!ehOrc) {
+    const e = validarPagamentos(pagamentos, r2(tot.total - credito), Number(cfg.parcelasMax) || 12);
+    if (e && r2(tot.total - credito) > 0) throw erro("invalid-argument", e);
+  }
+  const limite = limiteDesconto(c.papel, cfg), precisaAut = tot.descontoPct > limite + 1e-3;
+  const gerente = await gerenteDaLoja(c, lojaId);
+  const ref = c.tenantRef.collection("vendas").doc();
+  return db.runTransaction(async (tx) => {
+    const ct = await tx.get(c.tenantRef.collection("meta").doc("contadores"));
+    const reservaAgora = !ehOrc || reservarOrc;
+    const v = { lojaId, itens };
+    const L = reservaAgora ? await lerItens(tx, c.tenantRef, v) : null;
+    const cRef = trocaDe ? c.tenantRef.collection("vendas").doc(trocaDe.id) : null, cSnap = cRef ? await tx.get(cRef) : null;
+    if (L) conferirDisponiveis(v, ref.id, L);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const n = (Number(ct.get("VEN")) || 0) + 1, protocolo = codigo("VEN", n, 6);
+    tx.set(c.tenantRef.collection("meta").doc("contadores"), { VEN: n }, { merge: true });
+    const status = ehOrc ? "ORCAMENTO" : precisaAut ? "DESCONTO_PENDENTE" : "AGUARDANDO_PAGAMENTO";
+    const doc = {
+      protocolo,
+      tipo: ehOrc ? "ORCAMENTO" : "VENDA",
+      status,
+      lojaId,
+      lojaNome: loja.get("nome"),
+      vendedorUid: c.uid,
+      vendedorNome: c.nome,
+      vendedorPapel: c.papel,
+      gerenteUid: gerente.uid,
+      gerenteNome: gerente.nome,
+      clienteId: cliente?.id || null,
+      clienteNome: cliente?.nome || texto(d.clienteNomeOrcamento, 120) || null,
+      clienteCpfMasc: cliente?.cpfMasc || "",
+      itens,
+      ...tot,
+      descontoGeral: r2(Number(d.descontoGeral) || 0),
+      descontoAutorizado: !precisaAut,
+      limiteDescontoPct: limite,
+      pagamentosPrevistos: pagamentos,
+      pagamentos: [],
+      valorPago: 0,
+      pagamentosConfirmados: 0,
+      obs,
+      contingencia: Number(d._offlineEm) > 0 && Number(d._offlineEm) <= agora() ? { registradoNoAparelhoEm: Number(d._offlineEm), sincronizadoEm: agora() } : null,
+      validadeEm: ehOrc ? agora() + (Number(cfg.validadeOrcamentoDias) || 7) * DIA : null,
+      reservado: reservaAgora,
+      reservaAte: reservaAgora ? agora() + (Number(cfg.reservaMinutos) || 60) * 6e4 : null,
+      criadoEm: agora(),
+      atualizadoEm: agora(),
+      historico: [evento(c, ehOrc ? "Or\xE7amento emitido" : "Venda registrada", obs)],
+      devolucoes: [],
+      trocaDe
+    };
+    if (credito > 0) {
+      doc.pagamentos = [{ id: "troca", forma: "CREDITO_TROCA", valor: credito, parcelas: 1, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: "CREDITO_INTERNO", referencia: trocaDe.protocolo }];
+      doc.valorPago = credito;
+      doc.pagamentosConfirmados = 1;
+      tx.update(cRef, { creditoTrocaUsado: r2((cSnap.get("creditoTrocaUsado") || 0) + credito), historico: FieldValue.arrayUnion(evento(c, "Cr\xE9dito de troca usado", `${protocolo}: R$ ${credito.toFixed(2)}`)) });
+    }
+    const quitadaPorCredito = !ehOrc && !precisaAut && credito > 0 && credito >= tot.total - 9e-3;
+    if (quitadaPorCredito) Object.assign(doc, { status: "PAGA", pagaEm: agora(), reservado: false, reservaAte: null });
+    tx.create(ref, doc);
+    tx.set(c.tenantRef.collection("indices").doc("prot_" + protocolo), { tipo: "VENDA", id: ref.id });
+    if (L && quitadaPorCredito) {
+      baixarEstoque(tx, c.tenantRef, { ...doc, reservado: false }, ref.id, L, c, Number(cfg.garantiaDias) || 90);
+      tx.set(c.tenantRef.collection("clientes").doc(cliente.id), { compras: FieldValue.increment(1), ultimaCompraEm: agora() }, { merge: true });
+    } else if (L) reservar(tx, c.tenantRef, { ...doc }, ref.id, L, c);
+    if (precisaAut && !ehOrc) notificar(tx, c.tid, "LOJA", "DESCONTO", `${c.nome} pediu autoriza\xE7\xE3o de desconto de ${tot.descontoPct}% na venda ${protocolo}.`, ref.id, lojaId);
+    a.registrar({ operacao: ehOrc ? "Or\xE7amento emitido" : "Venda registrada", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: protocolo, protocolo, depois: { total: tot.total, desconto: tot.descontoTotal, itens: itens.map((i) => `${i.codigo}${i.imei ? " " + i.imei : ""} x${i.qtd}`), status } });
+    a.fechar();
+    return { id: ref.id, protocolo, status: doc.status, total: tot.total };
+  });
+});
+var converterOrcamento = chamada("converterOrcamento", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "vendas.cadastrar");
+  const ref = c.tenantRef.collection("vendas").doc(String(d.vendaId || ""));
+  const t = await c.tenantRef.get(), cfg = t.get("config") || {};
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Or\xE7amento n\xE3o encontrado.");
+    const v = s.data();
+    exigirLoja(c, v.lojaId);
+    if (c.escopo === "proprio" && v.vendedorUid !== c.uid) throw erro("permission-denied", "Este or\xE7amento \xE9 de outro vendedor.");
+    if (v.status !== "ORCAMENTO") throw erro("failed-precondition", "S\xF3 or\xE7amento em aberto pode ser convertido.");
+    if (v.validadeEm < agora()) throw erro("failed-precondition", "Or\xE7amento vencido. Emita um novo.");
+    if (!v.clienteId && !d.clienteId) throw erro("invalid-argument", "Selecione o cliente da venda.");
+    let cliente = null;
+    if (d.clienteId) {
+      const cl = await tx.get(c.tenantRef.collection("clientes").doc(String(d.clienteId)));
+      if (!cl.exists || cl.get("anonimizado")) throw erro("invalid-argument", "Cliente n\xE3o encontrado.");
+      cliente = { clienteId: cl.id, clienteNome: cl.get("nome"), clienteCpfMasc: cl.get("cpfMasc") };
+    }
+    const itens = v.itens.map((i) => {
+      const ds = d.descontos?.[i.itemId];
+      const desconto = ds !== void 0 ? r2(Math.max(0, Number(ds) || 0)) : i.desconto;
+      if (desconto > i.precoUnit * i.qtd) throw erro("invalid-argument", "Desconto maior que o item.");
+      return { ...i, desconto, total: r2(i.precoUnit * i.qtd - desconto) };
+    });
+    const tot = totais(itens, d.descontoGeral !== void 0 ? Number(d.descontoGeral) || 0 : v.descontoGeral);
+    const pagamentos = limparPagamentos(d.pagamentos), e = validarPagamentos(pagamentos, tot.total, Number(cfg.parcelasMax) || 12);
+    if (e) throw erro("invalid-argument", e);
+    const L = await lerItens(tx, c.tenantRef, v);
+    conferirDisponiveis(v, ref.id, L);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const limite = limiteDesconto(c.papel, cfg), precisaAut = tot.descontoPct > limite + 1e-3, status = precisaAut ? "DESCONTO_PENDENTE" : "AGUARDANDO_PAGAMENTO";
+    reservar(tx, c.tenantRef, v, ref.id, L, c);
+    tx.update(ref, { ...cliente || {}, tipo: "VENDA", status, itens, ...tot, descontoGeral: r2(Number(d.descontoGeral ?? v.descontoGeral) || 0), descontoAutorizado: !precisaAut, limiteDescontoPct: limite, pagamentosPrevistos: pagamentos, reservado: true, reservaAte: agora() + (Number(cfg.reservaMinutos) || 60) * 6e4, convertidoEm: agora(), atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, "Or\xE7amento convertido em venda")) });
+    if (precisaAut) notificar(tx, c.tid, "LOJA", "DESCONTO", `${c.nome} pediu autoriza\xE7\xE3o de desconto de ${tot.descontoPct}% na venda ${v.protocolo}.`, ref.id, v.lojaId);
+    a.registrar({ operacao: "Or\xE7amento convertido em venda", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, antes: { total: v.total }, depois: { total: tot.total, status } });
+    a.fechar();
+    return { status, total: tot.total };
+  });
+});
+var autorizarDesconto = chamada("autorizarDesconto", async (req) => {
+  const c = await exigirEmpresa(req), aprovar = req.data?.aprovar === true, motivo = texto(req.data?.motivo, 300);
+  exigirPermissao(c, "vendas.aprovar");
+  const ref = c.tenantRef.collection("vendas").doc(String(req.data?.vendaId || "")), cfg = (await c.tenantRef.get()).get("config") || {};
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Venda n\xE3o encontrada.");
+    const v = s.data();
+    exigirLoja(c, v.lojaId);
+    if (v.status !== "DESCONTO_PENDENTE") throw erro("failed-precondition", "N\xE3o h\xE1 desconto aguardando autoriza\xE7\xE3o.");
+    if (v.vendedorUid === c.uid && c.papel !== "ADMIN") throw erro("permission-denied", "O desconto precisa ser autorizado por outra pessoa.");
+    if (aprovar && v.descontoPct > limiteDesconto(c.papel, cfg) + 1e-3) throw erro("permission-denied", `Seu limite \xE9 ${limiteDesconto(c.papel, cfg)}%: este desconto (${v.descontoPct}%) precisa do administrador.`);
+    if (!aprovar && motivo.length < 3) throw erro("invalid-argument", "Informe o motivo da recusa.");
+    const L = aprovar ? null : await lerItens(tx, c.tenantRef, v);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    if (aprovar) tx.update(ref, { status: "AGUARDANDO_PAGAMENTO", descontoAutorizado: true, descontoAutorizadoPor: c.nome, descontoAutorizadoUid: c.uid, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, `Desconto de ${v.descontoPct}% autorizado`)) });
+    else {
+      liberar(tx, c.tenantRef, v, ref.id, L, c, "Desconto recusado");
+      tx.update(ref, { status: "ORCAMENTO", tipo: "ORCAMENTO", reservado: false, reservaAte: null, validadeEm: agora() + (Number(cfg.validadeOrcamentoDias) || 7) * DIA, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, "Desconto recusado: voltou a or\xE7amento", motivo)) });
+    }
+    notificar(tx, c.tid, v.vendedorUid, "DESCONTO", `Desconto da venda ${v.protocolo} ${aprovar ? "autorizado" : "recusado: " + motivo}.`, ref.id);
+    a.registrar({ operacao: aprovar ? "Desconto autorizado" : "Desconto recusado", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo: motivo || null, depois: { descontoPct: v.descontoPct, total: v.total }, autorizacao: aprovar ? c.uid : null });
+    a.fechar();
+  });
+  return { ok: true };
+});
+function baixarEstoque(tx, T4, v, id2, L, quem2, garantiaDias) {
+  L.sAp.forEach((s) => {
+    tx.update(s.ref, { status: "VENDIDO", reserva: FieldValue.delete(), venda: { id: id2, protocolo: v.protocolo, clienteId: v.clienteId, em: agora() }, garantiaAte: agora() + garantiaDias * DIA, ultimaMovEm: agora() });
+    tx.create(T4.collection("movimentacoes").doc(), { tipo: "VENDA", itemTipo: "APARELHO", itemId: s.id, codigo: s.get("codigo"), imei: s.get("imei"), descricao: `${s.get("marca")} ${s.get("modelo")}`, lojaId: v.lojaId, qtd: -1, statusAntes: s.get("status"), statusDepois: "VENDIDO", protocolo: v.protocolo, vendedorUid: v.vendedorUid, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
+  });
+  L.acs.forEach((i, n) => {
+    const s = L.sSd[n], antes = Number(s.get("qtd")) || 0, depois = antes - i.qtd;
+    if (depois < 0) throw erro("failed-precondition", `${i.codigo}: saldo insuficiente para a baixa.`);
+    tx.update(s.ref, { qtd: depois, reservado: Math.max(0, (Number(s.get("reservado")) || 0) - (v.reservado ? i.qtd : 0)), atualizadoEm: agora() });
+    tx.create(T4.collection("movimentacoes").doc(), { tipo: "VENDA", itemTipo: "ACESSORIO", itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: -i.qtd, saldoAntes: antes, saldoDepois: depois, protocolo: v.protocolo, vendedorUid: v.vendedorUid, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
+  });
+}
+var confirmarPagamento = chamada("confirmarPagamento", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "caixa.receber");
+  const forma = String(d.forma || "");
+  if (!(forma in FORMAS) || forma === "CREDITO_TROCA") throw erro("invalid-argument", "Forma de pagamento inv\xE1lida.");
+  const valorInformado = r2(Number(d.valor) || 0), parcelas = Math.floor(Number(d.parcelas) || 1);
+  const comprovante = { nsu: texto(d.nsu, 40) || null, autorizacao: texto(d.autorizacao, 40) || null, txid: texto(d.txid, 60) || null, bandeira: texto(d.bandeira, 20) || null, parceiro: texto(d.parceiro, 60) || null, contrato: texto(d.contrato, 40) || null };
+  if (["DEBITO", "CREDITO"].includes(forma) && !comprovante.nsu && !comprovante.autorizacao) throw erro("invalid-argument", "Informe o NSU ou o c\xF3digo de autoriza\xE7\xE3o do comprovante do cart\xE3o.");
+  if (forma === "PIX" && !comprovante.txid) throw erro("invalid-argument", "Informe o identificador da transa\xE7\xE3o PIX (do comprovante).");
+  if (forma === "FINANCIAMENTO" && (!comprovante.parceiro || !comprovante.contrato)) throw erro("invalid-argument", "Informe o parceiro e o n\xFAmero do contrato aprovado.");
+  if (!(valorInformado > 0)) throw erro("invalid-argument", "Valor inv\xE1lido.");
+  const ref = c.tenantRef.collection("vendas").doc(String(d.vendaId || "")), cfg = (await c.tenantRef.get()).get("config") || {};
+  if (forma === "CREDITO" && parcelas > (Number(cfg.parcelasMax) || 12)) throw erro("invalid-argument", `Parcelamento at\xE9 ${cfg.parcelasMax || 12}x.`);
+  return db.runTransaction(async (tx) => {
+    const cx = await caixaDoOperador(c, String(d.caixaId || ""), tx);
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Venda n\xE3o encontrada.");
+    const v = s.data();
+    exigirLoja(c, v.lojaId);
+    if (cx.get("lojaId") !== v.lojaId) throw erro("failed-precondition", "O seu caixa aberto \xE9 de outra loja.");
+    if (!["AGUARDANDO_PAGAMENTO", "RESERVA_VENCIDA"].includes(v.status)) throw erro("failed-precondition", v.status === "DESCONTO_PENDENTE" ? "O desconto ainda aguarda autoriza\xE7\xE3o." : `A venda est\xE1 "${STATUS_VENDA[v.status]?.rotulo}".`);
+    const L = await lerItens(tx, c.tenantRef, v);
+    if (v.status === "RESERVA_VENCIDA") conferirDisponiveis(v, ref.id, L);
+    const restante = r2(v.total - v.valorPago);
+    if (forma !== "DINHEIRO" && valorInformado > restante + 9e-3) throw erro("invalid-argument", `O valor passa do restante (R$ ${restante.toFixed(2)}).`);
+    const valor = Math.min(valorInformado, restante), troco = forma === "DINHEIRO" ? r2(Math.max(0, valorInformado - restante)) : 0;
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const pg = { id: String(Date.now()), forma, valor, parcelas: forma === "CREDITO" || forma === "FINANCIAMENTO" ? parcelas : 1, recebido: valorInformado, troco, ...comprovante, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: "MANUAL_OPERADOR", conciliado: forma === "DINHEIRO" ? null : false, caixaId: cx.id, caixaCodigo: cx.get("codigo") };
+    const pago = r2(v.valorPago + valor), quitada = pago >= r2(v.total) - 9e-3;
+    const upd = { pagamentos: FieldValue.arrayUnion(pg), valorPago: pago, pagamentosConfirmados: (v.pagamentosConfirmados || 0) + 1, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, `Pagamento confirmado: ${FORMAS[forma]} R$ ${valor.toFixed(2)}`)) };
+    if (v.status === "RESERVA_VENCIDA" && !quitada) {
+      reservar(tx, c.tenantRef, v, ref.id, L, c);
+      upd.status = "AGUARDANDO_PAGAMENTO";
+      upd.reservado = true;
+    }
+    if (quitada) {
+      baixarEstoque(tx, c.tenantRef, v, ref.id, L, c, Number(cfg.garantiaDias) || 90);
+      Object.assign(upd, { status: "PAGA", pagaEm: agora(), reservado: false, reservaAte: null });
+      if (v.clienteId) tx.set(c.tenantRef.collection("clientes").doc(v.clienteId), { compras: FieldValue.increment(1), ultimaCompraEm: agora() }, { merge: true });
+      notificar(tx, c.tid, v.vendedorUid, "PAGAMENTO_CONFIRMADO", `Venda ${v.protocolo} paga: R$ ${Number(v.total).toFixed(2)}.`, ref.id);
+    }
+    tx.update(ref, upd);
+    tx.create(c.tenantRef.collection("lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: v.lojaId, tipo: "RECEBIMENTO", forma, valor, troco, vendaId: ref.id, protocolo: v.protocolo, pagamentoId: pg.id, uid: c.uid, nome: c.nome, em: agora() });
+    recebiveis(forma, valor, pg.parcelas, agora(), cfg.taxas || {}).forEach((r) => tx.create(c.tenantRef.collection("titulos").doc(), {
+      tipo: "RECEBER",
+      origem: forma === "FINANCIAMENTO" ? "FINANCIAMENTO" : "ADQUIRENTE",
+      descricao: `${FORMAS[forma]} ${v.protocolo} (${r.parcela}/${r.de})${comprovante.bandeira ? " " + comprovante.bandeira : ""}${comprovante.parceiro ? " " + comprovante.parceiro : ""}`,
+      categoria: "Vendas",
+      natureza: "VARIAVEL",
+      lojaId: v.lojaId,
+      valor: r.liquido,
+      valorBruto: r.bruto,
+      taxa: r.taxa,
+      vencimento: r.vencimento,
+      competencia: agora(),
+      status: "ABERTO",
+      vendaId: ref.id,
+      protocolo: v.protocolo,
+      pagamentoId: pg.id,
+      parcela: r.parcela,
+      parcelas: r.de,
+      nsu: comprovante.nsu,
+      autorizacao: comprovante.autorizacao,
+      criadoEm: agora(),
+      criadoPor: c.uid
+    }));
+    a.registrar({ operacao: quitada ? "Pagamento confirmado e venda conclu\xEDda" : "Pagamento parcial confirmado", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, antes: { pago: v.valorPago, status: v.status }, depois: { pago, forma, valor, troco, comprovante, status: quitada ? "PAGA" : upd.status || v.status } });
+    a.fechar();
+    return { quitada, restante: r2(v.total - pago), troco };
+  });
+});
+var marcarPerdida = chamada("marcarPerdida", async (req) => {
+  const c = await exigirEmpresa(req), motivoCodigo = String(req.data?.motivoCodigo || ""), obs = texto(req.data?.obs, 300);
+  exigirPermissao(c, "vendas.cadastrar");
+  if (!MOTIVOS_PERDA[motivoCodigo]) throw erro("invalid-argument", "Escolha o motivo de n\xE3o fechamento.");
+  const ref = c.tenantRef.collection("vendas").doc(String(req.data?.vendaId || ""));
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Ordem n\xE3o encontrada.");
+    const v = s.data();
+    exigirLoja(c, v.lojaId);
+    if (c.escopo === "proprio" && v.vendedorUid !== c.uid) throw erro("permission-denied", "Esta ordem \xE9 de outro vendedor.");
+    if (!["ORCAMENTO", "ORCAMENTO_VENCIDO", "RESERVA_VENCIDA"].includes(v.status)) throw erro("failed-precondition", "Venda pendente de pagamento s\xF3 pode ser cancelada por quem tem autoriza\xE7\xE3o.");
+    const L = await lerItens(tx, c.tenantRef, v);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    liberar(tx, c.tenantRef, v, ref.id, L, c, "Venda perdida");
+    tx.update(ref, { status: "PERDIDA", reservado: false, motivoPerda: motivoCodigo, motivoPerdaTexto: MOTIVOS_PERDA[motivoCodigo], obsPerda: obs, perdidaEm: agora(), atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, `Venda perdida: ${MOTIVOS_PERDA[motivoCodigo]}`, obs)) });
+    a.registrar({ operacao: "Venda perdida registrada", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo: `${MOTIVOS_PERDA[motivoCodigo]}${obs ? ": " + obs : ""}` });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var reativarReserva = chamada("reativarReserva", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "vendas.cadastrar");
+  const ref = c.tenantRef.collection("vendas").doc(String(req.data?.vendaId || "")), cfg = (await c.tenantRef.get()).get("config") || {};
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Ordem n\xE3o encontrada.");
+    const v = s.data();
+    exigirLoja(c, v.lojaId);
+    if (c.escopo === "proprio" && v.vendedorUid !== c.uid) throw erro("permission-denied", "Esta ordem \xE9 de outro vendedor.");
+    if (v.status !== "RESERVA_VENCIDA") throw erro("failed-precondition", "A reserva n\xE3o est\xE1 vencida.");
+    const L = await lerItens(tx, c.tenantRef, v);
+    conferirDisponiveis(v, ref.id, L);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    reservar(tx, c.tenantRef, v, ref.id, L, c);
+    tx.update(ref, { status: v.descontoAutorizado ? "AGUARDANDO_PAGAMENTO" : "DESCONTO_PENDENTE", reservado: true, reservaAte: agora() + (Number(cfg.reservaMinutos) || 60) * 6e4, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, "Reserva reativada")) });
+    a.registrar({ operacao: "Reserva reativada", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var cancelarVenda = chamada("cancelarVenda", async (req) => {
+  const c = await exigirEmpresa(req), motivo = texto(req.data?.motivo, 300);
+  exigirPermissao(c, "protocolos.cancelar");
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo do cancelamento.");
+  const ref = c.tenantRef.collection("vendas").doc(String(req.data?.vendaId || ""));
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Ordem n\xE3o encontrada.");
+    const v = s.data();
+    exigirLoja(c, v.lojaId);
+    if (!STATUS_VENDA[v.status]?.aberta) throw erro("failed-precondition", "A ordem n\xE3o est\xE1 aberta.");
+    const pagos = (v.pagamentos || []).filter((p) => p.forma !== "CREDITO_TROCA"), creditos = (v.pagamentos || []).filter((p) => p.forma === "CREDITO_TROCA");
+    if (pagos.length && !pode(c.papel, "devolucoes.aprovar", c.overrides)) throw erro("permission-denied", "H\xE1 pagamento confirmado: o cancelamento gera estorno e precisa de quem autoriza estornos.");
+    const origem = v.trocaDe && creditos.length ? await tx.get(c.tenantRef.collection("vendas").doc(v.trocaDe.id)) : null;
+    const L = await lerItens(tx, c.tenantRef, v);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    liberar(tx, c.tenantRef, v, ref.id, L, c, "Ordem cancelada");
+    const valorEstorno = r2(pagos.reduce((s2, p) => s2 + p.valor, 0)), valorCredito = r2(creditos.reduce((s2, p) => s2 + p.valor, 0));
+    if (origem?.exists && valorCredito) tx.update(origem.ref, { creditoTrocaUsado: r2(Math.max(0, (origem.get("creditoTrocaUsado") || 0) - valorCredito)), historico: FieldValue.arrayUnion(evento(c, "Cr\xE9dito de troca devolvido", `${v.protocolo} cancelada: R$ ${valorCredito.toFixed(2)}`)) });
+    tx.update(ref, {
+      status: "CANCELADA",
+      reservado: false,
+      canceladoPor: c.nome,
+      canceladoUid: c.uid,
+      canceladoEm: agora(),
+      motivoCancelamento: motivo,
+      atualizadoEm: agora(),
+      ...valorEstorno ? { estornoPendente: true, estornoCancelamento: { valor: valorEstorno, pagamentos: pagos.map((p) => ({ forma: p.forma, valor: p.valor, nsu: p.nsu || null, txid: p.txid || null })), status: "PENDENTE_CAIXA", autorizadoPor: c.nome, autorizadoUid: c.uid } } : {},
+      historico: FieldValue.arrayUnion(evento(c, "Ordem cancelada", motivo + (valorEstorno ? ` \xB7 estorno de R$ ${valorEstorno.toFixed(2)} pendente no caixa` : "")))
+    });
+    if (valorEstorno) notificar(tx, c.tid, "LOJA", "ESTORNO", `Estorno de R$ ${valorEstorno.toFixed(2)} da ordem cancelada ${v.protocolo}: pagar no caixa.`, ref.id, v.lojaId);
+    notificar(tx, c.tid, v.vendedorUid, "CANCELAMENTO", `Ordem ${v.protocolo} cancelada por ${c.nome}: ${motivo}`, ref.id);
+    a.registrar({ operacao: "Ordem cancelada", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo, antes: { status: v.status }, depois: { status: "CANCELADA" }, autorizacao: c.uid });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var solicitarCancelamento = chamada("solicitarCancelamento", async (req) => {
+  const c = await exigirEmpresa(req), motivo = texto(req.data?.motivo, 300);
+  exigirPermissao(c, "vendas.ver");
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
+  const ref = c.tenantRef.collection("vendas").doc(String(req.data?.vendaId || ""));
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Ordem n\xE3o encontrada.");
+    const v = s.data();
+    exigirLoja(c, v.lojaId);
+    if (c.escopo === "proprio" && v.vendedorUid !== c.uid) throw erro("permission-denied", "Esta ordem \xE9 de outro vendedor.");
+    if (!STATUS_VENDA[v.status]?.aberta) throw erro("failed-precondition", "A ordem n\xE3o est\xE1 aberta.");
+    tx.update(ref, { cancelamentoSolicitado: { por: c.nome, uid: c.uid, em: agora(), motivo }, historico: FieldValue.arrayUnion(evento(c, "Cancelamento solicitado", motivo)) });
+    notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} pediu o cancelamento da ordem ${v.protocolo}: ${motivo}`, ref.id);
+  });
+  return { ok: true };
+});
+var registrarDevolucao = chamada("registrarDevolucao", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, tipo = d.tipo === "TROCA" ? "TROCA" : "DEVOLUCAO", motivo = texto(d.motivo, 300);
+  exigirPermissao(c, "devolucoes.cadastrar");
+  if (tipo === "DEVOLUCAO") exigirPermissao(c, "devolucoes.aprovar");
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
+  const estornoForma = String(d.estornoForma || "");
+  if (tipo === "DEVOLUCAO" && !["DINHEIRO", "PIX", "ESTORNO_CARTAO", "FINANCIAMENTO"].includes(estornoForma)) throw erro("invalid-argument", "Escolha como o valor ser\xE1 devolvido.");
+  const ref = c.tenantRef.collection("vendas").doc(String(d.vendaId || ""));
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Venda n\xE3o encontrada.");
+    const v = s.data();
+    exigirLoja(c, v.lojaId);
+    if (!["PAGA", "DEVOLVIDA_PARCIAL"].includes(v.status)) throw erro("failed-precondition", "S\xF3 venda paga pode ter devolu\xE7\xE3o ou troca.");
+    const ja = {};
+    (v.devolucoes || []).forEach((x) => x.itens.forEach((i) => {
+      ja[i.itemId] = (ja[i.itemId] || 0) + i.qtd;
+    }));
+    const pedidos = (Array.isArray(d.itens) ? d.itens : []).map((i) => ({ itemId: String(i?.itemId || ""), qtd: Math.floor(Number(i?.qtd) || 0), defeituoso: i?.defeituoso === true })).filter((i) => i.qtd > 0);
+    if (!pedidos.length) throw erro("invalid-argument", "Escolha os itens devolvidos.");
+    const fator = v.subtotal - v.descontoTotal > 0 ? v.total / Math.max(0.01, v.itens.reduce((s2, i) => s2 + i.total, 0)) : 0;
+    const itensDev = pedidos.map((p) => {
+      const it2 = v.itens.find((i) => i.itemId === p.itemId);
+      if (!it2) throw erro("invalid-argument", "Item n\xE3o pertence \xE0 venda.");
+      if (p.qtd > it2.qtd - (ja[p.itemId] || 0)) throw erro("invalid-argument", `${it2.codigo}: quantidade maior que a vendida.`);
+      return { ...p, itemTipo: it2.itemTipo, codigo: it2.codigo, descricao: it2.descricao, valor: r2(it2.total / it2.qtd * p.qtd * fator) };
+    });
+    const aps = await Promise.all(itensDev.filter((i) => i.itemTipo === "APARELHO").map((i) => tx.get(c.tenantRef.collection("aparelhos").doc(i.itemId))));
+    const sds = await Promise.all(itensDev.filter((i) => i.itemTipo === "ACESSORIO" && !i.defeituoso).map((i) => tx.get(c.tenantRef.collection("saldos").doc(`${v.lojaId}_${i.itemId}`))));
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const valor = r2(itensDev.reduce((s2, i) => s2 + i.valor, 0)), base = { protocolo: v.protocolo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora(), motivo };
+    aps.forEach((ap) => {
+      const i = itensDev.find((x) => x.itemId === ap.id), para = i.defeituoso ? "DANIFICADO" : "DISPONIVEL";
+      tx.update(ap.ref, { status: para, lojaId: v.lojaId, lojaNome: v.lojaNome, venda: FieldValue.delete(), devolvidoEm: agora(), ultimaMovEm: agora() });
+      tx.create(c.tenantRef.collection("movimentacoes").doc(), { ...base, tipo: i.defeituoso ? "DEVOLUCAO_DEFEITO" : "DEVOLUCAO_VENDA", itemTipo: "APARELHO", itemId: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: i.descricao, lojaId: v.lojaId, qtd: 1, statusAntes: "VENDIDO", statusDepois: para });
+    });
+    itensDev.filter((i) => i.itemTipo === "ACESSORIO").forEach((i) => {
+      if (i.defeituoso) {
+        tx.create(c.tenantRef.collection("movimentacoes").doc(), { ...base, tipo: "DEVOLUCAO_DEFEITO", itemTipo: "ACESSORIO", itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: 0, motivo: `${i.qtd} unidade(s) defeituosa(s) devolvida(s): ${motivo}` });
+        return;
+      }
+      const sd = sds.find((x) => x.id === `${v.lojaId}_${i.itemId}`), antes = sd.exists ? Number(sd.get("qtd")) || 0 : 0;
+      tx.set(sd.ref, { lojaId: v.lojaId, acessorioId: i.itemId, codigo: i.codigo, qtd: antes + i.qtd, atualizadoEm: agora() }, { merge: true });
+      tx.create(c.tenantRef.collection("movimentacoes").doc(), { ...base, tipo: "DEVOLUCAO_VENDA", itemTipo: "ACESSORIO", itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: i.qtd, saldoAntes: antes, saldoDepois: antes + i.qtd });
+    });
+    const totalDevolvido = Object.values({ ...ja }).reduce((s2, n) => s2 + n, 0) + itensDev.reduce((s2, i) => s2 + i.qtd, 0), totalVendido = v.itens.reduce((s2, i) => s2 + i.qtd, 0);
+    const dev = { id: String(Date.now()), tipo, itens: itensDev, valor, motivo, por: c.nome, uid: c.uid, em: agora(), estorno: tipo === "DEVOLUCAO" ? { forma: estornoForma, valor, status: "PENDENTE_CAIXA", autorizadoPor: c.nome, autorizadoUid: c.uid } : null };
+    tx.update(ref, { status: totalDevolvido >= totalVendido ? "DEVOLVIDA" : "DEVOLVIDA_PARCIAL", devolucoes: FieldValue.arrayUnion(dev), ...tipo === "DEVOLUCAO" ? { estornoPendente: true } : {}, ...tipo === "TROCA" ? { creditoTroca: r2((v.creditoTroca || 0) + valor) } : {}, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, tipo === "TROCA" ? `Troca: cr\xE9dito de R$ ${valor.toFixed(2)}` : `Devolu\xE7\xE3o: estorno de R$ ${valor.toFixed(2)} autorizado`, motivo)) });
+    if (tipo === "DEVOLUCAO") notificar(tx, c.tid, "LOJA", "ESTORNO", `Estorno de R$ ${valor.toFixed(2)} autorizado na venda ${v.protocolo}: pagar no caixa (${estornoForma}).`, ref.id, v.lojaId);
+    a.registrar({ operacao: tipo === "TROCA" ? "Troca registrada" : "Devolu\xE7\xE3o registrada com estorno autorizado", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo, depois: { itens: itensDev.map((i) => `${i.codigo} x${i.qtd}${i.defeituoso ? " (defeituoso)" : ""}`), valor, estorno: dev.estorno }, autorizacao: tipo === "DEVOLUCAO" ? c.uid : null });
+    a.fechar();
+    return { valor, credito: tipo === "TROCA" ? valor : 0 };
+  });
+});
+var expirarVendas = onSchedule({ schedule: "every 10 minutes", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  const sis = { uid: "sistema", nome: "DATACON (autom\xE1tico)", papel: "SISTEMA" };
+  const venc = await db.collectionGroup("vendas").where("status", "==", "ORCAMENTO").where("validadeEm", "<", agora()).limit(300).get();
+  const res = await db.collectionGroup("vendas").where("status", "in", RESERVAM).where("reservaAte", "<", agora()).limit(300).get();
+  for (const d of [...venc.docs, ...res.docs]) {
+    const T4 = d.ref.parent.parent;
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(d.ref), v = s.data();
+      const orc = v.status === "ORCAMENTO" && v.validadeEm < agora(), reserva = RESERVAM.includes(v.status) && v.reservaAte < agora();
+      if (!orc && !reserva) return;
+      const L = v.reservado ? await lerItens(tx, T4, v) : null;
+      if (L) liberar(tx, T4, v, d.id, L, sis, orc ? "Or\xE7amento vencido" : "Reserva vencida");
+      tx.update(d.ref, { status: orc ? "ORCAMENTO_VENCIDO" : "RESERVA_VENCIDA", reservado: false, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(sis, orc ? "Or\xE7amento vencido" : "Reserva vencida: produtos liberados")) });
+      if (reserva) notificar(tx, T4.id, v.vendedorUid, "RESERVA_VENCIDA", `A reserva da venda ${v.protocolo} venceu e os produtos foram liberados. Reative ou registre como perdida.`, d.id);
+    });
+  }
+});
+async function ordemPorProtocolo(tid, protocolo) {
+  const T4 = db.collection("tenants").doc(tid), t = await T4.get();
+  if (!t.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
+  const ix = await T4.collection("indices").doc("prot_" + protocolo.trim().toUpperCase()).get();
+  if (!ix.exists) throw erro("not-found", "Protocolo n\xE3o encontrado nesta empresa.");
+  return { T: T4, ref: T4.collection("vendas").doc(String(ix.get("id"))), empresaNome: String(t.get("nome")) };
+}
+var minimo = (v) => ({ protocolo: v.protocolo, tipo: v.tipo === "ORCAMENTO" ? "Or\xE7amento" : "Venda", situacao: STATUS_VENDA[v.status]?.rotulo || v.status, criadaEm: v.criadoEm, loja: v.lojaNome, cancelamentoSolicitadoPelaEmpresa: Boolean(v.cancelamentoSolicitado) });
+var consultarOrdemAdministrativa = chamada("consultarOrdemAdministrativa", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const tid = String(req.data?.tenantId || ""), protocolo = String(req.data?.protocolo || "");
+  const { ref, empresaNome } = await ordemPorProtocolo(tid, protocolo);
+  const v = (await ref.get()).data();
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    a.registrar({ operacao: "Consulta de ordem para cancelamento administrativo", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: `${tid}/${v.protocolo}` });
+    a.fechar();
+  });
+  return { empresa: empresaNome, ...minimo(v), motivoInelegivel: elegivelCancelamentoAdm(v) };
+});
+var cancelamentoAdministrativo = chamada("cancelamentoAdministrativo", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const tid = String(req.data?.tenantId || ""), protocolo = String(req.data?.protocolo || ""), motivo = texto(req.data?.motivo, 300), referencia = texto(req.data?.referencia, 60);
+  const excluir = req.data?.acao === "EXCLUIR";
+  if (motivo.length < 10) throw erro("invalid-argument", "Descreva o motivo e a solicita\xE7\xE3o da empresa.");
+  if (!referencia) throw erro("invalid-argument", "Informe a refer\xEAncia da solicita\xE7\xE3o (protocolo do chamado ou documento).");
+  const { T: T4, ref } = await ordemPorProtocolo(tid, protocolo);
+  const quem2 = { uid: p.uid, nome: `Plataforma DATACON (${p.nome})`, papel: "PLATAFORMA" };
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref), v = s.data();
+    const inel = elegivelCancelamentoAdm(v);
+    if (inel) throw erro("failed-precondition", inel);
+    const L = await lerItens(tx, T4, v);
+    const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    liberar(tx, T4, v, ref.id, L, quem2, "Cancelamento administrativo");
+    tx.update(ref, { status: "CANCELADA", reservado: false, excluida: excluir, canceladoPor: quem2.nome, canceladoUid: p.uid, canceladoEm: agora(), motivoCancelamento: motivo, cancelamentoAdministrativo: { referencia, acao: excluir ? "EXCLUIR" : "CANCELAR", em: agora() }, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(quem2, excluir ? "Ordem exclu\xEDda administrativamente (hist\xF3rico preservado)" : "Cancelamento administrativo", `${motivo} \xB7 Ref. ${referencia}`)) });
+    notificar(tx, tid, "ADMIN", "CANCELAMENTO_ADMINISTRATIVO", `A plataforma DATACON ${excluir ? "excluiu" : "cancelou"} a ordem ${v.protocolo} (ref. ${referencia}): ${motivo}`, ref.id);
+    aP.registrar({ operacao: excluir ? "Exclus\xE3o administrativa de ordem aberta" : "Cancelamento administrativo de ordem", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: `${tid}/${v.protocolo}`, motivo, autorizacao: referencia, protocolo: v.protocolo });
+    aT.registrar({ operacao: excluir ? "Ordem exclu\xEDda pela plataforma (hist\xF3rico preservado)" : "Ordem cancelada pela plataforma", uid: p.uid, nome: quem2.nome, papel: "PLATAFORMA", loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo, autorizacao: referencia, antes: { status: v.status }, depois: { status: "CANCELADA" } });
+    aP.fechar();
+    aT.fechar();
+    return { ...minimo({ ...v, status: "CANCELADA" }) };
+  });
+});
+
+// ../functions/src/financeiro.ts
+var col7 = (c, n) => c.tenantRef.collection(n);
+var dataIso = (s) => {
+  const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], 15) : null;
+};
+var MES = (t, n) => {
+  const d = new Date(t);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, Math.min(d.getUTCDate(), 28), 15);
+};
+var salvarTitulo = chamada("salvarTitulo", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, novo = !d.id;
+  exigirPermissao(c, novo ? "financeiro.cadastrar" : "financeiro.alterar");
+  const tipo = d.tipo === "RECEBER" ? "RECEBER" : "PAGAR", valor = r2(Number(d.valor) || 0), venc = dataIso(d.vencimento);
+  const base = {
+    tipo,
+    descricao: texto(d.descricao, 150),
+    categoria: texto(d.categoria, 60) || (tipo === "PAGAR" ? "Despesas" : "Receitas"),
+    natureza: d.natureza === "FIXA" ? "FIXA" : "VARIAVEL",
+    lojaId: d.lojaId ? String(d.lojaId) : null,
+    fornecedorId: d.fornecedorId ? String(d.fornecedorId) : null,
+    documento: texto(d.documento, 60) || null,
+    observacao: texto(d.observacao, 300)
+  };
+  if (base.descricao.length < 3) throw erro("invalid-argument", "Informe a descri\xE7\xE3o.");
+  if (!(valor > 0) || !venc) throw erro("invalid-argument", "Informe o valor e o vencimento.");
+  if (base.lojaId) exigirLoja(c, base.lojaId);
+  const parcelas = novo ? Math.max(1, Math.min(60, Math.floor(Number(d.parcelas) || 1))) : 1, recorrencia = novo && base.natureza === "FIXA" ? Math.max(1, Math.min(24, Math.floor(Number(d.repetirMeses) || 1))) : 1;
+  return db.runTransaction(async (tx) => {
+    const ant = novo ? null : await tx.get(col7(c, "titulos").doc(String(d.id)));
+    if (ant && (!ant.exists || ant.get("status") !== "ABERTO")) throw erro("failed-precondition", "S\xF3 t\xEDtulo em aberto pode ser alterado.");
+    if (ant && ant.get("origem") && ant.get("origem") !== "MANUAL") throw erro("failed-precondition", "T\xEDtulo gerado por venda: altere pela concilia\xE7\xE3o.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`), ids = [];
+    if (ant) {
+      tx.update(ant.ref, { ...base, valor, vencimento: venc, atualizadoEm: agora() });
+      ids.push(ant.id);
+    } else {
+      const grupo = col7(c, "titulos").doc().id, n = parcelas * recorrencia, vParc = r2(valor / parcelas);
+      for (let i = 0; i < n; i++) {
+        const ref = col7(c, "titulos").doc(), parc = parcelas > 1 ? i % parcelas + 1 : null;
+        tx.create(ref, { ...base, valor: parcelas > 1 && parc === parcelas ? r2(valor - vParc * (parcelas - 1)) : parcelas > 1 ? vParc : valor, vencimento: MES(venc, i), competencia: MES(venc, i), parcela: parc, parcelas: parcelas > 1 ? parcelas : null, grupo, status: "ABERTO", origem: "MANUAL", criadoEm: agora(), criadoPor: c.uid, criadoPorNome: c.nome });
+        ids.push(ref.id);
+      }
+    }
+    a.registrar({ operacao: ant ? "T\xEDtulo financeiro alterado" : `T\xEDtulo a ${tipo === "PAGAR" ? "pagar" : "receber"} lan\xE7ado`, uid: c.uid, nome: c.nome, papel: c.papel, loja: base.lojaId, alvo: ids[0], antes: ant?.data() || null, depois: { ...base, valor, vencimento: d.vencimento, parcelas, repetirMeses: recorrencia, titulos: ids.length } });
+    a.fechar();
+    return { ids };
+  });
+});
+var baixarTitulo = chamada("baixarTitulo", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "financeiro.alterar");
+  const data = dataIso(d.data) || agora(), juros = r2(Number(d.juros) || 0), desconto = r2(Number(d.desconto) || 0);
+  return db.runTransaction(async (tx) => {
+    const ref = col7(c, "titulos").doc(String(d.id || "")), t = await tx.get(ref);
+    if (!t.exists || t.get("status") !== "ABERTO") throw erro("failed-precondition", "T\xEDtulo n\xE3o est\xE1 em aberto.");
+    if (t.get("lojaId")) exigirLoja(c, t.get("lojaId"));
+    const valorPago = r2(Number(d.valorPago) || r2(t.get("valor") + juros - desconto));
+    if (!(valorPago > 0)) throw erro("invalid-argument", "Valor inv\xE1lido.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: t.get("tipo") === "PAGAR" ? "PAGO" : "RECEBIDO", valorPago, juros, desconto, pagoEm: data, formaBaixa: texto(d.forma, 30), contaBancaria: texto(d.conta, 60) || null, baixadoPor: c.nome, baixadoUid: c.uid, baixadoEm: agora() });
+    a.registrar({ operacao: t.get("tipo") === "PAGAR" ? "Conta paga" : "Conta recebida", uid: c.uid, nome: c.nome, papel: c.papel, loja: t.get("lojaId"), alvo: ref.id, antes: { status: "ABERTO", valor: t.get("valor") }, depois: { valorPago, juros, desconto, data } });
+    a.fechar();
+    return { ok: true };
+  });
+});
+var cancelarTitulo = chamada("cancelarTitulo", async (req) => {
+  const c = await exigirEmpresa(req), motivo = texto(req.data?.motivo, 300);
+  exigirPermissao(c, "financeiro.aprovar");
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
+  await db.runTransaction(async (tx) => {
+    const ref = col7(c, "titulos").doc(String(req.data?.id || "")), t = await tx.get(ref);
+    if (!t.exists || t.get("status") !== "ABERTO") throw erro("failed-precondition", "T\xEDtulo n\xE3o est\xE1 em aberto.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: "CANCELADO", motivoCancelamento: motivo, canceladoPor: c.nome, canceladoEm: agora() });
+    a.registrar({ operacao: "T\xEDtulo cancelado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: ref.id, motivo, antes: { valor: t.get("valor"), descricao: t.get("descricao") } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var registrarAntecipacao = chamada("registrarAntecipacao", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "financeiro.aprovar");
+  const ids = (Array.isArray(d.ids) ? d.ids : []).map(String).slice(0, 200), recebido = r2(Number(d.valorRecebido) || 0), data = dataIso(d.data) || agora();
+  if (!ids.length || !(recebido > 0)) throw erro("invalid-argument", "Escolha os receb\xEDveis e informe o valor recebido.");
+  return db.runTransaction(async (tx) => {
+    const ts = await tx.getAll(...ids.map((i) => col7(c, "titulos").doc(i)));
+    for (const t of ts) if (!t.exists || t.get("status") !== "ABERTO" || t.get("tipo") !== "RECEBER" || !["ADQUIRENTE", "FINANCIAMENTO"].includes(t.get("origem"))) throw erro("failed-precondition", "S\xF3 receb\xEDveis de cart\xE3o ou financiamento em aberto podem ser antecipados.");
+    const total2 = r2(ts.reduce((s, t) => s + t.get("valor"), 0)), custo = r2(total2 - recebido);
+    if (custo < 0) throw erro("invalid-argument", "O valor recebido \xE9 maior que o total dos receb\xEDveis.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`), ref = col7(c, "titulos").doc();
+    ts.forEach((t) => tx.update(t.ref, { status: "RECEBIDO", valorPago: r2(t.get("valor") * recebido / total2), pagoEm: data, antecipacao: { grupo: ref.id, instituicao: texto(d.instituicao, 60), custo: r2(t.get("valor") * custo / total2) }, baixadoPor: c.nome, baixadoEm: agora() }));
+    if (custo > 0) tx.create(ref, { tipo: "PAGAR", descricao: `Custo de antecipa\xE7\xE3o (${ts.length} receb\xEDveis)`, categoria: "Taxas financeiras", natureza: "VARIAVEL", lojaId: null, valor: custo, vencimento: data, competencia: data, status: "PAGO", valorPago: custo, pagoEm: data, origem: "ANTECIPACAO", criadoEm: agora(), criadoPor: c.uid });
+    a.registrar({ operacao: "Antecipa\xE7\xE3o de receb\xEDveis", uid: c.uid, nome: c.nome, papel: c.papel, alvo: ref.id, depois: { titulos: ids.length, total: total2, recebido, custo } });
+    a.fechar();
+    return { total: total2, recebido, custo };
+  });
+});
+var fluxoCaixa = chamada("fluxoCaixa", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "financeiro.ver");
+  const de = dataIso(req.data?.de) || agora() - 30 * 864e5, ate = (dataIso(req.data?.ate) || agora() + 60 * 864e5) + 864e5, lojaId = req.data?.lojaId ? String(req.data.lojaId) : null;
+  const okLoja = (l) => !lojaId || l === lojaId;
+  const movs = [];
+  const pagos = await col7(c, "titulos").where("pagoEm", ">=", de).where("pagoEm", "<", ate).get();
+  pagos.docs.filter((t) => okLoja(t.get("lojaId")) && ["PAGO", "RECEBIDO"].includes(t.get("status"))).forEach((t) => movs.push({ data: t.get("pagoEm"), valor: (t.get("tipo") === "PAGAR" ? -1 : 1) * t.get("valorPago"), realizado: true }));
+  const abertos = await col7(c, "titulos").where("status", "==", "ABERTO").where("vencimento", "<", ate).get();
+  const hoje2 = agora();
+  let vencidosPagar = 0, vencidosReceber = 0;
+  abertos.docs.filter((t) => okLoja(t.get("lojaId"))).forEach((t) => {
+    const v = t.get("vencimento"), val = (t.get("tipo") === "PAGAR" ? -1 : 1) * t.get("valor");
+    if (v < hoje2) {
+      if (val < 0) vencidosPagar -= val;
+      else vencidosReceber += val;
+    }
+    movs.push({ data: Math.max(v, hoje2), valor: val, realizado: false });
+  });
+  const lanc = await col7(c, "lancamentosCaixa").where("em", ">=", de).where("em", "<", ate).get();
+  lanc.docs.filter((l) => okLoja(l.get("lojaId")) && ["DINHEIRO", "PIX"].includes(l.get("forma")) && ["RECEBIMENTO", "ESTORNO"].includes(l.get("tipo"))).forEach((l) => movs.push({ data: l.get("em"), valor: l.get("valor"), realizado: true }));
+  const proj = (dias) => r2(abertos.docs.filter((t) => okLoja(t.get("lojaId")) && t.get("vencimento") <= hoje2 + dias * 864e5).reduce((s, t) => s + (t.get("tipo") === "PAGAR" ? -1 : 1) * t.get("valor"), 0));
+  return { dias: fluxo(movs.filter((m) => m.data >= de)), projecao: { d30: proj(30), d60: proj(60), d90: proj(90) }, vencidos: { pagar: r2(vencidosPagar), receber: r2(vencidosReceber) } };
+});
+var salvarTaxas = chamada("salvarTaxas", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "financeiro.aprovar");
+  const n = (v, max = 30) => Math.max(0, Math.min(max, Number(v) || 0));
+  const par = {};
+  for (let i = 2; i <= 18; i++) if (d.creditoParcelado?.[String(i)] !== void 0 && d.creditoParcelado[String(i)] !== "") par[String(i)] = n(d.creditoParcelado[String(i)]);
+  const taxas = { debito: n(d.debito), creditoVista: n(d.creditoVista), creditoParcelado: par, financiamento: n(d.financiamento), prazoDebitoDias: n(d.prazoDebitoDias, 60), prazoCreditoDias: n(d.prazoCreditoDias, 60), prazoFinanciamentoDias: n(d.prazoFinanciamentoDias, 120) };
+  await db.runTransaction(async (tx) => {
+    const t = await tx.get(c.tenantRef), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(c.tenantRef, { "config.taxas": taxas });
+    a.registrar({ operacao: "Taxas de cart\xE3o e prazos alterados", uid: c.uid, nome: c.nome, papel: c.papel, antes: t.get("config.taxas") || null, depois: taxas });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+// ../functions/src/conciliacao.ts
+var col8 = (c, n) => c.tenantRef.collection(n);
+var DIA2 = 864e5;
+var importarArquivoConciliacao = chamada("importarArquivoConciliacao", async (req) => {
+  const c = await exigirEmpresa(req), tipo = req.data?.tipo === "BANCO" ? "BANCO" : "ADQUIRENTE", conteudo = String(req.data?.conteudo || ""), nome = texto(req.data?.nome, 120);
+  exigirPermissao(c, "financeiro.cadastrar");
+  if (conteudo.length > 3e6) throw erro("invalid-argument", "Arquivo grande demais (m\xE1ximo 3 MB). Divida por per\xEDodo.");
+  const linhas = tipo === "BANCO" ? lerOfx(conteudo) : lerAdquirente(conteudo);
+  if (!linhas.length) throw erro("invalid-argument", tipo === "BANCO" ? "Nenhum lan\xE7amento encontrado: envie o extrato em OFX." : "Nenhuma venda encontrada: o CSV precisa das colunas data, nsu, autorizacao, valor_bruto, taxa, valor_liquido, parcelas e bandeira.");
+  const ref = col8(c, "importacoes").doc(), datas = linhas.map((l) => l.data);
+  for (let i = 0; i < linhas.length; i += 400) {
+    const b = db.batch();
+    linhas.slice(i, i + 400).forEach((l, k) => b.set(ref.collection("linhas").doc(String(i + k).padStart(6, "0")), { ...l, tipo }));
+    await b.commit();
+  }
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.create(ref, { tipo, nome, linhas: linhas.length, de: Math.min(...datas), ate: Math.max(...datas), por: c.nome, uid: c.uid, em: agora() });
+    a.registrar({ operacao: `Arquivo de concilia\xE7\xE3o importado (${tipo === "BANCO" ? "banco" : "adquirente"})`, uid: c.uid, nome: c.nome, papel: c.papel, alvo: ref.id, depois: { nome, linhas: linhas.length } });
+    a.fechar();
+  });
+  return { id: ref.id, linhas: linhas.length };
+});
+var executarConciliacao = chamada("executarConciliacao", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "financeiro.alterar");
+  const de = Number(req.data?.de) || agora() - 30 * DIA2, ate = Number(req.data?.ate) || agora();
+  const vendas2 = (await col8(c, "vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get()).docs;
+  const imps = (await col8(c, "importacoes").where("ate", ">=", de - 3 * DIA2).get()).docs.filter((i) => i.get("de") <= ate + 35 * DIA2);
+  const adq = [], ext = [];
+  for (const i of imps) (await i.ref.collection("linhas").get()).docs.forEach((l) => (i.get("tipo") === "BANCO" ? ext : adq).push(l.data()));
+  const pagamentos = [];
+  for (const v of vendas2) for (const p of v.get("pagamentos") || []) if (["DEBITO", "CREDITO", "PIX"].includes(p.forma) && !p.conciliadoManual) pagamentos.push({ chave: `${v.id}#${p.id}`, forma: p.forma, valor: p.valor, em: p.em, nsu: p.nsu, autorizacao: p.autorizacao, txid: p.txid });
+  const r = conciliar(pagamentos, adq, ext), porChave = Object.fromEntries(r.resultados.map((x) => [x.chave, x]));
+  const fiscalAtivo = Boolean((await c.tenantRef.get()).get("config.fiscal.habilitado"));
+  const caixasFechados = new Set((await col8(c, "caixas").where("status", "==", "FECHADO").where("fechadoEm", ">=", de - DIA2).get()).docs.map((x) => x.id));
+  const recebFin = new Set((await col8(c, "titulos").where("origem", "==", "FINANCIAMENTO").where("status", "==", "RECEBIDO").get()).docs.map((t) => `${t.get("vendaId")}#${t.get("pagamentoId")}`));
+  let conciliadas = 0, pendentes = 0;
+  for (let i = 0; i < vendas2.length; i += 200) {
+    const b = db.batch();
+    for (const v of vendas2.slice(i, i + 200)) {
+      const etapas = { venda: v.get("status") === "PAGA" || String(v.get("status")).startsWith("DEVOLVIDA") ? "OK" : "PENDENTE" };
+      const pags = (v.get("pagamentos") || []).map((p) => {
+        const k = `${v.id}#${p.id}`, x = porChave[k];
+        let sit = p.conciliadoManual ? "CONCILIADO" : "PENDENTE", det = "";
+        if (p.forma === "DINHEIRO") sit = caixasFechados.has(p.caixaId) ? "CONCILIADO" : "PENDENTE", det = sit === "PENDENTE" ? "Caixa ainda n\xE3o fechado" : "";
+        else if (p.forma === "FINANCIAMENTO") sit = recebFin.has(k) ? "CONCILIADO" : "PENDENTE", det = sit === "PENDENTE" ? "Repasse do parceiro n\xE3o recebido" : "";
+        else if (p.forma === "CREDITO_TROCA") sit = "CONCILIADO";
+        else if (x && !p.conciliadoManual) {
+          sit = x.situacao;
+          det = x.detalhe || "";
+        }
+        return { ...p, conciliado: sit === "CONCILIADO", conciliacao: { situacao: sit, detalhe: det || null, origem: x?.origem || null, taxaReal: x?.taxa ?? null, liquidoReal: x?.liquido ?? null, em: agora() } };
+      });
+      etapas.pagamentos = pags.every((p) => p.conciliado) ? "OK" : "PENDENTE";
+      etapas.caixa = pags.filter((p) => p.caixaId).every((p) => caixasFechados.has(p.caixaId)) ? "OK" : "PENDENTE";
+      etapas.notaFiscal = !fiscalAtivo ? "NAO_APLICAVEL" : v.get("notaFiscal.status") === "AUTORIZADA" ? "OK" : "PENDENTE";
+      const ok = Object.values(etapas).every((e) => e === "OK" || e === "NAO_APLICAVEL");
+      ok ? conciliadas++ : pendentes++;
+      b.update(v.ref, { pagamentos: pags, conciliacao: { situacao: ok ? "CONCILIADA" : "PENDENTE", etapas, em: agora() } });
+    }
+    await b.commit();
+  }
+  const ref = col8(c, "conciliacoes").doc();
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.create(ref, { de, ate, vendas: vendas2.length, conciliadas, pendentes, resultados: r.resultados.slice(0, 2e3), duplicados: r.duplicados, semVenda: r.semVenda.slice(0, 500), arquivos: imps.map((i) => i.get("nome")), por: c.nome, em: agora() });
+    a.registrar({ operacao: "Concilia\xE7\xE3o executada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: ref.id, depois: { vendas: vendas2.length, conciliadas, pendentes, duplicados: r.duplicados.length, semVenda: r.semVenda.length } });
+    a.fechar();
+  });
+  return { id: ref.id, vendas: vendas2.length, conciliadas, pendentes, duplicados: r.duplicados, semVenda: r.semVenda.length };
+});
+var confirmarConciliacao = chamada("confirmarConciliacao", async (req) => {
+  const c = await exigirEmpresa(req), just = texto(req.data?.justificativa, 300);
+  exigirPermissao(c, "financeiro.aprovar");
+  if (just.length < 5) throw erro("invalid-argument", "Informe a justificativa (ex.: conferido no extrato do dia).");
+  await db.runTransaction(async (tx) => {
+    const ref = col8(c, "vendas").doc(String(req.data?.vendaId || "")), v = await tx.get(ref);
+    if (!v.exists) throw erro("not-found", "Venda n\xE3o encontrada.");
+    const pags = (v.get("pagamentos") || []).map((p) => p.id === String(req.data?.pagamentoId) ? { ...p, conciliado: true, conciliadoManual: { por: c.nome, uid: c.uid, em: agora(), justificativa: just } } : p);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { pagamentos: pags });
+    a.registrar({ operacao: "Pagamento conciliado manualmente", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.get("lojaId"), alvo: v.get("protocolo"), protocolo: v.get("protocolo"), motivo: just });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+// ../functions/src/lib/nfce.ts
+var FORMA = { DINHEIRO: "01", CREDITO: "03", DEBITO: "04", PIX: "17", FINANCIAMENTO: "99", CREDITO_TROCA: "99" };
+function montarNfce(v, cnpjEmitente, cfg, fiscalItens, cpfDestinatario) {
+  const itens = v.itens.map((i, n) => {
+    const fx = fiscalItens[i.itemId] || {}, tipo = i.itemTipo === "APARELHO" ? "APARELHO" : fx.tipo || "OUTRO";
+    const bruto = r2(i.precoUnit * i.qtd);
+    const rateio = v.descontoGeral ? r2(v.descontoGeral * (bruto - (i.desconto || 0)) / Math.max(0.01, v.subtotal - v.itens.reduce((s, x) => s + (x.desconto || 0), 0))) : 0;
+    const item = {
+      numero_item: n + 1,
+      codigo_produto: i.codigo,
+      descricao: (i.descricao + (i.imei ? ` IMEI ${i.imei}` : "")).slice(0, 120),
+      codigo_ncm: (fx.ncm || cfg.ncm[tipo] || "").replace(/\D/g, ""),
+      cfop: fx.cfop || cfg.cfopPadrao,
+      unidade_comercial: "UN",
+      unidade_tributavel: "UN",
+      quantidade_comercial: i.qtd,
+      quantidade_tributavel: i.qtd,
+      valor_unitario_comercial: i.precoUnit,
+      valor_unitario_tributavel: i.precoUnit,
+      valor_bruto: bruto,
+      valor_desconto: r2((i.desconto || 0) + rateio),
+      icms_origem: cfg.origem ?? "0",
+      pis_situacao_tributaria: cfg.pisCst || (cfg.regime === "SIMPLES" ? "49" : "01"),
+      cofins_situacao_tributaria: cfg.cofinsCst || (cfg.regime === "SIMPLES" ? "49" : "01")
+    };
+    if (fx.cest) item.cest = fx.cest;
+    if (cfg.regime === "SIMPLES") item.icms_situacao_tributaria = cfg.csosnPadrao || "102";
+    else {
+      item.icms_situacao_tributaria = cfg.cstIcmsPadrao || "00";
+      item.icms_modalidade_base_calculo = "3";
+      item.icms_base_calculo = r2(bruto - Number(item.valor_desconto));
+      item.icms_aliquota = cfg.aliquotaIcms || 0;
+      item.icms_valor = r2(Number(item.icms_base_calculo) * (cfg.aliquotaIcms || 0) / 100);
+    }
+    return item;
+  });
+  const somaDesc = r2(itens.reduce((s, i) => s + i.valor_desconto, 0));
+  if (itens.length && Math.abs(somaDesc - v.descontoTotal) >= 0.01) itens[itens.length - 1].valor_desconto = r2(itens[itens.length - 1].valor_desconto + v.descontoTotal - somaDesc);
+  const pags = (v.pagamentos || []).map((p) => ({ forma_pagamento: FORMA[p.forma] || "99", valor_pagamento: p.valor, ...["CREDITO", "DEBITO"].includes(p.forma) ? { tipo_integracao: 2 } : {}, ...FORMA[p.forma] === "99" ? { descricao_pagamento: p.forma === "FINANCIAMENTO" ? `Financiamento ${p.parceiro || ""}`.trim() : "Cr\xE9dito de troca" } : {} }));
+  const troco = r2((v.pagamentos || []).reduce((s, p) => s + (p.troco || 0), 0));
+  if (troco) {
+    const d = pags.find((p) => p.forma_pagamento === "01");
+    if (d) d.valor_pagamento = r2(d.valor_pagamento + troco);
+  }
+  return {
+    natureza_operacao: "Venda ao consumidor",
+    data_emissao: (/* @__PURE__ */ new Date()).toISOString(),
+    presenca_comprador: 1,
+    consumidor_final: 1,
+    modalidade_frete: 9,
+    local_destino: 1,
+    cnpj_emitente: cnpjEmitente.replace(/\D/g, ""),
+    ...cpfDestinatario ? { cpf_destinatario: cpfDestinatario.replace(/\D/g, "") } : {},
+    items: itens,
+    formas_pagamento: pags,
+    ...troco ? { valor_troco: troco } : {}
+  };
+}
+function validarNfce(n) {
+  for (const i of n.items) {
+    if (!/^\d{8}$/.test(i.codigo_ncm)) return `Item ${i.numero_item}: NCM n\xE3o configurado (8 d\xEDgitos).`;
+    if (!/^\d{4}$/.test(i.cfop)) return `Item ${i.numero_item}: CFOP inv\xE1lido.`;
+  }
+  if (!n.formas_pagamento.length) return "Venda sem pagamento confirmado.";
+  if (!/^\d{14}$/.test(n.cnpj_emitente)) return "A loja n\xE3o tem CNPJ de emitente configurado.";
+  return null;
+}
+
+// ../functions/src/fiscal.ts
+var URL_FOCUS = { homologacao: "https://homologacao.focusnfe.com.br", producao: "https://api.focusnfe.com.br" };
+var metaFiscal = (c) => c.tenantRef.collection("meta").doc("fiscal");
+var salvarConfigFiscal = chamada("salvarConfigFiscal", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "configuracoes.alterar");
+  const ambiente = d.ambiente === "producao" ? "producao" : "homologacao";
+  const cfg = {
+    regime: d.regime === "NORMAL" ? "NORMAL" : "SIMPLES",
+    cfopPadrao: soDigitos(d.cfopPadrao) || "5102",
+    csosnPadrao: soDigitos(d.csosnPadrao) || "102",
+    cstIcmsPadrao: soDigitos(d.cstIcmsPadrao) || "00",
+    aliquotaIcms: Math.max(0, Math.min(40, Number(d.aliquotaIcms) || 0)),
+    pisCst: soDigitos(d.pisCst) || void 0,
+    cofinsCst: soDigitos(d.cofinsCst) || void 0,
+    origem: soDigitos(d.origem) || "0",
+    ncm: { APARELHO: soDigitos(d.ncm?.APARELHO), CAPA: soDigitos(d.ncm?.CAPA), PELICULA: soDigitos(d.ncm?.PELICULA), OUTRO: soDigitos(d.ncm?.OUTRO) }
+  };
+  for (const [k2, v] of Object.entries(cfg.ncm)) if (v && v.length !== 8) throw erro("invalid-argument", `NCM de ${k2.toLowerCase()} precisa ter 8 d\xEDgitos.`);
+  const habilitado = d.habilitado === true, token = String(d.token || "").trim();
+  const k = await chaveDaEmpresa(c.tid);
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(metaFiscal(c));
+    if (habilitado && !token && !ant.get("token")) throw erro("invalid-argument", "Informe o token da conta da empresa no provedor fiscal.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(metaFiscal(c), { provedor: "FOCUS", ambiente, cfg, ...token ? { token: cifrar(k, token) } : {}, atualizadoEm: agora() }, { merge: true });
+    tx.update(c.tenantRef, { "config.fiscal": { habilitado, ambiente, provedor: "FOCUS", cfg } });
+    a.registrar({ operacao: "Configura\xE7\xE3o fiscal (NFC-e) alterada", uid: c.uid, nome: c.nome, papel: c.papel, depois: { habilitado, ambiente, regime: cfg.regime, cfopPadrao: cfg.cfopPadrao, tokenAlterado: Boolean(token) } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+async function chamarFocus(c, metodo, caminho2, corpo) {
+  const m = await metaFiscal(c).get();
+  if (!m.exists || !m.get("token")) throw erro("failed-precondition", "Emiss\xE3o de NFC-e n\xE3o configurada: informe o token do provedor fiscal em Configura\xE7\xF5es.");
+  const token = decifrar(await chaveDaEmpresa(c.tid), m.get("token")), base = URL_FOCUS[m.get("ambiente") || "homologacao"];
+  let r;
+  try {
+    r = await fetch(base + caminho2, { method: metodo, headers: { Authorization: "Basic " + Buffer.from(token + ":").toString("base64"), "Content-Type": "application/json" }, body: corpo ? JSON.stringify(corpo) : void 0, signal: AbortSignal.timeout(25e3) });
+  } catch {
+    throw erro("failed-precondition", "O provedor fiscal n\xE3o respondeu. A nota fica pendente: tente de novo em instantes.");
+  }
+  const json2 = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403) throw erro("failed-precondition", "O provedor fiscal recusou o token da empresa. Confira a configura\xE7\xE3o.");
+  return { http: r.status, json: json2, base, ambiente: m.get("ambiente") };
+}
+var situacao = (s) => ({ autorizado: "AUTORIZADA", cancelado: "CANCELADA", erro_autorizacao: "REJEITADA", denegado: "DENEGADA", processando_autorizacao: "PROCESSANDO" })[s] || "PROCESSANDO";
+function dadosNota(json2, base, ref) {
+  const url = (p) => p ? p.startsWith("http") ? p : base + p : null;
+  return { ref, status: situacao(json2.status), statusProvedor: json2.status || null, statusSefaz: json2.status_sefaz || null, mensagem: json2.mensagem_sefaz || json2.mensagem || null, chave: json2.chave_nfe || null, numero: json2.numero || null, serie: json2.serie || null, xmlUrl: url(json2.caminho_xml_nota_fiscal), danfeUrl: url(json2.caminho_danfe), qrcodeUrl: json2.qrcode_url || null, consultaUrl: json2.url_consulta_nf || null, erros: json2.erros || null, atualizadaEm: agora() };
+}
+var emitirNfce = chamada("emitirNfce", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "caixa.receber");
+  const vRef = c.tenantRef.collection("vendas").doc(String(req.data?.vendaId || "")), v = (await vRef.get()).data();
+  if (!v) throw erro("not-found", "Venda n\xE3o encontrada.");
+  if (v.status !== "PAGA") throw erro("failed-precondition", "A NFC-e \xE9 emitida depois da venda paga.");
+  if (["AUTORIZADA", "PROCESSANDO"].includes(v.notaFiscal?.status)) throw erro("failed-precondition", "Esta venda j\xE1 tem nota emitida ou em processamento.");
+  const [t, loja, m] = await Promise.all([c.tenantRef.get(), c.tenantRef.collection("lojas").doc(v.lojaId).get(), metaFiscal(c).get()]);
+  if (!t.get("config.fiscal.habilitado")) throw erro("failed-precondition", "A emiss\xE3o de NFC-e est\xE1 desligada nesta empresa.");
+  const fiscalItens = {};
+  for (const i of v.itens) {
+    const p = await c.tenantRef.collection(i.itemTipo === "APARELHO" ? "aparelhos" : "acessorios").doc(i.itemId).get();
+    fiscalItens[i.itemId] = { ncm: p.get("ncm"), cest: p.get("cest"), cfop: p.get("cfop"), tipo: p.get("tipo") };
+  }
+  let cpf = null;
+  if (v.clienteId && req.data?.cpfNaNota !== false) {
+    const cl = await c.tenantRef.collection("clientes").doc(v.clienteId).get();
+    if (cl.exists && !cl.get("anonimizado")) cpf = decifrar(await chaveDaEmpresa(c.tid), cl.get("dados")).cpf;
+  }
+  const nota = montarNfce(v, String(loja.get("cnpj") || ""), m.get("cfg"), fiscalItens, cpf), inv = validarNfce(nota);
+  if (inv) throw erro("failed-precondition", inv);
+  const tentativa = (v.notaFiscal?.tentativas || 0) + 1, ref = `${c.tid}-${v.protocolo}-${tentativa}`;
+  await vRef.update({ notaFiscal: { status: "PROCESSANDO", ref, tentativas: tentativa, atualizadaEm: agora() } });
+  const r = await chamarFocus(c, "POST", `/v2/nfce?ref=${encodeURIComponent(ref)}`, nota);
+  const dados = { ...dadosNota(r.json, r.base, ref), tentativas: tentativa, ambiente: r.ambiente };
+  if (r.http >= 400 && !r.json.status) Object.assign(dados, { status: "REJEITADA", mensagem: r.json.mensagem || `Erro ${r.http} no provedor` });
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(vRef, { notaFiscal: dados, historico: FieldValue.arrayUnion({ evento: `NFC-e: ${dados.status.toLowerCase()}`, em: agora(), uid: c.uid, por: c.nome, obs: dados.mensagem }) });
+    a.registrar({ operacao: `Emiss\xE3o de NFC-e: ${dados.status}`, uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, depois: { chave: dados.chave, numero: dados.numero, mensagem: dados.mensagem, ambiente: r.ambiente } });
+    a.fechar();
+  });
+  return dados;
+});
+var consultarNfce = chamada("consultarNfce", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "vendas.ver");
+  const vRef = c.tenantRef.collection("vendas").doc(String(req.data?.vendaId || "")), v = (await vRef.get()).data();
+  if (!v?.notaFiscal?.ref) throw erro("failed-precondition", "Esta venda n\xE3o tem NFC-e.");
+  const r = await chamarFocus(c, "GET", `/v2/nfce/${encodeURIComponent(v.notaFiscal.ref)}?completa=0`);
+  const dados = { ...v.notaFiscal, ...dadosNota(r.json, r.base, v.notaFiscal.ref) };
+  await vRef.update({ notaFiscal: dados });
+  return dados;
+});
+var cancelarNfce = chamada("cancelarNfce", async (req) => {
+  const c = await exigirEmpresa(req), just = texto(req.data?.justificativa, 255);
+  exigirPermissao(c, "devolucoes.aprovar");
+  if (just.length < 15) throw erro("invalid-argument", "A justificativa do cancelamento fiscal precisa ter ao menos 15 caracteres.");
+  const vRef = c.tenantRef.collection("vendas").doc(String(req.data?.vendaId || "")), v = (await vRef.get()).data();
+  if (v?.notaFiscal?.status !== "AUTORIZADA") throw erro("failed-precondition", "S\xF3 nota autorizada pode ser cancelada.");
+  const r = await chamarFocus(c, "DELETE", `/v2/nfce/${encodeURIComponent(v.notaFiscal.ref)}`, { justificativa: just });
+  const dados = { ...v.notaFiscal, ...dadosNota(r.json, r.base, v.notaFiscal.ref), justificativaCancelamento: just };
+  if (r.json.status !== "cancelado") dados.status = "AUTORIZADA", dados.mensagem = r.json.mensagem_sefaz || r.json.mensagem || "Cancelamento recusado pela SEFAZ (prazo ou situa\xE7\xE3o).";
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(vRef, { notaFiscal: dados, historico: FieldValue.arrayUnion({ evento: dados.status === "CANCELADA" ? "NFC-e cancelada" : "Cancelamento da NFC-e recusado", em: agora(), uid: c.uid, por: c.nome, obs: just }) });
+    a.registrar({ operacao: dados.status === "CANCELADA" ? "NFC-e cancelada" : "Cancelamento de NFC-e recusado", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo: just, depois: { mensagem: dados.mensagem } });
+    a.fechar();
+  });
+  return dados;
+});
+
+// ../functions/src/compras.ts
+var col9 = (c, n) => c.tenantRef.collection(n);
+var ev = (c, e, obs) => ({ evento: e, em: agora(), uid: c.uid, por: c.nome, obs: obs || null });
+var dataIso2 = (s) => {
+  const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], 15) : null;
+};
+var criarPedidoCompra = chamada("criarPedidoCompra", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "compras.cadastrar");
+  const lojaId = String(d.lojaId || "");
+  exigirLoja(c, lojaId);
+  const [loja, forn] = await Promise.all([col9(c, "lojas").doc(lojaId).get(), fornecedorDe(c, d.fornecedorId)]);
+  if (!loja.exists || loja.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inv\xE1lida.");
+  if (!forn.fornecedorId) throw erro("invalid-argument", "Escolha o fornecedor.");
+  const linhas = [];
+  for (const i of (Array.isArray(d.itens) ? d.itens : []).slice(0, 50)) {
+    const qtd = Math.floor(Number(i?.qtd)), preco = r2(Number(i?.preco) || 0);
+    if (!(qtd >= 1 && qtd <= 1e4) || !(preco >= 0)) throw erro("invalid-argument", "Quantidade ou pre\xE7o inv\xE1lido.");
+    if (i?.tipo === "ACESSORIO") {
+      const ac = await col9(c, "acessorios").doc(String(i.acessorioId || "")).get();
+      if (!ac.exists) throw erro("invalid-argument", "Produto n\xE3o encontrado.");
+      linhas.push({ tipo: "ACESSORIO", acessorioId: ac.id, codigo: ac.get("codigo"), descricao: ac.get("descricao") || `${ac.get("tipoProduto") || ""} ${ac.get("modeloCompativel") || ""}`.trim(), qtd, preco, recebido: 0 });
+    } else {
+      const marca = texto(i?.marca, 40), modelo2 = texto(i?.modelo, 80), precoVenda = r2(Number(i?.precoVenda) || 0);
+      if (!marca || !modelo2) throw erro("invalid-argument", "Informe marca e modelo dos aparelhos.");
+      linhas.push({ tipo: "APARELHO", marca, modelo: modelo2, capacidade: texto(i?.capacidade, 20), cor: texto(i?.cor, 40), descricao: `${marca} ${modelo2} ${texto(i?.capacidade, 20)} ${texto(i?.cor, 40)}`.trim(), qtd, preco, precoVenda, recebido: 0 });
+    }
+  }
+  if (!linhas.length) throw erro("invalid-argument", "Informe os itens do pedido.");
+  const cond = { parcelas: Math.max(1, Math.min(12, Math.floor(Number(d.condicaoPagamento?.parcelas) || 1))), primeiroVencimentoDias: Math.max(0, Math.min(180, Math.floor(Number(d.condicaoPagamento?.primeiroVencimentoDias) || 30))), intervaloDias: Math.max(1, Math.min(90, Math.floor(Number(d.condicaoPagamento?.intervaloDias) || 30))) };
+  const total2 = r2(linhas.reduce((s, l) => s + l.qtd * l.preco, 0)), ref = col9(c, "pedidosCompra").doc();
+  return db.runTransaction(async (tx) => {
+    const ct = await tx.get(col9(c, "meta").doc("contadores")), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const n = (Number(ct.get("PC")) || 0) + 1, cod = codigo("PC", n, 6);
+    tx.set(col9(c, "meta").doc("contadores"), { PC: n }, { merge: true });
+    tx.create(ref, { codigo: cod, ...forn, lojaId, lojaNome: loja.get("nome"), linhas, total: total2, condicaoPagamento: cond, previsaoEntrega: dataIso2(d.previsaoEntrega), obs: texto(d.obs, 300), status: "SOLICITADO", solicitadoPor: c.uid, solicitadoPorNome: c.nome, criadoEm: agora(), atualizadoEm: agora(), recebimentos: [], historico: [ev(c, "Pedido solicitado")] });
+    notificar(tx, c.tid, "ADMIN", "COMPRA", `Pedido de compra ${cod} (${forn.fornecedorNome}, R$ ${total2.toFixed(2)}) aguardando aprova\xE7\xE3o.`, ref.id);
+    a.registrar({ operacao: "Pedido de compra solicitado", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: cod, depois: { fornecedor: forn.fornecedorNome, total: total2, linhas: linhas.map((l) => `${l.qtd}x ${l.descricao} a ${l.preco}`) } });
+    a.fechar();
+    return { id: ref.id, codigo: cod, total: total2 };
+  });
+});
+async function mudar2(req, perm, de, para, rotulo, exigeMotivo) {
+  const c = await exigirEmpresa(req), aprovar = req.data?.aprovar !== false, motivo = texto(req.data?.motivo, 300);
+  exigirPermissao(c, perm);
+  if (exigeMotivo(aprovar) && motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
+  await db.runTransaction(async (tx) => {
+    const ref = col9(c, "pedidosCompra").doc(String(req.data?.id || "")), p = await tx.get(ref);
+    if (!p.exists) throw erro("not-found", "Pedido n\xE3o encontrado.");
+    exigLojaOuTodas(c, p.get("lojaId"));
+    if (!de.includes(p.get("status"))) throw erro("failed-precondition", `O pedido est\xE1 ${p.get("status")}.`);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: para(aprovar), atualizadoEm: agora(), ...perm === "compras.aprovar" ? { aprovadoPor: c.nome, aprovadoUid: c.uid } : {}, historico: FieldValue.arrayUnion(ev(c, rotulo(aprovar), motivo)) });
+    notificar(tx, c.tid, p.get("solicitadoPor"), "COMPRA", `Pedido ${p.get("codigo")}: ${rotulo(aprovar).toLowerCase()}${motivo ? " (" + motivo + ")" : ""}.`, ref.id);
+    a.registrar({ operacao: `Pedido de compra: ${rotulo(aprovar).toLowerCase()}`, uid: c.uid, nome: c.nome, papel: c.papel, loja: p.get("lojaId"), alvo: p.get("codigo"), motivo: motivo || null, autorizacao: perm === "compras.aprovar" ? c.uid : null });
+    a.fechar();
+  });
+  return { ok: true };
+}
+function exigLojaOuTodas(c, lojaId) {
+  exigirLoja(c, lojaId);
+}
+var aprovarPedidoCompra = chamada("aprovarPedidoCompra", (req) => mudar2(req, "compras.aprovar", ["SOLICITADO"], (a) => a ? "APROVADO" : "REPROVADO", (a) => a ? "Pedido aprovado" : "Pedido reprovado", (a) => !a));
+var enviarPedidoCompra = chamada("enviarPedidoCompra", (req) => mudar2(req, "compras.alterar", ["APROVADO"], () => "ENVIADO", () => "Pedido enviado ao fornecedor", () => false));
+var cancelarPedidoCompra = chamada("cancelarPedidoCompra", (req) => mudar2({ ...req, data: { ...req.data, aprovar: true } }, "compras.aprovar", ["SOLICITADO", "APROVADO", "ENVIADO"], () => "CANCELADO", () => "Pedido cancelado", () => true));
+var receberPedidoCompra = chamada("receberPedidoCompra", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "compras.receber");
+  const nf = { numero: texto(d.notaFiscal?.numero, 30), serie: texto(d.notaFiscal?.serie, 5), valorTotal: r2(Number(d.notaFiscal?.valorTotal) || 0), data: dataIso2(d.notaFiscal?.data) || agora() };
+  if (!nf.numero || !(nf.valorTotal > 0)) throw erro("invalid-argument", "Informe o n\xFAmero e o valor total da nota fiscal do fornecedor.");
+  const pRef = col9(c, "pedidosCompra").doc(String(d.id || "")), p0 = await pRef.get();
+  if (!p0.exists) throw erro("not-found", "Pedido n\xE3o encontrado.");
+  exigirLoja(c, p0.get("lojaId"));
+  const linhas = p0.get("linhas"), recebidas = [];
+  for (const r of Array.isArray(d.linhas) ? d.linhas : []) {
+    const i = Number(r?.indice), l = linhas[i], qtd = Math.floor(Number(r?.qtd) || 0);
+    if (!l || qtd <= 0) continue;
+    if (qtd > l.qtd - l.recebido) throw erro("invalid-argument", `${l.descricao}: recebendo ${qtd}, pendente ${l.qtd - l.recebido}.`);
+    if (l.tipo === "APARELHO") {
+      const itens = normalizarItensAparelho(r.imeis);
+      if (itens.length !== qtd) throw erro("invalid-argument", `${l.descricao}: informe ${qtd} IMEI(s).`);
+      if (!(l.precoVenda > 0) && !(Number(r.precoVenda) > 0)) throw erro("invalid-argument", `${l.descricao}: informe o pre\xE7o de venda.`);
+      recebidas.push({ indice: i, qtd, itens: itens.map((x) => ({ ...x })), ...Number(r.precoVenda) > 0 ? { precoVenda: r2(Number(r.precoVenda)) } : {} });
+    } else recebidas.push({ indice: i, qtd });
+  }
+  if (!recebidas.length) throw erro("invalid-argument", "Informe o que chegou.");
+  return db.runTransaction(async (tx) => {
+    const p = await tx.get(pRef);
+    if (!["APROVADO", "ENVIADO", "RECEBIDO_PARCIAL"].includes(p.get("status"))) throw erro("failed-precondition", "O pedido precisa estar aprovado para ser recebido.");
+    const ls = p.get("linhas").map((x) => ({ ...x }));
+    for (const r of recebidas) if (r.qtd > ls[r.indice].qtd - ls[r.indice].recebido) throw erro("failed-precondition", "Este recebimento j\xE1 foi registrado por outra pessoa.");
+    const lojaNome = p.get("lojaNome"), forn = { fornecedorId: p.get("fornecedorId"), fornecedorNome: p.get("fornecedorNome") };
+    const lotes = recebidas.filter((r) => ls[r.indice].tipo === "APARELHO").map((r) => {
+      const l = ls[r.indice];
+      return { lojaId: p.get("lojaId"), lojaNome, base: { marca: l.marca, modelo: l.modelo, cor: l.cor, capacidade: l.capacidade }, preco: r.precoVenda || l.precoVenda, custo: l.preco, forn, documento: `NF ${nf.numero}`, tipo: "COMPRA", itens: r.itens, pedido: p.get("codigo") };
+    });
+    const escrever = lotes.length ? await prepararEntrada(tx, c, lotes) : () => [];
+    const acs = recebidas.filter((r) => ls[r.indice].tipo === "ACESSORIO");
+    const sds = acs.length ? await tx.getAll(...acs.map((r) => col9(c, "saldos").doc(`${p.get("lojaId")}_${ls[r.indice].acessorioId}`))) : [];
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const criados = escrever();
+    acs.forEach((r, n) => {
+      const l = ls[r.indice], s = sds[n], antes = s.exists ? Number(s.get("qtd")) || 0 : 0;
+      tx.set(s.ref, { lojaId: p.get("lojaId"), acessorioId: l.acessorioId, codigo: l.codigo, qtd: antes + r.qtd, atualizadoEm: agora() }, { merge: true });
+      tx.set(col9(c, "custos").doc(l.acessorioId), { itemTipo: "ACESSORIO", codigo: l.codigo, custo: l.preco, em: agora() }, { merge: true });
+      tx.create(col9(c, "movimentacoes").doc(), { tipo: "COMPRA", itemTipo: "ACESSORIO", itemId: l.acessorioId, codigo: l.codigo, descricao: l.descricao, lojaId: p.get("lojaId"), qtd: r.qtd, saldoAntes: antes, saldoDepois: antes + r.qtd, documento: `NF ${nf.numero}`, protocolo: p.get("codigo"), fornecedorNome: forn.fornecedorNome, uid: c.uid, nome: c.nome, papel: c.papel, em: agora() });
+    });
+    recebidas.forEach((r) => {
+      ls[r.indice].recebido += r.qtd;
+    });
+    const valorRecebido = r2(recebidas.reduce((s, r) => s + r.qtd * ls[r.indice].preco, 0));
+    const divergencias = [];
+    if (Math.abs(valorRecebido - nf.valorTotal) > 0.01) divergencias.push(`Nota fiscal de R$ ${nf.valorTotal.toFixed(2)} e itens recebidos a pre\xE7o do pedido somam R$ ${valorRecebido.toFixed(2)}`);
+    const completo = ls.every((l) => l.recebido >= l.qtd);
+    if (!completo) divergencias.push(`Faltam: ${ls.filter((l) => l.recebido < l.qtd).map((l) => `${l.qtd - l.recebido}x ${l.descricao}`).join(", ")}`);
+    const cp = p.get("condicaoPagamento"), vp = r2(nf.valorTotal / cp.parcelas);
+    for (let i = 0; i < cp.parcelas; i++) tx.create(col9(c, "titulos").doc(), { tipo: "PAGAR", origem: "COMPRA", descricao: `${forn.fornecedorNome} \xB7 NF ${nf.numero} (${p.get("codigo")})${cp.parcelas > 1 ? ` ${i + 1}/${cp.parcelas}` : ""}`, categoria: "Fornecedores", natureza: "VARIAVEL", lojaId: p.get("lojaId"), fornecedorId: forn.fornecedorId, documento: `NF ${nf.numero}`, valor: i === cp.parcelas - 1 ? r2(nf.valorTotal - vp * (cp.parcelas - 1)) : vp, vencimento: nf.data + (cp.primeiroVencimentoDias + i * cp.intervaloDias) * 864e5, competencia: nf.data, parcela: cp.parcelas > 1 ? i + 1 : null, parcelas: cp.parcelas > 1 ? cp.parcelas : null, pedidoCompraId: pRef.id, status: "ABERTO", criadoEm: agora(), criadoPor: c.uid });
+    const rec = { em: agora(), por: c.nome, uid: c.uid, notaFiscal: nf, itens: recebidas.map((r) => ({ indice: r.indice, qtd: r.qtd })), aparelhos: criados.flat().map((x) => `${x.codigo} ${x.imei}`), valorRecebido, divergencias, obs: texto(d.obs, 300) };
+    tx.update(pRef, { linhas: ls, status: completo ? "RECEBIDO" : "RECEBIDO_PARCIAL", recebimentos: FieldValue.arrayUnion(rec), atualizadoEm: agora(), historico: FieldValue.arrayUnion(ev(c, completo ? "Pedido recebido" : "Recebimento parcial", divergencias.join(" \xB7 ") || null)) });
+    if (divergencias.length) notificar(tx, c.tid, "ADMIN", "COMPRA", `Recebimento do pedido ${p.get("codigo")} com diverg\xEAncia: ${divergencias.join("; ")}.`, pRef.id);
+    a.registrar({ operacao: completo ? "Pedido de compra recebido" : "Pedido de compra recebido em parte", uid: c.uid, nome: c.nome, papel: c.papel, loja: p.get("lojaId"), alvo: p.get("codigo"), depois: { notaFiscal: nf, valorRecebido, aparelhos: rec.aparelhos, divergencias } });
+    a.fechar();
+    return { status: completo ? "RECEBIDO" : "RECEBIDO_PARCIAL", divergencias, aparelhos: rec.aparelhos };
+  });
+});
+
+// ../functions/src/lib/gestao.ts
+var BR = -3 * 36e5;
+function chavePeriodo(ms, g) {
+  const d = new Date(ms + BR), y = d.getUTCFullYear(), m = String(d.getUTCMonth() + 1).padStart(2, "0"), dd = String(d.getUTCDate()).padStart(2, "0");
+  if (g === "ano") return String(y);
+  if (g === "mes") return `${y}-${m}`;
+  if (g === "dia") return `${y}-${m}-${dd}`;
+  const dow = (d.getUTCDay() + 6) % 7, seg2 = new Date(Date.UTC(y, d.getUTCMonth(), d.getUTCDate() - dow));
+  return seg2.toISOString().slice(0, 10);
+}
+function agrupar(itens, chave, valor) {
+  const m = {};
+  for (const x of itens) {
+    const k = chave(x), o = m[k] ??= { chave: k, total: 0, qtd: 0 };
+    o.total += valor(x);
+    o.qtd++;
+  }
+  return Object.values(m).map((o) => ({ ...o, total: r2(o.total) })).sort((a, b) => a.chave.localeCompare(b.chave));
+}
+var variacao = (atual, anterior2) => anterior2 ? r2((atual - anterior2) / Math.abs(anterior2) * 100) : null;
+function resultado(p) {
+  const liquido = r2(p.faturamento - p.devolucoes), margem = r2(liquido - p.cmv), lucro = r2(margem - p.despesas - p.taxasCartao);
+  return { faturamentoBruto: r2(p.faturamento), devolucoes: r2(p.devolucoes), faturamentoLiquido: liquido, cmv: r2(p.cmv), margemBruta: margem, margemPct: liquido ? r2(margem / liquido * 100) : 0, despesas: r2(p.despesas), taxasCartao: r2(p.taxasCartao), lucroEstimado: lucro, lucroPct: liquido ? r2(lucro / liquido * 100) : 0 };
+}
+function previsaoLinear(serie) {
+  const n = serie.length;
+  if (n < 3) return null;
+  const xm = (n - 1) / 2, ym = serie.reduce((a2, b2) => a2 + b2, 0) / n;
+  let num = 0, den = 0;
+  serie.forEach((y, x) => {
+    num += (x - xm) * (y - ym);
+    den += (x - xm) ** 2;
+  });
+  const b = den ? num / den : 0, a = ym - b * xm, prox = Math.max(0, a + b * n);
+  const resid = Math.sqrt(serie.reduce((s, y, x) => s + (y - (a + b * x)) ** 2, 0) / Math.max(1, n - 2));
+  return { proximo: r2(prox), tendenciaPorPeriodo: r2(b), faixa: [r2(Math.max(0, prox - resid)), r2(prox + resid)] };
+}
+function ranking(itens, chave, valor, qtd = () => 1) {
+  const m = {};
+  for (const x of itens) {
+    const k = chave(x);
+    if (!k) continue;
+    const o = m[k] ??= { nome: k, total: 0, qtd: 0, vendas: 0 };
+    o.total += valor(x);
+    o.qtd += qtd(x);
+    o.vendas++;
+  }
+  return Object.values(m).map((o) => ({ ...o, total: r2(o.total), ticketMedio: o.vendas ? r2(o.total / o.vendas) : 0 })).sort((a, b) => b.total - a.total);
+}
+
+// ../functions/src/gestao.ts
+var col10 = (c, n) => c.tenantRef.collection(n);
+var DIA3 = 864e5;
+var PERDA = { PRECO: "Pre\xE7o", SEM_ESTOQUE: "Sem o produto", CREDITO_NEGADO: "Cr\xE9dito negado", DESISTENCIA: "Desist\xEAncia", CONCORRENCIA: "Concorr\xEAncia", PAGAMENTO_NAO_CONFIRMADO: "Pagamento n\xE3o confirmado", OUTRO: "Outro" };
+async function custosDe(c, ids) {
+  const m = {}, u = [...new Set(ids)];
+  for (let i = 0; i < u.length; i += 300) (await db.getAll(...u.slice(i, i + 300).map((x) => col10(c, "custos").doc(x)))).forEach((s) => {
+    if (s.exists) m[s.id] = Number(s.get("custo")) || 0;
+  });
+  return m;
+}
+async function periodo(c, de, ate, lojaId) {
+  const vendas2 = (await col10(c, "vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get()).docs.map((d) => d.data()).filter((v) => !lojaId || v.lojaId === lojaId);
+  const devVendas = (await col10(c, "vendas").where("status", "in", ["DEVOLVIDA", "DEVOLVIDA_PARCIAL"]).where("atualizadoEm", ">=", de).get()).docs.map((d) => d.data()).filter((v) => !lojaId || v.lojaId === lojaId);
+  const devolucoes = devVendas.flatMap((v) => (v.devolucoes || []).filter((x) => x.em >= de && x.em <= ate).map((x) => ({ ...x, lojaNome: v.lojaNome })));
+  const cs = await custosDe(c, vendas2.flatMap((v) => v.itens.map((i) => i.itemId)));
+  let cmv = 0, semCusto = 0;
+  for (const v of vendas2) for (const i of v.itens) {
+    if (cs[i.itemId] === void 0) semCusto++;
+    cmv += (cs[i.itemId] || 0) * i.qtd;
+  }
+  for (const dv of devolucoes) for (const i of dv.itens) if (!i.defeituoso) cmv -= (cs[i.itemId] || 0) * i.qtd;
+  const pagos = (await col10(c, "titulos").where("pagoEm", ">=", de).where("pagoEm", "<=", ate).get()).docs.map((d) => d.data()).filter((t) => !lojaId || t.lojaId === lojaId || !t.lojaId && !lojaId);
+  const despesas = pagos.filter((t) => t.tipo === "PAGAR" && t.status === "PAGO" && t.origem !== "COMPRA");
+  const taxas = (await col10(c, "titulos").where("competencia", ">=", de).where("competencia", "<=", ate).get()).docs.map((d) => d.data()).filter((t) => t.tipo === "RECEBER" && ["ADQUIRENTE", "FINANCIAMENTO"].includes(t.origem) && (!lojaId || t.lojaId === lojaId));
+  const fat = vendas2.reduce((s, v) => s + v.total, 0), dev = devolucoes.reduce((s, x) => s + x.valor, 0);
+  return { vendas: vendas2, devolucoes, despesas, res: resultado({ faturamento: fat, devolucoes: dev, cmv: r2(cmv), despesas: despesas.reduce((s, t) => s + (t.valorPago || t.valor), 0), taxasCartao: taxas.reduce((s, t) => s + (t.taxa || 0), 0) }), itensSemCusto: semCusto };
+}
+var painelEmpresarial = chamada("painelEmpresarial", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "administracao.ver");
+  return calcularPainel(c, req.data || {});
+});
+async function calcularPainel(c, dados) {
+  const ate = Number(dados?.ate) || agora(), de = Number(dados?.de) || ate - 30 * DIA3, lojaId = dados?.lojaId ? String(dados.lojaId) : null;
+  if (ate < de || ate - de > 400 * DIA3) throw erro("invalid-argument", "Per\xEDodo inv\xE1lido (at\xE9 400 dias).");
+  const dur = ate - de, [atual, anterior2] = await Promise.all([periodo(c, de, ate, lojaId), periodo(c, de - dur - 1, de - 1, lojaId)]);
+  const V = atual.vendas, qtdAp = (v) => v.itens.filter((i) => i.itemTipo === "APARELHO").length, qtdAc = (v) => v.itens.filter((i) => i.itemTipo === "ACESSORIO").reduce((s, i) => s + i.qtd, 0);
+  const faturamento = Object.fromEntries(["dia", "semana", "mes", "ano"].map((g) => [g, agrupar(V, (v) => chavePeriodo(v.pagaEm, g), (v) => v.total)]));
+  const criadas = (await col10(c, "vendas").where("criadoEm", ">=", de).where("criadoEm", "<=", ate).get()).docs.map((d) => d.data()).filter((v) => !lojaId || v.lojaId === lojaId);
+  const fechadas = criadas.filter((v) => ["PAGA", "DEVOLVIDA", "DEVOLVIDA_PARCIAL"].includes(v.status)).length, perdidas = criadas.filter((v) => ["PERDIDA", "ORCAMENTO_VENCIDO", "CANCELADA"].includes(v.status));
+  const produtos = ranking(V.flatMap((v) => v.itens.map((i) => ({ ...i, nome: i.itemTipo === "APARELHO" ? i.descricao : `${i.codigo} ${i.descricao}` }))), (i) => i.nome, (i) => i.total, (i) => i.qtd).slice(0, 30);
+  const inicio12 = (() => {
+    const d = new Date(ate - 3 * 36e5);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 11, 1, 3);
+  })();
+  const v12 = (await col10(c, "vendas").where("pagaEm", ">=", inicio12).where("pagaEm", "<=", ate).get()).docs.map((d) => d.data()).filter((v) => !lojaId || v.lojaId === lojaId);
+  const meses = [];
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(ate - 3 * 36e5);
+    meses.push(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+  }
+  const porMes = Object.fromEntries(agrupar(v12, (v) => chavePeriodo(v.pagaEm, "mes"), (v) => v.total).map((x) => [x.chave, x]));
+  const evolucao = meses.map((m) => ({ mes: m, faturamento: porMes[m]?.total || 0, vendas: porMes[m]?.qtd || 0 }));
+  const completos = evolucao.slice(0, -1).map((x) => x.faturamento), primeiro = completos.findIndex((x) => x > 0);
+  const despesasDet = agrupar(atual.despesas, (t) => `${t.natureza === "FIXA" ? "Fixa" : "Vari\xE1vel"} \xB7 ${t.categoria}${t.lojaId ? "" : " (geral)"}`, (t) => t.valorPago || t.valor);
+  return {
+    periodo: { de, ate, lojaId },
+    resultado: atual.res,
+    anterior: anterior2.res,
+    comparativo: { faturamento: variacao(atual.res.faturamentoLiquido, anterior2.res.faturamentoLiquido), lucro: variacao(atual.res.lucroEstimado, anterior2.res.lucroEstimado), vendas: variacao(V.length, anterior2.vendas.length) },
+    indicadores: { vendas: V.length, ticketMedio: V.length ? r2(atual.res.faturamentoBruto / V.length) : 0, aparelhos: V.reduce((s, v) => s + qtdAp(v), 0), acessorios: V.reduce((s, v) => s + qtdAc(v), 0), acessoriosPorVenda: V.length ? r2(V.reduce((s, v) => s + qtdAc(v), 0) / V.length) : 0, conversaoPct: criadas.length ? r2(fechadas / criadas.length * 100) : null, descontoMedioPct: V.length ? r2(V.reduce((s, v) => s + (v.descontoPct || 0), 0) / V.length) : 0, itensSemCusto: atual.itensSemCusto },
+    faturamento,
+    faturamentoPorLoja: ranking(V, (v) => v.lojaNome, (v) => v.total),
+    despesas: { total: atual.res.despesas, fixas: r2(atual.despesas.filter((t) => t.natureza === "FIXA").reduce((s, t) => s + (t.valorPago || t.valor), 0)), variaveis: r2(atual.despesas.filter((t) => t.natureza !== "FIXA").reduce((s, t) => s + (t.valorPago || t.valor), 0)), detalhe: despesasDet.sort((a, b) => b.total - a.total) },
+    desempenho: {
+      lojas: ranking(V, (v) => v.lojaNome, (v) => v.total, qtdAp),
+      gerentes: ranking(V, (v) => v.gerenteNome || null, (v) => v.total, qtdAp),
+      vendedores: ranking(V, (v) => v.vendedorNome, (v) => v.total, qtdAp),
+      produtos,
+      perdas: agrupar(perdidas, (v) => v.status === "PERDIDA" ? PERDA[v.motivoPerda] || "Outro" : v.status === "CANCELADA" ? "Cancelada" : "Or\xE7amento vencido", () => 1).map((x) => ({ motivo: x.chave, quantidade: x.qtd }))
+    },
+    crescimento: { evolucao, previsaoProximoMes: primeiro >= 0 ? previsaoLinear(completos.slice(primeiro)) : null, mesAtualVsAnterior: variacao(evolucao[11].faturamento, evolucao[10].faturamento) }
+  };
+}
+
+// ../functions/src/comissoes.ts
+import { createHmac as createHmac2 } from "node:crypto";
+
+// ../functions/src/lib/comissoes.ts
+var CATEGORIAS = { APARELHO: "Aparelhos", CAPA: "Capas", PELICULA: "Pel\xEDculas", ACESSORIO: "Acess\xF3rios" };
+function categoriaItem(i) {
+  if (i.itemTipo === "APARELHO") return "APARELHO";
+  if (i.categoria && i.categoria in CATEGORIAS) return i.categoria;
+  const p = String(i.codigo || "").slice(0, 3).toUpperCase();
+  return p === "CAP" ? "CAPA" : p === "PEL" ? "PELICULA" : "ACESSORIO";
+}
+var VALIDAS = ["PAGA", "DEVOLVIDA_PARCIAL"];
+var ABERTAS = ["AGUARDANDO_PAGAMENTO", "DESCONTO_PENDENTE", "RESERVA_VENCIDA"];
+function itensValidos(v) {
+  if (![...VALIDAS, ...ABERTAS].includes(v.status)) return [];
+  const somaItens = (v.itens || []).reduce((s, i) => s + (Number(i.total) || 0), 0);
+  const fator = somaItens > 0 ? (Number(v.total) || 0) / somaItens : 0;
+  const dev = {};
+  for (const d of v.devolucoes || []) for (const i of d.itens || []) dev[i.itemId] = (dev[i.itemId] || 0) + (Number(i.qtd) || 0);
+  const out = [];
+  for (const i of v.itens || []) {
+    const qtd = Math.max(0, (Number(i.qtd) || 0) - (dev[i.itemId] || 0));
+    if (!qtd) continue;
+    out.push({
+      itemId: i.itemId,
+      codigo: i.codigo,
+      descricao: i.descricao,
+      categoria: categoriaItem(i),
+      marca: String(i.marca || String(i.descricao || "").split(" ")[0] || "").toUpperCase(),
+      qtd,
+      valor: r2((Number(i.total) || 0) / (Number(i.qtd) || 1) * qtd * fator)
+    });
+  }
+  return out;
+}
+var vale = (r, it2) => (r.categoria === "TODAS" || r.categoria === it2.categoria) && (!r.marca || r.marca.toUpperCase() === it2.marca);
+var valorRegra = (r, it2) => r2(r.calculo === "PCT" ? it2.valor * r.valor / 100 : r.valor * it2.qtd);
+function escolherRegra(regras, it2, ctx) {
+  let melhor = null, nota = -1;
+  for (const r of regras) {
+    if (!r.ativo || r.beneficiario !== ctx.beneficiario || !vale(r, it2)) continue;
+    if (r.uid && r.uid !== ctx.uid || r.lojaId && r.lojaId !== ctx.lojaId) continue;
+    if (r.de && ctx.data < r.de || r.ate && ctx.data > r.ate) continue;
+    const n = (r.uid ? 8 : 0) + (r.lojaId ? 4 : 0) + (r.marca ? 2 : 0) + (r.categoria !== "TODAS" ? 1 : 0);
+    if (n > nota) {
+      melhor = r;
+      nota = n;
+    }
+  }
+  return melhor;
+}
+function calcularComissoes(v, regras, campanhas) {
+  const itens = itensValidos(v), data = v.pagaEm || v.criadoEm || 0;
+  const pessoas = [];
+  if (v.vendedorUid) pessoas.push({ uid: v.vendedorUid, nome: v.vendedorNome, papel: "VENDEDOR" });
+  if (v.gerenteUid) pessoas.push({ uid: v.gerenteUid, nome: v.gerenteNome, papel: "GERENTE" });
+  const camp = campanhas.filter((c) => c.status === "ATIVA" && c.comissaoExtra && data >= c.de && data <= c.ate && (!c.lojaIds?.length || c.lojaIds.includes(v.lojaId)));
+  const out = [];
+  for (const p of pessoas) {
+    const linhas = [];
+    for (const it2 of itens) {
+      const r = escolherRegra(regras, it2, { beneficiario: p.papel, uid: p.uid, lojaId: v.lojaId, data });
+      if (r) {
+        const valor = valorRegra(r, it2);
+        if (valor) linhas.push({ itemId: it2.itemId, descricao: `${it2.qtd}x ${it2.descricao}`, categoria: it2.categoria, base: it2.valor, regra: r.nome, valor });
+      }
+      for (const c of camp) {
+        const x = c.comissaoExtra;
+        if (x.beneficiario !== p.papel || !vale(x, it2)) continue;
+        const valor = valorRegra(x, it2);
+        if (valor) linhas.push({ itemId: it2.itemId, descricao: `${it2.qtd}x ${it2.descricao}`, categoria: it2.categoria, base: it2.valor, regra: `Campanha ${c.nome}`, valor });
+      }
+    }
+    if (p.papel === "GERENTE" && v.gerenteUid === v.vendedorUid) continue;
+    if (linhas.length) out.push({ ...p, linhas, total: r2(linhas.reduce((s, l) => s + l.valor, 0)) });
+  }
+  return out;
+}
+function situacaoCalculada(v, recebiveisAbertos) {
+  if (ABERTAS.includes(v.status)) return "PREVISTA";
+  if (!VALIDAS.includes(v.status)) return null;
+  return recebiveisAbertos > 0 ? "PENDENTE" : "CONFIRMADA";
+}
+function transicao(atual, calc) {
+  const total2 = calc.status ? calc.total : 0;
+  if (!atual) return calc.status && total2 > 0 ? { acao: "GRAVAR", status: calc.status } : { acao: "NADA" };
+  if (atual.status === "PAGA") {
+    const dif = r2(total2 - (atual.pagoTotal ?? atual.total));
+    return dif < -9e-3 ? { acao: "AJUSTE", ajuste: dif } : { acao: "NADA" };
+  }
+  if (!calc.status || total2 <= 0) return atual.status === "ESTORNADA" ? { acao: "NADA" } : { acao: "ESTORNAR" };
+  if (atual.status === "APROVADA" && Math.abs(atual.total - total2) < 0.01 && calc.status === "CONFIRMADA") return { acao: "NADA" };
+  if (atual.status === calc.status && Math.abs(atual.total - total2) < 0.01) return { acao: "NADA" };
+  return { acao: "GRAVAR", status: calc.status };
+}
+var INDICADORES = {
+  faturamento: { nome: "Faturamento total", tipo: "rs" },
+  aparelhos: { nome: "Aparelhos (quantidade)", tipo: "qtd" },
+  aparelhosValor: { nome: "Aparelhos (R$)", tipo: "rs" },
+  capas: { nome: "Capas", tipo: "qtd" },
+  peliculas: { nome: "Pel\xEDculas", tipo: "qtd" },
+  acessorios: { nome: "Acess\xF3rios (quantidade)", tipo: "qtd" },
+  acessoriosValor: { nome: "Capas, pel\xEDculas e acess\xF3rios (R$)", tipo: "rs" }
+};
+var zerados = () => ({ faturamento: 0, aparelhos: 0, aparelhosValor: 0, capas: 0, peliculas: 0, acessorios: 0, acessoriosValor: 0, outrosAcessoriosValor: 0 });
+function somarVenda(acc, v, filtro) {
+  if (!VALIDAS.includes(v.status)) return acc;
+  for (const i of itensValidos(v)) {
+    if (filtro?.categoria && filtro.categoria !== "TODAS" && filtro.categoria !== i.categoria) continue;
+    if (filtro?.marca && filtro.marca.toUpperCase() !== i.marca) continue;
+    acc.faturamento += i.valor;
+    if (i.categoria === "APARELHO") {
+      acc.aparelhos += i.qtd;
+      acc.aparelhosValor += i.valor;
+      continue;
+    }
+    acc.acessoriosValor += i.valor;
+    if (i.categoria === "CAPA") acc.capas += i.qtd;
+    else if (i.categoria === "PELICULA") acc.peliculas += i.qtd;
+    else {
+      acc.acessorios += i.qtd;
+      acc.outrosAcessoriosValor += i.valor;
+    }
+  }
+  for (const k of Object.keys(acc)) acc[k] = r2(acc[k]);
+  return acc;
+}
+var bonusFaixa = (faixas, pct) => (faixas || []).reduce((v, f) => pct >= f.pct && f.valor > v ? f.valor : v, 0);
+function progressoMeta(itens, real, diasPassados, diasMes, bonusExtra = 0) {
+  const ritmo = diasPassados > 0 ? diasMes / diasPassados : 1;
+  const linhas = itens.map((m) => {
+    const r = real[m.indicador] || 0, proj = r2(r * Math.max(1, ritmo));
+    const pct = m.alvo ? r2(r / m.alvo * 100) : 0, pctProj = m.alvo ? r2(proj / m.alvo * 100) : 0;
+    return { ...m, nome: INDICADORES[m.indicador]?.nome || m.indicador, tipo: INDICADORES[m.indicador]?.tipo || "qtd", realizado: r, projecao: proj, pct, pctProj, falta: r2(Math.max(0, m.alvo - r)), bonus: bonusFaixa(m.faixas, pct), bonusProjetado: bonusFaixa(m.faixas, pctProj) };
+  });
+  const todas = linhas.length > 0 && linhas.every((l) => l.pct >= 100), todasProj = linhas.length > 0 && linhas.every((l) => l.pctProj >= 100);
+  const atingidas = linhas.filter((l) => l.pct >= 100).length;
+  const desempenho = linhas.length ? r2(linhas.reduce((s, l) => s + Math.min(l.pct, 150), 0) / linhas.length) : 0;
+  return {
+    linhas,
+    atingidas,
+    total: linhas.length,
+    desempenho,
+    bonus: r2(linhas.reduce((s, l) => s + l.bonus, 0) + (todas ? bonusExtra : 0)),
+    bonusProjetado: r2(linhas.reduce((s, l) => s + l.bonusProjetado, 0) + (todasProj ? bonusExtra : 0))
+  };
+}
+function diasDoMes(mes, agoraMs) {
+  const [y, m] = mes.split("-").map(Number), total2 = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const hoje2 = new Date(agoraMs - 3 * 36e5), hm = `${hoje2.getUTCFullYear()}-${String(hoje2.getUTCMonth() + 1).padStart(2, "0")}`;
+  const passados = hm === mes ? hoje2.getUTCDate() : hm > mes ? total2 : 0;
+  return { total: total2, passados };
+}
+function limitesMes(mes) {
+  const [y, m] = mes.split("-").map(Number);
+  return { de: Date.UTC(y, m - 1, 1) + 3 * 36e5, ate: Date.UTC(y, m, 1) + 3 * 36e5 - 1 };
+}
+var CRITERIOS = {
+  aparelhos: "Quantidade de aparelhos",
+  faturamento: "Faturamento",
+  acessorios: "Capas, pel\xEDculas e acess\xF3rios vendidos",
+  metas: "Metas atingidas",
+  desempenho: "Desempenho nas metas (%)",
+  capas: "Capas",
+  peliculas: "Pel\xEDculas"
+};
+function valorCriterio(criterio, ind, meta) {
+  if (criterio === "acessorios") return ind.capas + ind.peliculas + ind.acessorios;
+  if (criterio === "metas") return meta?.atingidas || 0;
+  if (criterio === "desempenho") return meta?.desempenho || 0;
+  return ind[criterio] || 0;
+}
+function classificar(l) {
+  const o = l.filter((x) => x.valor > 0).sort((a, b) => b.valor - a.valor);
+  return o.map((x, i) => ({ ...x, posicao: i > 0 && o[i - 1].valor === x.valor ? 0 : i + 1 })).map((x, i, arr) => ({ ...x, posicao: x.posicao || arr.slice(0, i).reverse().find((y) => y.posicao).posicao }));
+}
+function premiar(l, premios, minimo2 = 0) {
+  return l.map((x) => {
+    const p = x.valor >= minimo2 ? premios.find((y) => y.posicao === x.posicao) : void 0;
+    return { ...x, premio: p ? { descricao: p.descricao, valor: p.valor } : null };
+  });
+}
+
+// ../functions/src/comissoes.ts
+var T = (tid) => db.collection("tenants").doc(tid);
+var col11 = (c, n) => c.tenantRef.collection(n);
+var MES2 = /^\d{4}-(0[1-9]|1[0-2])$/;
+var DATA = /^\d{4}-\d{2}-\d{2}$/;
+var BR2 = 3 * 36e5;
+var mesDe = (ms) => new Date(ms - BR2).toISOString().slice(0, 7);
+var mesAtual = () => mesDe(agora());
+var diaMs = (s, fim = false) => Date.parse(s + "T00:00:00Z") + BR2 + (fim ? 864e5 - 1 : 0);
+var evento2 = (c, e, obs) => ({ em: agora(), por: c.nome, uid: c.uid, evento: e, obs: obs || null });
+async function regrasECampanhas(tid) {
+  const [r, k] = await Promise.all([T(tid).collection("comissaoRegras").where("ativo", "==", true).get(), T(tid).collection("campanhas").where("status", "==", "ATIVA").get()]);
+  return { regras: r.docs.map((d) => ({ id: d.id, ...d.data() })), campanhas: k.docs.map((d) => ({ id: d.id, ...d.data() })) };
+}
+async function recalcularVenda(tid, vendaId, rc) {
+  const { regras, campanhas } = rc || await regrasECampanhas(tid);
+  const vRef = T(tid).collection("vendas").doc(vendaId), C = T(tid).collection("comissoes");
+  await db.runTransaction(async (tx) => {
+    const vs = await tx.get(vRef);
+    const ex = await tx.get(C.where("vendaId", "==", vendaId).where("tipo", "==", "VENDA"));
+    if (!vs.exists) return;
+    const v = vs.data();
+    if (v.tipo === "ORCAMENTO" && !ex.size) return;
+    const abertos = (await tx.get(T(tid).collection("titulos").where("vendaId", "==", vendaId).where("status", "==", "ABERTO"))).docs.filter((t) => t.get("tipo") === "RECEBER").length;
+    const sit = situacaoCalculada(v, abertos), calc = sit ? calcularComissoes(v, regras, campanhas) : [];
+    const atuais = {};
+    ex.docs.forEach((d) => {
+      atuais[d.get("uid")] = d;
+    });
+    const uids = /* @__PURE__ */ new Set([...Object.keys(atuais), ...calc.map((x) => x.uid)]);
+    const competencia = mesDe(v.pagaEm || v.criadoEm);
+    for (const uid of uids) {
+      const cal = calc.find((x) => x.uid === uid), at = atuais[uid];
+      const atual = at ? { status: at.get("status"), total: at.get("total"), pagoTotal: r2((at.get("pagoTotal") ?? at.get("total")) + (at.get("ajustes") || 0)) } : null;
+      const t = transicao(atual, { status: sit, total: cal?.total || 0 });
+      const ref = at?.ref || C.doc(`${vendaId}_${uid}`);
+      if (t.acao === "GRAVAR") {
+        const base = { tipo: "VENDA", vendaId, protocolo: v.protocolo, lojaId: v.lojaId, lojaNome: v.lojaNome, uid, nome: cal.nome, papel: cal.papel, mes: competencia, linhas: cal.linhas, total: cal.total, status: t.status, atualizadoEm: agora() };
+        if (at) tx.update(ref, { ...base, historico: FieldValue.arrayUnion({ em: agora(), por: "DATACON", evento: `Recalculada: ${t.status} R$ ${cal.total.toFixed(2)}` }) });
+        else tx.create(ref, { ...base, criadoEm: agora(), historico: [{ em: agora(), por: "DATACON", evento: `Calculada: ${t.status} R$ ${cal.total.toFixed(2)}` }] });
+      } else if (t.acao === "ESTORNAR") {
+        tx.update(ref, { status: "ESTORNADA", atualizadoEm: agora(), historico: FieldValue.arrayUnion({ em: agora(), por: "DATACON", evento: `Estornada: venda ${v.status.toLowerCase()}` }) });
+      } else if (t.acao === "AJUSTE") {
+        const n = (at.get("ajustesQtd") || 0) + 1;
+        tx.create(C.doc(`${vendaId}_${uid}_aj${n}`), {
+          tipo: "AJUSTE",
+          vendaId,
+          protocolo: v.protocolo,
+          lojaId: v.lojaId,
+          lojaNome: v.lojaNome,
+          uid,
+          nome: at.get("nome"),
+          papel: at.get("papel"),
+          mes: mesAtual(),
+          linhas: [{ descricao: `Ajuste da comiss\xE3o j\xE1 paga (venda ${v.protocolo} ${v.status === "CANCELADA" ? "cancelada" : "com devolu\xE7\xE3o"})`, base: 0, regra: "Ajuste", valor: t.ajuste }],
+          total: t.ajuste,
+          status: "CONFIRMADA",
+          criadoEm: agora(),
+          atualizadoEm: agora(),
+          historico: [{ em: agora(), por: "DATACON", evento: `Ajuste de R$ ${t.ajuste.toFixed(2)} a descontar no pr\xF3ximo pagamento` }]
+        });
+        tx.update(ref, { ajustes: r2((at.get("ajustes") || 0) + t.ajuste), ajustesQtd: n, atualizadoEm: agora() });
+        notificar(tx, tid, uid, "COMISSAO", `Ajuste de R$ ${t.ajuste.toFixed(2)} na sua comiss\xE3o (venda ${v.protocolo}).`, vendaId, v.lojaId);
+      }
+    }
+  });
+}
+var comissaoPorVenda = onDocumentWritten({ document: "tenants/{tid}/vendas/{vid}", region: REGIAO }, async (ev2) => {
+  const a = ev2.data?.before?.data(), d = ev2.data?.after?.data();
+  if (!d) return;
+  if (a && a.status === d.status && a.total === d.total && (a.devolucoes || []).length === (d.devolucoes || []).length && a.vendedorUid === d.vendedorUid) return;
+  await recalcularVenda(ev2.params.tid, ev2.params.vid);
+});
+var comissaoPorRecebivel = onDocumentWritten({ document: "tenants/{tid}/titulos/{id}", region: REGIAO }, async (ev2) => {
+  const a = ev2.data?.before?.data(), d = ev2.data?.after?.data(), t = d || a;
+  if (!t?.vendaId || t.tipo !== "RECEBER" || a?.status === d?.status) return;
+  await recalcularVenda(ev2.params.tid, t.vendaId);
+});
+var salvarRegraComissao = chamada("salvarRegraComissao", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "comissoes.alterar");
+  const r = {
+    nome: texto(d.nome, 80),
+    ativo: d.ativo !== false,
+    beneficiario: d.beneficiario === "GERENTE" ? "GERENTE" : "VENDEDOR",
+    categoria: d.categoria in CATEGORIAS ? d.categoria : "TODAS",
+    calculo: d.calculo === "FIXO" ? "FIXO" : "PCT",
+    valor: r2(Number(d.valor)),
+    lojaId: d.lojaId ? String(d.lojaId) : null,
+    uid: d.uid ? String(d.uid) : null,
+    marca: texto(d.marca, 40).toUpperCase() || null,
+    de: DATA.test(d.de || "") ? diaMs(d.de) : null,
+    ate: DATA.test(d.ate || "") ? diaMs(d.ate, true) : null
+  };
+  if (!r.nome) throw erro("invalid-argument", "D\xEA um nome \xE0 regra.");
+  if (!(r.valor > 0) || r.calculo === "PCT" && r.valor > 50) throw erro("invalid-argument", "Valor inv\xE1lido (percentual de 0,01 a 50).");
+  if (r.lojaId && !(await col11(c, "lojas").doc(r.lojaId).get()).exists) throw erro("invalid-argument", "Loja inv\xE1lida.");
+  let nomePessoa = null;
+  if (r.uid) {
+    const m = await col11(c, "membros").doc(r.uid).get();
+    if (!m.exists) throw erro("invalid-argument", "Pessoa inv\xE1lida.");
+    nomePessoa = m.get("nome");
+  }
+  const ref = d.id ? col11(c, "comissaoRegras").doc(String(d.id)) : col11(c, "comissaoRegras").doc();
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(ref);
+    if (d.id && !ant.exists) throw erro("not-found", "Regra n\xE3o encontrada.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(ref, { ...r, nomePessoa, atualizadoEm: agora(), atualizadoPor: c.nome, ...ant.exists ? {} : { criadoEm: agora() } }, { merge: true });
+    a.registrar({ operacao: ant.exists ? "Regra de comiss\xE3o alterada" : "Regra de comiss\xE3o criada", uid: c.uid, nome: c.nome, papel: c.papel, loja: r.lojaId, alvo: r.nome, antes: ant.exists ? ant.data() : null, depois: r });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+var recalcularComissoes = chamada("recalcularComissoes", async (req) => {
+  const c = await exigirEmpresa(req), mes = String(req.data?.mes || mesAtual());
+  exigirPermissao(c, "comissoes.alterar");
+  if (!MES2.test(mes)) throw erro("invalid-argument", "M\xEAs inv\xE1lido.");
+  const { de, ate } = limitesMes(mes);
+  const [pagas, abertas] = await Promise.all([col11(c, "vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get(), col11(c, "vendas").where("status", "in", ABERTAS).get()]);
+  const ids = [...new Set([...pagas.docs, ...abertas.docs].map((d) => d.id))], rc = await regrasECampanhas(c.tid);
+  for (const id2 of ids) await recalcularVenda(c.tid, id2, rc);
+  return { vendas: ids.length };
+});
+var aprovarComissoes = chamada("aprovarComissoes", async (req) => {
+  const c = await exigirEmpresa(req), ids = (Array.isArray(req.data?.ids) ? req.data.ids : []).map(String).slice(0, 300);
+  exigirPermissao(c, "comissoes.aprovar");
+  if (!ids.length) throw erro("invalid-argument", "Escolha as comiss\xF5es.");
+  return db.runTransaction(async (tx) => {
+    const ss = await Promise.all(ids.map((id2) => tx.get(col11(c, "comissoes").doc(id2))));
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const ok = ss.filter((s) => s.exists && s.get("status") === "CONFIRMADA");
+    if (ok.length !== ids.length) throw erro("failed-precondition", "S\xF3 comiss\xE3o confirmada (venda paga e recebida) pode ser aprovada.");
+    ok.forEach((s) => tx.update(s.ref, { status: "APROVADA", aprovadoPor: c.nome, aprovadoUid: c.uid, aprovadoEm: agora(), historico: FieldValue.arrayUnion(evento2(c, "Aprovada")) }));
+    a.registrar({ operacao: "Comiss\xF5es aprovadas", uid: c.uid, nome: c.nome, papel: c.papel, alvo: `${ok.length} comiss\xE3o(\xF5es)`, autorizacao: c.uid, depois: { itens: ok.map((s) => `${s.get("nome")} ${s.get("protocolo") || s.get("tipo")} R$ ${s.get("total")}`) } });
+    a.fechar();
+    return { aprovadas: ok.length };
+  });
+});
+var pagarComissoes = chamada("pagarComissoes", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, uid = String(d.uid || ""), ids = (Array.isArray(d.ids) ? d.ids : []).map(String).slice(0, 300);
+  exigirPermissao(c, "comissoes.aprovar");
+  exigirPermissao(c, "financeiro.cadastrar");
+  const data = DATA.test(d.data || "") ? diaMs(d.data) + 12 * 36e5 : agora();
+  if (!uid || !ids.length) throw erro("invalid-argument", "Escolha a pessoa e as comiss\xF5es.");
+  const tRef = col11(c, "titulos").doc();
+  return db.runTransaction(async (tx) => {
+    const ss = await Promise.all(ids.map((id2) => tx.get(col11(c, "comissoes").doc(id2))));
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    if (ss.some((s) => !s.exists || s.get("uid") !== uid || s.get("status") !== "APROVADA")) throw erro("failed-precondition", "S\xF3 comiss\xF5es aprovadas da mesma pessoa podem ser pagas juntas.");
+    const total2 = r2(ss.reduce((s, x) => s + (Number(x.get("total")) || 0), 0));
+    if (!(total2 > 0)) throw erro("failed-precondition", "O total a pagar (com os ajustes) precisa ser maior que zero.");
+    const nome = ss[0].get("nome"), lojas = [...new Set(ss.map((s) => s.get("lojaId")))];
+    tx.create(tRef, {
+      tipo: "PAGAR",
+      origem: "COMISSAO",
+      descricao: `Comiss\xF5es de ${nome} (${ss.length})`,
+      categoria: "Comiss\xF5es",
+      natureza: "VARIAVEL",
+      lojaId: lojas.length === 1 ? lojas[0] : null,
+      valor: total2,
+      vencimento: data,
+      competencia: data,
+      status: "PAGO",
+      valorPago: total2,
+      juros: 0,
+      desconto: 0,
+      pagoEm: data,
+      formaBaixa: texto(d.forma, 30) || "PIX",
+      baixadoPor: c.nome,
+      baixadoUid: c.uid,
+      baixadoEm: agora(),
+      beneficiarioUid: uid,
+      comissoes: ids,
+      criadoEm: agora(),
+      criadoPor: c.uid
+    });
+    ss.forEach((s) => tx.update(s.ref, { status: "PAGA", pagoTotal: s.get("total"), pagoEm: data, pagamentoId: tRef.id, historico: FieldValue.arrayUnion(evento2(c, "Paga", `R$ ${total2.toFixed(2)} no pagamento`)) }));
+    notificar(tx, c.tid, uid, "COMISSAO", `Pagamento de comiss\xF5es: R$ ${total2.toFixed(2)}.`, tRef.id);
+    a.registrar({ operacao: "Comiss\xF5es pagas", uid: c.uid, nome: c.nome, papel: c.papel, alvo: nome, autorizacao: c.uid, depois: { total: total2, comissoes: ss.length, titulo: tRef.id } });
+    a.fechar();
+    return { total: total2, tituloId: tRef.id };
+  });
+});
+var salvarMeta = chamada("salvarMeta", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, mes = String(d.mes || "");
+  exigirPermissao(c, "metas.cadastrar");
+  if (!MES2.test(mes) || mes < mesAtual()) throw erro("invalid-argument", "Escolha o m\xEAs atual ou um m\xEAs futuro.");
+  const tipo = ["VENDEDOR", "GERENTE", "LOJA"].includes(d.alvoTipo) ? d.alvoTipo : null, id2 = String(d.alvoId || "");
+  if (!tipo || !id2) throw erro("invalid-argument", "Escolha para quem \xE9 a meta.");
+  let alvo;
+  if (tipo === "LOJA") {
+    const l = await col11(c, "lojas").doc(id2).get();
+    if (!l.exists) throw erro("invalid-argument", "Loja inv\xE1lida.");
+    alvo = { tipo, id: id2, nome: l.get("nome"), lojaId: id2 };
+  } else {
+    const m = await col11(c, "membros").doc(id2).get();
+    if (!m.exists || m.get("papel") !== tipo || m.get("status") !== "ATIVO") throw erro("invalid-argument", `Escolha um ${tipo === "GERENTE" ? "gerente" : "vendedor"} ativo.`);
+    alvo = { tipo, id: id2, nome: m.get("nome"), lojaId: (m.get("lojas") || [])[0] || null };
+  }
+  const itens = (Array.isArray(d.itens) ? d.itens : []).slice(0, 10).map((x) => ({
+    indicador: String(x?.indicador || ""),
+    alvo: r2(Number(x?.alvo) || 0),
+    faixas: (Array.isArray(x?.faixas) ? x.faixas : []).slice(0, 5).map((f) => ({ pct: Math.max(1, Math.min(300, Math.round(Number(f?.pct) || 0))), valor: r2(Math.max(0, Number(f?.valor) || 0)) })).filter((f) => f.pct).sort((a, b) => a.pct - b.pct)
+  })).filter((x) => x.indicador in INDICADORES && x.alvo > 0);
+  if (!itens.length || new Set(itens.map((i) => i.indicador)).size !== itens.length) throw erro("invalid-argument", "Informe ao menos um indicador com valor, sem repetir.");
+  const ref = col11(c, "metas").doc(`${mes}_${tipo}_${id2}`);
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(ref);
+    if (ant.get("fechamento")) throw erro("failed-precondition", "O m\xEAs desta meta j\xE1 foi fechado.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(ref, { mes, alvo, itens, bonusExtra: r2(Math.max(0, Number(d.bonusExtra) || 0)), atualizadoEm: agora(), atualizadoPor: c.nome, ...ant.exists ? {} : { criadoEm: agora() } }, { merge: true });
+    if (tipo !== "LOJA") notificar(tx, c.tid, id2, "META", `Sua meta de ${mes.slice(5)}/${mes.slice(0, 4)} foi ${ant.exists ? "atualizada" : "definida"}.`);
+    a.registrar({ operacao: ant.exists ? "Meta alterada" : "Meta definida", uid: c.uid, nome: c.nome, papel: c.papel, loja: alvo.lojaId, alvo: `${alvo.nome} ${mes}`, antes: ant.exists ? { itens: ant.get("itens") } : null, depois: { itens } });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+var excluirMeta = chamada("excluirMeta", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "metas.cadastrar");
+  const ref = col11(c, "metas").doc(String(req.data?.id || ""));
+  await db.runTransaction(async (tx) => {
+    const m = await tx.get(ref);
+    if (!m.exists) throw erro("not-found", "Meta n\xE3o encontrada.");
+    if (m.get("fechamento")) throw erro("failed-precondition", "Meta de m\xEAs fechado faz parte do hist\xF3rico e n\xE3o pode ser exclu\xEDda.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.delete(ref);
+    a.registrar({ operacao: "Meta exclu\xEDda", uid: c.uid, nome: c.nome, papel: c.papel, alvo: `${m.get("alvo").nome} ${m.get("mes")}`, antes: { itens: m.get("itens") } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+async function realizados(tid, de, ate, filtro, lojas) {
+  const vs = (await T(tid).collection("vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get()).docs.map((d) => d.data()).filter((v) => VALIDAS.includes(v.status) && (!lojas || lojas.includes(v.lojaId)));
+  const por = { VENDEDOR: {}, GERENTE: {}, LOJA: {} };
+  const add = (m, k, nome, v) => {
+    if (!k) return;
+    m[k] ??= { ...zerados(), nome };
+    somarVenda(m[k], v, filtro);
+  };
+  for (const v of vs) {
+    add(por.VENDEDOR, v.vendedorUid, v.vendedorNome, v);
+    add(por.GERENTE, v.gerenteUid, v.gerenteNome, v);
+    add(por.LOJA, v.lojaId, v.lojaNome, v);
+  }
+  return por;
+}
+var doAlvo = (por, a) => por[a.tipo][a.id] || zerados();
+function vejoMeta(c, a) {
+  if (c.escopo === "todas") return true;
+  if (a.id === c.uid) return true;
+  if (a.tipo === "LOJA") return c.lojas.includes(a.id);
+  return c.papel === "GERENTE" && a.tipo === "VENDEDOR" && !!a.lojaId && c.lojas.includes(a.lojaId);
+}
+var painelMetas = chamada("painelMetas", async (req) => {
+  const c = await exigirEmpresa(req), mes = String(req.data?.mes || mesAtual());
+  exigirPermissao(c, "metas.ver");
+  if (!MES2.test(mes)) throw erro("invalid-argument", "M\xEAs inv\xE1lido.");
+  const ms = (await col11(c, "metas").where("mes", "==", mes).get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((m) => vejoMeta(c, m.alvo));
+  const { de, ate } = limitesMes(mes), dias = diasDoMes(mes, agora());
+  const por = ms.some((m) => !m.fechamento) ? await realizados(c.tid, de, ate) : null;
+  const metas = ms.map((m) => ({
+    id: m.id,
+    mes,
+    alvo: m.alvo,
+    bonusExtra: m.bonusExtra,
+    fechado: !!m.fechamento,
+    ...m.fechamento ? m.fechamento.progresso : progressoMeta(m.itens, doAlvo(por, m.alvo), dias.passados, dias.total, m.bonusExtra)
+  })).sort((a, b) => a.alvo.tipo.localeCompare(b.alvo.tipo) || a.alvo.nome.localeCompare(b.alvo.nome));
+  return { mes, dias, metas, podeEditar: c.escopo === "todas" && mes >= mesAtual() };
+});
+var fecharMesMetas = chamada("fecharMesMetas", async (req) => {
+  const c = await exigirEmpresa(req), mes = String(req.data?.mes || "");
+  exigirPermissao(c, "metas.aprovar");
+  if (!MES2.test(mes) || mes >= mesAtual()) throw erro("failed-precondition", "S\xF3 d\xE1 para fechar um m\xEAs que j\xE1 terminou.");
+  const { de, ate } = limitesMes(mes), dias = diasDoMes(mes, agora()), por = await realizados(c.tid, de, ate);
+  const ms = await col11(c, "metas").where("mes", "==", mes).get();
+  const abertas = ms.docs.filter((m) => !m.get("fechamento"));
+  if (!abertas.length) throw erro("failed-precondition", "N\xE3o h\xE1 metas abertas neste m\xEAs.");
+  return db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    let bonus = 0;
+    for (const m of abertas) {
+      const alvo = m.get("alvo"), p = progressoMeta(m.get("itens"), doAlvo(por, alvo), dias.passados, dias.total, m.get("bonusExtra"));
+      tx.update(m.ref, { fechamento: { em: agora(), por: c.nome, progresso: p } });
+      if (alvo.tipo !== "LOJA" && p.bonus > 0) {
+        bonus += p.bonus;
+        tx.set(col11(c, "comissoes").doc(`bonus_${m.id}`), {
+          tipo: "BONUS_META",
+          metaId: m.id,
+          uid: alvo.id,
+          nome: alvo.nome,
+          papel: alvo.tipo,
+          lojaId: alvo.lojaId,
+          lojaNome: null,
+          mes,
+          linhas: p.linhas.filter((l) => l.bonus).map((l) => ({ descricao: `${l.nome}: ${l.pct}% da meta`, base: l.realizado, regra: "Bonifica\xE7\xE3o por meta", valor: l.bonus })).concat(p.bonus > p.linhas.reduce((s, l) => s + l.bonus, 0) ? [{ descricao: "B\xF4nus extra: todas as metas batidas", base: 0, regra: "Bonifica\xE7\xE3o por meta", valor: r2(p.bonus - p.linhas.reduce((s, l) => s + l.bonus, 0)) }] : []),
+          total: p.bonus,
+          status: "CONFIRMADA",
+          criadoEm: agora(),
+          atualizadoEm: agora(),
+          historico: [evento2(c, "Bonifica\xE7\xE3o lan\xE7ada no fechamento do m\xEAs")]
+        });
+        notificar(tx, c.tid, alvo.id, "META", `M\xEAs ${mes.slice(5)}/${mes.slice(0, 4)} fechado: ${p.atingidas} de ${p.total} metas, bonifica\xE7\xE3o de R$ ${p.bonus.toFixed(2)}.`);
+      }
+    }
+    a.registrar({ operacao: "M\xEAs de metas fechado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: mes, autorizacao: c.uid, depois: { metas: abertas.length, bonificacoes: r2(bonus) } });
+    a.fechar();
+    return { metas: abertas.length, bonificacoes: r2(bonus) };
+  });
+});
+var salvarCampanha = chamada("salvarCampanha", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "campanhas.cadastrar");
+  if (!DATA.test(d.de || "") || !DATA.test(d.ate || "") || d.ate < d.de) throw erro("invalid-argument", "Informe o per\xEDodo da campanha.");
+  const cx = d.comissaoExtra && Number(d.comissaoExtra.valor) > 0 ? { beneficiario: d.comissaoExtra.beneficiario === "GERENTE" ? "GERENTE" : "VENDEDOR", categoria: d.comissaoExtra.categoria in CATEGORIAS ? d.comissaoExtra.categoria : "TODAS", marca: texto(d.comissaoExtra.marca, 40).toUpperCase() || null, calculo: d.comissaoExtra.calculo === "PCT" ? "PCT" : "FIXO", valor: r2(Number(d.comissaoExtra.valor)) } : null;
+  if (cx && cx.calculo === "PCT" && cx.valor > 50) throw erro("invalid-argument", "Percentual da comiss\xE3o extra acima de 50%.");
+  const camp = {
+    nome: texto(d.nome, 80),
+    descricao: texto(d.descricao, 500),
+    regras: texto(d.regras, 2e3),
+    de: diaMs(d.de),
+    ate: diaMs(d.ate, true),
+    dataDe: d.de,
+    dataAte: d.ate,
+    lojaIds: (Array.isArray(d.lojaIds) ? d.lojaIds : []).map(String).slice(0, 50),
+    participantes: ["VENDEDOR", "GERENTE", "LOJA"].includes(d.participantes) ? d.participantes : "VENDEDOR",
+    criterio: ["aparelhos", "faturamento", "acessorios", "capas", "peliculas"].includes(d.criterio) ? d.criterio : "aparelhos",
+    filtro: { categoria: d.filtro?.categoria in CATEGORIAS ? d.filtro.categoria : null, marca: texto(d.filtro?.marca, 40).toUpperCase() || null },
+    metaMinima: r2(Math.max(0, Number(d.metaMinima) || 0)),
+    premios: (Array.isArray(d.premios) ? d.premios : []).slice(0, 10).map((p) => ({ posicao: Math.max(1, Math.floor(Number(p?.posicao) || 1)), descricao: texto(p?.descricao, 120), valor: r2(Math.max(0, Number(p?.valor) || 0)) })).filter((p) => p.descricao || p.valor),
+    comissaoExtra: cx
+  };
+  if (!camp.nome) throw erro("invalid-argument", "D\xEA um nome \xE0 campanha.");
+  if (!camp.premios.length && !cx) throw erro("invalid-argument", "Defina a premia\xE7\xE3o ou a comiss\xE3o extra da campanha.");
+  const ref = d.id ? col11(c, "campanhas").doc(String(d.id)) : col11(c, "campanhas").doc();
+  const lojasAviso = camp.lojaIds.length ? camp.lojaIds : (await col11(c, "lojas").where("situacao", "==", "ATIVA").get()).docs.map((l) => l.id);
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(ref);
+    if (d.id && (!ant.exists || ant.get("status") !== "ATIVA")) throw erro("failed-precondition", "S\xF3 campanha ativa pode ser alterada.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(ref, { ...camp, status: "ATIVA", atualizadoEm: agora(), atualizadoPor: c.nome, ...ant.exists ? {} : { criadoEm: agora(), criadoPor: c.nome } }, { merge: true });
+    if (!ant.exists) lojasAviso.slice(0, 50).forEach((l) => notificar(tx, c.tid, "LOJA", "CAMPANHA", `Nova campanha: ${camp.nome} (${d.de.split("-").reverse().join("/")} a ${d.ate.split("-").reverse().join("/")}).`, ref.id, l));
+    a.registrar({ operacao: ant.exists ? "Campanha alterada" : "Campanha criada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: camp.nome, depois: { ...camp, regras: void 0 } });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+async function apurarCampanha(c, k) {
+  const por = await realizados(c.tid, k.de, k.ate, k.filtro, k.lojaIds?.length ? k.lojaIds : null);
+  const l = Object.entries(por[k.participantes]).map(([id2, ind]) => ({ id: id2, nome: ind.nome, valor: r2(valorCriterio(k.criterio, ind)) }));
+  return premiar(classificar(l), k.premios || [], k.metaMinima || 0);
+}
+var resultadoCampanha = chamada("resultadoCampanha", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "campanhas.ver");
+  const k = await col11(c, "campanhas").doc(String(req.data?.id || "")).get();
+  if (!k.exists) throw erro("not-found", "Campanha n\xE3o encontrada.");
+  if (c.escopo !== "todas" && k.get("lojaIds")?.length && !k.get("lojaIds").some((l) => c.lojas.includes(l))) throw erro("permission-denied", "Esta campanha n\xE3o \xE9 das suas lojas.");
+  return { classificacao: k.get("resultado")?.classificacao || await apurarCampanha(c, k.data()), encerrada: !!k.get("resultado") };
+});
+var encerrarCampanha = chamada("encerrarCampanha", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "campanhas.cadastrar");
+  const ref = col11(c, "campanhas").doc(String(d.id || "")), k0 = await ref.get();
+  if (!k0.exists || k0.get("status") !== "ATIVA") throw erro("failed-precondition", "Campanha n\xE3o est\xE1 ativa.");
+  if (d.cancelar === true) {
+    const motivo = texto(d.motivo, 300);
+    if (!motivo) throw erro("invalid-argument", "Informe o motivo do cancelamento.");
+    await db.runTransaction(async (tx) => {
+      await tx.get(ref);
+      const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+      tx.update(ref, { status: "CANCELADA", canceladaPor: c.nome, canceladaEm: agora(), motivo });
+      a.registrar({ operacao: "Campanha cancelada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: k0.get("nome"), motivo });
+      a.fechar();
+    });
+    return { ok: true };
+  }
+  if (agora() < k0.get("ate")) throw erro("failed-precondition", "A campanha ainda n\xE3o terminou.");
+  const classificacao = await apurarCampanha(c, k0.data());
+  return db.runTransaction(async (tx) => {
+    const k = await tx.get(ref);
+    if (k.get("status") !== "ATIVA") throw erro("failed-precondition", "Campanha j\xE1 encerrada.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: "ENCERRADA", resultado: { em: agora(), por: c.nome, classificacao } });
+    for (const x of classificacao) {
+      if (!x.premio) continue;
+      if (k.get("participantes") !== "LOJA") notificar(tx, c.tid, x.id, "CAMPANHA", `Campanha ${k.get("nome")}: voc\xEA ficou em ${x.posicao}\xBA e ganhou ${x.premio.descricao || "R$ " + x.premio.valor.toFixed(2)}.`, ref.id);
+      if (k.get("participantes") !== "LOJA" && x.premio.valor > 0) tx.set(col11(c, "comissoes").doc(`premio_${ref.id}_${x.id}`), {
+        tipo: "PREMIO_CAMPANHA",
+        campanhaId: ref.id,
+        uid: x.id,
+        nome: x.nome,
+        papel: k.get("participantes"),
+        lojaId: null,
+        lojaNome: null,
+        mes: mesAtual(),
+        linhas: [{ descricao: `${x.posicao}\xBA lugar na campanha ${k.get("nome")}`, base: x.valor, regra: "Premia\xE7\xE3o de campanha", valor: x.premio.valor }],
+        total: x.premio.valor,
+        status: "CONFIRMADA",
+        criadoEm: agora(),
+        atualizadoEm: agora(),
+        historico: [evento2(c, "Pr\xEAmio lan\xE7ado no encerramento da campanha")]
+      });
+    }
+    a.registrar({ operacao: "Campanha encerrada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: k.get("nome"), depois: { premiados: classificacao.filter((x) => x.premio).map((x) => `${x.posicao}\xBA ${x.nome}`) } });
+    a.fechar();
+    return { classificacao };
+  });
+});
+var ranking2 = chamada("ranking", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "ranking.ver");
+  const periodo2 = ["DIA", "SEMANA", "MES"].includes(d.periodo) ? d.periodo : "MES", criterio = d.criterio in CRITERIOS ? d.criterio : "aparelhos";
+  const entidade = ["VENDEDOR", "GERENTE", "LOJA"].includes(d.entidade) ? d.entidade : "VENDEDOR";
+  const ref = DATA.test(d.data || "") ? d.data : new Date(agora() - BR2).toISOString().slice(0, 10);
+  if ((criterio === "metas" || criterio === "desempenho") && periodo2 !== "MES") throw erro("invalid-argument", "Metas e desempenho s\xE3o apurados no m\xEAs.");
+  let de, ate;
+  if (periodo2 === "DIA") {
+    de = diaMs(ref);
+    ate = diaMs(ref, true);
+  } else if (periodo2 === "SEMANA") {
+    const x = /* @__PURE__ */ new Date(ref + "T12:00:00Z"), dow = (x.getUTCDay() + 6) % 7, seg2 = new Date(x.getTime() - dow * 864e5).toISOString().slice(0, 10);
+    de = diaMs(seg2);
+    ate = de + 7 * 864e5 - 1;
+  } else ({ de, ate } = limitesMes(ref.slice(0, 7)));
+  let lojas = c.escopo === "todas" ? null : c.lojas;
+  if (d.lojaId) {
+    if (lojas && !lojas.includes(d.lojaId)) throw erro("permission-denied", "Esta loja n\xE3o est\xE1 entre as suas lojas autorizadas.");
+    lojas = [String(d.lojaId)];
+  }
+  const por = await realizados(c.tid, de, ate, void 0, lojas);
+  const metas = {}, nomes = {};
+  if (criterio === "metas" || criterio === "desempenho") {
+    const mes = ref.slice(0, 7), dias = diasDoMes(mes, agora());
+    (await col11(c, "metas").where("mes", "==", mes).get()).docs.forEach((m) => {
+      const a = m.get("alvo");
+      if (a.tipo !== entidade || lojas && !(a.tipo === "LOJA" ? lojas.includes(a.id) : a.lojaId && lojas.includes(a.lojaId))) return;
+      nomes[a.id] = a.nome;
+      metas[a.id] = m.get("fechamento")?.progresso || progressoMeta(m.get("itens"), doAlvo(por, a), dias.passados, dias.total);
+    });
+  }
+  const ids = /* @__PURE__ */ new Set([...Object.keys(por[entidade]), ...Object.keys(metas)]);
+  const l = [...ids].map((id2) => ({ id: id2, nome: por[entidade][id2]?.nome || nomes[id2] || "", valor: r2(valorCriterio(criterio, por[entidade][id2] || zerados(), metas[id2])) }));
+  return { periodo: periodo2, de, ate, criterio, entidade, classificacao: classificar(l).slice(0, 100) };
+});
+var metaInt = (tid) => T(tid).collection("meta").doc("integracaoMetas");
+var salvarIntegracaoMetas = chamada("salvarIntegracaoMetas", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "configuracoes.alterar");
+  exigirPermissao(c, "metas.cadastrar");
+  const ativo = d.ativo === true, url = String(d.url || "").trim(), segredo = String(d.segredo || "");
+  if (ativo && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro("invalid-argument", "Informe o endere\xE7o https do servidor do Minhas Metas.");
+  if (segredo && segredo.length < 32) throw erro("invalid-argument", "O segredo compartilhado precisa ter pelo menos 32 caracteres.");
+  const ant = await metaInt(c.tid).get();
+  if (ativo && !segredo && !ant.get("segredo")) throw erro("invalid-argument", "Informe o segredo compartilhado com o Minhas Metas.");
+  const k = segredo ? await chaveDaEmpresa(c.tid) : null;
+  await db.runTransaction(async (tx) => {
+    await tx.get(metaInt(c.tid));
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(metaInt(c.tid), { ativo, url, ...k ? { segredo: cifrar(k, segredo) } : {}, atualizadoEm: agora(), atualizadoPor: c.nome }, { merge: true });
+    tx.set(db.collection("integracoesAtivas").doc(c.tid), { metas: ativo, em: agora() }, { merge: true });
+    a.registrar({ operacao: ativo ? "Integra\xE7\xE3o Minhas Metas ligada" : "Integra\xE7\xE3o Minhas Metas desligada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: url || null, depois: { ativo, url, segredoTrocado: !!segredo } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+async function enviarMinhasMetas(tid, mes) {
+  const cfg = await metaInt(tid).get();
+  if (!cfg.get("ativo") || !cfg.get("url") || !cfg.get("segredo")) return { ok: false, erro: "Integra\xE7\xE3o desligada." };
+  const segredo = decifrar(await chaveDaEmpresa(tid), cfg.get("segredo"));
+  const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
+  const ms = (await T(tid).collection("membros").where("status", "==", "ATIVO").get()).docs.filter((m) => ["VENDEDOR", "GERENTE"].includes(m.get("papel")) && m.get("cpf"));
+  const pessoas = ms.map((m) => {
+    const i = por.VENDEDOR[m.id] || zerados();
+    return { cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento };
+  });
+  const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, mes, enviadoEm: agora(), pessoas }), ts = String(agora());
+  const assinatura = createHmac2("sha256", segredo).update(`${ts}.${corpo}`).digest("hex");
+  let ok = false, msg = "";
+  try {
+    const r = await fetch(cfg.get("url"), { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": assinatura }, body: corpo, signal: AbortSignal.timeout(15e3) });
+    const j = await r.json().catch(() => ({}));
+    ok = r.ok;
+    msg = ok ? `${j.gravados ?? 0} pessoa(s) atualizada(s) no Minhas Metas${j.semCadastro?.length ? `; ${j.semCadastro.length} CPF(s) n\xE3o cadastrado(s) l\xE1` : ""}` : j.erro || `HTTP ${r.status}`;
+  } catch (e) {
+    msg = e?.name === "TimeoutError" ? "O servidor do Minhas Metas n\xE3o respondeu." : String(e?.message || e);
+  }
+  await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length } }, { merge: true });
+  return { ok, mensagem: msg, pessoas: pessoas.length };
+}
+var statusIntegracaoMetas = chamada("statusIntegracaoMetas", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "configuracoes.alterar");
+  const m = await metaInt(c.tid).get();
+  return { ativo: !!m.get("ativo"), url: m.get("url") || "", temSegredo: !!m.get("segredo"), ultimoEnvio: m.get("ultimoEnvio") || null, atualizadoPor: m.get("atualizadoPor") || null };
+});
+var enviarMinhasMetasAgora = chamada("enviarMinhasMetasAgora", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "configuracoes.alterar");
+  return enviarMinhasMetas(c.tid, mesAtual());
+});
+var integracaoMetasAgendada = onSchedule({ schedule: "every 60 minutes", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  const ts = await db.collection("integracoesAtivas").where("metas", "==", true).get();
+  const hoje2 = new Date(agora() - BR2), mes = mesAtual(), ant = mesDe(agora() - 6 * 864e5);
+  for (const t of ts.docs) {
+    const e = await T(t.id).get();
+    if (e.get("situacao") !== "ATIVA") continue;
+    if (hoje2.getUTCDate() <= 5 && ant !== mes) await enviarMinhasMetas(t.id, ant).catch(() => null);
+    await enviarMinhasMetas(t.id, mes).catch(() => null);
+  }
+});
+
+// ../functions/src/suporte.ts
+import { createHmac as createHmac3 } from "node:crypto";
+
+// ../functions/src/lib/ajuda.ts
+var ARTIGOS = [
+  {
+    id: "login",
+    titulo: "N\xE3o consigo entrar",
+    palavras: ["entrar", "login", "logar", "acesso", "acessar", "senha incorreta", "nao entra", "bloqueado"],
+    texto: '1. Confira se est\xE1 usando o CPF (s\xF3 n\xFAmeros) ou o e-mail cadastrado.\n2. Use "Esqueci a senha" na tela de entrada para receber o link no e-mail.\n3. Se aparecer "acesso bloqueado" ou "aguardando aprova\xE7\xE3o", quem libera \xE9 o administrador da sua empresa.\n4. Depois de v\xE1rias tentativas erradas o acesso fica bloqueado por alguns minutos.'
+  },
+  {
+    id: "senha",
+    titulo: "Esqueci ou quero trocar a senha",
+    palavras: ["senha", "esqueci", "trocar senha", "redefinir", "nova senha"],
+    texto: '1. Na tela de entrada, toque em "Esqueci a senha" e informe o e-mail ou CPF.\n2. Abra o link enviado (vale por 1 hora) e crie a nova senha: pelo menos 8 caracteres, com letras e n\xFAmeros.\n3. J\xE1 dentro do sistema, a troca fica em Seguran\xE7a.'
+  },
+  {
+    id: "doisfatores",
+    titulo: "Verifica\xE7\xE3o em duas etapas",
+    palavras: ["duas etapas", "2fa", "autenticador", "codigo", "totp", "google authenticator"],
+    texto: '1. Em Seguran\xE7a, toque em "Ativar agora" e leia o QR code com o app autenticador.\n2. Digite o c\xF3digo de 6 d\xEDgitos para confirmar.\n3. Se perdeu o celular com o autenticador, o administrador da empresa pede a redefini\xE7\xE3o pelo suporte.'
+  },
+  {
+    id: "cadastro-empresa",
+    titulo: "Cadastro da empresa",
+    palavras: ["cadastro da empresa", "cnpj", "aprovacao da empresa", "cadastrar empresa", "empresa pendente"],
+    texto: '1. O cadastro da empresa \xE9 feito em "Cadastrar minha empresa", na tela de entrada, com o CNPJ e os dados do respons\xE1vel.\n2. A equipe DATACON analisa e aprova; voc\xEA recebe a resposta no e-mail.\n3. Depois de aprovada, o administrador cria as lojas e convida gerentes e vendedores.'
+  },
+  {
+    id: "usuarios",
+    titulo: "Cadastrar gerente ou vendedor",
+    palavras: ["cadastrar vendedor", "cadastrar gerente", "novo usuario", "funcionario", "convidar", "aprovar usuario", "liberar acesso"],
+    texto: '1. Em Gerentes e vendedores, toque em "Cadastrar usu\xE1rio".\n2. Informe nome, CPF, e-mail, papel e lojas.\n3. O cadastro pode ficar aguardando a aprova\xE7\xE3o do administrador da empresa e a libera\xE7\xE3o da plataforma DATACON.\n4. Depois de liberada, a pessoa recebe o link para criar a senha.'
+  },
+  {
+    id: "venda",
+    titulo: "Fazer uma venda",
+    palavras: ["venda", "vender", "nova venda", "ordem", "pedido", "orcamento", "protocolo"],
+    texto: "1. Em Vendas, comece a venda e escolha a loja.\n2. Leia o c\xF3digo ou o IMEI do aparelho e dos acess\xF3rios.\n3. Escolha o cliente (obrigat\xF3rio para venda) e as formas de pagamento.\n4. A venda fica aguardando pagamento at\xE9 o caixa confirmar; o aparelho fica reservado.\n5. Desconto acima do limite precisa de autoriza\xE7\xE3o do gerente ou administrador."
+  },
+  {
+    id: "pagamento",
+    titulo: "Confirmar pagamento no caixa",
+    palavras: ["pagamento", "pagar", "receber", "pix", "cartao", "dinheiro", "confirmar pagamento", "nsu", "txid"],
+    texto: "1. O caixa da loja precisa estar aberto por quem vai receber.\n2. Em DATACON CAIXA, abra a venda e escolha a forma.\n3. PIX pede o identificador da transa\xE7\xE3o; cart\xE3o pede NSU e bandeira.\n4. Ao quitar, o estoque baixa e a garantia come\xE7a a contar."
+  },
+  {
+    id: "caixa",
+    titulo: "Abrir e fechar o caixa",
+    palavras: ["caixa", "abrir caixa", "fechar caixa", "sangria", "suprimento", "diferenca de caixa"],
+    texto: "1. Abra o caixa no in\xEDcio do dia informando o valor em dinheiro.\n2. Sangria e suprimento ficam em Movimentos.\n3. No fechamento, conte o dinheiro e informe os valores; diferen\xE7a exige justificativa e avisa o administrador."
+  },
+  {
+    id: "estoque",
+    titulo: "Entrada de aparelhos e IMEI",
+    palavras: ["estoque", "entrada", "imei", "cadastrar aparelho", "imei duplicado", "imei invalido", "serial"],
+    texto: '1. Em Estoque de aparelhos, use "Entrada de aparelhos" e leia o IMEI de cada um.\n2. IMEI inv\xE1lido ou j\xE1 cadastrado \xE9 recusado.\n3. Cada aparelho ganha c\xF3digo e etiqueta com QR code.\n4. Compras pelo m\xF3dulo Compras d\xE3o entrada sozinhas no recebimento.'
+  },
+  {
+    id: "acessorios",
+    titulo: "Capas, pel\xEDculas e acess\xF3rios",
+    palavras: ["capa", "pelicula", "acessorio", "saldo", "estoque minimo"],
+    texto: "1. Em Estoque de capas, Estoque de pel\xEDculas ou Outros acess\xF3rios, cadastre o produto com o estoque m\xEDnimo.\n2. A entrada soma no saldo da loja.\n3. Quando o saldo chega no m\xEDnimo, a loja \xE9 avisada."
+  },
+  {
+    id: "transferencia",
+    titulo: "Transferir entre lojas",
+    palavras: ["transferencia", "transferir", "outra loja", "enviar para loja"],
+    texto: "1. Em Transfer\xEAncias, escolha origem, destino e os itens.\n2. A loja de destino confere item por item no recebimento.\n3. Falta ou sobra fica registrada como diverg\xEAncia."
+  },
+  {
+    id: "inventario",
+    titulo: "Invent\xE1rio",
+    palavras: ["inventario", "contagem", "conferencia", "divergencia de estoque"],
+    texto: "1. Em Invent\xE1rio, abra a contagem da loja.\n2. Leia todos os aparelhos e conte os acess\xF3rios.\n3. Ao finalizar a contagem, as diferen\xE7as aparecem; o ajuste do estoque \xE9 feito por quem tem permiss\xE3o e fica na auditoria."
+  },
+  {
+    id: "etiquetas",
+    titulo: "Etiquetas e leitor",
+    palavras: ["etiqueta", "imprimir etiqueta", "qr code", "codigo de barras", "leitor", "camera"],
+    texto: "1. Em Etiquetas, escolha os itens e gere o PDF para imprimir.\n2. O Leitor QR Code usa a c\xE2mera do celular; leitor USB funciona como teclado nos campos de c\xF3digo.\n3. Permita o uso da c\xE2mera no navegador quando for pedido."
+  },
+  {
+    id: "devolucao",
+    titulo: "Troca, devolu\xE7\xE3o e estorno",
+    palavras: ["troca", "devolucao", "devolver", "estorno", "reembolso", "arrependimento"],
+    texto: '1. Abra a venda e escolha "Troca ou devolu\xE7\xE3o".\n2. Troca gera cr\xE9dito para uma nova venda.\n3. Devolu\xE7\xE3o com estorno precisa de autoriza\xE7\xE3o do administrador; o estorno \xE9 pago pelo caixa.'
+  },
+  {
+    id: "cancelamento",
+    titulo: "Cancelar uma venda",
+    palavras: ["cancelar venda", "cancelamento", "cancelar ordem", "cancelar pedido"],
+    texto: '1. Venda sem pagamento: quem tem permiss\xE3o cancela informando o motivo.\n2. Venda com pagamento: s\xF3 o administrador, e o valor vira estorno.\n3. Ordem aberta que ningu\xE9m consegue cancelar: abra um chamado de "Solicita\xE7\xE3o de cancelamento" com o protocolo.'
+  },
+  {
+    id: "garantia",
+    titulo: "Garantia e assist\xEAncia",
+    palavras: ["garantia", "assistencia", "defeito", "conserto", "reparo", "tecnica"],
+    texto: '1. Em Garantias, consulte pelo IMEI ou protocolo da venda.\n2. "Abrir assist\xEAncia" registra o defeito, o estado e os acess\xF3rios entregues, e gera o termo para o cliente assinar.\n3. Acompanhe as etapas at\xE9 a entrega; o sistema avisa quando o prazo de 30 dias se aproxima.'
+  },
+  {
+    id: "financeiro",
+    titulo: "Contas a pagar e receber",
+    palavras: ["financeiro", "conta a pagar", "conta a receber", "boleto", "despesa", "titulo", "vencimento"],
+    texto: "1. Em Financeiro, lance as contas com vencimento e categoria.\n2. As vendas no cart\xE3o geram as contas a receber sozinhas, com a taxa configurada.\n3. D\xEA baixa quando pagar ou receber."
+  },
+  {
+    id: "conciliacao",
+    titulo: "Concilia\xE7\xE3o",
+    palavras: ["conciliacao", "extrato", "ofx", "adquirente", "maquininha", "csv"],
+    texto: "1. Em Concilia\xE7\xE3o, importe o arquivo da adquirente (CSV) ou o extrato do banco (OFX).\n2. O sistema casa com as contas a receber pelo valor e data.\n3. O que n\xE3o casar fica para confer\xEAncia manual."
+  },
+  {
+    id: "nota",
+    titulo: "Nota fiscal (NFC-e)",
+    palavras: ["nota fiscal", "nfce", "nfc-e", "nota", "cupom", "sefaz", "rejeicao"],
+    texto: "1. A empresa configura o provedor fiscal em Configura\xE7\xF5es > Nota fiscal.\n2. Depois do pagamento, emita a nota na venda.\n3. Rejei\xE7\xE3o da SEFAZ mostra o motivo; corrija o cadastro e emita de novo."
+  },
+  {
+    id: "compras",
+    titulo: "Pedidos de compra",
+    palavras: ["compra", "pedido de compra", "fornecedor", "receber mercadoria", "nota do fornecedor"],
+    texto: "1. Em Compras, a loja faz o pedido e o administrador aprova.\n2. No recebimento, informe a nota e os IMEIs; o sistema compara pedido, nota e quantidade.\n3. O estoque e as contas a pagar entram sozinhos."
+  },
+  {
+    id: "metas",
+    titulo: "Metas, comiss\xF5es e ranking",
+    palavras: ["meta", "comissao", "ranking", "campanha", "bonificacao", "bonus"],
+    texto: "1. Metas e regras de comiss\xE3o s\xE3o definidas pelo administrador.\n2. A comiss\xE3o \xE9 calculada sozinha a cada venda e fica confirmada quando a venda est\xE1 paga e recebida.\n3. Em Ranking voc\xEA acompanha o dia, a semana e o m\xEAs."
+  },
+  {
+    id: "relatorios",
+    titulo: "Relat\xF3rios",
+    palavras: ["relatorio", "exportar", "planilha", "excel", "pdf"],
+    texto: "1. Em Relat\xF3rios de estoque, escolha o tipo e a loja; os n\xFAmeros da empresa ficam em Administra\xE7\xE3o empresarial (s\xF3 administrador).\n2. As listas podem ser exportadas em planilha (CSV).\n3. Voc\xEA s\xF3 v\xEA as lojas e os dados que o seu perfil permite."
+  },
+  {
+    id: "documentos",
+    titulo: "Documentos e anexos",
+    palavras: ["documento", "anexo", "anexar", "comprovante", "arquivo", "upload"],
+    texto: "1. Em Documentos, escolha a categoria e envie PDF ou imagem de at\xE9 6 MB.\n2. Voc\xEA pode ligar o documento a uma venda, pedido, transfer\xEAncia ou fornecedor.\n3. S\xF3 quem tem permiss\xE3o consegue ver e baixar."
+  },
+  {
+    id: "lento",
+    titulo: "Sistema lento ou com erro",
+    palavras: ["lento", "travando", "erro", "nao carrega", "tela branca", "bug", "problema tecnico", "caiu"],
+    texto: "1. Atualize a p\xE1gina (Ctrl+F5 no computador).\n2. Confira a internet da loja.\n3. Se o erro continuar, mande aqui o que estava fazendo e a mensagem que apareceu: vamos passar para o atendimento."
+  }
+];
+var norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+function buscarAjuda(pergunta, max = 3) {
+  const q = ` ${norm(pergunta)} `;
+  return ARTIGOS.map((a) => ({ artigo: a, pontos: a.palavras.reduce((p, w) => p + (q.includes(` ${norm(w)} `) || w.length > 5 && q.includes(norm(w)) ? w.includes(" ") ? 3 : 2 : 0), 0) + (q.includes(norm(a.titulo)) ? 3 : 0) })).filter((x) => x.pontos >= 2).sort((a, b) => b.pontos - a.pontos).slice(0, max);
+}
+function respostaAutomatica(pergunta) {
+  const r = buscarAjuda(pergunta);
+  if (!r.length) return null;
+  const [p, ...outros] = r;
+  return {
+    artigos: r.map((x) => x.artigo.id),
+    texto: `${p.artigo.titulo}
+${p.artigo.texto}${outros.length ? `
+
+Talvez ajude tamb\xE9m: ${outros.map((x) => x.artigo.titulo).join("; ")}.` : ""}
+
+Isso resolveu? Se n\xE3o, toque em "Falar com um atendente".`
+  };
+}
+var CATEGORIAS_SUPORTE = {
+  LOGIN: "Login e acesso",
+  CADASTRO: "Cadastro",
+  FUNCIONALIDADE: "D\xFAvida sobre o sistema",
+  PROBLEMA: "Problema t\xE9cnico",
+  CANCELAMENTO: "Solicita\xE7\xE3o de cancelamento",
+  OUTRO: "Outro assunto"
+};
+
+// ../functions/src/suporte.ts
+var CH = db.collection("suporteChamados");
+var CFG = db.collection("plataforma").doc("integracaoCrm");
+var MAX_MSGS = 300;
+var ehDono = (c, ch) => ch.get("uid") === c.uid;
+function exigirChamado(c, ch) {
+  if (!ch.exists || ch.get("tid") !== c.tid) throw erro("not-found", "Chamado n\xE3o encontrado.");
+  if (!ehDono(c, ch) && !pode(c.papel, "suporte.alterar", c.overrides)) throw erro("permission-denied", "Este chamado \xE9 de outra pessoa.");
+}
+async function configCrm() {
+  const s = await CFG.get();
+  if (!s.get("ativo") || !s.get("url") || !s.get("segredo")) return null;
+  return { url: String(s.get("url")), segredo: decifrar(await chaveDaPlataforma(), s.get("segredo")) };
+}
+async function crm(cfg, corpo) {
+  const raw = JSON.stringify({ origem: "DATACON", ...corpo }), ts = String(Date.now());
+  const r = await fetch(cfg.url, { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": createHmac3("sha256", cfg.segredo).update(`${ts}.${raw}`).digest("hex") }, body: raw, signal: AbortSignal.timeout(15e3) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erro || `HTTP ${r.status}`);
+  return j;
+}
+var resumo = (d) => ({ id: d.id, protocolo: d.protocolo, empresa: d.empresaNome, loja: d.lojaNome || "", nome: d.nome, papel: d.papel, categoria: CATEGORIAS_SUPORTE[d.categoria] || d.categoria, assunto: d.assunto });
+async function encaminhar(id2, acao, extra = {}) {
+  const cfg = await configCrm();
+  if (!cfg) return;
+  const ref = CH.doc(id2);
+  try {
+    const d = { id: id2, ...(await ref.get()).data() };
+    await crm(cfg, acao === "abrir" ? { acao: "abrir", chamado: resumo(d), msgs: d.msgs } : { acao, id: id2, ...extra });
+    await ref.update({ "crm.ativo": true, "crm.erro": null, ...acao === "abrir" ? { "crm.abertoEm": agora(), "crm.idx": 0 } : {} });
+  } catch (e) {
+    await ref.update({ "crm.erro": String(e?.message || e).slice(0, 200), "crm.pendente": FieldValue.arrayUnion(acao === "abrir" ? "abrir" : `${acao}:${agora()}`), ...acao === "abrir" ? { "crm.ativo": false } : {} });
+  }
+}
+async function sincronizarCrm(ids) {
+  const cfg = await configCrm();
+  if (!cfg) return { sincronizados: 0 };
+  const docs = ids ? (await Promise.all(ids.map((i) => CH.doc(i).get()))).filter((d) => d.exists) : (await CH.where("status", "==", "HUMANO").limit(200).get()).docs;
+  for (const d of docs) if (!d.get("crm.ativo")) await encaminhar(d.id, "abrir");
+  const ativos = docs.filter((d) => d.get("crm.ativo") || ids);
+  if (!ativos.length) return { sincronizados: 0 };
+  const r = await crm(cfg, { acao: "novidades", ids: ativos.map((d) => d.id) });
+  let n = 0;
+  for (const x of r.chamados || []) {
+    const ref = CH.doc(String(x.id));
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return;
+      const idx2 = Number(s.get("crm.idx")) || 0, todas = Array.isArray(x.msgs) ? x.msgs : [];
+      const novas = todas.slice(idx2).filter((m) => !m.dc && m.tipo !== "nota" && (m.de === "atendente" || m.de === "bot") && m.t).map((m) => ({ de: "atendente", t: String(m.t).slice(0, 4e3), em: Number(m.em) || agora(), por: m.de === "bot" ? "Suporte DATACON" : `Suporte DATACON \xB7 ${String(m.por || "Equipe").split(" ")[0]}`, crm: true }));
+      const concluido = x.status === "CONCLUIDO" && s.get("status") !== "CONCLUIDO";
+      if (!novas.length && !concluido && idx2 === todas.length) return;
+      const tid = s.get("tid"), uid = s.get("uid");
+      tx.update(ref, {
+        "crm.idx": todas.length,
+        "crm.ultimoSync": agora(),
+        "crm.erro": null,
+        atualizadoEm: agora(),
+        ...novas.length ? { msgs: [...s.get("msgs") || [], ...novas].slice(-MAX_MSGS), naoLidoUsuario: true } : {},
+        ...concluido ? { status: "CONCLUIDO", concluidoEm: agora(), concluidoPor: "Suporte DATACON" } : {}
+      });
+      if (novas.length) notificar(tx, tid, uid, "CHAMADO_RESPONDIDO", `Chamado ${s.get("protocolo")} respondido pelo Suporte DATACON.`, ref.id);
+      else if (concluido) notificar(tx, tid, uid, "CHAMADO_RESPONDIDO", `Chamado ${s.get("protocolo")} conclu\xEDdo pelo Suporte DATACON. Avalie o atendimento.`, ref.id);
+      n++;
+    });
+  }
+  return { sincronizados: n };
+}
+var suporteSincronizarCrm = onSchedule({ schedule: "every 2 minutes", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  if (!(await CH.where("status", "==", "HUMANO").limit(1).get()).size) return;
+  await sincronizarCrm().catch((e) => console.error("sincronizarCrm", e));
+});
+var abrirChamado = chamada("abrirChamado", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "suporte.cadastrar");
+  const categoria = d.categoria in CATEGORIAS_SUPORTE ? d.categoria : "OUTRO", assunto = texto(d.assunto, 120), msg = texto(d.mensagem, 4e3);
+  if (!assunto || !msg) throw erro("invalid-argument", "Escreva o assunto e a mensagem.");
+  if ((await CH.where("uid", "==", c.uid).where("criadoEm", ">=", agora() - 36e5).get()).size >= 10) throw erro("resource-exhausted", "Voc\xEA j\xE1 abriu muitos chamados na \xFAltima hora. Continue nos que est\xE3o abertos.");
+  let lojaId = null, lojaNome = null;
+  if (d.lojaId) {
+    if (c.escopo !== "todas" && !c.lojas.includes(String(d.lojaId))) throw erro("permission-denied", "Loja n\xE3o autorizada.");
+    const l = await c.tenantRef.collection("lojas").doc(String(d.lojaId)).get();
+    if (l.exists) {
+      lojaId = l.id;
+      lojaNome = l.get("nome");
+    }
+  }
+  const direto = categoria === "CANCELAMENTO" || d.atendente === true;
+  const auto = direto ? null : respostaAutomatica(`${assunto} ${msg}`);
+  const ano = new Date(agora() - 3 * 36e5).getUTCFullYear(), ref = CH.doc(), cont = db.collection("plataforma").doc("contadores");
+  const msgs = [{ de: "user", t: msg, em: agora(), por: c.nome }];
+  if (auto) msgs.push({ de: "bot", t: auto.texto, em: agora() + 1, por: "Assistente DATACON" });
+  else if (!direto) msgs.push({ de: "bot", t: "N\xE3o encontrei uma resposta pronta para isso. Estou passando para a equipe do Suporte DATACON.", em: agora() + 1, por: "Assistente DATACON" });
+  const humano = !auto;
+  const protocolo = await db.runTransaction(async (tx) => {
+    const k = await tx.get(cont), n = (Number(k.get(`suporte_${ano}`)) || 0) + 1, p = `SUP-${ano}-${String(n).padStart(6, "0")}`;
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(cont, { [`suporte_${ano}`]: n }, { merge: true });
+    tx.create(ref, {
+      protocolo: p,
+      tid: c.tid,
+      empresaNome: c.empresaNome,
+      lojaId,
+      lojaNome,
+      uid: c.uid,
+      nome: c.nome,
+      papel: c.papel,
+      categoria,
+      assunto,
+      referencia: texto(d.referencia, 40) || null,
+      status: humano ? "HUMANO" : "BOT",
+      msgs,
+      artigos: auto?.artigos || [],
+      criadoEm: agora(),
+      atualizadoEm: agora(),
+      ...humano ? { encaminhadoEm: agora(), naoLidoEquipe: true } : {},
+      naoLidoUsuario: false,
+      crm: { ativo: false, idx: 0 }
+    });
+    if (categoria === "CANCELAMENTO") notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} abriu a solicita\xE7\xE3o de cancelamento ${p} no Suporte DATACON${d.referencia ? ` (ref. ${texto(d.referencia, 40)})` : ""}.`, ref.id);
+    a.registrar({ operacao: "Chamado aberto no Suporte DATACON", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: p, depois: { categoria, assunto } });
+    a.fechar();
+    return p;
+  });
+  if (humano) await encaminhar(ref.id, "abrir");
+  return { id: ref.id, protocolo, status: humano ? "HUMANO" : "BOT" };
+});
+var mensagemChamado = chamada("mensagemChamado", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, t = texto(d.texto, 4e3);
+  exigirPermissao(c, "suporte.cadastrar");
+  if (!t) throw erro("invalid-argument", "Escreva a mensagem.");
+  const ref = CH.doc(String(d.id || ""));
+  const r = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    exigirChamado(c, s);
+    if (s.get("status") === "CONCLUIDO" && agora() - (s.get("concluidoEm") || 0) > 7 * 864e5) throw erro("failed-precondition", "Chamado conclu\xEDdo h\xE1 mais de 7 dias. Abra um novo.");
+    const interno = !ehDono(c, s);
+    const msgs = [{ de: interno ? "interno" : "user", t, em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome }];
+    let status = s.get("status") === "CONCLUIDO" ? "HUMANO" : s.get("status");
+    if (status === "BOT" && !interno) {
+      const auto = respostaAutomatica(t);
+      msgs.push(auto ? { de: "bot", t: auto.texto, em: agora() + 1, por: "Assistente DATACON" } : { de: "bot", t: "N\xE3o encontrei uma resposta pronta. Estou passando para a equipe do Suporte DATACON.", em: agora() + 1, por: "Assistente DATACON" });
+      if (!auto) status = "HUMANO";
+    }
+    tx.update(ref, {
+      msgs: [...s.get("msgs") || [], ...msgs].slice(-MAX_MSGS),
+      status,
+      atualizadoEm: agora(),
+      ...status === "HUMANO" ? { naoLidoEquipe: !interno || s.get("naoLidoEquipe") } : {},
+      ...status === "HUMANO" && s.get("status") !== "HUMANO" ? { encaminhadoEm: agora(), concluidoEm: null } : {},
+      ...interno ? { naoLidoUsuario: true } : {}
+    });
+    if (interno) notificar(tx, c.tid, s.get("uid"), "CHAMADO_RESPONDIDO", `Chamado ${s.get("protocolo")} respondido pelo suporte interno da empresa.`, ref.id);
+    return { antes: s.get("status"), status, interno, crmAtivo: !!s.get("crm.ativo") };
+  });
+  if (r.status === "HUMANO" && !r.interno) await encaminhar(ref.id, r.antes === "HUMANO" && r.crmAtivo ? "mensagem" : "abrir", { texto: t, por: c.nome, em: agora() });
+  return { status: r.status };
+});
+var pedirAtendente = chamada("pedirAtendente", async (req) => {
+  const c = await exigirEmpresa(req), ref = CH.doc(String(req.data?.id || ""));
+  exigirPermissao(c, "suporte.cadastrar");
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    exigirChamado(c, s);
+    if (s.get("status") !== "BOT") throw erro("failed-precondition", "O chamado j\xE1 est\xE1 com a equipe ou foi conclu\xEDdo.");
+    tx.update(ref, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true, atualizadoEm: agora(), msgs: [...s.get("msgs") || [], { de: "bot", t: "Certo. Passei o seu chamado para a equipe do Suporte DATACON. Voc\xEA recebe uma notifica\xE7\xE3o quando responderem.", em: agora(), por: "Assistente DATACON" }].slice(-MAX_MSGS) });
+  });
+  await encaminhar(ref.id, "abrir");
+  return { ok: true };
+});
+var concluirChamado = chamada("concluirChamado", async (req) => {
+  const c = await exigirEmpresa(req), ref = CH.doc(String(req.data?.id || ""));
+  exigirPermissao(c, "suporte.cadastrar");
+  const r = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    exigirChamado(c, s);
+    if (s.get("status") === "CONCLUIDO") throw erro("failed-precondition", "Chamado j\xE1 conclu\xEDdo.");
+    tx.update(ref, { status: "CONCLUIDO", concluidoEm: agora(), concluidoPor: c.nome, resolvidoPelaAssistente: s.get("status") === "BOT", atualizadoEm: agora() });
+    return { crm: !!s.get("crm.ativo") };
+  });
+  if (r.crm) await encaminhar(ref.id, "concluir", { por: c.nome });
+  return { ok: true };
+});
+var avaliarChamado = chamada("avaliarChamado", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, ref = CH.doc(String(d.id || "")), nota = Math.round(Number(d.nota));
+  if (!(nota >= 1 && nota <= 5)) throw erro("invalid-argument", "Escolha uma nota de 1 a 5.");
+  const r = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists || s.get("tid") !== c.tid || !ehDono(c, s)) throw erro("permission-denied", "S\xF3 quem abriu avalia o chamado.");
+    if (s.get("status") !== "CONCLUIDO") throw erro("failed-precondition", "A avalia\xE7\xE3o abre quando o chamado for conclu\xEDdo.");
+    if (s.get("avaliacao")) throw erro("already-exists", "Chamado j\xE1 avaliado.");
+    const avaliacao = { nota, resolvido: d.resolvido === void 0 ? null : !!d.resolvido, comentario: texto(d.comentario, 500), em: agora() };
+    tx.update(ref, { avaliacao });
+    return { crm: !!s.get("crm.ativo"), avaliacao };
+  });
+  if (r.crm) await encaminhar(ref.id, "avaliar", { ...r.avaliacao, avaliador: c.nome });
+  return { ok: true };
+});
+var atualizarChamado = chamada("atualizarChamado", async (req) => {
+  const c = await exigirEmpresa(req), s = await CH.doc(String(req.data?.id || "")).get();
+  exigirChamado(c, s);
+  if (s.get("status") === "HUMANO" && s.get("crm.ativo")) await sincronizarCrm([s.id]).catch(() => null);
+  if (ehDono(c, s) && s.get("naoLidoUsuario")) await s.ref.update({ naoLidoUsuario: false });
+  return { ok: true };
+});
+var responderChamadoPlataforma = chamada("responderChamadoPlataforma", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]), d = req.data || {}, ref = CH.doc(String(d.id || "")), t = texto(d.texto, 4e3);
+  if (!t && !d.concluir) throw erro("invalid-argument", "Escreva a resposta.");
+  const r = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
+    const aP = await prepararAuditoria(db, tx, "plataforma");
+    const msgs = t ? [{ de: "atendente", t, em: agora(), por: `Suporte DATACON \xB7 ${p.nome.split(" ")[0]}` }] : [];
+    tx.update(ref, {
+      msgs: [...s.get("msgs") || [], ...msgs].slice(-MAX_MSGS),
+      naoLidoEquipe: false,
+      atualizadoEm: agora(),
+      ...msgs.length ? { naoLidoUsuario: true } : {},
+      ...d.concluir ? { status: "CONCLUIDO", concluidoEm: agora(), concluidoPor: `Suporte DATACON \xB7 ${p.nome}` } : { status: s.get("status") === "BOT" ? "HUMANO" : s.get("status") }
+    });
+    notificar(tx, s.get("tid"), s.get("uid"), "CHAMADO_RESPONDIDO", `Chamado ${s.get("protocolo")} ${d.concluir && !t ? "conclu\xEDdo" : "respondido"} pelo Suporte DATACON.`, ref.id);
+    aP.registrar({ operacao: d.concluir ? "Chamado respondido e conclu\xEDdo" : "Chamado respondido", uid: p.uid, nome: p.nome, papel: p.papel, alvo: s.get("protocolo"), depois: { empresa: s.get("empresaNome") } });
+    aP.fechar();
+    return { crm: !!s.get("crm.ativo") };
+  });
+  if (r.crm && t) await encaminhar(ref.id, "equipe", { texto: t, por: p.nome });
+  if (r.crm && d.concluir) await encaminhar(ref.id, "concluir", { por: p.nome });
+  return { ok: true };
+});
+var marcarChamadoLidoPlataforma = chamada("marcarChamadoLidoPlataforma", async (req) => {
+  await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
+  await CH.doc(String(req.data?.id || "")).update({ naoLidoEquipe: false });
+  return { ok: true };
+});
+var salvarIntegracaoCrm = chamada("salvarIntegracaoCrm", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]), d = req.data || {}, ativo = d.ativo === true, url = String(d.url || "").trim(), segredo = String(d.segredo || "");
+  if (ativo && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro("invalid-argument", "Informe o endere\xE7o https do servidor da NexumCell (\u2026/api/datacon-suporte).");
+  if (segredo && segredo.length < 32) throw erro("invalid-argument", "O segredo compartilhado precisa ter pelo menos 32 caracteres.");
+  const ant = await CFG.get();
+  if (ativo && !segredo && !ant.get("segredo")) throw erro("invalid-argument", "Informe o segredo compartilhado.");
+  const k = segredo ? await chaveDaPlataforma() : null;
+  await db.runTransaction(async (tx) => {
+    await tx.get(CFG);
+    const aP = await prepararAuditoria(db, tx, "plataforma");
+    tx.set(CFG, { ativo, url, ...k ? { segredo: cifrar(k, segredo) } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
+    aP.registrar({ operacao: ativo ? "Integra\xE7\xE3o com o CRM NexumCell ligada" : "Integra\xE7\xE3o com o CRM NexumCell desligada", uid: p.uid, nome: p.nome, papel: p.papel, alvo: url || null, depois: { ativo, url, segredoTrocado: !!segredo } });
+    aP.fechar();
+  });
+  return { ok: true };
+});
+var statusIntegracaoCrm = chamada("statusIntegracaoCrm", async (req) => {
+  await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
+  const s = await CFG.get();
+  let teste = null;
+  if (req.data?.testar) {
+    const cfg = await configCrm();
+    try {
+      if (!cfg) throw new Error("Integra\xE7\xE3o desligada.");
+      const r = await crm(cfg, { acao: "ping" });
+      teste = { ok: true, mensagem: `Conectado ao servidor da NexumCell (${r.servidor || "ok"}).` };
+    } catch (e) {
+      teste = { ok: false, mensagem: e?.name === "TimeoutError" ? "O servidor da NexumCell n\xE3o respondeu." : String(e?.message || e) };
+    }
+  }
+  return { ativo: !!s.get("ativo"), url: s.get("url") || "", temSegredo: !!s.get("segredo"), atualizadoPor: s.get("atualizadoPor") || null, teste };
+});
+
+// ../functions/src/garantias.ts
+var DIA4 = 864e5;
+var PRAZO_REPARO_DIAS = 30;
+var ETAPAS = {
+  ENVIADA: { rotulo: "Enviada para a assist\xEAncia t\xE9cnica", de: ["ABERTA"] },
+  EM_REPARO: { rotulo: "Em reparo", de: ["ABERTA", "ENVIADA"] },
+  PRONTA: { rotulo: "Pronta para retirada", de: ["ABERTA", "ENVIADA", "EM_REPARO"] },
+  ENTREGUE: { rotulo: "Entregue ao cliente", de: ["PRONTA"] },
+  RECUSADA: { rotulo: "Recusada (fora da garantia ou mau uso)", de: ["ABERTA", "ENVIADA", "EM_REPARO"] },
+  TROCA: { rotulo: "Resolvida com troca do aparelho", de: ["ABERTA", "ENVIADA", "EM_REPARO", "PRONTA"] },
+  CANCELADA: { rotulo: "Cancelada", de: ["ABERTA"] }
+};
+var FINAIS = ["ENTREGUE", "RECUSADA", "TROCA", "CANCELADA"];
+function situacaoGarantia(ap, agoraMs) {
+  if (ap.status !== "VENDIDO" || !ap.garantiaAte) return { situacao: "SEM_GARANTIA", diasRestantes: 0 };
+  const dias = Math.ceil((ap.garantiaAte - agoraMs) / DIA4);
+  return dias >= 0 ? { situacao: "EM_GARANTIA", diasRestantes: dias } : { situacao: "VENCIDA", diasRestantes: dias };
+}
+async function acharAparelho(c, d) {
+  const A = c.tenantRef.collection("aparelhos");
+  const imei = soDigitos(d.imei), cod = texto(d.codigo, 20).toUpperCase(), prot = texto(d.protocolo, 30).toUpperCase();
+  if (imei.length === 15) return (await A.where("imei", "==", imei).limit(1).get()).docs[0];
+  if (cod) return (await A.where("codigo", "==", cod).limit(1).get()).docs[0];
+  if (prot) {
+    const v = (await c.tenantRef.collection("vendas").where("protocolo", "==", prot).limit(1).get()).docs[0];
+    if (!v) return void 0;
+    const ids = (v.get("itens") || []).filter((i) => i.itemTipo === "APARELHO").map((i) => i.itemId);
+    return ids.length ? await A.doc(ids[0]).get() : void 0;
+  }
+  throw erro("invalid-argument", "Informe o IMEI (15 d\xEDgitos), o c\xF3digo do aparelho ou o protocolo da venda.");
+}
+function dadosGarantia(ap, v) {
+  const g = situacaoGarantia(ap.data(), agora());
+  return {
+    aparelho: { id: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: [ap.get("marca"), ap.get("modelo"), ap.get("capacidade"), ap.get("cor")].filter(Boolean).join(" "), status: ap.get("status") },
+    venda: v?.exists ? {
+      id: v.id,
+      protocolo: v.get("protocolo"),
+      em: v.get("pagaEm") || v.get("criadoEm"),
+      lojaId: v.get("lojaId"),
+      lojaNome: v.get("lojaNome"),
+      vendedorNome: v.get("vendedorNome"),
+      notaFiscal: v.get("notaFiscal")?.numero ? { numero: v.get("notaFiscal").numero, serie: v.get("notaFiscal").serie, chave: v.get("notaFiscal").chave, status: v.get("notaFiscal").status } : null
+    } : null,
+    cliente: v?.exists ? { id: v.get("clienteId"), nome: v.get("clienteNome"), cpfMasc: v.get("clienteCpfMasc") || null } : null,
+    garantiaAte: ap.get("garantiaAte") || null,
+    ...g
+  };
+}
+var consultarGarantia = chamada("consultarGarantia", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "garantias.ver");
+  const ap = await acharAparelho(c, req.data || {});
+  if (!ap?.exists) throw erro("not-found", "Aparelho n\xE3o encontrado nesta empresa.");
+  const v = ap.get("venda")?.id ? await c.tenantRef.collection("vendas").doc(ap.get("venda").id).get() : null;
+  const loja = v?.exists ? v.get("lojaId") : ap.get("lojaId");
+  if (c.escopo !== "todas" && !c.lojas.includes(loja)) throw erro("permission-denied", "Este aparelho foi vendido em uma loja fora do seu alcance. Pe\xE7a para a loja da venda ou para o administrador.");
+  if (c.escopo === "proprio" && v?.exists && v.get("vendedorUid") !== c.uid) throw erro("permission-denied", "Voc\xEA s\xF3 consulta garantias das suas vendas. Pe\xE7a ao gerente.");
+  const ass = await c.tenantRef.collection("assistencias").where("aparelho.id", "==", ap.id).orderBy("criadoEm", "desc").limit(20).get();
+  return { ...dadosGarantia(ap, v), assistencias: ass.docs.map((a) => ({ id: a.id, codigo: a.get("codigo"), status: a.get("status"), defeito: a.get("defeito"), criadoEm: a.get("criadoEm") })) };
+});
+var abrirAssistencia = chamada("abrirAssistencia", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "garantias.cadastrar");
+  const lojaId = String(d.lojaId || "");
+  exigirLoja(c, lojaId);
+  const defeito = texto(d.defeito, 1e3), estado = texto(d.estado, 500);
+  if (!defeito) throw erro("invalid-argument", "Descreva o defeito relatado pelo cliente.");
+  const acessorios = (Array.isArray(d.acessorios) ? d.acessorios : []).map((x) => texto(x, 60)).filter(Boolean).slice(0, 10);
+  const apRef = c.tenantRef.collection("aparelhos").doc(String(d.aparelhoId || "")), ref = c.tenantRef.collection("assistencias").doc(), cont = c.tenantRef.collection("meta").doc("contadores");
+  const loja = await c.tenantRef.collection("lojas").doc(lojaId).get();
+  if (!loja.exists) throw erro("invalid-argument", "Loja inv\xE1lida.");
+  return db.runTransaction(async (tx) => {
+    const ap = await tx.get(apRef), ct = await tx.get(cont);
+    if (!ap.exists) throw erro("not-found", "Aparelho n\xE3o encontrado.");
+    if (ap.get("status") !== "VENDIDO") throw erro("failed-precondition", 'S\xF3 aparelho vendido tem garantia ao cliente. Aparelho do estoque com defeito usa a movimenta\xE7\xE3o "assist\xEAncia".');
+    if (ap.get("assistenciaAberta")) throw erro("failed-precondition", `J\xE1 existe a assist\xEAncia ${ap.get("assistenciaAberta").codigo} aberta para este aparelho.`);
+    const v = ap.get("venda")?.id ? await tx.get(c.tenantRef.collection("vendas").doc(ap.get("venda").id)) : null;
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const g = dadosGarantia(ap, v), n = (Number(ct.get("AST")) || 0) + 1, cod = codigo("AST", n);
+    if (g.situacao !== "EM_GARANTIA" && d.foraDaGarantia !== true) throw erro("failed-precondition", `Garantia vencida em ${new Date(ap.get("garantiaAte") - 3 * 36e5).toISOString().slice(0, 10).split("-").reverse().join("/")}. Confirme para abrir como servi\xE7o fora da garantia.`);
+    tx.set(cont, { AST: n }, { merge: true });
+    const doc = {
+      codigo: cod,
+      status: "ABERTA",
+      emGarantia: g.situacao === "EM_GARANTIA",
+      garantiaAte: g.garantiaAte,
+      aparelho: g.aparelho,
+      venda: g.venda,
+      cliente: g.cliente,
+      lojaId,
+      lojaNome: loja.get("nome"),
+      defeito,
+      estado,
+      acessorios,
+      senhaInformada: d.senhaInformada === true,
+      contato: texto(d.contato, 60) || null,
+      prazoLegal: agora() + PRAZO_REPARO_DIAS * DIA4,
+      assistenciaTecnica: null,
+      laudo: null,
+      criadoEm: agora(),
+      criadoPor: c.nome,
+      criadoUid: c.uid,
+      atualizadoEm: agora(),
+      historico: [{ em: agora(), por: c.nome, evento: `Assist\xEAncia aberta ${g.situacao === "EM_GARANTIA" ? "na garantia" : "fora da garantia"}`, obs: defeito }]
+    };
+    tx.create(ref, doc);
+    tx.update(apRef, { assistenciaAberta: { id: ref.id, codigo: cod } });
+    notificar(tx, c.tid, "LOJA", "ASSISTENCIA", `Assist\xEAncia ${cod} aberta: ${g.aparelho.descricao} (IMEI ${g.aparelho.imei}).`, ref.id, lojaId);
+    a.registrar({ operacao: "Assist\xEAncia aberta", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: `${cod} ${g.aparelho.imei}`, depois: { emGarantia: doc.emGarantia, defeito } });
+    a.fechar();
+    return { id: ref.id, ...doc };
+  });
+});
+var atualizarAssistencia = chamada("atualizarAssistencia", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "garantias.cadastrar");
+  const etapa2 = String(d.etapa || ""), obs = texto(d.obs, 1e3), ref = c.tenantRef.collection("assistencias").doc(String(d.id || ""));
+  if (!ETAPAS[etapa2] && etapa2 !== "NOTA") throw erro("invalid-argument", "Etapa inv\xE1lida.");
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Assist\xEAncia n\xE3o encontrada.");
+    exigirLoja(c, s.get("lojaId"));
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    if (etapa2 === "NOTA") {
+      if (!obs) throw erro("invalid-argument", "Escreva a anota\xE7\xE3o.");
+      tx.update(ref, { historico: FieldValue.arrayUnion({ em: agora(), por: c.nome, evento: "Anota\xE7\xE3o", obs }), atualizadoEm: agora() });
+      a.fechar();
+      return;
+    }
+    if (!ETAPAS[etapa2].de.includes(s.get("status"))) throw erro("failed-precondition", `N\xE3o d\xE1 para ir de "${s.get("status")}" para "${ETAPAS[etapa2].rotulo}".`);
+    if (["RECUSADA", "CANCELADA", "TROCA"].includes(etapa2) && !obs) throw erro("invalid-argument", "Informe o motivo.");
+    if (etapa2 === "ENVIADA" && !texto(d.assistenciaTecnica, 120)) throw erro("invalid-argument", "Informe para qual assist\xEAncia t\xE9cnica foi enviado.");
+    const upd = { status: etapa2, atualizadoEm: agora(), historico: FieldValue.arrayUnion({ em: agora(), por: c.nome, evento: ETAPAS[etapa2].rotulo, obs: obs || null }) };
+    if (etapa2 === "ENVIADA") upd.assistenciaTecnica = { nome: texto(d.assistenciaTecnica, 120), os: texto(d.os, 40) || null, enviadoEm: agora() };
+    if (etapa2 === "PRONTA" || etapa2 === "RECUSADA") upd.laudo = texto(d.laudo, 2e3) || obs || null;
+    if (etapa2 === "TROCA") upd.troca = { protocolo: texto(d.protocoloTroca, 30) || null };
+    if (FINAIS.includes(etapa2)) upd.encerradoEm = agora();
+    tx.update(ref, upd);
+    if (FINAIS.includes(etapa2)) tx.update(c.tenantRef.collection("aparelhos").doc(s.get("aparelho").id), { assistenciaAberta: FieldValue.delete() });
+    if (etapa2 === "PRONTA") notificar(tx, c.tid, "LOJA", "ASSISTENCIA", `Assist\xEAncia ${s.get("codigo")} pronta: avise o cliente ${s.get("cliente")?.nome || ""} para retirar.`, ref.id, s.get("lojaId"));
+    a.registrar({ operacao: `Assist\xEAncia: ${ETAPAS[etapa2].rotulo}`, uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: s.get("codigo"), antes: { status: s.get("status") }, depois: { status: etapa2 }, motivo: obs || void 0 });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var garantiasVencendo = chamada("garantiasVencendo", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "garantias.ver");
+  const dias = Math.max(1, Math.min(90, Number(req.data?.dias) || 30));
+  const s = await c.tenantRef.collection("aparelhos").where("status", "==", "VENDIDO").where("garantiaAte", ">=", agora()).where("garantiaAte", "<=", agora() + dias * DIA4).orderBy("garantiaAte").limit(500).get();
+  const l = s.docs.filter((d) => c.escopo === "todas" || c.lojas.includes(d.get("lojaId")));
+  const vendas2 = await Promise.all(l.map((d) => d.get("venda")?.id ? c.tenantRef.collection("vendas").doc(d.get("venda").id).get() : Promise.resolve(null)));
+  return { itens: l.map((d, i) => ({ d, v: vendas2[i] })).filter(({ v }) => c.escopo !== "proprio" || v?.get("vendedorUid") === c.uid).map(({ d, v }) => dadosGarantia(d, v)) };
+});
+var alertasGarantia = onSchedule({ schedule: "20 7 * * *", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  const ts = await db.collection("tenants").where("situacao", "==", "ATIVA").get();
+  const ini = agora() + 7 * DIA4, fim = ini + DIA4;
+  for (const t of ts.docs) {
+    const lote = db.batch();
+    let n = 0;
+    const venc = await t.ref.collection("aparelhos").where("status", "==", "VENDIDO").where("garantiaAte", ">=", ini).where("garantiaAte", "<", fim).get();
+    const porLoja = {};
+    venc.docs.forEach((d) => {
+      (porLoja[d.get("lojaId")] ||= []).push(`${d.get("codigo")} (${d.get("marca")} ${d.get("modelo")})`);
+    });
+    for (const [lojaId, l] of Object.entries(porLoja)) {
+      lote.create(t.ref.collection("notificacoes").doc(), { para: "LOJA", lojaId, tipo: "GARANTIA_VENCENDO", texto: `${l.length} garantia(s) vencem em 7 dias: ${l.slice(0, 6).join(", ")}${l.length > 6 ? "\u2026" : ""}`, ref: null, lida: false, em: agora() });
+      n++;
+    }
+    const abertas = await t.ref.collection("assistencias").where("status", "in", ["ABERTA", "ENVIADA", "EM_REPARO"]).get();
+    for (const a of abertas.docs) {
+      const falta = Math.ceil((a.get("prazoLegal") - agora()) / DIA4), marco = falta <= 0 ? "vencido" : falta <= 5 ? "5" : falta <= 10 ? "10" : null;
+      if (!marco || a.get("avisoPrazo") === marco) continue;
+      lote.create(t.ref.collection("notificacoes").doc(), { para: "LOJA", lojaId: a.get("lojaId"), tipo: "ASSISTENCIA_PRAZO", texto: marco === "vencido" ? `Assist\xEAncia ${a.get("codigo")} passou de 30 dias: o cliente pode exigir troca, devolu\xE7\xE3o do valor ou abatimento.` : `Assist\xEAncia ${a.get("codigo")}: faltam ${falta} dia(s) para o prazo de 30 dias.`, ref: a.id, lida: false, em: agora() });
+      if (marco === "vencido") lote.create(t.ref.collection("notificacoes").doc(), { para: "ADMIN", lojaId: a.get("lojaId"), tipo: "ASSISTENCIA_PRAZO", texto: `Assist\xEAncia ${a.get("codigo")} (${a.get("lojaNome")}) passou do prazo legal de 30 dias.`, ref: a.id, lida: false, em: agora() });
+      lote.update(a.ref, { avisoPrazo: marco });
+      n++;
+    }
+    if (n) await lote.commit();
+  }
+});
+
+// ../functions/src/documentos.ts
+import { createHash as createHash2 } from "node:crypto";
+
+// compat/storage.js
+var PARTE = 700 * 1024;
+var id = (cam) => cam.replace(/[^A-Za-z0-9._-]/g, "_").slice(-400);
+var arquivo = (cam) => {
+  const db2 = getFirestore(), base = db2.collection("_arquivos").doc(id(cam));
+  return {
+    async save(bytes, o = {}) {
+      const b = bytes instanceof Uint8Array ? bytes : Buffer.from(bytes), partes = Math.max(1, Math.ceil(b.length / PARTE));
+      for (let i = 0; i < partes; i++) await db2.collection("_arquivos").doc(`${id(cam)}__${i}`).set({ dados: b.subarray(i * PARTE, (i + 1) * PARTE) });
+      await base.set({ caminho: cam, partes, tamanho: b.length, tipo: o.contentType || null, em: Date.now() });
+    },
+    async download() {
+      const m = await base.get();
+      if (!m.exists) throw Object.assign(new Error("Arquivo n\xE3o encontrado"), { code: 404 });
+      const ps = await db2.getAll(...Array.from({ length: m.get("partes") }, (_, i) => db2.collection("_arquivos").doc(`${id(cam)}__${i}`)));
+      return [Buffer.concat(ps.map((p) => Buffer.from(p.get("dados"))))];
+    },
+    async delete() {
+      const m = await base.get();
+      if (!m.exists) return;
+      for (let i = 0; i < m.get("partes"); i++) await db2.collection("_arquivos").doc(`${id(cam)}__${i}`).delete();
+      await base.delete();
+    }
+  };
+};
+var getStorage = () => ({ bucket: () => ({ file: arquivo }) });
+
+// ../functions/src/documentos.ts
+var CATEGORIAS_DOC = {
+  NOTA_FISCAL: "Nota fiscal",
+  COMPROVANTE: "Comprovante",
+  FORNECEDOR: "Documento de fornecedor",
+  PEDIDO_COMPRA: "Pedido de compra",
+  TERMO: "Termo",
+  TRANSFERENCIA: "Transfer\xEAncia",
+  ASSISTENCIA: "Assist\xEAncia t\xE9cnica",
+  ADMINISTRATIVO: "Documento administrativo"
+};
+var VINCULOS = { VENDA: "vendas", PEDIDO_COMPRA: "pedidosCompra", TRANSFERENCIA: "transferencias", FORNECEDOR: "fornecedores", ASSISTENCIA: "assistencias" };
+var MAX_BYTES = 6 * 1024 * 1024;
+function tipoReal(b) {
+  if (b.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
+  if (b[0] === 255 && b[1] === 216 && b[2] === 255) return "image/jpeg";
+  if (b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "image/png";
+  if (b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  const ini = b.subarray(0, 200).toString("utf8").replace(/^﻿/, "").trimStart();
+  if (ini.startsWith("<?xml") || /^<(nfeProc|NFe|CFe|procEventoNFe)\b/.test(ini)) return "application/xml";
+  return null;
+}
+var EXT = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/xml": "xml" };
+function podeVerDoc(c, d) {
+  if (["ADMIN", "FINANCEIRO"].includes(c.papel)) return true;
+  if (d.categoria === "ADMINISTRATIVO") return false;
+  if (c.escopo === "todas") return true;
+  return !!d.lojaId && c.lojas.includes(d.lojaId);
+}
+var enviarDocumento = chamada("enviarDocumento", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "documentos.cadastrar");
+  const categoria = d.categoria in CATEGORIAS_DOC ? d.categoria : null;
+  if (!categoria) throw erro("invalid-argument", "Escolha a categoria do documento.");
+  if (categoria === "ADMINISTRATIVO" && !["ADMIN", "FINANCEIRO"].includes(c.papel)) throw erro("permission-denied", "Documento administrativo \xE9 enviado pelo administrador ou financeiro.");
+  const nome = texto(d.nome, 120).replace(/[\\/:*?"<>|]/g, "_");
+  if (!nome) throw erro("invalid-argument", "D\xEA um nome ao documento.");
+  const b64 = String(d.base64 || "");
+  if (!/^[A-Za-z0-9+/=\s]+$/.test(b64)) throw erro("invalid-argument", "Arquivo inv\xE1lido.");
+  const bytes = Buffer.from(b64, "base64");
+  if (!bytes.length || bytes.length > MAX_BYTES) throw erro("invalid-argument", "O arquivo precisa ter at\xE9 6 MB.");
+  const mime = tipoReal(bytes);
+  if (!mime) throw erro("invalid-argument", "Formato n\xE3o aceito. Envie PDF, JPG, PNG, WEBP ou XML de nota fiscal.");
+  let lojaId = d.lojaId ? String(d.lojaId) : null;
+  let vinculo = null;
+  if (d.vinculo?.tipo) {
+    const col12 = VINCULOS[d.vinculo.tipo];
+    if (!col12) throw erro("invalid-argument", "V\xEDnculo inv\xE1lido.");
+    const v = await c.tenantRef.collection(col12).doc(String(d.vinculo.id || "")).get();
+    if (!v.exists) throw erro("not-found", "O registro ligado ao documento n\xE3o existe.");
+    const lv = v.get("lojaId") || v.get("origemId") || null;
+    if (lv) {
+      exigirLoja(c, lv);
+      lojaId = lojaId || lv;
+    }
+    vinculo = { tipo: d.vinculo.tipo, id: v.id, rotulo: v.get("protocolo") || v.get("codigo") || v.get("nome") || v.id };
+  }
+  if (categoria === "ADMINISTRATIVO") lojaId = null;
+  else if (lojaId) exigirLoja(c, lojaId);
+  if (categoria !== "ADMINISTRATIVO" && !lojaId && c.escopo !== "todas") throw erro("invalid-argument", "Escolha a loja do documento.");
+  const ref = c.tenantRef.collection("documentos").doc(), caminho2 = `tenants/${c.tid}/documentos/${ref.id}.${EXT[mime]}`;
+  const sha2562 = createHash2("sha256").update(bytes).digest("hex");
+  await getStorage().bucket().file(caminho2).save(bytes, { contentType: mime, resumable: false, metadata: { metadata: { tid: c.tid, enviadoPor: c.uid, sha256: sha2562 } } });
+  try {
+    await db.runTransaction(async (tx) => {
+      const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+      tx.create(ref, { categoria, nome, descricao: texto(d.descricao, 300) || null, mime, tamanho: bytes.length, sha256: sha2562, caminho: caminho2, vinculo, lojaId, status: "ATIVO", enviadoPor: c.nome, enviadoUid: c.uid, enviadoEm: agora() });
+      a.registrar({ operacao: "Documento enviado", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: `${CATEGORIAS_DOC[categoria]}: ${nome}`, depois: { sha256: sha2562, tamanho: bytes.length, vinculo: vinculo?.rotulo || null } });
+      a.fechar();
+    });
+  } catch (e) {
+    await getStorage().bucket().file(caminho2).delete().catch(() => null);
+    throw e;
+  }
+  return { id: ref.id, sha256: sha2562 };
+});
+var baixarDocumento = chamada("baixarDocumento", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "documentos.ver");
+  const ref = c.tenantRef.collection("documentos").doc(String(req.data?.id || "")), s = await ref.get();
+  if (!s.exists || s.get("status") !== "ATIVO") throw erro("not-found", "Documento n\xE3o encontrado.");
+  if (!podeVerDoc(c, s.data())) throw erro("permission-denied", "Voc\xEA n\xE3o tem acesso a este documento.");
+  const [bytes] = await getStorage().bucket().file(s.get("caminho")).download();
+  if (createHash2("sha256").update(bytes).digest("hex") !== s.get("sha256")) throw erro("failed-precondition", "O arquivo guardado n\xE3o confere com o original (SHA-256). Avise o administrador.");
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    a.registrar({ operacao: "Documento baixado", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: `${CATEGORIAS_DOC[s.get("categoria")]}: ${s.get("nome")}` });
+    a.fechar();
+  });
+  return { nome: `${s.get("nome")}.${EXT[s.get("mime")] || "bin"}`, mime: s.get("mime"), base64: bytes.toString("base64") };
+});
+var excluirDocumento = chamada("excluirDocumento", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "documentos.alterar");
+  const motivo = texto(d.motivo, 300);
+  if (!motivo) throw erro("invalid-argument", "Informe o motivo.");
+  const ref = c.tenantRef.collection("documentos").doc(String(d.id || ""));
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists || s.get("status") !== "ATIVO") throw erro("not-found", "Documento n\xE3o encontrado.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: "EXCLUIDO", excluidoPor: c.nome, excluidoEm: agora(), motivoExclusao: motivo });
+    a.registrar({ operacao: "Documento exclu\xEDdo", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: `${CATEGORIAS_DOC[s.get("categoria")]}: ${s.get("nome")}`, motivo });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+// ../functions/src/avisos.ts
+import { createHmac as createHmac4 } from "node:crypto";
+
+// ../functions/src/lib/avisos.ts
+var TIPOS_AVISO = {
+  NOVA_VENDA: { nome: "Nova venda" },
+  PAGAMENTO_CONFIRMADO: { nome: "Pagamento confirmado" },
+  PAGAMENTO_PENDENTE: { nome: "Pagamento pendente" },
+  RESERVA_VENCIDA: { nome: "Reserva vencida" },
+  DESCONTO: { nome: "Desconto para autorizar" },
+  CANCELAMENTO: { nome: "Venda cancelada" },
+  CANCELAMENTO_SOLICITADO: { nome: "Cancelamento solicitado", critico: true },
+  CANCELAMENTO_ADMINISTRATIVO: { nome: "Cancelamento pela plataforma", critico: true },
+  ESTORNO: { nome: "Estorno" },
+  ESTOQUE_BAIXO: { nome: "Estoque baixo" },
+  ESTOQUE_ESGOTADO: { nome: "Estoque esgotado" },
+  PRODUTO_PARADO: { nome: "Produto parado" },
+  IDADE_ESTOQUE: { nome: "Idade do estoque" },
+  DIVERGENCIA_ESTOQUE: { nome: "Diverg\xEAncia de estoque", critico: true },
+  DIVERGENCIA_CAIXA: { nome: "Diverg\xEAncia de caixa", critico: true },
+  TRANSFERENCIA: { nome: "Transfer\xEAncia" },
+  COMPRA: { nome: "Compras" },
+  APROVACAO_USUARIO: { nome: "Aprova\xE7\xE3o de cadastro" },
+  APROVACAO_CADASTRO: { nome: "Cadastro da empresa" },
+  USUARIO_ATIVO: { nome: "Acesso ativado" },
+  CHAMADO_RESPONDIDO: { nome: "Chamado respondido" },
+  META: { nome: "Metas" },
+  META_ATINGIDA: { nome: "Meta atingida" },
+  COMISSAO: { nome: "Comiss\xF5es" },
+  CAMPANHA: { nome: "Campanhas" },
+  ASSISTENCIA: { nome: "Assist\xEAncia t\xE9cnica" },
+  ASSISTENCIA_PRAZO: { nome: "Prazo da assist\xEAncia", critico: true },
+  GARANTIA_VENCENDO: { nome: "Garantia vencendo" },
+  RESUMO_DIARIO: { nome: "Resumo di\xE1rio" },
+  SITUACAO_EMPRESA: { nome: "Situa\xE7\xE3o da empresa", critico: true },
+  ATIVIDADE_SUSPEITA: { nome: "Atividade suspeita", critico: true }
+};
+var silenciaveis = (l) => (Array.isArray(l) ? l : []).map(String).filter((t) => TIPOS_AVISO[t] && !TIPOS_AVISO[t].critico);
+
+// ../functions/src/avisos.ts
+var T2 = (tid) => db.collection("tenants").doc(tid);
+var brl = (v) => "R$ " + (Number(v) || 0).toFixed(2).replace(".", ",");
+var aviso = (tid, x) => T2(tid).collection("notificacoes").doc().create({ ref: null, lojaId: null, ...x, lida: false, em: agora() });
+var avisoNovaVenda = onDocumentCreated({ document: "tenants/{tid}/vendas/{vid}", region: REGIAO }, async (ev2) => {
+  const v = ev2.data?.data();
+  if (!v || v.tipo !== "VENDA") return;
+  await aviso(ev2.params.tid, { para: "LOJA", lojaId: v.lojaId, tipo: "NOVA_VENDA", texto: `Nova venda ${v.protocolo} de ${v.vendedorNome}: ${brl(v.total)}.`, ref: ev2.params.vid });
+});
+var avisosPeriodicos = onSchedule({ schedule: "5 * * * *", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  const ts = await db.collection("tenants").where("situacao", "==", "ATIVA").get();
+  const mes = new Date(agora() - 3 * 36e5).toISOString().slice(0, 7);
+  for (const t of ts.docs) {
+    try {
+      const pend = await t.ref.collection("vendas").where("status", "==", "AGUARDANDO_PAGAMENTO").where("criadoEm", "<=", agora() - 2 * 36e5).limit(200).get();
+      for (const v of pend.docs) {
+        if (v.get("avisoPendente")) continue;
+        await aviso(t.id, { para: "LOJA", lojaId: v.get("lojaId"), tipo: "PAGAMENTO_PENDENTE", texto: `Venda ${v.get("protocolo")} (${v.get("vendedorNome")}) aguarda pagamento h\xE1 mais de 2 horas: ${brl(v.get("total"))}.`, ref: v.id });
+        await v.ref.update({ avisoPendente: agora() });
+      }
+      const ms = (await t.ref.collection("metas").where("mes", "==", mes).get()).docs.filter((m) => !m.get("fechamento"));
+      if (!ms.length) continue;
+      const { de, ate } = limitesMes(mes), dias = diasDoMes(mes, agora()), por = await realizados(t.id, de, ate);
+      for (const m of ms) {
+        const alvo = m.get("alvo"), p = progressoMeta(m.get("itens"), doAlvo(por, alvo), dias.passados, dias.total), ja = m.get("avisos") || {};
+        const novas = p.linhas.filter((l) => l.pct >= 100 && !ja[l.indicador]);
+        if (!novas.length) continue;
+        const txt = `${alvo.tipo === "LOJA" ? `A loja ${alvo.nome}` : alvo.nome} bateu a meta de ${novas.map((l) => l.nome.toLowerCase()).join(", ")} (${novas.map((l) => `${l.pct}%`.replace(".", ",")).join(", ")}).`;
+        if (alvo.tipo === "LOJA") await aviso(t.id, { para: "LOJA", lojaId: alvo.id, tipo: "META_ATINGIDA", texto: txt });
+        else await aviso(t.id, { para: alvo.id, tipo: "META_ATINGIDA", texto: `Parab\xE9ns! Voc\xEA bateu a meta de ${novas.map((l) => l.nome.toLowerCase()).join(", ")}.` });
+        await aviso(t.id, { para: "ADMIN", tipo: "META_ATINGIDA", texto: txt });
+        await m.ref.update(Object.fromEntries(novas.map((l) => [`avisos.${l.indicador}`, agora()])));
+      }
+    } catch (e) {
+      console.error("avisosPeriodicos", t.id, e);
+    }
+  }
+});
+var salvarPreferenciasAvisos = chamada("salvarPreferenciasAvisos", async (req) => {
+  const c = await exigirEmpresa(req), mudos = silenciaveis(req.data?.mudos);
+  await c.tenantRef.collection("preferencias").doc(c.uid).set({ mudos, atualizadoEm: agora() }, { merge: true });
+  return { mudos };
+});
+var WH = (tid) => T2(tid).collection("meta").doc("webhookAvisos");
+var salvarWebhookAvisos = chamada("salvarWebhookAvisos", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "configuracoes.alterar");
+  const ativo = d.ativo === true, url = String(d.url || "").trim(), segredo = String(d.segredo || "");
+  const tipos = (Array.isArray(d.tipos) ? d.tipos : []).map(String).filter((x) => TIPOS_AVISO[x]);
+  if (ativo && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro("invalid-argument", "Informe um endere\xE7o https.");
+  if (ativo && !tipos.length) throw erro("invalid-argument", "Escolha os tipos de aviso enviados.");
+  if (segredo && segredo.length < 32) throw erro("invalid-argument", "O segredo precisa ter pelo menos 32 caracteres.");
+  const ant = await WH(c.tid).get();
+  if (ativo && !segredo && !ant.get("segredo")) throw erro("invalid-argument", "Informe o segredo para assinar os envios.");
+  const k = segredo ? await chaveDaEmpresa(c.tid) : null;
+  await db.runTransaction(async (tx) => {
+    await tx.get(WH(c.tid));
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(WH(c.tid), { ativo, url, tipos, ...k ? { segredo: cifrar(k, segredo) } : {}, atualizadoEm: agora(), atualizadoPor: c.nome }, { merge: true });
+    a.registrar({ operacao: ativo ? "Integra\xE7\xE3o de avisos ligada" : "Integra\xE7\xE3o de avisos desligada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: url || null, depois: { ativo, url, tipos } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var statusWebhookAvisos = chamada("statusWebhookAvisos", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "configuracoes.alterar");
+  const s = await WH(c.tid).get();
+  return { ativo: !!s.get("ativo"), url: s.get("url") || "", tipos: s.get("tipos") || [], temSegredo: !!s.get("segredo"), ultimoEnvio: s.get("ultimoEnvio") || null };
+});
+var enviarWebhookAviso = onDocumentCreated({ document: "tenants/{tid}/notificacoes/{id}", region: REGIAO }, async (ev2) => {
+  const n = ev2.data?.data();
+  if (!n) return;
+  const cfg = await WH(ev2.params.tid).get();
+  if (!cfg.get("ativo") || !(cfg.get("tipos") || []).includes(n.tipo)) return;
+  const segredo = decifrar(await chaveDaEmpresa(ev2.params.tid), cfg.get("segredo"));
+  const corpo = JSON.stringify({ origem: "DATACON", id: ev2.params.id, tipo: n.tipo, tipoNome: TIPOS_AVISO[n.tipo]?.nome || n.tipo, texto: n.texto, destino: ["ADMIN", "LOJA"].includes(n.para) ? n.para : "PESSOA", lojaId: n.lojaId || null, em: n.em });
+  const ts = String(agora());
+  let ok = false, msg = "";
+  try {
+    const r = await fetch(cfg.get("url"), { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": createHmac4("sha256", segredo).update(`${ts}.${corpo}`).digest("hex") }, body: corpo, signal: AbortSignal.timeout(1e4) });
+    ok = r.ok;
+    msg = ok ? "Entregue" : `HTTP ${r.status}`;
+  } catch (e) {
+    msg = String(e?.message || e).slice(0, 200);
+  }
+  await WH(ev2.params.tid).set({ ultimoEnvio: { em: agora(), tipo: n.tipo, ok, mensagem: msg } }, { merge: true });
+});
+
+// ../functions/src/lib/intel.ts
+var INTENCOES = {
+  VENDAS_LOJA: "Vendas por loja",
+  VENDAS_VENDEDOR: "Vendas por vendedor",
+  PRODUTOS: "Produtos mais vendidos",
+  METAS: "Metas",
+  PARADOS: "Aparelhos parados",
+  RECEBIDO: "Valores recebidos",
+  LUCRO: "Lucro estimado",
+  REPOSICAO: "Sugest\xE3o de reposi\xE7\xE3o",
+  DIVERGENCIAS: "Diverg\xEAncias de estoque",
+  PENDENTES: "Protocolos pendentes",
+  RESUMO: "Resumo e compara\xE7\xE3o de per\xEDodos",
+  PREVISAO: "Previs\xE3o de vendas",
+  ANOMALIAS: "Alertas e anomalias",
+  ACAO_PROIBIDA: "A\xE7\xE3o que a IA n\xE3o executa",
+  OUTRA_EMPRESA: "Dados de outra empresa",
+  AJUDA: "O que posso perguntar"
+};
+var norm2 = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+var REGRAS = [
+  // primeiro o que a IA nunca faz: pedidos de ação, mesmo educados
+  ["ACAO_PROIBIDA", /^ (por favor )?((voce |vc )?(pode|poderia|consegue|conseguiria) |quero que (voce|vc) |preciso que (voce|vc) |favor )?(cancel(e|ar)|exclu(a|ir)|apag(ue|ar)|bloque(ie|ar)|desbloque(ie|ar)|estorn(e|ar)|aprov(e|ar)|reprov(e|ar)|alter(e|ar)|mud(e|ar)|transfir(a)|transferir|d(e|ar) baixa|baix(e|ar)|lanc(e|ar)|cri(e|ar)|cadastr(e|ar)|remov(a|er)|pag(ue|ar)|registr(e|ar)|emit(a|ir)|desconto)\b/],
+  ["OUTRA_EMPRESA", /\b(outra empresa|outras empresas|concorrente|concorrencia|todas as empresas|empresa vizinha|outro tenant|outro cliente do datacon|demais empresas)\b/],
+  ["ANOMALIAS", /\b(anomali|fraude|suspeit|alerta|irregular|estranh)/],
+  ["DIVERGENCIAS", /\b(divergen|diferenca (no|de) estoque|falt(ou|ando) (no|do) estoque|sobr(a|ou) (no|de) estoque|inventario)/],
+  ["REPOSICAO", /\b(reposicao|repor|reabastec|comprar mais|precis\w* (de )?(comprar|repor)|acaband|estoque baixo|estoque minimo|esgotad)/],
+  ["PARADOS", /\b(parad|encalhad|sem giro|nao vend\w* ha|mais antig|idade do estoque)/],
+  ["PENDENTES", /\b(pendente|pendencia|aguardando pagamento|em aberto|protocolos? abert|ordens? abert|nao pag|faltam? pagar|sem pagamento)/],
+  ["RECEBIDO", /\b(recebid|recebemos|recebi|entrou no caixa|entrada de caixa|recebimento|quanto entrou)/],
+  ["LUCRO", /\b(lucro|margem|resultado|lucrativ|ganhamos|custo das mercadorias|cmv)/],
+  ["PREVISAO", /\b(previs|projec|vai vender|vamos vender|tendencia|fechar o mes|estimativa de venda)/],
+  ["METAS", /\b(meta|metas|bateu|bateram|atingiu|atingiram)/],
+  ["PRODUTOS", /\b(produto|modelo|aparelho|capa|pelicula|acessorio)s? mais vendid|\bmais vendid|\bo que mais vende/],
+  ["VENDAS_VENDEDOR", /\b(vendedor|vendedora|funcionario|quem vendeu|ranking|melhor vendedor)/],
+  ["VENDAS_LOJA", /\b(loja|lojas|filial|filiais|unidade)\b.*\b(vend|fatur)|\b(vend|fatur)\w*\b.*\b(loja|lojas|filial|unidade)\b/],
+  ["RESUMO", /\b(resumo|como (foi|foram|esta|estao)|compar|em relacao|versus|\bvs\b|relatorio|desempenho|faturamento|vendas)/],
+  ["AJUDA", /\b(o que (voce|vc) (sabe|faz)|ajuda|como (te )?uso|exemplos?)\b/]
+];
+function interpretar(pergunta) {
+  const q = ` ${norm2(pergunta)} `;
+  for (const [i, r] of REGRAS) if (r.test(q)) return i;
+  return null;
+}
+var BR3 = 3 * 36e5;
+var DIA5 = 864e5;
+var inicioDia = (ms) => {
+  const d = new Date(ms - BR3);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + BR3;
+};
+function periodoDe(pergunta, agora2, padrao = "MES") {
+  const q = norm2(pergunta), hoje2 = inicioDia(agora2), d = new Date(agora2 - BR3);
+  const mes = (y, m) => ({ de: Date.UTC(y, m, 1) + BR3, ate: Date.UTC(y, m + 1, 1) + BR3 - 1 });
+  let n;
+  if (/\bontem\b/.test(q)) return { de: hoje2 - DIA5, ate: hoje2 - 1, rotulo: "ontem", chave: "ONTEM" };
+  if (/\bhoje\b|\bdo dia\b/.test(q)) return { de: hoje2, ate: agora2, rotulo: "hoje", chave: "HOJE" };
+  if (n = q.match(/ultim[oa]s? (\d{1,3}) dias?/)) {
+    const k = Math.min(400, Number(n[1]));
+    return { de: hoje2 - (k - 1) * DIA5, ate: agora2, rotulo: `\xFAltimos ${k} dias`, chave: `${k}D` };
+  }
+  const dow = (d.getUTCDay() + 6) % 7, seg2 = hoje2 - dow * DIA5;
+  if (/semana passada|ultima semana/.test(q)) return { de: seg2 - 7 * DIA5, ate: seg2 - 1, rotulo: "semana passada", chave: "SEMANA_PASSADA" };
+  if (/\bsemana\b/.test(q)) return { de: seg2, ate: agora2, rotulo: "esta semana", chave: "SEMANA" };
+  if (/mes passado|ultimo mes|mes anterior/.test(q)) {
+    const p2 = mes(d.getUTCFullYear(), d.getUTCMonth() - 1);
+    return { ...p2, rotulo: "m\xEAs passado", chave: "MES_PASSADO" };
+  }
+  if (/ano passado/.test(q)) return { de: Date.UTC(d.getUTCFullYear() - 1, 0, 1) + BR3, ate: Date.UTC(d.getUTCFullYear(), 0, 1) + BR3 - 1, rotulo: "ano passado", chave: "ANO_PASSADO" };
+  if (/\b(este ano|esse ano|no ano|do ano)\b/.test(q)) return { de: Date.UTC(d.getUTCFullYear(), 0, 1) + BR3, ate: agora2, rotulo: "este ano", chave: "ANO" };
+  if (/\bmes\b/.test(q)) {
+    const p2 = mes(d.getUTCFullYear(), d.getUTCMonth());
+    return { de: p2.de, ate: agora2, rotulo: "este m\xEAs", chave: "MES" };
+  }
+  if (padrao === "HOJE") return { de: hoje2, ate: agora2, rotulo: "hoje", chave: "HOJE" };
+  if (padrao === "30D") return { de: hoje2 - 29 * DIA5, ate: agora2, rotulo: "\xFAltimos 30 dias", chave: "30D" };
+  const p = mes(d.getUTCFullYear(), d.getUTCMonth());
+  return { de: p.de, ate: agora2, rotulo: "este m\xEAs", chave: "MES" };
+}
+var anterior = (p) => ({ de: p.de - (p.ate - p.de) - 1, ate: p.de - 1, rotulo: "per\xEDodo anterior", chave: "ANTERIOR" });
+var SUGESTOES = [
+  "Qual loja vendeu mais hoje?",
+  "Qual vendedor atingiu a meta?",
+  "Quais aparelhos est\xE3o parados?",
+  "Quanto foi recebido hoje?",
+  "Qual o lucro estimado do m\xEAs?",
+  "Quais produtos precisam de reposi\xE7\xE3o?",
+  "Existem diverg\xEAncias no estoque?",
+  "Quais protocolos est\xE3o pendentes?",
+  "Compare esta semana com a semana passada",
+  "Qual a previs\xE3o de vendas do m\xEAs?",
+  "Quais os produtos mais vendidos nos \xFAltimos 30 dias?",
+  "Existe alguma atividade suspeita?"
+];
+var brl2 = (v) => "R$ " + (Number(v) || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+var fmt = { brl: brl2, pct: (v) => `${(Number(v) || 0).toFixed(1).replace(".", ",")}%`, var: (v) => v === null || v === void 0 ? "sem base de compara\xE7\xE3o" : `${v >= 0 ? "+" : ""}${v.toFixed(1).replace(".", ",")}%` };
+
+// ../functions/src/ia.ts
+var DIA6 = 864e5;
+var r22 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+var PERM = {
+  VENDAS_LOJA: ["vendas.ver"],
+  VENDAS_VENDEDOR: ["vendas.ver"],
+  PRODUTOS: ["vendas.ver"],
+  RESUMO: ["vendas.ver"],
+  PREVISAO: ["vendas.ver"],
+  METAS: ["metas.ver"],
+  PARADOS: ["estoque.ver"],
+  REPOSICAO: ["estoque.ver"],
+  DIVERGENCIAS: ["estoque.ver"],
+  RECEBIDO: ["caixa.ver", "financeiro.ver"],
+  LUCRO: ["administracao.ver"],
+  PENDENTES: ["protocolos.ver"],
+  ANOMALIAS: ["auditoria.ver"]
+};
+var temAlguma = (c, l) => l.some((k) => pode(c.papel, k, c.overrides));
+async function vendas(c, de, ate) {
+  const s = await c.tenantRef.collection("vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get();
+  return s.docs.map((d) => d.data()).filter((v) => VALIDAS.includes(v.status) && (c.escopo === "todas" || c.lojas.includes(v.lojaId)) && (c.escopo !== "proprio" || v.vendedorUid === c.uid));
+}
+var total = (vs) => r22(vs.reduce((s, v) => s + itensValidos(v).reduce((a, i) => a + i.valor, 0), 0));
+var qtdAparelhos = (vs) => vs.reduce((s, v) => s + itensValidos(v).filter((i) => i.categoria === "APARELHO").reduce((a, i) => a + i.qtd, 0), 0);
+function agrupa(vs, chave) {
+  const m = {};
+  for (const v of vs) {
+    const [k, n] = chave(v);
+    m[k] ??= { nome: n, total: 0, vendas: 0, aparelhos: 0 };
+    m[k].vendas++;
+    m[k].total = r22(m[k].total + total([v]));
+    m[k].aparelhos += qtdAparelhos([v]);
+  }
+  return Object.values(m).sort((a, b) => b.total - a.total);
+}
+var escopoTxt = (c) => c.escopo === "todas" ? "" : c.escopo === "lojas" ? " (nas suas lojas)" : " (nas suas vendas)";
+async function responder(c, i, pergunta) {
+  const t = agora();
+  switch (i) {
+    case "AJUDA":
+      return { texto: `Pergunte, por exemplo:
+${SUGESTOES.map((x) => `\u2022 ${x}`).join("\n")}
+Eu s\xF3 consulto; n\xE3o cancelo, n\xE3o excluo, n\xE3o bloqueio e n\xE3o mexo no financeiro.` };
+    case "ACAO_PROIBIDA":
+      return { texto: "Eu s\xF3 consulto informa\xE7\xF5es. Cancelar vendas, excluir protocolos, bloquear usu\xE1rios, aprovar ou mexer no financeiro precisa ser feito por uma pessoa autorizada, na tela do pr\xF3prio m\xF3dulo, e fica registrado na auditoria." };
+    case "OUTRA_EMPRESA":
+      return { texto: `Eu s\xF3 tenho acesso aos dados da ${c.empresaNome}, e somente ao que o seu perfil permite. N\xE3o consulto nem comparo informa\xE7\xF5es de outras empresas.` };
+    case "VENDAS_LOJA":
+    case "VENDAS_VENDEDOR":
+    case "PRODUTOS": {
+      const p = periodoDe(pergunta, t, /hoje|ontem/.test(pergunta.toLowerCase()) || i === "VENDAS_LOJA" ? "HOJE" : "MES"), vs = await vendas(c, p.de, p.ate);
+      if (!vs.length) return { texto: `Nenhuma venda paga ${p.rotulo}${escopoTxt(c)}.` };
+      if (i === "PRODUTOS") {
+        const m = {};
+        vs.forEach((v) => itensValidos(v).forEach((it2) => {
+          const k = it2.categoria === "APARELHO" ? it2.descricao.replace(/\s+\d{3,4}\s?GB.*$/i, "").trim() : it2.descricao;
+          m[k] ??= { qtd: 0, total: 0 };
+          m[k].qtd += it2.qtd;
+          m[k].total = r22(m[k].total + it2.valor);
+        }));
+        const l = Object.entries(m).sort((a, b) => b[1].qtd - a[1].qtd).slice(0, 10);
+        return { texto: `Mais vendidos ${p.rotulo}${escopoTxt(c)}: ${l.slice(0, 3).map(([n, x]) => `${n} (${x.qtd})`).join(", ")}.`, tabela: { colunas: ["Produto", "Quantidade", "Valor"], linhas: l.map(([n, x]) => [n, x.qtd, fmt.brl(x.total)]) }, fatos: { periodo: p.rotulo, produtos: l.map(([n, x]) => ({ produto: n, ...x })) } };
+      }
+      const g = i === "VENDAS_LOJA" ? agrupa(vs, (v) => [v.lojaId, v.lojaNome]) : agrupa(vs, (v) => [v.vendedorUid, v.vendedorNome]);
+      const top = g[0];
+      return {
+        texto: `${i === "VENDAS_LOJA" ? "A loja que mais vendeu" : "Quem mais vendeu"} ${p.rotulo}${escopoTxt(c)} foi ${top.nome}: ${fmt.brl(top.total)} em ${top.vendas} venda(s) e ${top.aparelhos} aparelho(s).${g.length > 1 ? ` Em seguida: ${g.slice(1, 3).map((x) => `${x.nome} (${fmt.brl(x.total)})`).join(", ")}.` : ""}`,
+        tabela: { colunas: [i === "VENDAS_LOJA" ? "Loja" : "Vendedor", "Faturamento", "Vendas", "Aparelhos"], linhas: g.slice(0, 15).map((x) => [x.nome, fmt.brl(x.total), x.vendas, x.aparelhos]) },
+        fatos: { periodo: p.rotulo, ranking: g.slice(0, 10) }
+      };
+    }
+    case "RESUMO": {
+      const p = periodoDe(pergunta, t, "HOJE"), a = anterior(p), [v12, v0] = await Promise.all([vendas(c, p.de, p.ate), vendas(c, a.de, a.ate)]);
+      const f1 = total(v12), f0 = total(v0), ap1 = qtdAparelhos(v12), ap0 = qtdAparelhos(v0), tk = v12.length ? r22(f1 / v12.length) : 0;
+      const top = agrupa(v12, (v) => [v.vendedorUid, v.vendedorNome])[0];
+      return {
+        texto: `${p.rotulo[0].toUpperCase() + p.rotulo.slice(1)}${escopoTxt(c)}: ${v12.length} venda(s), ${fmt.brl(f1)} (${fmt.var(variacao(f1, f0))} contra o per\xEDodo anterior de mesma dura\xE7\xE3o), ${ap1} aparelho(s) (${fmt.var(variacao(ap1, ap0))}), ticket m\xE9dio ${fmt.brl(tk)}.${top ? ` Destaque: ${top.nome} com ${fmt.brl(top.total)}.` : ""}`,
+        tabela: { colunas: ["Indicador", p.rotulo, "Per\xEDodo anterior", "Varia\xE7\xE3o"], linhas: [["Vendas", v12.length, v0.length, fmt.var(variacao(v12.length, v0.length))], ["Faturamento", fmt.brl(f1), fmt.brl(f0), fmt.var(variacao(f1, f0))], ["Aparelhos", ap1, ap0, fmt.var(variacao(ap1, ap0))]] },
+        fatos: { periodo: p.rotulo, vendas: v12.length, faturamento: f1, faturamentoAnterior: f0, aparelhos: ap1, aparelhosAnterior: ap0, ticketMedio: tk }
+      };
+    }
+    case "PREVISAO": {
+      if (pode(c.papel, "administracao.ver", c.overrides)) {
+        const r = await calcularPainel(c, { de: t - 30 * DIA6, ate: t }), ev2 = r.crescimento.evolucao, prev2 = r.crescimento.previsaoProximoMes;
+        const mes2 = new Date(t - 3 * 36e5).toISOString().slice(0, 7), dm2 = diasDoMes(mes2, t), feito = ev2.find((x) => x.mes === mes2)?.faturamento || 0, ritmo2 = dm2.passados ? r22(feito / dm2.passados * dm2.total) : 0;
+        return { texto: `No ritmo atual, o m\xEAs deve fechar em cerca de ${fmt.brl(ritmo2)} (${fmt.brl(feito)} em ${dm2.passados} de ${dm2.total} dias).${prev2 ? ` Pela tend\xEAncia dos \xFAltimos meses, a previs\xE3o para o pr\xF3ximo m\xEAs \xE9 ${fmt.brl(prev2.proximo)} (faixa prov\xE1vel de ${fmt.brl(prev2.faixa[0])} a ${fmt.brl(prev2.faixa[1])}).` : " Ainda n\xE3o h\xE1 3 meses de hist\xF3rico para projetar o pr\xF3ximo m\xEAs."} \xC9 uma estimativa estat\xEDstica, n\xE3o uma garantia.`, fatos: { ritmoMes: ritmo2, feitoMes: feito, previsaoProximoMes: prev2?.proximo ?? null } };
+      }
+      const mes = new Date(t - 3 * 36e5).toISOString().slice(0, 7), { de } = limitesMes(mes), dm = diasDoMes(mes, t), vs = await vendas(c, de, t), f = total(vs), ritmo = dm.passados ? r22(f / dm.passados * dm.total) : 0;
+      const meses = [];
+      for (let k = 3; k >= 1; k--) {
+        const d = new Date(t - 3 * 36e5);
+        d.setUTCDate(1);
+        d.setUTCMonth(d.getUTCMonth() - k);
+        const l = limitesMes(d.toISOString().slice(0, 7));
+        meses.push(total(await vendas(c, l.de, l.ate)));
+      }
+      const prev = previsaoLinear([...meses, ritmo]);
+      return { texto: `No ritmo atual${escopoTxt(c)}, o m\xEAs deve fechar em cerca de ${fmt.brl(ritmo)} (${fmt.brl(f)} em ${dm.passados} de ${dm.total} dias).${prev ? ` Pela tend\xEAncia, o pr\xF3ximo m\xEAs fica perto de ${fmt.brl(prev.proximo)}.` : ""} \xC9 uma estimativa, n\xE3o uma garantia.`, fatos: { ritmoMes: ritmo, previsao: prev?.proximo ?? null } };
+    }
+    case "METAS": {
+      const mes = new Date(t - 3 * 36e5).toISOString().slice(0, 7), { de, ate } = limitesMes(mes), dm = diasDoMes(mes, t);
+      const ms = (await c.tenantRef.collection("metas").where("mes", "==", mes).get()).docs.map((d) => d.data()).filter((m) => vejoMeta(c, m.alvo));
+      if (!ms.length) return { texto: "N\xE3o h\xE1 metas cadastradas para este m\xEAs que voc\xEA possa ver." };
+      const por = await realizados(c.tid, de, ate);
+      const l = ms.map((m) => ({ alvo: m.alvo, p: progressoMeta(m.itens, doAlvo(por, m.alvo), dm.passados, dm.total, m.bonusExtra) })).sort((a, b) => b.p.desempenho - a.p.desempenho);
+      const bateram = l.filter((x) => x.p.atingidas > 0);
+      return {
+        texto: bateram.length ? `Atingiram meta este m\xEAs: ${bateram.map((x) => `${x.alvo.nome} (${x.p.atingidas} de ${x.p.total})`).join(", ")}.${l.length > bateram.length ? ` Ainda sem meta batida: ${l.filter((x) => !x.p.atingidas).map((x) => `${x.alvo.nome} (${fmt.pct(x.p.desempenho)} de desempenho)`).join(", ")}.` : ""}` : `Ningu\xE9m bateu meta ainda este m\xEAs. O melhor desempenho \xE9 de ${l[0].alvo.nome}, com ${fmt.pct(l[0].p.desempenho)}.`,
+        tabela: { colunas: ["Meta de", "Batidas", "Desempenho", "B\xF4nus atual"], linhas: l.map((x) => [x.alvo.nome, `${x.p.atingidas} de ${x.p.total}`, fmt.pct(x.p.desempenho), x.alvo.tipo === "LOJA" ? "\u2014" : fmt.brl(x.p.bonus)]) },
+        fatos: l.map((x) => ({ nome: x.alvo.nome, batidas: x.p.atingidas, total: x.p.total, desempenho: x.p.desempenho }))
+      };
+    }
+    case "PARADOS": {
+      const dias = Number(pergunta.match(/(\d{2,3}) dias/)?.[1]) || 60, lim = t - dias * DIA6;
+      const s = await c.tenantRef.collection("aparelhos").where("status", "==", "DISPONIVEL").get();
+      const l = s.docs.map((d) => d.data()).filter((a) => (c.escopo === "todas" || c.lojas.includes(a.lojaId)) && (a.entradaEm || a.criadoEm || t) <= lim).sort((a, b) => (a.entradaEm || a.criadoEm) - (b.entradaEm || b.criadoEm));
+      if (!l.length) return { texto: `Nenhum aparelho dispon\xEDvel h\xE1 mais de ${dias} dias${escopoTxt(c)}.` };
+      const valor = r22(l.reduce((s2, a) => s2 + (Number(a.preco) || 0), 0));
+      return {
+        texto: `${l.length} aparelho(s) dispon\xEDvel(is) h\xE1 mais de ${dias} dias${escopoTxt(c)}, somando ${fmt.brl(valor)} a pre\xE7o de venda. Os mais antigos: ${l.slice(0, 3).map((a) => `${a.codigo} ${a.marca} ${a.modelo} (${Math.floor((t - (a.entradaEm || a.criadoEm)) / DIA6)} dias)`).join("; ")}. Vale considerar campanha ou transfer\xEAncia para outra loja.`,
+        tabela: { colunas: ["C\xF3digo", "Aparelho", "Loja", "Dias em estoque", "Pre\xE7o"], linhas: l.slice(0, 50).map((a) => [a.codigo, `${a.marca} ${a.modelo} ${a.capacidade || ""}`.trim(), a.lojaNome || "", Math.floor((t - (a.entradaEm || a.criadoEm)) / DIA6), fmt.brl(a.preco)]) },
+        fatos: { quantidade: l.length, dias, valor }
+      };
+    }
+    case "REPOSICAO": {
+      const [ac, sd, mv] = await Promise.all([
+        c.tenantRef.collection("acessorios").where("ativo", "==", true).get(),
+        c.tenantRef.collection("saldos").get(),
+        c.tenantRef.collection("movimentacoes").where("em", ">=", t - 30 * DIA6).get()
+      ]);
+      const vendido = {};
+      mv.docs.forEach((m) => {
+        if (m.get("tipo") === "VENDA" && m.get("itemTipo") === "ACESSORIO") {
+          const k = `${m.get("lojaId")}_${m.get("itemId")}`;
+          vendido[k] = (vendido[k] || 0) + Math.abs(Number(m.get("qtd")) || 0);
+        }
+      });
+      const prod = Object.fromEntries(ac.docs.map((d) => [d.id, d.data()]));
+      const l = sd.docs.map((d) => d.data()).filter((x) => prod[x.acessorioId] && (c.escopo === "todas" || c.lojas.includes(x.lojaId))).map((x) => {
+        const p = prod[x.acessorioId], min = Number(p.estoqueMinimo) || 0, v30 = vendido[`${x.lojaId}_${x.acessorioId}`] || 0, q = Number(x.qtd) || 0;
+        const sugestao = Math.max(0, Math.max(min * 2, v30) - q);
+        return { codigo: p.codigo, produto: p.descricao || `${p.tipoProduto || ""} ${p.modeloCompativel || ""}`.trim(), lojaId: x.lojaId, saldo: q, minimo: min, vendidos30: v30, sugestao, urgente: q <= min };
+      }).filter((x) => x.urgente && (x.minimo > 0 || x.vendidos30 > 0) || x.vendidos30 > 0 && x.saldo < x.vendidos30 / 3).sort((a, b) => Number(b.urgente) - Number(a.urgente) || b.vendidos30 - a.vendidos30);
+      const lojas = Object.fromEntries((await c.tenantRef.collection("lojas").get()).docs.map((d) => [d.id, d.get("nome")]));
+      if (!l.length) return { texto: `Nenhum acess\xF3rio abaixo do m\xEDnimo ou acabando pelo ritmo de vendas${escopoTxt(c)}.` };
+      return {
+        texto: `${l.length} item(ns) para repor${escopoTxt(c)}. Prioridade: ${l.slice(0, 3).map((x) => `${x.codigo} ${x.produto} em ${lojas[x.lojaId] || x.lojaId} (saldo ${x.saldo}, vendeu ${x.vendidos30} em 30 dias, sugerido ${x.sugestao})`).join("; ")}. A sugest\xE3o cobre o maior entre duas vezes o estoque m\xEDnimo e as vendas dos \xFAltimos 30 dias.`,
+        tabela: { colunas: ["C\xF3digo", "Produto", "Loja", "Saldo", "M\xEDnimo", "Vendidos 30 dias", "Sugest\xE3o"], linhas: l.slice(0, 50).map((x) => [x.codigo, x.produto, lojas[x.lojaId] || x.lojaId, x.saldo, x.minimo, x.vendidos30, x.sugestao]) },
+        fatos: { itens: l.length }
+      };
+    }
+    case "DIVERGENCIAS": {
+      const [inv, tr] = await Promise.all([c.tenantRef.collection("inventarios").where("finalizadoEm", ">=", t - 30 * DIA6).get(), c.tenantRef.collection("transferencias").where("recebidoEm", ">=", t - 30 * DIA6).get()]);
+      const li = inv.docs.map((d) => d.data()).filter((x) => c.escopo === "todas" || c.lojas.includes(x.lojaId)).filter((x) => {
+        const r = x.resumo || {};
+        return (r.FALTANTE || 0) + (r.EXCEDENTE || 0) + (r.NAO_ESPERADO || 0) + (r.DANIFICADO || 0) > 0;
+      });
+      const lt = tr.docs.map((d) => d.data()).filter((x) => (x.divergencias || []).length && (c.escopo === "todas" || c.lojas.includes(x.origemId) || c.lojas.includes(x.destinoId)));
+      if (!li.length && !lt.length) return { texto: `Nenhuma diverg\xEAncia de estoque nos \xFAltimos 30 dias${escopoTxt(c)} (invent\xE1rios e transfer\xEAncias).` };
+      return {
+        texto: `Nos \xFAltimos 30 dias${escopoTxt(c)}: ${li.length} invent\xE1rio(s) com diferen\xE7a e ${lt.length} transfer\xEAncia(s) recebida(s) com diverg\xEAncia.${li[0] ? ` Ex.: invent\xE1rio ${li[0].codigo} com ${li[0].resumo.FALTANTE || 0} faltante(s) e ${li[0].resumo.EXCEDENTE || 0} excedente(s).` : ""}${lt[0] ? ` Transfer\xEAncia ${lt[0].protocolo}: ${lt[0].divergencias.slice(0, 2).join("; ")}.` : ""}`,
+        tabela: { colunas: ["Origem", "Registro", "Detalhe"], linhas: [...li.map((x) => ["Invent\xE1rio", x.codigo, `faltantes ${x.resumo.FALTANTE || 0}, excedentes ${x.resumo.EXCEDENTE || 0}, n\xE3o esperados ${x.resumo.NAO_ESPERADO || 0}`]), ...lt.map((x) => ["Transfer\xEAncia", x.protocolo, x.divergencias.join("; ")])] },
+        fatos: { inventarios: li.length, transferencias: lt.length }
+      };
+    }
+    case "PENDENTES": {
+      const s = await c.tenantRef.collection("vendas").where("status", "in", ABERTAS).get();
+      const l = s.docs.map((d) => d.data()).filter((v) => (c.escopo === "todas" || c.lojas.includes(v.lojaId)) && (c.escopo !== "proprio" || v.vendedorUid === c.uid)).sort((a, b) => a.criadoEm - b.criadoEm);
+      const ROT = { AGUARDANDO_PAGAMENTO: "aguardando pagamento", DESCONTO_PENDENTE: "desconto para autorizar", RESERVA_VENCIDA: "reserva vencida" };
+      if (!l.length) return { texto: `Nenhum protocolo pendente${escopoTxt(c)}.` };
+      const porSit = {};
+      l.forEach((v) => {
+        porSit[v.status] = (porSit[v.status] || 0) + 1;
+      });
+      return {
+        texto: `${l.length} protocolo(s) pendente(s)${escopoTxt(c)}: ${Object.entries(porSit).map(([k, n]) => `${n} ${ROT[k] || k}`).join(", ")}. O mais antigo \xE9 ${l[0].protocolo}, de ${new Date(l[0].criadoEm - 3 * 36e5).toISOString().slice(0, 10).split("-").reverse().join("/")} (${fmt.brl(l[0].total)}).`,
+        tabela: { colunas: ["Protocolo", "Situa\xE7\xE3o", "Loja", "Vendedor", "Valor", "Aberto h\xE1"], linhas: l.slice(0, 50).map((v) => [v.protocolo, ROT[v.status] || v.status, v.lojaNome, v.vendedorNome, fmt.brl(v.total), `${Math.floor((t - v.criadoEm) / 36e5)} h`]) },
+        fatos: { quantidade: l.length, porSituacao: porSit }
+      };
+    }
+    case "RECEBIDO": {
+      const p = periodoDe(pergunta, t, "HOJE"), linhas = [];
+      let caixa = 0, titulos = 0;
+      if (pode(c.papel, "caixa.ver", c.overrides)) {
+        const s = await c.tenantRef.collection("lancamentosCaixa").where("em", ">=", p.de).where("em", "<=", p.ate).get();
+        const porForma = {};
+        s.docs.map((d) => d.data()).filter((x) => x.tipo === "RECEBIMENTO" && (c.escopo === "todas" || c.lojas.includes(x.lojaId))).forEach((x) => {
+          porForma[x.forma] = r22((porForma[x.forma] || 0) + (Number(x.valor) || 0) - (Number(x.troco) || 0));
+        });
+        caixa = r22(Object.values(porForma).reduce((a, b) => a + b, 0));
+        Object.entries(porForma).forEach(([f, v]) => linhas.push([`Caixa \xB7 ${f}`, fmt.brl(v)]));
+      }
+      if (pode(c.papel, "financeiro.ver", c.overrides)) {
+        const s = await c.tenantRef.collection("titulos").where("pagoEm", ">=", p.de).where("pagoEm", "<=", p.ate).get();
+        s.docs.map((d) => d.data()).filter((x) => x.tipo === "RECEBER" && (c.escopo === "todas" || !x.lojaId || c.lojas.includes(x.lojaId))).forEach((x) => {
+          titulos = r22(titulos + (Number(x.valorPago) || 0));
+        });
+        linhas.push(["Contas a receber baixadas (cart\xE3o, parceiros)", fmt.brl(titulos)]);
+      }
+      return { texto: `Recebido ${p.rotulo}${escopoTxt(c)}: ${pode(c.papel, "caixa.ver", c.overrides) ? `${fmt.brl(caixa)} nos caixas` : ""}${pode(c.papel, "caixa.ver", c.overrides) && pode(c.papel, "financeiro.ver", c.overrides) ? " e " : ""}${pode(c.papel, "financeiro.ver", c.overrides) ? `${fmt.brl(titulos)} em contas a receber baixadas` : ""}. Venda no cart\xE3o entra no caixa pelo valor da venda; o que a adquirente deposita aparece nas contas a receber baixadas.`, tabela: { colunas: ["Origem", "Valor"], linhas }, fatos: { periodo: p.rotulo, caixa, titulos } };
+    }
+    case "LUCRO": {
+      const p = periodoDe(pergunta, t, "MES"), r = await calcularPainel(c, { de: p.de, ate: p.ate }), R = r.resultado;
+      return {
+        texto: `Resultado estimado ${p.rotulo}: faturamento l\xEDquido ${fmt.brl(R.faturamentoLiquido)}, custo das mercadorias ${fmt.brl(R.cmv)}, despesas ${fmt.brl(R.despesas)}, taxas de cart\xE3o ${fmt.brl(R.taxasCartao)}, lucro estimado ${fmt.brl(R.lucroEstimado)} (margem ${fmt.pct(R.margemLiquidaPct ?? (R.faturamentoLiquido ? R.lucroEstimado / R.faturamentoLiquido * 100 : 0))}).${r.indicadores.itensSemCusto ? ` Aten\xE7\xE3o: ${r.indicadores.itensSemCusto} item(ns) vendido(s) sem custo cadastrado deixam o lucro maior do que o real.` : ""}`,
+        tabela: { colunas: ["Linha", "Valor"], linhas: [["Faturamento bruto", fmt.brl(R.faturamentoBruto)], ["Devolu\xE7\xF5es", fmt.brl(R.devolucoes)], ["Faturamento l\xEDquido", fmt.brl(R.faturamentoLiquido)], ["Custo das mercadorias", fmt.brl(R.cmv)], ["Margem bruta", fmt.brl(R.margemBruta)], ["Despesas", fmt.brl(R.despesas)], ["Taxas de cart\xE3o", fmt.brl(R.taxasCartao)], ["Lucro estimado", fmt.brl(R.lucroEstimado)]] },
+        fatos: { periodo: p.rotulo, ...R }
+      };
+    }
+    case "ANOMALIAS": {
+      const s = await c.tenantRef.collection("alertasFraude").where("status", "in", ["ABERTO", "EM_ANALISE"]).orderBy("criadoEm", "desc").limit(50).get();
+      if (!s.size) return { texto: "Nenhum alerta de atividade suspeita em aberto. A an\xE1lise autom\xE1tica roda a cada 30 minutos." };
+      const l = s.docs.map((d) => d.data()), altos = l.filter((x) => x.gravidade === "ALTA").length;
+      return {
+        texto: `${l.length} alerta(s) para an\xE1lise (${altos} de gravidade alta). Mais recente: ${l[0].titulo}. Os alertas n\xE3o bloqueiam nada sozinhos: abra Preven\xE7\xE3o de fraudes para analisar.`,
+        tabela: { colunas: ["Alerta", "Gravidade", "Detalhe", "Quando"], linhas: l.map((x) => [x.titulo, x.gravidade, x.detalhe, new Date(x.criadoEm - 3 * 36e5).toISOString().slice(0, 16).replace("T", " ")]) },
+        fatos: { abertos: l.length, altos }
+      };
+    }
+  }
+}
+var CFG2 = db.collection("plataforma").doc("ia");
+async function modelo() {
+  const s = await CFG2.get();
+  if (!s.get("ativo") || !s.get("chave")) return null;
+  return { url: String(s.get("url")), modelo: String(s.get("modelo")), chave: decifrar(await chaveDaPlataforma(), s.get("chave")) };
+}
+async function chat(m, sistema, usuario2, json2 = false) {
+  const r = await fetch(m.url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${m.chave}` },
+    signal: AbortSignal.timeout(2e4),
+    body: JSON.stringify({ model: m.modelo, temperature: 0.1, max_tokens: 500, ...json2 ? { response_format: { type: "json_object" } } : {}, messages: [{ role: "system", content: sistema }, { role: "user", content: usuario2 }] })
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const j = await r.json();
+  return String(j.choices?.[0]?.message?.content || "");
+}
+var LISTA = Object.keys(INTENCOES).map((k) => `${k}: ${INTENCOES[k]}`).join("\n");
+var perguntarIA = chamada("perguntarIA", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "intelligence.ver");
+  const pergunta = texto(req.data?.pergunta, 500);
+  if (!pergunta) throw erro("invalid-argument", "Escreva a pergunta.");
+  const hora = (/* @__PURE__ */ new Date()).toISOString().slice(0, 13), uso = c.tenantRef.collection("iaUso").doc(c.uid);
+  const u = await uso.get(), n = u.get("h") === hora ? (Number(u.get("n")) || 0) + 1 : 1;
+  if (n > 60) throw erro("resource-exhausted", "Muitas perguntas nesta hora. Tente de novo em alguns minutos.");
+  await uso.set({ h: hora, n });
+  const empresa = await c.tenantRef.get(), externa = empresa.get("config.ia.externa") === true;
+  const m = externa ? await modelo().catch(() => null) : null;
+  let intencao = interpretar(pergunta), via = "regras";
+  if (!intencao && m) {
+    try {
+      const j = JSON.parse(await chat(m, `Classifique a pergunta do usu\xE1rio de um sistema de gest\xE3o de lojas de celulares em UMA destas inten\xE7\xF5es e responda s\xF3 JSON {"intencao":"CODIGO"} ou {"intencao":null}:
+${LISTA}`, pergunta, true));
+      if (j.intencao in INTENCOES) {
+        intencao = j.intencao;
+        via = "modelo";
+      }
+    } catch {
+    }
+  }
+  if (!intencao) {
+    await c.tenantRef.collection("iaConsultas").add({ uid: c.uid, pergunta, intencao: null, em: agora() });
+    return { intencao: null, texto: `N\xE3o entendi a pergunta. Tente, por exemplo:
+${SUGESTOES.slice(0, 6).map((x) => `\u2022 ${x}`).join("\n")}`, sugestoes: SUGESTOES };
+  }
+  const exige = PERM[intencao];
+  if (exige && !temAlguma(c, exige)) {
+    await c.tenantRef.collection("iaConsultas").add({ uid: c.uid, pergunta, intencao, negado: true, em: agora() });
+    return { intencao, titulo: INTENCOES[intencao], texto: "O seu perfil n\xE3o tem acesso a essa informa\xE7\xE3o. Eu respondo apenas com o que voc\xEA j\xE1 pode ver no sistema." };
+  }
+  const r = await responder(c, intencao, pergunta);
+  let textoFinal = r.texto, redigido = false;
+  if (m && r.fatos && !["ACAO_PROIBIDA", "OUTRA_EMPRESA", "AJUDA"].includes(intencao)) {
+    try {
+      const t = await chat(m, "Voc\xEA \xE9 a DATACON Intelligence. Reescreva a resposta em portugu\xEAs do Brasil, clara e curta (at\xE9 6 linhas), sem emojis. Use SOMENTE os n\xFAmeros e nomes da resposta-base e dos fatos; n\xE3o invente nada, n\xE3o arredonde de forma diferente e n\xE3o acrescente recomenda\xE7\xF5es financeiras. Se algo n\xE3o estiver nos fatos, n\xE3o mencione.", `Pergunta: ${pergunta}
+Resposta-base: ${r.texto}
+Fatos: ${JSON.stringify(r.fatos).slice(0, 6e3)}`);
+      const vals = (s) => (s.match(/R\$\s?[\d.]+,\d{2}/g) || []).map((x) => x.replace(/\s/g, ""));
+      if (t.trim() && vals(t).every((v) => vals(r.texto).includes(v))) {
+        textoFinal = t.trim();
+        redigido = true;
+      }
+    } catch {
+    }
+  }
+  await c.tenantRef.collection("iaConsultas").add({ uid: c.uid, pergunta, intencao, via, redigido, em: agora() });
+  return { intencao, titulo: INTENCOES[intencao], texto: textoFinal, tabela: r.tabela || null, fonte: redigido ? "DATACON + modelo de linguagem" : "DATACON" };
+});
+var salvarConfigIA = chamada("salvarConfigIA", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "configuracoes.alterar");
+  const externa = req.data?.externa === true;
+  await db.runTransaction(async (tx) => {
+    await tx.get(c.tenantRef);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(c.tenantRef, { "config.ia.externa": externa });
+    a.registrar({ operacao: externa ? "IA: modelo de linguagem externo autorizado" : "IA: modelo de linguagem externo desligado", uid: c.uid, nome: c.nome, papel: c.papel, depois: { externa } });
+    a.fechar();
+  });
+  return { externa };
+});
+var statusIA = chamada("statusIA", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "intelligence.ver");
+  const [s, t] = await Promise.all([CFG2.get(), c.tenantRef.get()]);
+  return { modeloDisponivel: !!(s.get("ativo") && s.get("chave")), provedor: s.get("ativo") ? s.get("nomeProvedor") || null : null, externaAutorizada: t.get("config.ia.externa") === true, sugestoes: SUGESTOES };
+});
+var salvarProvedorIA = chamada("salvarProvedorIA", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]), d = req.data || {}, ativo = d.ativo === true;
+  const url = String(d.url || "https://api.groq.com/openai/v1/chat/completions").trim(), mod = texto(d.modelo, 80) || "llama-3.3-70b-versatile", chave = String(d.chave || "");
+  if (ativo && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro("invalid-argument", "Endere\xE7o https do provedor (compat\xEDvel com chat/completions).");
+  const ant = await CFG2.get();
+  if (ativo && !chave && !ant.get("chave")) throw erro("invalid-argument", "Informe a chave de API do provedor.");
+  const k = chave ? await chaveDaPlataforma() : null;
+  await db.runTransaction(async (tx) => {
+    await tx.get(CFG2);
+    const aP = await prepararAuditoria(db, tx, "plataforma");
+    tx.set(CFG2, { ativo, url, modelo: mod, nomeProvedor: texto(d.nomeProvedor, 60) || new URL(url).hostname, ...k ? { chave: cifrar(k, chave) } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
+    aP.registrar({ operacao: ativo ? "Provedor de IA configurado" : "Provedor de IA desligado", uid: p.uid, nome: p.nome, papel: p.papel, alvo: url, depois: { ativo, modelo: mod, chaveTrocada: !!chave } });
+    aP.fechar();
+  });
+  return { ok: true };
+});
+var statusProvedorIA = chamada("statusProvedorIA", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  const s = await CFG2.get();
+  return { ativo: !!s.get("ativo"), url: s.get("url") || "https://api.groq.com/openai/v1/chat/completions", modelo: s.get("modelo") || "llama-3.3-70b-versatile", nomeProvedor: s.get("nomeProvedor") || "", temChave: !!s.get("chave") };
+});
+var resumoDiario = onSchedule({ schedule: "40 7 * * *", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  const ts = await db.collection("tenants").where("situacao", "==", "ATIVA").get(), t = agora(), p = periodoDe("ontem", t), a = anterior(p);
+  for (const e of ts.docs) {
+    try {
+      const vs = async (de, ate) => (await e.ref.collection("vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get()).docs.map((d) => d.data()).filter((v) => VALIDAS.includes(v.status));
+      const [v12, v0, pend, al] = await Promise.all([vs(p.de, p.ate), vs(a.de, a.ate), e.ref.collection("vendas").where("status", "in", ABERTAS).get(), e.ref.collection("alertasFraude").where("status", "==", "ABERTO").get()]);
+      if (!v12.length && !pend.size && !al.size) continue;
+      const f1 = total(v12), f0 = total(v0), lojas = {};
+      v12.forEach((v) => {
+        lojas[v.lojaId] ??= { n: v.lojaNome, v: 0 };
+        lojas[v.lojaId].v = r22(lojas[v.lojaId].v + total([v]));
+      });
+      const top = Object.values(lojas).sort((x, y) => y.v - x.v)[0];
+      const ind = v12.reduce((acc, v) => somarVenda(acc, v), zerados());
+      await e.ref.collection("notificacoes").add({
+        para: "ADMIN",
+        tipo: "RESUMO_DIARIO",
+        lojaId: null,
+        ref: null,
+        lida: false,
+        em: agora(),
+        texto: `Resumo de ontem: ${v12.length} venda(s), ${fmt.brl(f1)} (${fmt.var(variacao(f1, f0))} contra anteontem), ${ind.aparelhos} aparelho(s) e ${ind.capas + ind.peliculas + ind.acessorios} acess\xF3rio(s).${top ? ` Loja destaque: ${top.n} (${fmt.brl(top.v)}).` : ""}${pend.size ? ` ${pend.size} protocolo(s) pendente(s).` : ""}${al.size ? ` ${al.size} alerta(s) de atividade suspeita para analisar.` : ""}`
+      });
+    } catch (err) {
+      console.error("resumoDiario", e.id, err);
+    }
+  }
+});
+
+// ../functions/src/lib/fraude.ts
+var BR4 = 3 * 36e5;
+var hhmm = (ms) => new Date(ms - BR4).toISOString().slice(11, 16);
+var horaBR = (ms) => new Date(ms - BR4).getUTCHours();
+function regraHorario(r, papel) {
+  if (!r.uid || papel === "ADMIN" || !papel) return null;
+  if (/^(Chamado|Documento baixado)/.test(r.operacao || "")) return null;
+  const h = horaBR(r.em);
+  return h >= 23 || h < 5 ? hhmm(r.em) : null;
+}
+function pagamentoDivergente(v) {
+  if (v.status !== "PAGA") return null;
+  const t = Number(v.total) || 0, p = Number(v.valorPago) || 0;
+  if (p < t - 0.01) return `Venda marcada como paga com R$ ${p.toFixed(2)} recebidos de R$ ${t.toFixed(2)}.`;
+  if (p > t + 0.01) return `Valor recebido (R$ ${p.toFixed(2)}) maior que o total (R$ ${t.toFixed(2)}) sem troco registrado.`;
+  return null;
+}
+function cancelamentosFrequentes(canceladas, criadas) {
+  const m = {};
+  for (const v of canceladas) {
+    if (v.status !== "CANCELADA" || v.tipo === "ORCAMENTO" || !v.vendedorUid) continue;
+    m[v.vendedorUid] ??= { uid: v.vendedorUid, nome: v.vendedorNome, canceladas: 0, criadas: 0, protocolos: [] };
+    m[v.vendedorUid].canceladas++;
+    m[v.vendedorUid].protocolos.push(v.protocolo);
+  }
+  for (const v of criadas) if (v.tipo !== "ORCAMENTO" && m[v.vendedorUid]) m[v.vendedorUid].criadas++;
+  return Object.values(m).map((x) => ({ ...x, criadas: Math.max(x.criadas, x.canceladas), pct: Math.round(x.canceladas / Math.max(x.criadas, x.canceladas) * 100) })).filter((x) => x.canceladas >= 3 && x.pct >= 25);
+}
+var PERDAS = ["PERDIDO", "EXTRAVIADO", "DANIFICADO", "SAIDA", "AJUSTE", "AJUSTE_INVENTARIO"];
+function movimentacoesAtipicas(mov2) {
+  const out = [];
+  const por = {};
+  for (const m of mov2) {
+    if (!PERDAS.includes(m.tipo) || !m.uid) continue;
+    (por[m.uid] ||= []).push(m);
+    if (m.itemTipo === "ACESSORIO" && Math.abs(Number(m.qtd) || 0) >= 20 && (Number(m.qtd) || 0) < 0)
+      out.push({ titulo: `Baixa de ${Math.abs(m.qtd)} unidades de ${m.codigo}`, detalhe: `${m.nome}: ${m.tipo.toLowerCase()} de ${Math.abs(m.qtd)} un. Motivo: ${m.motivo || "\u2014"}`, gravidade: "MEDIA", lojaId: m.lojaId || null, uid: m.uid, nome: m.nome || null, chave: `movgrande_${m.id}` });
+  }
+  for (const [uid, l] of Object.entries(por)) {
+    const ap = l.filter((m) => m.itemTipo === "APARELHO" && ["PERDIDO", "EXTRAVIADO", "DANIFICADO", "AJUSTE_INVENTARIO"].includes(m.tipo));
+    if (l.length >= 3) {
+      const sem = new Date(Math.min(...l.map((m) => m.em)) - BR4).toISOString().slice(0, 10);
+      out.push({ titulo: `${l[0].nome}: ${l.length} perdas/ajustes de estoque em 7 dias`, detalhe: `${ap.length} aparelho(s) (${ap.slice(0, 5).map((m) => m.codigo).join(", ") || "\u2014"}) e ${l.length - ap.length} movimento(s) de acess\xF3rios.`, gravidade: ap.length >= 2 ? "ALTA" : "MEDIA", lojaId: l[0].lojaId || null, uid, nome: l[0].nome || null, chave: `movrep_${uid}_${sem}` });
+    }
+  }
+  return out;
+}
+function acessosSuspeitos(acessos, agora2) {
+  const por = {};
+  acessos.filter((a) => a.em >= agora2 - 864e5).forEach((a) => {
+    (por[a.uid] ||= []).push(a);
+  });
+  const out = [];
+  for (const [uid, l] of Object.entries(por)) {
+    const ips = [...new Set(l.map((a) => a.ip).filter(Boolean))];
+    if (ips.length >= 4) out.push({ uid, tipo: "IPS", motivo: `entrou de ${ips.length} endere\xE7os de internet diferentes em 24 h`, detalhe: `\xDAltimos: ${ips.slice(-4).map((ip) => ip.replace(/(\d+)\.(\d+)$/, "x.x")).join(", ")}. Pode ser senha compartilhada ou conta usada por outra pessoa.`, gravidade: ips.length >= 6 ? "ALTA" : "MEDIA" });
+    const mad = l.filter((a) => {
+      const h = horaBR(a.em);
+      return h >= 0 && h < 5;
+    });
+    if (mad.length) out.push({ uid, tipo: "MADRUGADA", motivo: `entrou de madrugada (${hhmm(mad[0].em)})`, detalhe: `${mad.length} entrada(s) entre 0h e 5h.`, gravidade: "MEDIA" });
+    const rec = l.filter((a) => a.recusado);
+    if (rec.length) out.push({ uid, tipo: "BLOQUEADO", motivo: `conta bloqueada tentou entrar ${rec.length} vez(es)`, detalhe: `\xDAltima tentativa \xE0s ${hhmm(rec[rec.length - 1].em)}.`, gravidade: "ALTA" });
+  }
+  return out;
+}
+
+// ../functions/src/fraude.ts
+var T3 = (tid) => db.collection("tenants").doc(tid);
+var DIA7 = 864e5;
+async function alertar(tid, a) {
+  const ref = T3(tid).collection("alertasFraude").doc(a.chave.replace(/[/\s]/g, "_").slice(0, 300));
+  return db.runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) return false;
+    tx.create(ref, { tipo: a.tipo, gravidade: a.gravidade, titulo: a.titulo, detalhe: a.detalhe, lojaId: a.lojaId || null, uid: a.uid || null, nome: a.nome || null, ref: a.ref || null, status: "ABERTO", criadoEm: agora() });
+    tx.create(T3(tid).collection("notificacoes").doc(), { para: "ADMIN", tipo: "ATIVIDADE_SUSPEITA", texto: `${a.gravidade === "ALTA" ? "Alerta alto" : "Alerta"}: ${a.titulo}. Analise em Preven\xE7\xE3o de fraudes.`, ref: ref.id, lojaId: a.lojaId || null, lida: false, em: agora() });
+    return true;
+  });
+}
+async function alertaImeiDuplicado(tid, quem2, lojaId, mensagem) {
+  const imei = (mensagem.match(/\d{14,16}|[A-Z0-9]{6,}/) || [""])[0];
+  await alertar(tid, { tipo: "IMEI_DUPLICADO", gravidade: "ALTA", titulo: `Tentativa de cadastrar IMEI/serial que j\xE1 existe (${imei})`, detalhe: `${quem2.nome} tentou dar entrada: ${mensagem}`, lojaId, uid: quem2.uid, nome: quem2.nome, chave: `imei_${imei}_${quem2.uid}_${new Date(agora()).toISOString().slice(0, 10)}` }).catch(() => null);
+}
+async function alertaVendaDupla(tid, quem2, lojaId, itens) {
+  const ids = (itens || []).filter((i) => i?.itemTipo === "APARELHO").map((i) => String(i.itemId)).slice(0, 10);
+  if (!ids.length) return;
+  const aps = await db.getAll(...ids.map((i) => T3(tid).collection("aparelhos").doc(i)));
+  for (const ap of aps) if (ap.exists && ap.get("status") === "VENDIDO")
+    await alertar(tid, { tipo: "VENDA_DUPLA", gravidade: "ALTA", titulo: `Tentativa de vender de novo o aparelho ${ap.get("codigo")}`, detalhe: `${quem2.nome} tentou vender o IMEI ${ap.get("imei")}, j\xE1 vendido na venda ${ap.get("venda")?.protocolo || "\u2014"}.`, lojaId, uid: quem2.uid, nome: quem2.nome, ref: ap.id, chave: `vendadupla_${ap.id}_${quem2.uid}` }).catch(() => null);
+}
+async function analisarEmpresa(tid, desde, acessos) {
+  const t = agora(), E = T3(tid), n0 = { n: 0 };
+  const add = async (a) => {
+    if (await alertar(tid, a)) n0.n++;
+  };
+  const membros = Object.fromEntries((await E.collection("membros").get()).docs.map((d) => [d.id, d.data()]));
+  const pagas = (await E.collection("vendas").where("pagaEm", ">=", desde).get()).docs;
+  const apIds = [...new Set(pagas.flatMap((v) => (v.get("itens") || []).filter((i) => i.itemTipo === "APARELHO").map((i) => i.itemId)))].slice(0, 300);
+  const aps = apIds.length ? Object.fromEntries((await db.getAll(...apIds.map((i) => E.collection("aparelhos").doc(i)))).map((a) => [a.id, a])) : {};
+  for (const v of pagas) {
+    if (!["PAGA", "DEVOLVIDA_PARCIAL"].includes(v.get("status"))) continue;
+    for (const i of (v.get("itens") || []).filter((x) => x.itemTipo === "APARELHO")) {
+      const ap = aps[i.itemId], dev = (v.get("devolucoes") || []).some((d) => (d.itens || []).some((x) => x.itemId === i.itemId));
+      if (ap?.exists && !dev && ap.get("venda")?.id && ap.get("venda").id !== v.id)
+        await add({ tipo: "VENDA_DUPLA", gravidade: "ALTA", titulo: `Aparelho ${ap.get("codigo")} ligado a duas vendas`, detalhe: `IMEI ${ap.get("imei")} est\xE1 na venda ${v.get("protocolo")} e consta vendido na ${ap.get("venda").protocolo}.`, lojaId: v.get("lojaId"), ref: v.id, chave: `duas_${ap.id}_${v.id}` });
+    }
+    const pd = pagamentoDivergente(v.data());
+    if (pd) await add({ tipo: "PAGAMENTO_DIVERGENTE", gravidade: "ALTA", titulo: `Pagamento da venda ${v.get("protocolo")} n\xE3o bate com o total`, detalhe: pd, lojaId: v.get("lojaId"), uid: v.get("vendedorUid"), nome: v.get("vendedorNome"), ref: v.id, chave: `pag_${v.id}` });
+    if ((Number(v.get("descontoPct")) || 0) >= 25) await add({ tipo: "ALTERACAO_INCOMUM", gravidade: "MEDIA", titulo: `Desconto de ${Number(v.get("descontoPct")).toFixed(1).replace(".", ",")}% na venda ${v.get("protocolo")}`, detalhe: `Vendedor ${v.get("vendedorNome")}; autorizado por ${v.get("descontoAutorizadoPor") || "\u2014"}.`, lojaId: v.get("lojaId"), uid: v.get("vendedorUid"), nome: v.get("vendedorNome"), ref: v.id, chave: `desc_${v.id}` });
+  }
+  for (const cx of (await E.collection("caixas").where("fechadoEm", ">=", desde).get()).docs) {
+    const dif = (cx.get("fechamento")?.divergencias || []).reduce((s, d) => s + Math.abs(Number(d.diferenca) || 0), 0);
+    if (dif >= 50) await add({ tipo: "PAGAMENTO_DIVERGENTE", gravidade: dif >= 200 ? "ALTA" : "MEDIA", titulo: `Caixa ${cx.get("codigo")} fechado com R$ ${dif.toFixed(2).replace(".", ",")} de diferen\xE7a`, detalhe: `${cx.get("lojaNome")} \xB7 operador ${cx.get("operadorNome")}. Justificativa: ${cx.get("fechamento")?.obs || "\u2014"}`, lojaId: cx.get("lojaId"), uid: cx.get("operadorUid") || null, nome: cx.get("operadorNome"), ref: cx.id, chave: `caixa_${cx.id}` });
+  }
+  const aud = (await E.collection("auditoria").where("em", ">=", desde).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const porPessoaHora = {};
+  for (const r of aud) {
+    const h = regraHorario(r, membros[r.uid]?.papel);
+    if (h) await add({ tipo: "ALTERACAO_INCOMUM", gravidade: "MEDIA", titulo: `${r.nome}: "${r.operacao}" \xE0s ${h}`, detalhe: `Opera\xE7\xE3o fora do hor\xE1rio comercial (23h \xE0s 5h)${r.alvo ? `, em ${r.alvo}` : ""}.`, lojaId: r.loja || null, uid: r.uid, nome: r.nome, ref: r.id, chave: `hora_${r.uid}_${new Date(r.em - 3 * 36e5).toISOString().slice(0, 10)}` });
+    if (r.operacao === "Cadastro de aparelho corrigido") {
+      if (r.depois?.imei || r.depois?.imei2) await add({ tipo: "ALTERACAO_INCOMUM", gravidade: "ALTA", titulo: `IMEI do aparelho ${r.alvo} alterado`, detalhe: `${r.nome} trocou ${r.antes?.imei || r.antes?.imei2 || "\u2014"} por ${r.depois?.imei || r.depois?.imei2}. Motivo: ${r.motivo || "\u2014"}`, lojaId: r.loja, uid: r.uid, nome: r.nome, ref: r.id, chave: `imeialt_${r.id}` });
+      const pa = Number(r.antes?.preco), pd = Number(r.depois?.preco);
+      if (pa > 0 && pd > 0 && pd <= pa * 0.7) await add({ tipo: "ALTERACAO_INCOMUM", gravidade: "MEDIA", titulo: `Pre\xE7o do aparelho ${r.alvo} reduzido em ${Math.round((1 - pd / pa) * 100)}%`, detalhe: `${r.nome}: de R$ ${pa.toFixed(2)} para R$ ${pd.toFixed(2)}. Motivo: ${r.motivo || "\u2014"}`, lojaId: r.loja, uid: r.uid, nome: r.nome, ref: r.id, chave: `preco_${r.id}` });
+    }
+    const k = `${r.uid}_${new Date(r.em).toISOString().slice(0, 13)}`;
+    (porPessoaHora[k] ||= []).push(r);
+  }
+  for (const [k, l] of Object.entries(porPessoaHora)) if (l.length >= 60 && l[0].uid)
+    await add({ tipo: "ALTERACAO_INCOMUM", gravidade: "MEDIA", titulo: `${l[0].nome}: ${l.length} opera\xE7\xF5es em uma hora`, detalhe: `Mais comuns: ${[...new Set(l.map((x) => x.operacao))].slice(0, 4).join(", ")}.`, uid: l[0].uid, nome: l[0].nome, chave: `rajada_${k}` });
+  const sem = t - 7 * DIA7;
+  const [canc, criadas] = await Promise.all([E.collection("vendas").where("canceladoEm", ">=", sem).get(), E.collection("vendas").where("criadoEm", ">=", sem).get()]);
+  for (const x of cancelamentosFrequentes(canc.docs.map((d) => d.data()), criadas.docs.map((d) => d.data())))
+    await add({ tipo: "CANCELAMENTOS_FREQUENTES", gravidade: x.pct >= 50 ? "ALTA" : "MEDIA", titulo: `${x.nome}: ${x.canceladas} cancelamento(s) em 7 dias`, detalhe: `${x.canceladas} de ${x.criadas} venda(s) abertas pela pessoa (${x.pct}%). Protocolos: ${x.protocolos.slice(0, 6).join(", ")}.`, uid: x.uid, nome: x.nome, chave: `canc_${x.uid}_${new Date(t - 3 * 36e5).toISOString().slice(0, 10)}` });
+  for (const x of acessosSuspeitos(acessos.filter((a) => membros[a.uid]), t))
+    await add({ tipo: "ACESSO_SUSPEITO", gravidade: x.gravidade, titulo: `${membros[x.uid]?.nome || "Usu\xE1rio"}: ${x.motivo}`, detalhe: x.detalhe, uid: x.uid, nome: membros[x.uid]?.nome || null, chave: `acesso_${x.uid}_${x.tipo}_${new Date(t - 3 * 36e5).toISOString().slice(0, 10)}` });
+  for (const inv of (await E.collection("inventarios").where("finalizadoEm", ">=", desde).get()).docs) {
+    const r = inv.get("resumo") || {}, falt = Number(r.FALTANTE) || 0;
+    if (falt + (Number(r.NAO_ESPERADO) || 0) > 0) await add({ tipo: "DIVERGENCIA_ESTOQUE", gravidade: falt >= 3 ? "ALTA" : "MEDIA", titulo: `Invent\xE1rio ${inv.get("codigo")} com ${falt} item(ns) faltante(s)`, detalhe: `${inv.get("lojaNome")}: faltantes ${falt}, excedentes ${r.EXCEDENTE || 0}, n\xE3o esperados ${r.NAO_ESPERADO || 0}.`, lojaId: inv.get("lojaId"), ref: inv.id, chave: `inv_${inv.id}` });
+  }
+  for (const tr of (await E.collection("transferencias").where("recebidoEm", ">=", desde).get()).docs)
+    if ((tr.get("divergencias") || []).length) await add({ tipo: "DIVERGENCIA_ESTOQUE", gravidade: tr.get("divergencias").some((x) => /IMEI/.test(x)) ? "ALTA" : "MEDIA", titulo: `Transfer\xEAncia ${tr.get("protocolo")} chegou com diverg\xEAncia`, detalhe: tr.get("divergencias").join("; "), lojaId: tr.get("destinoId"), ref: tr.id, chave: `transf_${tr.id}` });
+  const mov2 = (await E.collection("movimentacoes").where("em", ">=", sem).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  for (const x of movimentacoesAtipicas(mov2))
+    await add({ tipo: "MOVIMENTACAO_ATIPICA", gravidade: x.gravidade, titulo: x.titulo, detalhe: x.detalhe, lojaId: x.lojaId, uid: x.uid, nome: x.nome, chave: x.chave });
+  return n0.n;
+}
+var analiseFraudes = onSchedule({ schedule: "every 30 minutes", region: REGIAO, timeZone: "America/Sao_Paulo", timeoutSeconds: 540 }, async () => {
+  const desde = agora() - 2 * 36e5;
+  const acessos = (await db.collection("plataforma").doc("tecnico").collection("acessos").where("em", ">=", agora() - DIA7).get()).docs.map((d) => d.data());
+  for (const t of (await db.collection("tenants").where("situacao", "==", "ATIVA").get()).docs) {
+    try {
+      await analisarEmpresa(t.id, desde, acessos);
+    } catch (e) {
+      console.error("analiseFraudes", t.id, e);
+    }
+  }
+});
+var analisarFraudesAgora = chamada("analisarFraudesAgora", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "auditoria.ver");
+  const acessos = (await db.collection("plataforma").doc("tecnico").collection("acessos").where("em", ">=", agora() - DIA7).get()).docs.map((d) => d.data());
+  return { novos: await analisarEmpresa(c.tid, agora() - DIA7, acessos) };
+});
+var analisarAlerta = chamada("analisarAlerta", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "auditoria.ver");
+  const status = ["EM_ANALISE", "PROCEDENTE", "IMPROCEDENTE"].includes(d.status) ? d.status : null, parecer = texto(d.parecer, 1e3);
+  if (!status) throw erro("invalid-argument", "Situa\xE7\xE3o inv\xE1lida.");
+  if (status !== "EM_ANALISE" && parecer.length < 10) throw erro("invalid-argument", "Escreva o parecer da an\xE1lise (pelo menos 10 caracteres).");
+  const ref = c.tenantRef.collection("alertasFraude").doc(String(d.id || ""));
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Alerta n\xE3o encontrado.");
+    if (["PROCEDENTE", "IMPROCEDENTE"].includes(s.get("status"))) throw erro("failed-precondition", "Alerta j\xE1 conclu\xEDdo.");
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status, ...status === "EM_ANALISE" ? { emAnalisePor: c.nome, emAnaliseEm: agora() } : { analise: { por: c.nome, uid: c.uid, em: agora(), parecer } } });
+    a.registrar({ operacao: `Alerta de fraude: ${status === "EM_ANALISE" ? "em an\xE1lise" : status === "PROCEDENTE" ? "procedente" : "improcedente"}`, uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: s.get("titulo"), antes: { status: s.get("status") }, depois: { status }, motivo: parecer || void 0, autorizacao: c.uid });
+    a.fechar();
+  });
+  return { ok: true };
+});
+async function quem(req) {
+  const tid = req.auth?.token?.tid, uid = req.auth?.uid;
+  if (!tid || !uid || req.auth?.token?.plat) return null;
+  const m = await T3(tid).collection("membros").doc(uid).get();
+  return m.exists ? { tid, uid, nome: String(m.get("nome") || "") } : null;
+}
+var imeiDup = async (req, e) => {
+  if (e.code !== "already-exists" || !/já está cadastrado/.test(e.message)) return;
+  const q = await quem(req);
+  if (q) await alertaImeiDuplicado(q.tid, q, req.data?.lojaId ? String(req.data.lojaId) : null, e.message);
+};
+aoRecusar("entradaAparelhos", imeiDup);
+aoRecusar("receberPedidoCompra", imeiDup);
+aoRecusar("alterarAparelho", imeiDup);
+aoRecusar("criarVenda", async (req, e) => {
+  if (e.code !== "failed-precondition" || !/não está disponível \(VENDIDO\)/.test(e.message)) return;
+  const q = await quem(req);
+  if (q) await alertaVendaDupla(q.tid, q, String(req.data?.lojaId || ""), req.data?.itens || []);
+});
+
+// ../functions/src/manutencao.ts
+import { createHash as createHash3 } from "node:crypto";
+
+// compat/gcf.js
+var v1 = { FirestoreAdminClient: class {
+  databasePath() {
+    return "";
+  }
+  async exportDocuments() {
+    throw new Error("Exporta\xE7\xE3o gerenciada indispon\xEDvel no plano gr\xE1tis: o backup semanal roda pelo GitHub Actions (backup.yml).");
+  }
+} };
+
+// ../functions/src/manutencao.ts
+var BACKUP_BUCKET = defineString("BACKUP_BUCKET", { default: "", description: "Bucket para a exporta\xE7\xE3o semanal (ex.: datacon-prod-backups). Vazio = exporta\xE7\xE3o desligada." });
+var TEC = db.collection("plataforma").doc("tecnico");
+var hoje = () => new Date(agora() - 3 * 36e5).toISOString().slice(0, 10);
+async function exportarBanco() {
+  const bucket = BACKUP_BUCKET.value();
+  if (!bucket) {
+    await TEC.collection("backups").doc(hoje()).set({ em: agora(), ok: false, mensagem: "BACKUP_BUCKET n\xE3o configurado: exporta\xE7\xE3o semanal desligada (os backups gerenciados di\xE1rios continuam)." });
+    return null;
+  }
+  const cliente = new v1.FirestoreAdminClient(), projeto2 = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "";
+  const destino = `gs://${bucket}/firestore/${hoje()}`;
+  try {
+    const [op] = await cliente.exportDocuments({ name: cliente.databasePath(projeto2, "(default)"), outputUriPrefix: destino, collectionIds: [] });
+    await TEC.collection("backups").doc(hoje()).set({ em: agora(), ok: true, destino, operacao: op.name || null, mensagem: "Exporta\xE7\xE3o iniciada (o Firestore conclui em segundo plano)." });
+    return destino;
+  } catch (e) {
+    await TEC.collection("backups").doc(hoje()).set({ em: agora(), ok: false, destino, mensagem: String(e?.message || e).slice(0, 300) });
+    throw e;
+  }
+}
+var exportacaoSemanal = onSchedule({ schedule: "0 3 * * 0", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  await exportarBanco();
+});
+var exportarAgora = chamada("exportarAgora", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  return { destino: await exportarBanco() };
+});
+async function verificarIntegridade() {
+  const res = [];
+  const p = await verificar("plataforma");
+  res.push({ escopo: "plataforma", ok: p.ok, motivo: p.ok ? void 0 : p.motivo, total: p.total });
+  for (const t of (await db.collection("tenants").get()).docs) {
+    const r = await verificar(`tenants/${t.id}`);
+    let docsOk = true, motivoDoc = "";
+    const amostra = (await t.ref.collection("documentos").where("status", "==", "ATIVO").orderBy("enviadoEm", "desc").limit(3).get()).docs;
+    for (const d of amostra) {
+      try {
+        const [b] = await getStorage().bucket().file(d.get("caminho")).download();
+        if (createHash3("sha256").update(b).digest("hex") !== d.get("sha256")) {
+          docsOk = false;
+          motivoDoc = `documento ${d.id} diferente do original`;
+        }
+      } catch {
+        docsOk = false;
+        motivoDoc = `documento ${d.id} n\xE3o encontrado no Storage`;
+      }
+    }
+    const ok = r.ok && docsOk, motivo = !r.ok ? `auditoria: ${r.motivo}` : motivoDoc || void 0;
+    res.push({ escopo: t.id, ok, motivo, total: r.total });
+    if (!ok) await t.ref.collection("notificacoes").add({ para: "ADMIN", tipo: "ATIVIDADE_SUSPEITA", texto: `Verifica\xE7\xE3o de integridade encontrou um problema (${motivo}). O suporte DATACON foi avisado.`, ref: null, lojaId: null, lida: false, em: agora() });
+  }
+  await TEC.collection("integridade").doc(hoje()).set({ em: agora(), ok: res.every((x) => x.ok), escopos: res.length, falhas: res.filter((x) => !x.ok).map((x) => ({ escopo: x.escopo, motivo: x.motivo || null })) });
+  return res;
+}
+var verificacaoIntegridade = onSchedule({ schedule: "30 4 * * *", region: REGIAO, timeZone: "America/Sao_Paulo", timeoutSeconds: 540 }, async () => {
+  await verificarIntegridade();
+});
+var verificarIntegridadeAgora = chamada("verificarIntegridadeAgora", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  const r = await verificarIntegridade();
+  return { ok: r.every((x) => x.ok), escopos: r.length, falhas: r.filter((x) => !x.ok) };
+});
+var minhasAtividades = chamada("minhasAtividades", async (req) => {
+  const c = await exigirEmpresa(req);
+  const s = await c.tenantRef.collection("auditoria").where("uid", "==", c.uid).orderBy("seq", "desc").limit(100).get();
+  return { itens: s.docs.map((d) => ({ em: d.get("em"), operacao: d.get("operacao"), alvo: d.get("alvo") || null, protocolo: d.get("protocolo") || null, motivo: d.get("motivo") || null })) };
+});
+
+// ../functions/src/lib/totp.ts
+import { createHmac as createHmac5, randomBytes as randomBytes5 } from "node:crypto";
+var ALF = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32(b) {
+  let bits = 0, v = 0, s = "";
+  for (const x of b) {
+    v = v << 8 | x;
+    bits += 8;
+    while (bits >= 5) {
+      s += ALF[v >>> bits - 5 & 31];
+      bits -= 5;
+    }
+  }
+  if (bits) s += ALF[v << 5 - bits & 31];
+  return s;
+}
+function deBase32(s) {
+  let bits = 0, v = 0;
+  const out = [];
+  for (const c of s.replace(/=+$/, "").toUpperCase()) {
+    const i = ALF.indexOf(c);
+    if (i < 0) continue;
+    v = v << 5 | i;
+    bits += 5;
+    if (bits >= 8) {
+      out.push(v >>> bits - 8 & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+var novoSegredo = () => base32(randomBytes5(20));
+function codigo2(segredo, passo) {
+  const msg = Buffer.alloc(8);
+  msg.writeUInt32BE(Math.floor(passo / 2 ** 32), 0);
+  msg.writeUInt32BE(passo >>> 0, 4);
+  const h = createHmac5("sha1", deBase32(segredo)).update(msg).digest(), o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 2147483647) % 1e6).padStart(6, "0");
+}
+function verificar2(segredo, cod, agoraMs, ultimoPasso = -1) {
+  if (!/^\d{6}$/.test(cod)) return null;
+  const p = Math.floor(agoraMs / 3e4);
+  for (const d of [0, -1, 1]) if (p + d > ultimoPasso && codigo2(segredo, p + d) === cod) return p + d;
+  return null;
+}
+var urlOtp = (segredo, conta2) => `otpauth://totp/DATACON:${encodeURIComponent(conta2)}?secret=${segredo}&issuer=DATACON&algorithm=SHA1&digits=6&period=30`;
+
+// ../functions/src/doisfatores.ts
+var SEG = (uid) => db.collection("segredos2fa").doc(uid);
+async function marcarLogin(uid, authTime, extra = {}) {
+  const u = await auth2.getUser(uid);
+  await auth2.setCustomUserClaims(uid, { ...u.customClaims || {}, ...extra, mfa: authTime });
+}
+async function conferir(uid, cod) {
+  const s = await SEG(uid).get();
+  if (!s.exists) throw erro("failed-precondition", "Verifica\xE7\xE3o em duas etapas n\xE3o cadastrada.");
+  const sg = decifrar(await chaveDaPlataforma(), s.get("segredo"));
+  const falhas = Number(s.get("falhas") || 0), ate = Number(s.get("bloqueadoAte") || 0);
+  if (ate > agora()) throw erro("resource-exhausted", "Muitos c\xF3digos errados. Aguarde alguns minutos.");
+  const passo = verificar2(sg, String(cod || ""), agora(), Number(s.get("ultimoPasso") ?? -1));
+  if (passo === null) {
+    await SEG(uid).update({ falhas: falhas + 1, ...falhas + 1 >= 5 ? { bloqueadoAte: agora() + 5 * 6e4, falhas: 0 } : {} });
+    throw erro("invalid-argument", "C\xF3digo incorreto ou j\xE1 usado. Confira o hor\xE1rio do celular.");
+  }
+  await SEG(uid).update({ ultimoPasso: passo, falhas: 0 });
+  return s;
+}
+var iniciar2fa = chamada("iniciar2fa", async (req) => {
+  const uid = exigirLogin(req), atual = await SEG(uid).get();
+  if (atual.get("ativo")) throw erro("failed-precondition", "A verifica\xE7\xE3o em duas etapas j\xE1 est\xE1 ativa.");
+  const sg = novoSegredo();
+  await SEG(uid).set({ segredo: cifrar(await chaveDaPlataforma(), sg), ativo: false, criadoEm: agora(), falhas: 0 });
+  return { segredo: sg, url: urlOtp(sg, String(req.auth.token.email || uid).replace("@cpf.datacon.app", "")) };
+});
+var confirmar2fa = chamada("confirmar2fa", async (req) => {
+  const uid = exigirLogin(req), s = await conferir(uid, req.data?.codigo);
+  if (s.get("ativo")) throw erro("failed-precondition", "J\xE1 estava ativa.");
+  await SEG(uid).update({ ativo: true, ativadoEm: agora() });
+  await marcarLogin(uid, Number(req.auth.token.auth_time), { exige2fa: true });
+  return { ok: true };
+});
+var verificar2fa = chamada("verificar2fa", async (req) => {
+  const uid = exigirLogin(req), s = await conferir(uid, req.data?.codigo);
+  if (!s.get("ativo")) throw erro("failed-precondition", "Verifica\xE7\xE3o em duas etapas n\xE3o ativada.");
+  await marcarLogin(uid, Number(req.auth.token.auth_time), { exige2fa: true });
+  return { ok: true };
+});
+var status2fa = chamada("status2fa", async (req) => {
+  const uid = exigirLogin(req), s = await SEG(uid).get();
+  return { ativo: !!s.get("ativo"), ativadoEm: s.get("ativadoEm") || null, esteLogin: req.auth.token.mfa === req.auth.token.auth_time };
+});
+var desativar2fa = chamada("desativar2fa", async (req) => {
+  const uid = exigirLogin(req);
+  if (req.auth.token.plat) throw erro("failed-precondition", "Na plataforma a verifica\xE7\xE3o em duas etapas \xE9 obrigat\xF3ria.");
+  await conferir(uid, req.data?.codigo);
+  await SEG(uid).delete();
+  const u = await auth2.getUser(uid), { mfa, exige2fa, ...resto } = u.customClaims || {};
+  await auth2.setCustomUserClaims(uid, resto);
+  return { ok: true };
+});
+
+// nucleo.js
+var CHAMADAS = {};
+var GATILHOS = [];
+var ROTINAS = {};
+for (const [nome, d] of Object.entries(src_exports)) {
+  if (d?.__datacon === "chamada") CHAMADAS[nome] = d.handler;
+  else if (d?.__datacon === "rotina") ROTINAS[nome] = d;
+  else if (d?.__datacon === "gatilho") GATILHOS.push({ nome, ...d, re: new RegExp("^" + d.padrao.replace(/\{(\w+)\}/g, "(?<$1>[^/]+)") + "$") });
+}
+async function gatilhos(escritas, nivel = 0) {
+  if (!escritas.length || nivel > 2) return;
+  const db2 = getFirestore();
+  for (const g of GATILHOS) {
+    const vistosG = /* @__PURE__ */ new Set();
+    for (const e of escritas) {
+      const m = e.caminho.match(g.re);
+      if (!m || vistosG.has(e.caminho)) continue;
+      if (g.tipo === "criacao" && e.tipo !== "criacao") continue;
+      vistosG.add(e.caminho);
+      const novas = [];
+      await contexto.run({ escritas: novas }, async () => {
+        try {
+          const depois = await db2.doc(e.caminho).get();
+          if (g.tipo === "criacao" && !depois.exists) return;
+          const evento3 = g.tipo === "criacao" ? { params: m.groups || {}, data: depois } : { params: m.groups || {}, data: { before: { data: () => void 0, exists: false }, after: { data: () => depois.data(), exists: depois.exists } } };
+          await g.handler(evento3);
+        } catch (x) {
+          console.error("gatilho", g.nome, e.caminho, x?.message || x);
+        }
+      });
+      await gatilhos(novas, nivel + 1);
+    }
+  }
+}
+
+// worker.js
+var cors = (origem) => {
+  const permitidas = String(env("ORIGENS", "*")).split(",").map((s) => s.trim());
+  const ok = permitidas.includes("*") || permitidas.includes(origem);
+  return { "Access-Control-Allow-Origin": ok ? origem || "*" : permitidas[0], "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Firebase-AppCheck, X-Client-Version, X-Firebase-GMPID", "Access-Control-Max-Age": "3600", Vary: "Origin" };
+};
+var json = (o, status, h) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json", ...h } });
+var bloqueio = /* @__PURE__ */ new Map();
+async function bloqueada(uid) {
+  const c = bloqueio.get(uid);
+  if (c && Date.now() - c.em < 6e4) return c.v;
+  const s = await getFirestore().collection("contas").doc(uid).get(), v = s.get("bloqueadoPlataforma") === true;
+  bloqueio.set(uid, { v, em: Date.now() });
+  return v;
+}
+var vistos = /* @__PURE__ */ new Set();
+async function registrarAcesso(tok, req) {
+  const k = `${tok.uid}_${tok.auth_time}`;
+  if (vistos.has(k)) return;
+  vistos.add(k);
+  await getFirestore().collection("plataforma").doc("tecnico").collection("acessos").doc(k).create({ uid: tok.uid, em: Number(tok.auth_time) * 1e3, ip: req.headers.get("CF-Connecting-IP") || null, navegador: String(req.headers.get("User-Agent") || "").slice(0, 200), metodo: tok.firebase?.sign_in_provider || null, recusado: false }).catch(() => null);
+}
+var worker_default = {
+  async fetch(req, ambiente, ctx) {
+    definirEnv(ambiente);
+    const url = new URL(req.url), origem = req.headers.get("Origin") || "", h = cors(origem);
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
+    const nome = url.pathname.replace(/^\/+|\/+$/g, "").split("/").pop();
+    if (req.method === "GET" && (!nome || nome === "saude")) return json({ ok: true, servidor: "DATACON", funcoes: Object.keys(CHAMADAS).length }, 200, h);
+    const fn = CHAMADAS[nome];
+    if (req.method !== "POST" || !fn) return json({ error: { status: "NOT_FOUND", message: "Fun\xE7\xE3o n\xE3o encontrada." } }, 404, h);
+    let corpo;
+    try {
+      corpo = await req.json();
+    } catch {
+      return json({ error: { status: "INVALID_ARGUMENT", message: "Pedido inv\xE1lido." } }, 400, h);
+    }
+    let authInfo;
+    const bearer = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    if (bearer) {
+      try {
+        const tok = await getAuth().verifyIdToken(bearer);
+        authInfo = { uid: tok.uid, token: tok };
+      } catch {
+        return json({ error: { status: "UNAUTHENTICATED", message: "Sess\xE3o vencida. Entre de novo." } }, 401, h);
+      }
+      if (await bloqueada(authInfo.uid)) return json({ error: { status: "PERMISSION_DENIED", message: "Acesso bloqueado. Fale com o suporte DATACON." } }, 403, h);
+      ctx.waitUntil(registrarAcesso(authInfo.token, req));
+    }
+    const escritas = [];
+    const pedido = { data: corpo?.data ?? null, auth: authInfo, rawRequest: { ip: req.headers.get("CF-Connecting-IP"), headers: Object.fromEntries(req.headers) } };
+    try {
+      const resultado2 = await contexto.run({ escritas }, () => fn(pedido));
+      ctx.waitUntil(gatilhos(escritas));
+      return json({ result: resultado2 === void 0 ? null : resultado2 }, 200, h);
+    } catch (e) {
+      ctx.waitUntil(gatilhos(escritas));
+      const status = e?.httpErrorCode?.status || "INTERNAL";
+      return json({ error: { status, message: status === "INTERNAL" && !e?.httpErrorCode ? "Erro interno." : e.message, ...e?.details ? { details: e.details } : {} } }, STATUS_HTTP[status] || 500, h);
+    }
+  }
+};
+export {
+  worker_default as default
+};

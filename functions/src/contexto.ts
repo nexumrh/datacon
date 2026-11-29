@@ -19,6 +19,12 @@ export function exigirLogin(req: CallableRequest): string {
   if (!req.auth?.uid) throw erro('unauthenticated', 'Entre no DATACON para continuar.');
   return req.auth.uid;
 }
+/** Login confirmado com o código do autenticador NESTE login (verificação própria ou a do Identity Platform). */
+export const loginComDoisFatores = (req: CallableRequest) => req.auth?.token.mfa === req.auth?.token.auth_time || !!(req.auth?.token.firebase as any)?.sign_in_second_factor;
+/** Quem ativou a verificação em duas etapas só opera depois de digitar o código neste login. */
+export function exigirCodigoSeAtivo(req: CallableRequest) {
+  if (req.auth?.token.exige2fa && !loginComDoisFatores(req)) throw erro('unauthenticated', 'Digite o código do aplicativo autenticador para continuar.');
+}
 
 export interface CtxPlataforma { uid: string; papel: PapelPlataforma; nome: string }
 
@@ -27,7 +33,7 @@ export async function exigirPlataforma(req: CallableRequest, papeis: PapelPlataf
   const papel = req.auth!.token.plat as PapelPlataforma | undefined;
   if (!papel || !papeis.includes(papel)) throw erro('permission-denied', 'Função exclusiva da administração da plataforma.');
   // Contas da plataforma só operam com verificação em duas etapas (TOTP) feita neste login.
-  if (!(req.auth!.token.firebase as any)?.sign_in_second_factor) throw erro('failed-precondition', 'Ative e use a verificação em duas etapas para acessar a administração da plataforma.');
+  if (!loginComDoisFatores(req)) throw erro('failed-precondition', 'Ative e use a verificação em duas etapas para acessar a administração da plataforma.');
   const u = await db.collection('plataforma').doc('equipe').collection('usuarios').doc(uid).get();
   if (!u.exists || u.get('ativo') !== true || u.get('papel') !== papel) throw erro('permission-denied', 'Acesso da plataforma inativo.');
   return { uid, papel, nome: String(u.get('nome') || '') };
@@ -42,6 +48,7 @@ export interface CtxEmpresa {
 export async function exigirEmpresa(req: CallableRequest): Promise<CtxEmpresa> {
   const uid = exigirLogin(req);
   if (req.auth!.token.plat) throw erro('permission-denied', 'Contas da plataforma não acessam dados de empresas.');
+  exigirCodigoSeAtivo(req);
   const tid = req.auth!.token.tid as string | undefined;
   if (!tid) throw erro('failed-precondition', 'Selecione a empresa para continuar.');
   const tenantRef = db.collection('tenants').doc(tid);

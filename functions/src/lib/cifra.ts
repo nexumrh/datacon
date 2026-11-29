@@ -2,7 +2,7 @@
  * Proteção de dados pessoais (item 35, LGPD): AES-256-GCM com a chave de dados da empresa. A chave de dados fica
  * guardada cifrada pelo Cloud KMS; só as Cloud Functions a abrem, e cada abertura fica registrada no Google Cloud.
  */
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 
 export interface Cifrado { v: 1; iv: string; tag: string; ct: string }
 

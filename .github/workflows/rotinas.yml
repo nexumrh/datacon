@@ -1,0 +1,25 @@
+# Rotinas agendadas do DATACON no plano grátis (no lugar do Cloud Scheduler): o GitHub roda a cada ~5 minutos
+# (pode atrasar em horários de pico) e cada rotina só executa quando chega a sua hora (servidor/rotinas.mjs).
+# Segredos: FIREBASE_SERVICE_ACCOUNT (JSON da conta de serviço) e CHAVE_MESTRA (a MESMA do Worker). Variável: APP_URL.
+name: Rotinas
+on:
+  schedule: [{ cron: '*/5 * * * *' }]
+  workflow_dispatch:
+    inputs: { forcar: { description: 'Rodar já (nomes separados por vírgula; vazio = só as que estão na hora)', required: false } }
+concurrency: { group: rotinas, cancel-in-progress: false }
+jobs:
+  rodar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: servidor }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Rodar
+        env:
+          FIREBASE_SERVICE_ACCOUNT: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}"
+          CHAVE_MESTRA: "${{ secrets.CHAVE_MESTRA }}"
+          APP_URL: "${{ vars.APP_URL }}"
+          FORCAR: "${{ inputs.forcar }}"
+        run: node servidor/rotinas.mjs ${FORCAR:+--forcar "$FORCAR"}

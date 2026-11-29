@@ -1,0 +1,27 @@
+# Site do DATACON no GitHub Pages (grátis): https://nexumrh.github.io/datacon/
+# Antes da 1ª vez: Settings > Pages > Source = "GitHub Actions"; Settings > Secrets and variables > Actions > Variables:
+#   SERVIDOR_URL = endereço do Worker (ex.: https://datacon.SEU-USUARIO.workers.dev)
+name: Site (GitHub Pages)
+on:
+  push: { branches: [main], paths: ['web/**', 'functions/src/lib/**', '.github/workflows/pages.yml'] }
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Compilar
+        working-directory: web
+        env: { VITE_BASE: /datacon/, VITE_SERVIDOR_URL: "${{ vars.SERVIDOR_URL }}" }
+        run: |
+          test -n "$VITE_SERVIDOR_URL" || { echo "Falta a variável SERVIDOR_URL (endereço do Worker)."; exit 1; }
+          npm ci && npx tsc -p tsconfig.json --noEmit && npx vite build --mode pages
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: web/dist }
+      - id: deploy
+        uses: actions/deploy-pages@v4

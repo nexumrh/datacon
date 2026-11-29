@@ -4,6 +4,8 @@
  * Os dados criados aqui são de teste (nomes começam com "TESTE") e ficam só na homologação.
  *
  * Uso:  GOOGLE_APPLICATION_CREDENTIALS=conta-servico-homolog.json DATACON_WEB_CONFIG=web-config-homolog.json node isolamento.mjs
+ *  Plano grátis: DATACON_SERVIDOR_URL=https://datacon.SEU-USUARIO.workers.dev (o Worker) e, se o ID do projeto não tiver
+ *  "homolog" no nome, DATACON_PROJETO_TESTE=<id do projeto> para confirmar que é o de testes.
  */
 import fs from 'fs';
 import { initializeApp as adminInit, cert } from 'firebase-admin/app';
@@ -12,11 +14,11 @@ import { getFirestore as adminDb } from 'firebase-admin/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, multiFactor, TotpMultiFactorGenerator, getMultiFactorResolver } from 'firebase/auth';
 import { getFirestore, doc, getDoc, getDocs, collection, setDoc, updateDoc, query, limit, where, terminate } from 'firebase/firestore';
-import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getFunctions, httpsCallable, httpsCallableFromURL } from 'firebase/functions';
 import { codigoTotp } from './totp.mjs';
 
 const cfg = JSON.parse(fs.readFileSync(process.env.DATACON_WEB_CONFIG || 'web-config-homolog.json', 'utf8'));
-if (!/homolog/i.test(cfg.projectId)) { console.error(`Recusado: "${cfg.projectId}" não é o projeto de homologação.`); process.exit(2); }
+if (!/homolog/i.test(cfg.projectId) && cfg.projectId !== process.env.DATACON_PROJETO_TESTE) { console.error(`Recusado: "${cfg.projectId}" não é o projeto de homologação.`); process.exit(2); }
 const sa = JSON.parse(fs.readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8'));
 if (sa.project_id !== cfg.projectId) { console.error('A conta de serviço é de outro projeto.'); process.exit(2); }
 adminInit({ credential: cert(sa) });
@@ -25,6 +27,9 @@ const SEG = 'segredos-teste.json', segredos = fs.existsSync(SEG) ? JSON.parse(fs
 const salvarSegredos = () => fs.writeFileSync(SEG, JSON.stringify(segredos, null, 2));
 const SENHA = 'Teste' + Math.random().toString(36).slice(2, 8) + '9a';
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+// servidor: Worker da Cloudflare (plano grátis) ou Cloud Functions
+const SERVIDOR = String(process.env.DATACON_SERVIDOR_URL || '').replace(/\/$/, '');
+const chamavel = (fns, nome) => (SERVIDOR ? httpsCallableFromURL(fns, `${SERVIDOR}/${nome}`, { timeout: 120000 }) : httpsCallable(fns, nome));
 
 // ---------- geradores de CPF/CNPJ válidos (somente para dados de teste) ----------
 const rnd = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 10));
@@ -49,20 +54,34 @@ async function pessoa(email, senha, segredoTotp) {
     await r.resolveSignIn(TotpMultiFactorGenerator.assertionForSignIn(h.uid, await codigoNovo(segredoTotp)));
   }
   const db = getFirestore(app), fns = getFunctions(app, 'southamerica-east1');
-  return { app, auth, db, uid: auth.currentUser.uid, fn: async (nome, d = {}) => (await httpsCallable(fns, nome)(d)).data, renovar: () => auth.currentUser.getIdToken(true) };
+  const fn = async (nome, d = {}) => (await chamavel(fns, nome)(d)).data;
+  // verificação em duas etapas própria (plano grátis): o código vai para o servidor, que marca este login
+  const t = await auth.currentUser.getIdTokenResult();
+  if (t.claims.exige2fa && Number(t.claims.mfa) !== Number(t.claims.auth_time)) { await fn('verificar2fa', { codigo: await codigoNovo(segredoTotp) }); await auth.currentUser.getIdToken(true); }
+  return { app, auth, db, uid: auth.currentUser.uid, fn, renovar: () => auth.currentUser.getIdToken(true) };
 }
 /** Conta da plataforma de teste, com verificação em duas etapas cadastrada (como exige o sistema). */
 async function contaPlataforma(email, papel) {
   let u; try { u = await A.getUserByEmail(email); } catch { u = await A.createUser({ email, password: SENHA, emailVerified: true, displayName: `TESTE ${papel}` }); }
   await A.updateUser(u.uid, { password: SENHA, disabled: false });
-  await A.setCustomUserClaims(u.uid, { plat: papel });
+  const cl0 = (await A.getUser(u.uid)).customClaims || {};
+  await A.setCustomUserClaims(u.uid, { ...(cl0.exige2fa ? { exige2fa: true } : {}), plat: papel });
   await ADB.doc(`plataforma/equipe/usuarios/${u.uid}`).set({ nome: `TESTE ${papel}`, email, papel, ativo: true, teste: true }, { merge: true });
-  if (!segredos[email]) {
+  if (!segredos[email] || !cl0.exige2fa) {
     const app = initializeApp(cfg, 'mfa' + seq++), auth = getAuth(app);
     await signInWithEmailAndPassword(auth, email, SENHA);
-    const s = await TotpMultiFactorGenerator.generateSecret(await multiFactor(auth.currentUser).getSession());
-    await multiFactor(auth.currentUser).enroll(TotpMultiFactorGenerator.assertionForEnrollment(s, await codigoNovo(s.secretKey)), 'teste');
-    segredos[email] = s.secretKey; salvarSegredos(); await deleteApp(app);
+    if (SERVIDOR) { // verificação própria do DATACON
+      await ADB.doc(`segredos2fa/${u.uid}`).delete();
+      const f = (n, d = {}) => chamavel(getFunctions(app, 'southamerica-east1'), n)(d).then((r) => r.data);
+      const { segredo } = await f('iniciar2fa');
+      await f('confirmar2fa', { codigo: await codigoNovo(segredo) });
+      segredos[email] = segredo;
+    } else {
+      const s = await TotpMultiFactorGenerator.generateSecret(await multiFactor(auth.currentUser).getSession());
+      await multiFactor(auth.currentUser).enroll(TotpMultiFactorGenerator.assertionForEnrollment(s, await codigoNovo(s.secretKey)), 'teste');
+      segredos[email] = s.secretKey;
+    }
+    salvarSegredos(); await deleteApp(app);
   }
   return pessoa(email, SENHA, segredos[email]);
 }
@@ -109,7 +128,7 @@ const EA = await novaEmpresa('A'), EB = await novaEmpresa('B');
 const cpfG = cpf(), cpfV = cpf();
 const g = await EA.adm.fn('cadastrarUsuario', { nome: 'Teste Gerente A', cpf: cpfG, papel: 'GERENTE', lojas: [EA.l1], telefone: '45999990001' });
 const appAnon = initializeApp(cfg, 'anonimo'); abertos.push(appAnon);
-const anon = { fn: async (n, d) => (await httpsCallable(getFunctions(appAnon, 'southamerica-east1'), n)(d)).data };
+const anon = { fn: async (n, d) => (await chamavel(getFunctions(appAnon, 'southamerica-east1'), n)(d)).data };
 await anon.fn('ativarConta', { token: tokenDoLink(g.link), senha: SENHA });
 const ger = await pessoa(`${cpfG}@cpf.datacon.app`, SENHA);
 await ger.fn('selecionarEmpresa', { tenantId: EA.tid }); await ger.renovar();
@@ -123,6 +142,14 @@ console.log(`Empresas ${EA.tid} e ${EB.tid} prontas.\n`);
 const ler = (p, caminho) => getDoc(doc(p.db, caminho));
 const listar = (p, caminho) => getDocs(query(collection(p.db, caminho), limit(5)));
 
+await teste('Verificação em duas etapas: plataforma sem o código deste login é recusada', async () => {
+  const app = initializeApp(cfg, 'sem2fa' + seq++); abertos.push(app);
+  const auth = getAuth(app); await signInWithEmailAndPassword(auth, 'proprietario.teste@datacon-teste.dev', SENHA);
+  const f = (n, d = {}) => chamavel(getFunctions(app, 'southamerica-east1'), n)(d);
+  await negado(f('consultarOrdemAdministrativa', { tid: EA.tid, protocolo: 'X' }), 'função da plataforma sem código');
+  await negado(getDoc(doc(getFirestore(app), 'plataforma', 'config')), 'regras da plataforma sem código');
+  await recusado(f('verificar2fa', { codigo: '000000' }), /incorreto|já usado/i, 'código errado');
+});
 await teste('Controle: cada empresa lê os próprios dados', async () => {
   await ler(EA.adm, `tenants/${EA.tid}`); await listar(EA.adm, `tenants/${EA.tid}/lojas`); await listar(EA.adm, `tenants/${EA.tid}/auditoria`);
   await ler(EB.adm, `tenants/${EB.tid}`); await listar(EB.adm, `tenants/${EB.tid}/membros`);

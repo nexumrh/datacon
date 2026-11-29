@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { signInWithEmailAndPassword, getMultiFactorResolver, MultiFactorResolver, TotpMultiFactorGenerator, sendPasswordResetEmail } from 'firebase/auth';
+import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
+import Codigo from './Codigo';
 import { auth, msgAuth, configurado } from '../fb';
 import { emailDoCpf, cpfValido } from '@nucleo/valida';
 import { Aviso, Campo, Marca, mascaraCpf } from '../ui';
@@ -10,29 +11,18 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false 
   const nav = useNavigate();
   const [modo, setModo] = useState<'cpf' | 'email'>('cpf');
   const [login, setLogin] = useState(''); const [senha, setSenha] = useState('');
-  const [codigo, setCodigo] = useState(''); const [resolver, setResolver] = useState<MultiFactorResolver | null>(null);
+  const [pedirCodigo, setPedirCodigo] = useState(false);
   const [erro, setErro] = useState(''); const [info, setInfo] = useState(''); const [ocupado, setOcupado] = useState(false);
 
-  const depois = async () => { const t = await auth.currentUser!.getIdTokenResult(); nav(t.claims.plat ? '/plataforma' : '/empresas', { replace: true }); };
+  const ir = async () => { const t = await auth.currentUser!.getIdTokenResult(); nav(t.claims.plat ? '/plataforma' : '/empresas', { replace: true }); };
+  const depois = async () => { const t = await auth.currentUser!.getIdTokenResult(); if (t.claims.exige2fa && Number(t.claims.mfa) !== Number(t.claims.auth_time)) setPedirCodigo(true); else await ir(); };
 
   async function entrar(e: React.FormEvent) {
     e.preventDefault(); setErro(''); setInfo('');
     if (modo === 'cpf' && !cpfValido(login)) return setErro('CPF inválido.');
     setOcupado(true);
     try { await signInWithEmailAndPassword(auth, modo === 'cpf' ? emailDoCpf(login) : login.trim(), senha); await depois(); }
-    catch (er: any) {
-      if (er?.code === 'auth/multi-factor-auth-required') setResolver(getMultiFactorResolver(auth, er));
-      else setErro(msgAuth(er));
-    } finally { setOcupado(false); }
-  }
-  async function verificar(e: React.FormEvent) {
-    e.preventDefault(); setErro(''); setOcupado(true);
-    try {
-      const dica = resolver!.hints.find((h) => h.factorId === TotpMultiFactorGenerator.FACTOR_ID);
-      if (!dica) throw new Error('Nenhum aplicativo autenticador cadastrado nesta conta.');
-      await resolver!.resolveSignIn(TotpMultiFactorGenerator.assertionForSignIn(dica.uid, codigo.replace(/\D/g, '')));
-      await depois();
-    } catch (er: any) { setErro(msgAuth(er)); } finally { setOcupado(false); }
+    catch (er: any) { setErro(msgAuth(er)); } finally { setOcupado(false); }
   }
   async function esqueci() {
     setErro(''); setInfo('');
@@ -41,10 +31,11 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false 
     try { await sendPasswordResetEmail(auth, login.trim()); setInfo('Se o e-mail tiver conta, enviamos um link para criar uma nova senha.'); } catch (er) { setErro(msgAuth(er)); }
   }
 
+  if (pedirCodigo) return <Codigo sub={sub} aoConfirmar={ir} aoVoltar={() => setPedirCodigo(false)} />;
   return <div className="acesso"><div className="card col">
     <Marca sub={sub} />
     {!configurado && <Aviso tipo="erro">Ambiente sem configuração do Firebase. Preencha o arquivo .env deste ambiente.</Aviso>}
-    {!resolver ? <form className="col" onSubmit={entrar}>
+    <form className="col" onSubmit={entrar}>
       <div className="abas" role="tablist">
         <button type="button" className={modo === 'cpf' ? 'on' : ''} onClick={() => { setModo('cpf'); setLogin(''); }}>Gerente e vendedor</button>
         <button type="button" className={modo === 'email' ? 'on' : ''} onClick={() => { setModo('email'); setLogin(''); }}>Administrador</button>
@@ -56,13 +47,6 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false 
       {erro && <Aviso tipo="erro">{erro}</Aviso>}{info && <Aviso>{info}</Aviso>}
       <button className="btn larg" disabled={ocupado}>{ocupado ? 'Entrando…' : 'Entrar'}</button>
       <div className="linha entre peq"><button type="button" className="x" style={{ color: 'var(--pri)' }} onClick={esqueci}>Esqueci a senha</button>{!semCadastro && <Link to="/cadastro">Cadastrar minha empresa</Link>}</div>
-    </form> : <form className="col" onSubmit={verificar}>
-      <h2>Verificação em duas etapas</h2>
-      <p className="mut" style={{ margin: 0 }}>Digite o código de 6 números do seu aplicativo autenticador.</p>
-      <input className="inp" inputMode="numeric" autoFocus autoComplete="one-time-code" maxLength={6} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} />
-      {erro && <Aviso tipo="erro">{erro}</Aviso>}
-      <button className="btn larg" disabled={ocupado || codigo.length !== 6}>{ocupado ? 'Verificando…' : 'Confirmar'}</button>
-      <button type="button" className="btn sec larg" onClick={() => { setResolver(null); setCodigo(''); }}>Voltar</button>
-    </form>}
+    </form>
   </div></div>;
 }

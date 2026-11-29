@@ -12,7 +12,11 @@ service cloud.firestore {
 
     function logado() { return request.auth != null; }
     // Contas da plataforma só leem com verificação em duas etapas feita no login.
-    function doisFatores() { return request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) != null; }
+    // código do autenticador confirmado NESTE login: verificação própria do DATACON (mfa == auth_time) ou a do Identity Platform
+    function doisFatores() {
+      return request.auth.token.get('mfa', -1) == request.auth.token.get('auth_time', -2)
+        || request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) != null;
+    }
     function ehPlataforma() { return logado() && request.auth.token.get('plat', '') in ['OWNER', 'SUPORTE'] && doisFatores(); }
     function ehOwner() { return ehPlataforma() && request.auth.token.plat == 'OWNER'; }
 
@@ -24,6 +28,7 @@ service cloud.firestore {
       return logado()
         && request.auth.token.get('plat', '') == ''
         && request.auth.token.get('tid', '') == tid
+        && (request.auth.token.get('exige2fa', false) != true || doisFatores())
         && tenantDoc(tid).data.situacao == 'ATIVA'
         && membroDoc(tid).data.status == 'ATIVO';
     }

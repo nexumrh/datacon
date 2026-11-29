@@ -1,5 +1,5 @@
 /** Auditoria imutável (item 43): cada registro guarda o hash do anterior. Alterar ou apagar um registro quebra a cadeia. */
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 
 /** JSON com chaves em ordem fixa, para o hash não depender da ordem dos campos. */
 export function estavel(v: unknown): string {

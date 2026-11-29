@@ -5,7 +5,7 @@
  */
 import { FieldValue } from 'firebase-admin/firestore';
 import { CallableRequest } from 'firebase-functions/v2/https';
-import { db, auth, erro, exigirLogin, exigirEmpresa, exigirPermissao, exigirPlataforma, CtxEmpresa, agora } from './contexto';
+import { db, auth, erro, exigirLogin, exigirCodigoSeAtivo, exigirEmpresa, exigirPermissao, exigirPlataforma, CtxEmpresa, agora } from './contexto';
 import { chamada, novoToken, notificar, senhaForte, APP_URL } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { sha256 } from './lib/cadeia';
@@ -303,7 +303,7 @@ export const minhasEmpresas = chamada('minhasEmpresas', async (req) => {
 
 /** Grava na identidade a empresa ativa (a marca que as regras e as funções usam). */
 export const selecionarEmpresa = chamada('selecionarEmpresa', async (req) => {
-  const uid = exigirLogin(req);
+  const uid = exigirLogin(req); exigirCodigoSeAtivo(req);
   if (req.auth!.token.plat) throw erro('permission-denied', 'Contas da plataforma não acessam empresas.');
   const tid = String(req.data?.tenantId || '');
   const T = db.collection('tenants').doc(tid);
@@ -311,7 +311,8 @@ export const selecionarEmpresa = chamada('selecionarEmpresa', async (req) => {
   if (!t.exists || !m.exists) throw erro('permission-denied', 'Você não tem acesso a esta empresa.');
   if (t.get('situacao') !== 'ATIVA') throw erro('permission-denied', 'O ambiente desta empresa está suspenso.');
   if (m.get('status') !== 'ATIVO') throw erro('permission-denied', 'Seu acesso a esta empresa está bloqueado.');
-  await auth.setCustomUserClaims(uid, { tid });
+  const cl = (await auth.getUser(uid)).customClaims || {};
+  await auth.setCustomUserClaims(uid, { ...(cl.exige2fa ? { exige2fa: true, mfa: cl.mfa } : {}), tid });
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
     a.registrar({ operacao: 'Acesso à empresa', uid, nome: m.get('nome'), papel: m.get('papel'), alvo: uid });

@@ -192,7 +192,7 @@ export const salvarMembroPlataforma = chamada('salvarMembroPlataforma', async (r
   try { user = await auth.getUserByEmail(email); } catch { user = await auth.createUser({ email, displayName: nome, emailVerified: false }); }
   const cl = user.customClaims || {};
   if (cl.tid) throw erro('failed-precondition', 'Este e-mail já é usado por um usuário de empresa. Use outro e-mail para a equipe da plataforma.');
-  await auth.setCustomUserClaims(user.uid, { plat: 'SUPORTE' });
+  await auth.setCustomUserClaims(user.uid, { ...(cl.exige2fa ? { exige2fa: true, mfa: cl.mfa } : {}), plat: 'SUPORTE' });
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, 'plataforma');
     tx.set(EQUIPE.doc(user!.uid), { nome, email, papel: 'SUPORTE', ativo: true, criadoEm: agora(), criadoPor: p.uid });

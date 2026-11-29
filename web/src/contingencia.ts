@@ -5,8 +5,7 @@
  * Pagamentos nunca entram na fila: a venda feita em contingência fica aguardando pagamento até o caixa confirmar online.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { httpsCallable } from 'firebase/functions';
-import { fns, auth } from './fb';
+import { funcao, auth } from './fb';
 
 export const NA_FILA = new Set(['criarVenda', 'registrarContagem', 'abrirChamado']);
 export type ItemFila = { id: string; fn: string; dados: any; rotulo: string; uid: string; tid: string; criadoEm: number; status: 'PENDENTE' | 'ENVIANDO' | 'ENVIADO' | 'CONFLITO'; resultado?: any; erro?: string; enviadoEm?: number };
@@ -56,7 +55,7 @@ export async function sincronizar(): Promise<{ enviados: number; conflitos: numb
     const uid = auth.currentUser?.uid, tid = (await auth.currentUser?.getIdTokenResult())?.claims.tid;
     for (const i of (await todos()).filter((x) => x.uid === uid && x.tid === tid && (x.status === 'PENDENTE' || x.status === 'ENVIANDO')).sort((a, b) => a.criadoEm - b.criadoEm)) {
       await gravar({ ...i, status: 'ENVIANDO' }); await avisar();
-      try { const r = (await httpsCallable(fns, i.fn)(i.dados)).data; await gravar({ ...i, status: 'ENVIADO', resultado: r, enviadoEm: Date.now(), erro: undefined }); enviados++; }
+      try { const r = (await funcao(i.fn)(i.dados)).data; await gravar({ ...i, status: 'ENVIADO', resultado: r, enviadoEm: Date.now(), erro: undefined }); enviados++; }
       catch (e: any) {
         if (semRede(e) || e?.code === 'functions/aborted') { await gravar({ ...i, status: 'PENDENTE' }); break; }
         await gravar({ ...i, status: 'CONFLITO', erro: String(e?.message || e).replace(/^FirebaseError:\s*/, '') }); conflitos++;

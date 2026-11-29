@@ -1,6 +1,6 @@
 import { onCall, CallableRequest, HttpsError } from 'firebase-functions/v2/https';
 import { defineString } from 'firebase-functions/params';
-import { randomBytes } from 'crypto';
+import { randomBytes } from 'node:crypto';
 import { db, REGIAO, agora } from './contexto';
 import { sha256 } from './lib/cadeia';
 
