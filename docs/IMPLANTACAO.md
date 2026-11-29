@@ -62,3 +62,6 @@ Repita para `datacon-homolog` e, depois de aprovado, para `datacon-prod`.
     (criada pelo `firebase deploy --only firestore`).
 17. **GitHub**: `ci.yml` verifica cada envio; `homologacao.yml` publica na homologação e roda o roteiro (segredos
     FIREBASE_SA_HOMOLOG, WEB_CONFIG_HOMOLOG e ENV_WEB_HOMOLOG no repositório).
+18. **Portal do caixa** (repositório `datacon-caixa`): site separado no MESMO projeto Firebase
+    (`firebase hosting:sites:create datacon-caixa-homolog`), publicado pelo próprio repositório (README de lá).
+    Inclua o domínio dele em Authentication → Domínios autorizados.
