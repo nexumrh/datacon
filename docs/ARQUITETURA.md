@@ -48,6 +48,17 @@ protocolo; gerente só com autorização específica; ninguém altera ou apaga a
    (opcional) → link de ativação (72 h) → a pessoa confirma o CPF e cria a senha.
 5. Login por CPF e senha; quem está em mais de uma empresa escolhe a empresa.
 
+## Estoque (Etapa 2)
+- `aparelhos/{id}`: uma unidade por registro (código APA, IMEI, IMEI 2, serial, loja, situação). A quantidade de um modelo
+  é a contagem das unidades. Situações: disponível, reservado, vendido, em transferência, danificado, perdido,
+  extraviado, assistência, devolvido ao fornecedor; as transições permitidas estão em `lib/estoque.ts`.
+- `acessorios/{id}`: catálogo de capas (CAP), películas (PEL) e outros (ACE). `saldos/{loja_produto}`: quantidade por loja.
+- `custos/{id}`: custo separado do produto, lido só por quem tem `custos.ver` (financeiro e administrador).
+- `indices/imei_*, serial_*, ean_*, forn_*`: impedem duplicidade dentro da empresa (somente servidor).
+- `movimentacoes/{id}`: toda entrada, saída, perda, ajuste e correção, com saldo ou situação antes e depois, responsável
+  e motivo. É o histórico individual de cada aparelho e de cada produto.
+- `etiquetas/{id}`: registro das impressões (reimpressão).
+
 ## Acesso excepcional do suporte (item 7)
 A empresa autoriza um atendente por módulos e prazo (1 a 72 h). O atendente consulta só pela função `consultaDelegada`,
 que confere a autorização a cada chamada e registra nas duas auditorias. Expira sozinho (tarefa a cada 15 min) e pode

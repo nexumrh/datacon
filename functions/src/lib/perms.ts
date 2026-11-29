@@ -19,7 +19,7 @@ export type Acao = (typeof ACOES)[number];
 
 /** Módulos do menu geral (item 48). As chaves são estáveis: não renomear. */
 export const MODULOS: Record<string, string> = {
-  vendas: 'Vendas', estoque: 'Estoque (aparelhos, capas, películas e acessórios)', etiquetas: 'Etiquetas',
+  vendas: 'Vendas', estoque: 'Estoque (aparelhos, capas, películas e acessórios)', custos: 'Custos dos produtos', etiquetas: 'Etiquetas',
   movimentacoes: 'Movimentações', inventario: 'Inventário', transferencias: 'Transferências',
   protocolos: 'Ordens e protocolos', caixa: 'DATACON CAIXA', clientes: 'Clientes', garantias: 'Garantias e assistência',
   lojas: 'Lojas', usuarios: 'Gerentes e vendedores', fornecedores: 'Fornecedores', compras: 'Compras',
@@ -38,7 +38,7 @@ const P = (mod: string, ...a: Acao[]) => a.map((x) => `${mod}.${x}` as Chave);
 
 export const PADRAO: Matriz = {
   GERENTE: [
-    ...P('lojas', 'ver'), ...P('usuarios', 'ver', 'cadastrar'),
+    ...P('lojas', 'ver'), ...P('usuarios', 'ver', 'cadastrar'), ...P('fornecedores', 'ver'),
     ...P('estoque', 'ver', 'cadastrar', 'alterar'), ...P('etiquetas', 'ver', 'cadastrar'),
     ...P('movimentacoes', 'ver', 'cadastrar'), ...P('inventario', 'ver', 'cadastrar'),
     ...P('transferencias', 'ver', 'cadastrar'), ...P('vendas', 'ver', 'cadastrar', 'relatorios'),
@@ -52,11 +52,11 @@ export const PADRAO: Matriz = {
     ...P('ranking', 'ver'), ...P('campanhas', 'ver'), ...P('suporte', 'ver', 'cadastrar'),
   ],
   CAIXA: [
-    ...P('lojas', 'ver'), ...P('caixa', 'ver', 'cadastrar', 'receber'), ...P('vendas', 'ver'), ...P('protocolos', 'ver'), ...P('clientes', 'ver'),
+    ...P('lojas', 'ver'), ...P('caixa', 'ver', 'cadastrar', 'receber'), ...P('estoque', 'ver'), ...P('vendas', 'ver'), ...P('protocolos', 'ver'), ...P('clientes', 'ver'),
     ...P('suporte', 'ver', 'cadastrar'),
   ],
   FINANCEIRO: [
-    ...P('financeiro', 'ver', 'cadastrar', 'alterar', 'aprovar', 'relatorios'), ...P('caixa', 'ver', 'relatorios'),
+    ...P('financeiro', 'ver', 'cadastrar', 'alterar', 'aprovar', 'relatorios'), ...P('custos', 'ver'), ...P('estoque', 'ver'), ...P('movimentacoes', 'ver'), ...P('caixa', 'ver', 'relatorios'),
     ...P('vendas', 'ver', 'relatorios'), ...P('protocolos', 'ver'), ...P('fornecedores', 'ver', 'cadastrar', 'alterar'),
     ...P('compras', 'ver', 'cadastrar', 'alterar'), ...P('comissoes', 'ver', 'aprovar'), ...P('lojas', 'ver'),
     ...P('relatorios', 'ver'), ...P('suporte', 'ver', 'cadastrar'),
@@ -75,7 +75,7 @@ export const ESCOPO: Record<PapelEmpresa, Escopo> = {
  * (override explícito "protocolos.cancelar"/"protocolos.excluir" gravado pelo administrador).
  */
 export const NUNCA: Partial<Record<PapelEmpresa, Chave[]>> = {
-  VENDEDOR: ['protocolos.cancelar', 'protocolos.excluir', 'vendas.excluir', 'auditoria.ver', 'financeiro.ver', 'administracao.ver', 'acessoSuporte.ver', 'configuracoes.ver'],
+  VENDEDOR: ['custos.ver', 'protocolos.cancelar', 'protocolos.excluir', 'vendas.excluir', 'auditoria.ver', 'financeiro.ver', 'administracao.ver', 'acessoSuporte.ver', 'configuracoes.ver'],
 };
 
 /** Ações que nenhum papel faz: a auditoria é imutável. */

@@ -1,10 +1,12 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat } from 'lucide-react';
+import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
 import { Aviso } from '../ui';
 import { Inicio, Lojas, Usuarios, Auditoria, AcessoSuporte, Configuracoes, Notificacoes } from './paginas';
+import { Aparelhos, Acessorios, Movimentacoes, Etiquetas, Fornecedores } from './estoque';
+import { Leitor } from './leitor';
 
 /**
  * Aplicação da empresa. O menu mostra só os módulos já entregues E permitidos ao perfil (item 48 e regra 18:
@@ -17,8 +19,18 @@ export default function AppEmpresa() {
   const p = s.pode;
   const itens: ItemMenu[] = [
     { para: '/app', rotulo: 'Início', icone: <LayoutDashboard /> },
+    ...(p('estoque.ver') ? [
+      { para: '/app/aparelhos', rotulo: 'Estoque de aparelhos', icone: <Smartphone />, grupo: 'Estoque' },
+      { para: '/app/capas', rotulo: 'Estoque de capas', icone: <Shield /> },
+      { para: '/app/peliculas', rotulo: 'Estoque de películas', icone: <Layers /> },
+      { para: '/app/acessorios', rotulo: 'Outros acessórios', icone: <Package /> },
+    ] : []),
+    ...(p('etiquetas.ver') || p('etiquetas.cadastrar') ? [{ para: '/app/etiquetas', rotulo: 'Etiquetas', icone: <Tag />, grupo: p('estoque.ver') ? undefined : 'Estoque' }] : []),
+    ...(p('estoque.ver') ? [{ para: '/app/leitor', rotulo: 'Leitor QR Code', icone: <ScanLine /> }] : []),
+    ...(p('movimentacoes.ver') ? [{ para: '/app/movimentacoes', rotulo: 'Movimentações', icone: <ArrowLeftRight /> }] : []),
     ...(p('lojas.ver') ? [{ para: '/app/lojas', rotulo: 'Lojas', icone: <Store />, grupo: 'Empresa' }] : []),
     ...(p('usuarios.ver') || p('usuarios.cadastrar') ? [{ para: '/app/usuarios', rotulo: 'Gerentes e vendedores', icone: <Users />, grupo: p('lojas.ver') ? undefined : 'Empresa' }] : []),
+    ...(p('fornecedores.ver') ? [{ para: '/app/fornecedores', rotulo: 'Fornecedores', icone: <Truck /> }] : []),
     ...(p('auditoria.ver') ? [{ para: '/app/auditoria', rotulo: 'Auditoria', icone: <ScrollText />, grupo: 'Segurança' }] : []),
     ...(p('acessoSuporte.cadastrar') ? [{ para: '/app/acesso-suporte', rotulo: 'Acesso do suporte', icone: <KeyRound /> }] : []),
     ...(p('configuracoes.ver') ? [{ para: '/app/configuracoes', rotulo: 'Configurações', icone: <Settings /> }] : []),
@@ -29,6 +41,10 @@ export default function AppEmpresa() {
   return <Casca itens={itens} sub={s.empresa.nome} rodape={<div className="mut">{s.tid}</div>}>
     <Routes>
       <Route index element={<Inicio />} />
+      {p('estoque.ver') && <><Route path="aparelhos" element={<Aparelhos />} /><Route path="capas" element={<Acessorios key="c" tipo="CAPA" />} /><Route path="peliculas" element={<Acessorios key="p" tipo="PELICULA" />} /><Route path="acessorios" element={<Acessorios key="o" tipo="OUTRO" />} /><Route path="leitor" element={<Leitor />} /></>}
+      {(p('etiquetas.ver') || p('etiquetas.cadastrar')) && <Route path="etiquetas" element={<Etiquetas />} />}
+      {p('movimentacoes.ver') && <Route path="movimentacoes" element={<Movimentacoes />} />}
+      {p('fornecedores.ver') && <Route path="fornecedores" element={<Fornecedores />} />}
       {p('lojas.ver') && <Route path="lojas" element={<Lojas />} />}
       {(p('usuarios.ver') || p('usuarios.cadastrar')) && <Route path="usuarios" element={<Usuarios />} />}
       {p('auditoria.ver') && <Route path="auditoria" element={<Auditoria />} />}

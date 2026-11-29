@@ -76,7 +76,37 @@ service cloud.firestore {
           && request.resource.data.lida == true;
         allow create, delete: if false;
       }
-      // cpfs, meta (contadores e ponteiro da auditoria) e qualquer outra coleção: somente o servidor.
+      // ---------- Estoque (Etapa 2): leitura por permissão e loja; toda escrita pelo servidor ----------
+      match /aparelhos/{id} {
+        allow read: if podeVer(tid, 'estoque.ver', ['GERENTE', 'VENDEDOR', 'CAIXA', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+      }
+      match /acessorios/{id} {
+        allow read: if podeVer(tid, 'estoque.ver', ['GERENTE', 'VENDEDOR', 'CAIXA', 'FINANCEIRO']);
+        allow write: if false;
+      }
+      match /saldos/{id} {
+        allow read: if podeVer(tid, 'estoque.ver', ['GERENTE', 'VENDEDOR', 'CAIXA', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+      }
+      // Custo fica separado do produto: quem vê o estoque não vê o custo (vendedor nunca vê).
+      match /custos/{id} {
+        allow read: if podeVer(tid, 'custos.ver', ['FINANCEIRO']);
+        allow write: if false;
+      }
+      match /movimentacoes/{id} {
+        allow read: if podeVer(tid, 'movimentacoes.ver', ['GERENTE', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+      }
+      match /fornecedores/{id} {
+        allow read: if podeVer(tid, 'fornecedores.ver', ['GERENTE', 'FINANCEIRO']);
+        allow write: if false;
+      }
+      match /etiquetas/{id} {
+        allow read: if podeVer(tid, 'etiquetas.ver', ['GERENTE']) && (resource.data.lojaId == null || lojaAutorizada(tid, resource.data.lojaId));
+        allow write: if false;
+      }
+      // cpfs, indices (IMEI, serial, código de barras), meta (contadores e ponteiro da auditoria) e qualquer outra coleção: somente o servidor.
       match /{outra}/{id} { allow read, write: if false; }
     }
 

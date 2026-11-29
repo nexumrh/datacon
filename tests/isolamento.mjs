@@ -11,7 +11,7 @@ import { getAuth as adminAuth } from 'firebase-admin/auth';
 import { getFirestore as adminDb } from 'firebase-admin/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, multiFactor, TotpMultiFactorGenerator, getMultiFactorResolver } from 'firebase/auth';
-import { getFirestore, doc, getDoc, getDocs, collection, setDoc, updateDoc, query, limit, terminate } from 'firebase/firestore';
+import { getFirestore, doc, getDoc, getDocs, collection, setDoc, updateDoc, query, limit, where, terminate } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { codigoTotp } from './totp.mjs';
 
@@ -75,6 +75,11 @@ const tokenDoLink = (link) => new URL(link).searchParams.get('t');
 
 // ---------- verificação ----------
 const resultado = []; let falhas = 0;
+/** A operação precisa ser recusada com a mensagem esperada (validação de negócio, não de permissão). */
+async function recusado(p, re, oque) {
+  try { await p; } catch (e) { if (re.test(e.message)) return; throw new Error(`${oque}: recusado com mensagem inesperada: ${e.message}`); }
+  throw new Error(`${oque}: esperado RECUSADO, mas foi aceito`);
+}
 async function teste(nome, fn) {
   try { await fn(); resultado.push({ nome, ok: true }); console.log('  ok   ', nome); }
   catch (e) { falhas++; resultado.push({ nome, ok: false, erro: String(e.message || e) }); console.log('  FALHA', nome, '\n        ', e.message || e); }
@@ -216,6 +221,68 @@ await teste('Auditoria imutável e íntegra', async () => {
   await negado(setDoc(doc(EA.adm.db, `tenants/${EA.tid}/auditoria/9999999999`), { operacao: 'x' }), 'criar registro');
   const v1 = await EA.adm.fn('verificarAuditoria'); if (!v1.ok) throw new Error('cadeia da empresa A: ' + v1.motivo);
   const v2 = await owner.fn('verificarAuditoriaPlataforma'); if (!v2.ok) throw new Error('cadeia da plataforma: ' + v2.motivo);
+});
+
+// =================== ETAPA 2: estoque e rastreabilidade ===================
+console.log('\nEtapa 2 — estoque');
+function imei() { const d = [3, 5, ...rnd(12)]; let soma = 0; for (let i = 0; i < 14; i++) { let n = d[i]; if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; } soma += n; } d.push((10 - (soma % 10)) % 10); return d.join(''); }
+const I1 = imei(), I2 = imei();
+let apA = null;
+await teste('Estoque: gerente dá entrada em aparelhos na própria loja, com códigos APA sequenciais', async () => {
+  const r = await ger.fn('entradaAparelhos', { lojaId: EA.l1, tipo: 'COMPRA', documento: 'TESTE-NF-1', marca: 'Teste', modelo: 'Modelo X', cor: 'Azul', capacidade: '128 GB', custo: 800, preco: 1299, itens: [{ imei: I1, serial: 'SERTESTE' + I1.slice(-6) }, { imei: I2 }] });
+  if (r.criados.length !== 2 || !/^APA-\d{5}$/.test(r.criados[0].codigo)) throw new Error('códigos não gerados');
+  apA = r.criados[0];
+});
+await teste('Estoque: IMEI duplicado, IMEI inválido e loja não autorizada são recusados', async () => {
+  await recusado(ger.fn('entradaAparelhos', { lojaId: EA.l1, tipo: 'ENTRADA', marca: 'T', modelo: 'T', preco: 1, custo: 1, itens: [{ imei: I1 }] }), /already-exists|já está cadastrado/, 'IMEI duplicado');
+  await recusado(ger.fn('entradaAparelhos', { lojaId: EA.l1, tipo: 'ENTRADA', marca: 'T', modelo: 'T', preco: 1, custo: 1, itens: [{ imei: '490154203237519' }] }), /inválido/, 'IMEI inválido');
+  await negado(ger.fn('entradaAparelhos', { lojaId: EA.l2, tipo: 'ENTRADA', marca: 'T', modelo: 'T', preco: 1, custo: 1, itens: [{ imei: imei() }] }), 'loja 2');
+  await negado(ven.fn('entradaAparelhos', { lojaId: EA.l1, tipo: 'ENTRADA', marca: 'T', modelo: 'T', preco: 1, custo: 1, itens: [{ imei: imei() }] }), 'vendedor dando entrada');
+});
+await teste('Estoque: o mesmo IMEI em outra empresa não conflita nem revela a empresa A', async () => {
+  const r = await EB.adm.fn('entradaAparelhos', { lojaId: EB.l1, tipo: 'ENTRADA', marca: 'Teste', modelo: 'B', preco: 10, custo: 5, itens: [{ imei: I2 }] });
+  if (r.criados[0].codigo !== 'APA-00001') throw new Error('a numeração da empresa B deveria começar em APA-00001');
+  const l = await EB.adm.fn('localizarItem', { termo: I1 }); if (l.itens.length) throw new Error('B encontrou aparelho de A');
+});
+await teste('Estoque: vendedor vê o aparelho da loja dele, mas não vê o custo', async () => {
+  const q = await getDocs(query(collection(ven.db, `tenants/${EA.tid}/aparelhos`), where('lojaId', '==', EA.l1)));
+  if (q.size < 2) throw new Error('vendedor não viu os aparelhos da loja');
+  await negado(ler(ven, `tenants/${EA.tid}/custos/${apA.id}`), 'custo pelo vendedor');
+  await negado(ler(ger, `tenants/${EA.tid}/custos/${apA.id}`), 'custo pelo gerente (padrão)');
+  const c = await ler(EA.adm, `tenants/${EA.tid}/custos/${apA.id}`); if (c.get('custo') !== 800) throw new Error('administrador deveria ver o custo');
+  await negado(ler(EB.adm, `tenants/${EA.tid}/aparelhos/${apA.id}`), 'empresa B lendo aparelho de A');
+  await negado(ler(owner, `tenants/${EA.tid}/aparelhos/${apA.id}`), 'proprietário lendo aparelho');
+});
+await teste('Estoque: movimentações do aparelho seguem as regras e ficam no histórico', async () => {
+  await ger.fn('movimentarAparelho', { id: apA.id, tipo: 'PERDIDO', motivo: 'TESTE não localizado na loja' });
+  await negado(ger.fn('movimentarAparelho', { id: apA.id, tipo: 'AJUSTE_DISPONIVEL', motivo: 'TESTE encontrado' }), 'gerente voltando perdido sem autorização');
+  await EA.adm.fn('movimentarAparelho', { id: apA.id, tipo: 'AJUSTE_DISPONIVEL', motivo: 'TESTE encontrado no depósito' });
+  await negado(ger.fn('alterarAparelho', { id: apA.id, imei: imei(), motivo: 'TESTE troca de IMEI' }), 'gerente trocando IMEI');
+  const h = await ger.fn('historicoItem', { itemId: apA.id });
+  const tipos = h.itens.map((m) => m.tipo).reverse().join(',');
+  if (tipos !== 'COMPRA,PERDIDO,AJUSTE_DISPONIVEL') throw new Error('histórico incompleto: ' + tipos);
+  const l = await ven.fn('localizarItem', { termo: I1 }); if (l.itens[0]?.codigo !== apA.codigo || l.itens[0].status !== 'DISPONIVEL') throw new Error('leitor não localizou pelo IMEI');
+});
+await teste('Estoque: acessórios com saldo por loja, que nunca fica negativo, e ajuste só com autorização', async () => {
+  const p = await EA.adm.fn('salvarAcessorio', { tipo: 'PELICULA', marca: 'Teste', modeloCompativel: 'Modelo X', tipoProduto: 'Vidro 3D', preco: 39.9, custo: 8, estoqueMinimo: 2, qtdInicial: 5, lojaId: EA.l1 });
+  if (!/^PEL-\d{5}$/.test(p.codigo)) throw new Error('código PEL não gerado');
+  const r1 = await ger.fn('movimentarAcessorio', { acessorioId: p.id, lojaId: EA.l1, tipo: 'SAIDA', qtd: 3, motivo: 'TESTE saída autorizada' });
+  if (r1.saldo !== 2) throw new Error('saldo deveria ser 2');
+  await recusado(ger.fn('movimentarAcessorio', { acessorioId: p.id, lojaId: EA.l1, tipo: 'PERDIDO', qtd: 3, motivo: 'TESTE mais do que tem' }), /Saldo insuficiente/, 'saldo negativo');
+  await negado(ger.fn('movimentarAcessorio', { acessorioId: p.id, lojaId: EA.l1, tipo: 'AJUSTE', qtd: 10, motivo: 'TESTE ajuste' }), 'ajuste pelo gerente');
+  await negado(ger.fn('movimentarAcessorio', { acessorioId: p.id, lojaId: EA.l2, tipo: 'COMPRA', qtd: 1, documento: 'X' }), 'movimentar loja 2');
+  await negado(ven.fn('movimentarAcessorio', { acessorioId: p.id, lojaId: EA.l1, tipo: 'SAIDA', qtd: 1, motivo: 'TESTE vendedor' }), 'vendedor movimentando');
+  const r2 = await EA.adm.fn('movimentarAcessorio', { acessorioId: p.id, lojaId: EA.l1, tipo: 'AJUSTE', qtd: -2, motivo: 'TESTE inventário' });
+  if (r2.saldo !== 0) throw new Error('ajuste do administrador deveria zerar');
+  const h = await EA.adm.fn('historicoItem', { itemId: p.id });
+  if (h.itens.length !== 3) throw new Error('cada movimentação precisa estar no histórico (esperado 3, veio ' + h.itens.length + ')');
+});
+await teste('Estoque: código de barras do fabricante duplicado é recusado', async () => {
+  await EA.adm.fn('salvarAcessorio', { tipo: 'CAPA', modeloCompativel: 'Modelo X', preco: 50, codigoBarras: '7891234567895' });
+  await recusado(EA.adm.fn('salvarAcessorio', { tipo: 'CAPA', modeloCompativel: 'Modelo Y', preco: 50, codigoBarras: '7891234567895' }), /já usado/, 'código de barras repetido');
+});
+await teste('Auditoria continua íntegra depois do estoque', async () => {
+  const v1 = await EA.adm.fn('verificarAuditoria'); if (!v1.ok) throw new Error(v1.motivo);
 });
 console.log('\n8. Cancelamento administrativo: pendente (depende do módulo de vendas, Etapa 4).');
 console.log('11. IA tentando responder sobre outra empresa: pendente (DATACON Intelligence, Etapa 9).');

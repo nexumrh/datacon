@@ -14,6 +14,19 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 | Teste 8 (cancelamento administrativo) | Etapa 4 (vendas) |
 | Teste 11 (IA) | Etapa 9 (DATACON Intelligence) |
 
+## Etapa 2 (estoque e rastreabilidade) — situação
+| Item | Situação |
+|---|---|
+| Aparelhos (APA), entrada em lote por IMEI, IMEI com dígito verificador, IMEI/serial únicos | Código pronto; testes reais na homologação pendentes |
+| Capas (CAP), películas (PEL), outros acessórios (ACE), saldo por loja que nunca fica negativo | Código pronto; testes reais pendentes |
+| Movimentações (compra, entrada, saída, devolução, danificado, perdido, extraviado, assistência, ajuste autorizado) | Código pronto; testes reais pendentes |
+| Histórico individual do aparelho desde a entrada | Pronto (venda, reserva, garantia e transferência entram nas etapas 3 e 4) |
+| Custo separado do produto (vendedor nunca vê) | Pronto nas regras |
+| Etiquetas em PDF (Code 128 + QR), individual, em lote, folha A4, reimpressão | Pronto; testado: o PDF gerado foi lido por um leitor independente (ZXing) |
+| Leitor pela câmera e leitor físico | Pronto; a câmera precisa de HTTPS (o Firebase Hosting já usa) |
+| Fornecedores (base para as entradas) | Pronto; central completa na Etapa 6 |
+| Testes da Etapa 2 | Escritos em `tests/isolamento.mjs` (seção Etapa 2); rodam na homologação |
+
 ## Dependências externas
 - Plano Blaze do Firebase (Functions, Storage, backups).
 - Identity Platform (MFA TOTP e função antes do login).
