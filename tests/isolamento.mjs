@@ -353,6 +353,7 @@ await EA.adm.fn('salvarConfiguracoes', { vendedorExigeAprovacaoAdmin: true, desc
 const I3 = imei(), I4 = imei();
 const novos = (await ger.fn('entradaAparelhos', { lojaId: EA.l1, tipo: 'ENTRADA', marca: 'Teste', modelo: 'Venda', preco: 1000, custo: 600, itens: [{ imei: I3 }, { imei: I4 }] })).criados;
 const [ap3, ap4] = novos;
+const cxA = await EA.adm.fn('abrirCaixa', { lojaId: EA.l1, valorInicial: 100 });
 let cli = null, v1 = null, v2 = null, v3 = null;
 const cpfCli = cpf();
 await teste('Clientes: dados pessoais gravados cifrados, busca por CPF e consulta registrada', async () => {
@@ -370,9 +371,9 @@ await teste('Venda: estoque reservado, baixa só com pagamento confirmado e apar
   if (v1.status !== 'AGUARDANDO_PAGAMENTO' || !/^VEN-\d{6}$/.test(v1.protocolo)) throw new Error('venda não ficou aguardando pagamento');
   if ((await ADB.doc(`tenants/${EA.tid}/aparelhos/${ap3.id}`).get()).get('status') !== 'RESERVADO') throw new Error('aparelho não foi reservado');
   await recusado(ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap3.id }], pagamentos: [{ forma: 'PIX', valor: 1000 }] }), /não está disponível/, 'segunda venda do mesmo aparelho');
-  await negado(ven.fn('confirmarPagamento', { vendaId: v1.id, forma: 'PIX', valor: 1000, txid: 'E123' }), 'vendedor confirmando pagamento');
-  await recusado(EA.adm.fn('confirmarPagamento', { vendaId: v1.id, forma: 'PIX', valor: 1000 }), /identificador da transação/, 'PIX sem comprovante');
-  const r = await EA.adm.fn('confirmarPagamento', { vendaId: v1.id, forma: 'PIX', valor: 1000, txid: 'E00000000TESTE' }); if (!r.quitada) throw new Error('não quitou');
+  await negado(ven.fn('confirmarPagamento', { vendaId: v1.id, caixaId: cxA.id, forma: 'PIX', valor: 1000, txid: 'E123' }), 'vendedor confirmando pagamento');
+  await recusado(EA.adm.fn('confirmarPagamento', { vendaId: v1.id, caixaId: cxA.id, forma: 'PIX', valor: 1000 }), /identificador da transação/, 'PIX sem comprovante');
+  const r = await EA.adm.fn('confirmarPagamento', { vendaId: v1.id, caixaId: cxA.id, forma: 'PIX', valor: 1000, txid: 'E00000000TESTE' }); if (!r.quitada) throw new Error('não quitou');
   const ap = await ADB.doc(`tenants/${EA.tid}/aparelhos/${ap3.id}`).get(); if (ap.get('status') !== 'VENDIDO' || ap.get('venda')?.protocolo !== v1.protocolo) throw new Error('baixa não feita');
   const mv = await ADB.collection(`tenants/${EA.tid}/movimentacoes`).where('itemId', '==', ap3.id).where('tipo', '==', 'VENDA').get(); if (mv.size !== 1) throw new Error('movimentação de venda ausente');
 });
@@ -428,6 +429,69 @@ await teste('Reposição passa a usar as vendas registradas', async () => {
   const r = await EA.adm.fn('relatorioEstoque', { tipo: 'REPOSICAO', lojaId: EA.l1 }); if (r.resumo.semVendas) throw new Error('as vendas pagas não entraram na reposição');
 });
 await teste('Auditoria íntegra depois da Etapa 4', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); const p = await owner.fn('verificarAuditoriaPlataforma'); if (!p.ok) throw new Error(p.motivo); });
+
+// =================== ETAPA 5: caixa, financeiro, conciliação e NFC-e ===================
+console.log('\nEtapa 5 — caixa, financeiro, conciliação e NFC-e');
+await EA.adm.fn('salvarTaxas', { debito: 1.5, creditoVista: 3, creditoParcelado: { 3: 4 }, prazoCreditoDias: 30 });
+const I5 = imei(), I6 = imei();
+const [ap5, ap6] = (await ger.fn('entradaAparelhos', { lojaId: EA.l1, tipo: 'ENTRADA', marca: 'Teste', modelo: 'Caixa', preco: 900, custo: 500, itens: [{ imei: I5 }, { imei: I6 }] })).criados;
+let v4 = null;
+await teste('Caixa: só quem tem permissão abre caixa; recebimento exige o caixa aberto do operador', async () => {
+  await negado(ven.fn('abrirCaixa', { lojaId: EA.l1, valorInicial: 0 }), 'vendedor abrindo caixa');
+  await recusado(EA.adm.fn('abrirCaixa', { lojaId: EA.l1, valorInicial: 0 }), /já tem o caixa/, 'segundo caixa aberto');
+  v4 = await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap5.id }], pagamentos: [{ forma: 'CREDITO', valor: 900, parcelas: 3 }] });
+  await recusado(EA.adm.fn('confirmarPagamento', { vendaId: v4.id, forma: 'CREDITO', valor: 900, parcelas: 3, nsu: '445566' }), /Abra o caixa/, 'recebimento sem caixa');
+  const r = await EA.adm.fn('confirmarPagamento', { vendaId: v4.id, caixaId: cxA.id, forma: 'CREDITO', valor: 900, parcelas: 3, nsu: '445566', bandeira: 'VISA' });
+  if (!r.quitada) throw new Error('não quitou');
+  const t = await ADB.collection(`tenants/${EA.tid}/titulos`).where('vendaId', '==', v4.id).get();
+  if (t.size !== 3) throw new Error('deveria gerar 3 recebíveis, gerou ' + t.size);
+  const taxa = t.docs.reduce((a, d) => a + d.get('taxa'), 0); if (Math.abs(taxa - 36) > 0.02) throw new Error('taxa de 4% não aplicada: ' + taxa);
+});
+await teste('Caixa: cancelamento com pagamento parcial gera estorno, pago uma única vez', async () => {
+  const v5 = await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap6.id }], pagamentos: [{ forma: 'DINHEIRO', valor: 900 }] });
+  await EA.adm.fn('confirmarPagamento', { vendaId: v5.id, caixaId: cxA.id, forma: 'DINHEIRO', valor: 50 });
+  await negado(ger.fn('cancelarVenda', { vendaId: v5.id, motivo: 'TESTE gerente' }), 'gerente cancelando com pagamento');
+  await EA.adm.fn('cancelarVenda', { vendaId: v5.id, motivo: 'TESTE cliente desistiu após sinal' });
+  await EA.adm.fn('pagarEstorno', { vendaId: v5.id, origem: 'CANCELAMENTO', caixaId: cxA.id, forma: 'DINHEIRO' });
+  await recusado(EA.adm.fn('pagarEstorno', { vendaId: v5.id, origem: 'CANCELAMENTO', caixaId: cxA.id, forma: 'DINHEIRO' }), /Não há estorno/, 'estorno pago duas vezes');
+  if ((await ADB.doc(`tenants/${EA.tid}/vendas/${v5.id}`).get()).get('estornoPendente')) throw new Error('estorno continua pendente');
+});
+await teste('Caixa: sangria limitada ao dinheiro e fechamento com diferença exige justificativa', async () => {
+  const atual = (await EA.adm.fn('caixaAtual')).caixa; // dinheiro: 100 inicial + 50 sinal - 50 estorno = 100
+  if (atual.esperado.DINHEIRO !== 100) throw new Error('dinheiro esperado ' + atual.esperado.DINHEIRO);
+  await recusado(EA.adm.fn('movimentoCaixa', { caixaId: cxA.id, tipo: 'SANGRIA', valor: 500, motivo: 'TESTE' }), /tem 100/, 'sangria maior que o dinheiro');
+  await EA.adm.fn('movimentoCaixa', { caixaId: cxA.id, tipo: 'SANGRIA', valor: 60, motivo: 'TESTE depósito' });
+  const contado = { DINHEIRO: 35, PIX: 1000, CREDITO: 900, DEBITO: 0, FINANCIAMENTO: 0 };
+  await recusado(EA.adm.fn('fecharCaixa', { caixaId: cxA.id, contado }), /explique/, 'diferença sem justificativa');
+  const f = await EA.adm.fn('fecharCaixa', { caixaId: cxA.id, contado, obs: 'TESTE faltaram 5 reais' });
+  if (f.divergencias.find((d) => d.forma === 'DINHEIRO').diferenca !== -5) throw new Error('diferença do dinheiro errada');
+  await recusado(EA.adm.fn('confirmarPagamento', { vendaId: v4.id, caixaId: cxA.id, forma: 'PIX', valor: 1, txid: 'x' }), /fechado/, 'receber em caixa fechado');
+  const n = await ADB.collection(`tenants/${EA.tid}/notificacoes`).where('tipo', '==', 'DIVERGENCIA_CAIXA').get(); if (!n.size) throw new Error('administrador não avisado');
+});
+await teste('Financeiro: só quem tem permissão; contas fixas lançadas por mês; fluxo de caixa', async () => {
+  await negado(listar(ven, `tenants/${EA.tid}/titulos`), 'vendedor no financeiro');
+  await negado(listar(ger, `tenants/${EA.tid}/titulos`), 'gerente no financeiro');
+  await negado(ven.fn('fluxoCaixa', {}), 'vendedor no fluxo de caixa');
+  await negado(listar(owner, `tenants/${EA.tid}/titulos`), 'proprietário no financeiro');
+  const hoje = new Date().toISOString().slice(0, 10);
+  const r = await EA.adm.fn('salvarTitulo', { tipo: 'PAGAR', descricao: 'TESTE aluguel', categoria: 'Aluguel', natureza: 'FIXA', valor: 2000, vencimento: hoje, repetirMeses: 3 });
+  if (r.ids.length !== 3) throw new Error('despesa fixa não lançada por mês');
+  await EA.adm.fn('baixarTitulo', { id: r.ids[0], data: hoje });
+  const fl = await EA.adm.fn('fluxoCaixa', {}); if (!fl.dias.length || fl.projecao.d90 === 0) throw new Error('fluxo de caixa vazio');
+});
+await teste('Conciliação: arquivo da adquirente confirma o cartão e a venda fica conciliada', async () => {
+  const data = new Date().toLocaleDateString('pt-BR');
+  await EA.adm.fn('importarArquivoConciliacao', { tipo: 'ADQUIRENTE', nome: 'teste.csv', conteudo: `data;nsu;autorizacao;valor_bruto;taxa;valor_liquido;parcelas;bandeira\n${data};445566;;900,00;36,00;864,00;3;VISA\n${data};445566;;900,00;36,00;864,00;3;VISA\n` });
+  const r = await EA.adm.fn('executarConciliacao', {});
+  const v = (await ADB.doc(`tenants/${EA.tid}/vendas/${v4.id}`).get()).data();
+  if (v.conciliacao?.situacao !== 'CONCILIADA') throw new Error('venda no cartão não conciliada: ' + JSON.stringify(v.conciliacao?.etapas));
+  if (!r.semVenda) throw new Error('a linha repetida da adquirente deveria aparecer sem venda');
+  await negado(ven.fn('executarConciliacao', {}), 'vendedor conciliando');
+});
+await teste('NFC-e: sem provedor configurado a emissão não acontece (nada é simulado)', async () => {
+  await recusado(EA.adm.fn('emitirNfce', { vendaId: v4.id }), /desligada|não configurada/, 'emissão sem configuração');
+});
+await teste('Auditoria íntegra depois da Etapa 5', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); });
 console.log('11. IA tentando responder sobre outra empresa: pendente (DATACON Intelligence, Etapa 9).');
 
 fs.writeFileSync('resultado-isolamento.json', JSON.stringify({ projeto: cfg.projectId, em: new Date().toISOString(), empresas: [EA.tid, EB.tid], resultado }, null, 2));

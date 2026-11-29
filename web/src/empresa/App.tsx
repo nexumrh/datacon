@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact } from 'lucide-react';
+import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
@@ -9,6 +9,8 @@ import { Aparelhos, Acessorios, Movimentacoes, Etiquetas, Fornecedores } from '.
 import { Leitor } from './leitor';
 import { Inventario, Transferencias, RelatoriosEstoque } from './etapa3';
 import { Vendas, Protocolos, Clientes } from './vendas';
+import { Caixa } from './caixa';
+import { Financeiro, Conciliacao } from './financeiro';
 
 /**
  * Aplicação da empresa. O menu mostra só os módulos já entregues E permitidos ao perfil (item 48 e regra 18:
@@ -24,6 +26,8 @@ export default function AppEmpresa() {
     ...(p('vendas.cadastrar') ? [{ para: '/app/vendas', rotulo: 'Vendas', icone: <ShoppingCart />, grupo: 'Vendas' }, { para: '/app/minhas-vendas', rotulo: 'Minhas vendas', icone: <Receipt /> }] : []),
     ...(p('protocolos.ver') ? [{ para: '/app/protocolos', rotulo: 'Ordens e protocolos', icone: <FileText />, grupo: p('vendas.cadastrar') ? undefined : 'Vendas' }] : []),
     ...(p('clientes.ver') ? [{ para: '/app/clientes', rotulo: 'Clientes', icone: <Contact /> }] : []),
+    ...(p('caixa.ver') ? [{ para: '/app/caixa', rotulo: 'DATACON CAIXA', icone: <Wallet />, grupo: 'Caixa e financeiro' }] : []),
+    ...(p('financeiro.ver') ? [{ para: '/app/financeiro', rotulo: 'Financeiro', icone: <Landmark />, grupo: p('caixa.ver') ? undefined : 'Caixa e financeiro' }, { para: '/app/conciliacao', rotulo: 'Conciliação', icone: <GitCompare /> }] : []),
     ...(p('estoque.ver') ? [
       { para: '/app/aparelhos', rotulo: 'Estoque de aparelhos', icone: <Smartphone />, grupo: 'Estoque' },
       { para: '/app/capas', rotulo: 'Estoque de capas', icone: <Shield /> },
@@ -51,6 +55,8 @@ export default function AppEmpresa() {
       <Route index element={<Inicio />} />
       {p('vendas.cadastrar') && <><Route path="vendas" element={<Vendas />} /><Route path="minhas-vendas" element={<Protocolos key="m" minhas />} /></>}
       {p('protocolos.ver') && <Route path="protocolos" element={<Protocolos key="p" />} />}
+      {p('caixa.ver') && <Route path="caixa" element={<Caixa />} />}
+      {p('financeiro.ver') && <><Route path="financeiro" element={<Financeiro />} /><Route path="conciliacao" element={<Conciliacao />} /></>}
       {p('clientes.ver') && <Route path="clientes" element={<Clientes />} />}
       {p('estoque.ver') && <><Route path="aparelhos" element={<Aparelhos />} /><Route path="capas" element={<Acessorios key="c" tipo="CAPA" />} /><Route path="peliculas" element={<Acessorios key="p" tipo="PELICULA" />} /><Route path="acessorios" element={<Acessorios key="o" tipo="OUTRO" />} /><Route path="leitor" element={<Leitor />} /></>}
       {(p('etiquetas.ver') || p('etiquetas.cadastrar')) && <Route path="etiquetas" element={<Etiquetas />} />}

@@ -53,12 +53,26 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 | Financiamento por parceiro | Registro do parceiro e do contrato aprovado; integração com a API do parceiro pendente |
 | Nota fiscal no pedido | Depende do provedor de NFC-e (Etapa 5) |
 
+## Etapa 5 (caixa, financeiro, conciliação e NFC-e) — situação
+| Item | Situação |
+|---|---|
+| DATACON CAIXA: abertura, fila de vendas pelo protocolo, recebimento, troco, sangria, suprimento, estornos, fechamento com contagem e divergência | Código pronto; núcleo testado; testes reais pendentes |
+| Recebimento só com o caixa aberto do operador, na loja da venda | Código pronto; teste escrito |
+| Relatório de caixas por operador, loja e período | Código pronto |
+| Contas a pagar e a receber, despesas fixas (lançadas mês a mês) e variáveis, parcelamentos, baixa, cancelamento | Código pronto; testes reais pendentes |
+| Recebíveis automáticos das vendas no cartão e financiamento, com taxa e prazo configurados | Código pronto; núcleo testado |
+| Antecipação de recebíveis com o custo lançado | Código pronto |
+| Fluxo de caixa realizado e previsto, projeções de 30/60/90 dias e vencidos | Código pronto; núcleo testado |
+| Conciliação: venda, protocolo, pagamento, caixa, adquirente, banco, taxas, parcelas, nota; duplicados, divergências, sugestões a confirmar, vendas sem correspondência | Código pronto; núcleo testado; por importação de arquivos (CSV da adquirente, OFX do banco) |
+| NFC-e: emissão, XML, DANFE (impressão, PDF, 2ª via), envio por WhatsApp, consulta, cancelamento, rejeições | Integração escrita para a API da Focus NFe; **não testada** (depende da conta da empresa no provedor) |
+
 ## Dependências externas
 - Plano Blaze do Firebase (Functions, Storage, backups).
 - Cloud KMS: chave `dados-clientes` para a criptografia dos dados pessoais (ver IMPLANTACAO.md, passo 7).
 - Identity Platform (MFA TOTP e função antes do login).
 - Cobrança automática das assinaturas: provedor de pagamentos (a definir).
-- NFC-e: provedor fiscal autorizado, certificado digital A1, CSC e inscrição estadual de cada empresa.
+- NFC-e: conta da empresa na Focus NFe (ou outro provedor, com adaptação), certificado digital A1, CSC e inscrição estadual cadastrados no provedor, e CNPJ de cada loja emitente no DATACON. Validar o layout no ambiente de homologação do provedor antes da produção.
+- Conciliação automática por API (sem importar arquivo): contrato com a adquirente e Open Finance/API do banco.
 - Adquirentes de cartão e PIX: APIs do provedor de cada empresa (conciliação automática).
 - Extratos bancários: importação de arquivo (OFX/CSV) ou Open Finance.
 - Inteligência artificial: chave do provedor de IA.

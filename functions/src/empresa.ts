@@ -17,11 +17,13 @@ export const salvarConfiguracoes = chamada('salvarConfiguracoes', async (req) =>
     parcelasMax: [10, 12].includes(Number(d.parcelasMax)) ? Number(d.parcelasMax) : 12,
     validadeOrcamentoDias: Math.max(1, Math.min(60, Number(d.validadeOrcamentoDias) || 7)),
     reservaMinutos: Math.max(10, Math.min(72 * 60, Number(d.reservaMinutos) || 60)),
+    garantiaDias: Math.max(90, Math.min(1095, Number(d.garantiaDias) || 90)),
   };
   const permissoes = limparOverrides(d.permissoes);
   await db.runTransaction(async (tx) => {
     const t = await tx.get(c.tenantRef), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    tx.update(c.tenantRef, { config, permissoes });
+    // grava campo a campo para não apagar outras partes da configuração (taxas, fiscal)
+    tx.update(c.tenantRef, { ...Object.fromEntries(Object.entries(config).map(([k, v]) => [`config.${k}`, v])), permissoes });
     a.registrar({ operacao: 'Configurações e permissões alteradas', uid: c.uid, nome: c.nome, papel: c.papel, antes: { config: t.get('config'), permissoes: t.get('permissoes') }, depois: { config, permissoes } });
     a.fechar();
   });

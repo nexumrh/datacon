@@ -83,6 +83,16 @@ protocolo; gerente só com autorização específica; ninguém altera ou apaga a
 - Cancelamento administrativo: `consultarOrdemAdministrativa` e `cancelamentoAdministrativo` (proprietário, com duas
   etapas) localizam a ordem pelo índice do protocolo e devolvem só protocolo, tipo, situação, data e loja.
 
+## Caixa, financeiro, conciliação e NFC-e (Etapa 5)
+- `caixas/{id}` (sessão por operador e loja) e `lancamentosCaixa/{id}` (recebimento, sangria, suprimento, estorno).
+  `confirmarPagamento` exige o caixa aberto do operador na loja da venda e grava o lançamento na mesma transação.
+- `titulos/{id}`: contas a pagar e a receber (manuais, recorrentes, parceladas) e recebíveis gerados pelas vendas no cartão
+  e no financiamento (`lib/financeiro.ts: recebiveis`).
+- `importacoes/{id}/linhas` (CSV da adquirente, OFX do banco) e `conciliacoes/{id}`; cada venda recebe `conciliacao`
+  com as etapas (venda, pagamentos, caixa, nota fiscal). Só fica CONCILIADA com todas confirmadas.
+- NFC-e: `meta/fiscal` guarda a configuração e o token do provedor (cifrado com a chave da empresa); `emitirNfce` monta
+  a nota (`lib/nfce.ts`) e chama a API da Focus NFe; o resultado fica em `vendas.notaFiscal`.
+
 ## Acesso excepcional do suporte (item 7)
 A empresa autoriza um atendente por módulos e prazo (1 a 72 h). O atendente consulta só pela função `consultaDelegada`,
 que confere a autorização a cada chamada e registra nas duas auditorias. Expira sozinho (tarefa a cada 15 min) e pode

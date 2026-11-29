@@ -226,9 +226,12 @@ export function Configuracoes() {
         <Campo rotulo="Desconto máx. do gerente (%)"><input className="inp" type="number" disabled={!podeAlterar} value={c.descontoMaxGerentePct} onChange={(e) => setC({ ...c, descontoMaxGerentePct: e.target.value })} /></Campo>
         <Campo rotulo="Parcelamento máximo"><select className="inp" disabled={!podeAlterar} value={c.parcelasMax} onChange={(e) => setC({ ...c, parcelasMax: Number(e.target.value) })}><option value={10}>10x</option><option value={12}>12x</option></select></Campo>
         <Campo rotulo="Validade do orçamento (dias)"><input className="inp" type="number" disabled={!podeAlterar} value={c.validadeOrcamentoDias} onChange={(e) => setC({ ...c, validadeOrcamentoDias: e.target.value })} /></Campo>
+        <Campo rotulo="Garantia dos aparelhos (dias)" dica="Mínimo legal de 90 dias (CDC)"><input className="inp" type="number" disabled={!podeAlterar} value={c.garantiaDias ?? 90} onChange={(e) => setC({ ...c, garantiaDias: e.target.value })} /></Campo>
         <Campo rotulo="Reserva de produto (minutos)"><input className="inp" type="number" disabled={!podeAlterar} value={c.reservaMinutos} onChange={(e) => setC({ ...c, reservaMinutos: e.target.value })} /></Campo>
       </div>
     </div>
+    {s.pode('financeiro.aprovar') && <TaxasCartao />}
+    {s.membro?.papel === 'ADMIN' && <ConfigFiscal />}
     <div className="card col">
       <h2>Matriz de permissões</h2>
       <p className="mut peq" style={{ margin: 0 }}>Marque o que cada perfil pode fazer. As caixas cinzas são travas fixas do DATACON (por exemplo: vendedor nunca cancela ordem nem exclui protocolo; ninguém altera a auditoria). A matriz vale no servidor e no banco de dados, não só na tela.</p>
@@ -249,4 +252,31 @@ export function Notificacoes() {
       <div><div style={{ fontWeight: n.lida ? 400 : 600 }}>{n.texto}</div><div className="peq mut">{fmtData(n.em)}</div></div>
       {!n.lida && <button className="btn sec sm" onClick={() => updateDoc(doc(db, 'tenants', s.tid!, 'notificacoes', n.id), { lida: true })}>Marcar como lida</button>}</div>)}</div>
   </div>;
+}
+
+function TaxasCartao() {
+  const s = useSessao(), toast = useToast(), t = s.empresa?.config?.taxas || {};
+  const [f, setF] = useState<any>({ debito: t.debito ?? '', creditoVista: t.creditoVista ?? '', financiamento: t.financiamento ?? '', prazoDebitoDias: t.prazoDebitoDias ?? 1, prazoCreditoDias: t.prazoCreditoDias ?? 30, prazoFinanciamentoDias: t.prazoFinanciamentoDias ?? 30, creditoParcelado: { ...(t.creditoParcelado || {}) } });
+  return <div className="card col"><div className="linha entre"><h2>Taxas de cartão e prazos de recebimento</h2><BotaoAcao acao={async () => { await api('salvarTaxas', f); toast('Taxas salvas'); }}>Salvar taxas</BotaoAcao></div>
+    <p className="peq mut" style={{ margin: 0 }}>Usadas para gerar as contas a receber de cada venda no cartão ou financiamento. A conciliação com o arquivo da adquirente mostra a taxa real.</p>
+    <div className="grade g4">{[['debito', 'Débito (%)'], ['creditoVista', 'Crédito à vista (%)'], ['financiamento', 'Financiamento (%)'], ['prazoDebitoDias', 'Prazo débito (dias)'], ['prazoCreditoDias', 'Prazo crédito por parcela (dias)'], ['prazoFinanciamentoDias', 'Prazo financiamento (dias)']].map(([k, r]) => <Campo key={k} rotulo={r}><input className="inp" type="number" step="0.01" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></Campo>)}</div>
+    <div className="grade g4">{Array.from({ length: 11 }, (_, i) => i + 2).map((n) => <Campo key={n} rotulo={`Crédito ${n}x (%)`}><input className="inp" type="number" step="0.01" value={f.creditoParcelado[n] ?? ''} onChange={(e) => setF({ ...f, creditoParcelado: { ...f.creditoParcelado, [n]: e.target.value } })} /></Campo>)}</div>
+  </div>;
+}
+
+function ConfigFiscal() {
+  const s = useSessao(), toast = useToast(), fx = s.empresa?.config?.fiscal || {}, cfg = fx.cfg || {};
+  const [f, setF] = useState<any>({ habilitado: Boolean(fx.habilitado), ambiente: fx.ambiente || 'homologacao', token: '', regime: cfg.regime || 'SIMPLES', cfopPadrao: cfg.cfopPadrao || '5102', csosnPadrao: cfg.csosnPadrao || '102', cstIcmsPadrao: cfg.cstIcmsPadrao || '00', aliquotaIcms: cfg.aliquotaIcms || '', origem: cfg.origem || '0', ncm: { APARELHO: '85171300', CAPA: '', PELICULA: '', OUTRO: '', ...(cfg.ncm || {}) } });
+  return <div className="card col"><div className="linha entre"><h2>Nota fiscal (NFC-e)</h2><BotaoAcao acao={async () => { await api('salvarConfigFiscal', f); toast('Configuração fiscal salva'); setF({ ...f, token: '' }); }}>Salvar</BotaoAcao></div>
+    <Aviso>A emissão usa o provedor fiscal Focus NFe. A empresa contrata a própria conta, cadastra lá o certificado digital A1, o CSC e a inscrição estadual de cada loja, e informa aqui o token. Cada loja emitente precisa ter o CNPJ no cadastro de lojas. Confirme NCM, CFOP e situação tributária com o seu contador.</Aviso>
+    <div className="grade g4">
+      <label className="linha"><input type="checkbox" checked={f.habilitado} onChange={(e) => setF({ ...f, habilitado: e.target.checked })} /> Emitir NFC-e</label>
+      <Campo rotulo="Ambiente"><select className="inp" value={f.ambiente} onChange={(e) => setF({ ...f, ambiente: e.target.value })}><option value="homologacao">Homologação (testes, sem valor fiscal)</option><option value="producao">Produção</option></select></Campo>
+      <Campo rotulo={fx.habilitado ? 'Novo token (vazio = manter)' : 'Token do provedor'}><input className="inp mono" type="password" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} /></Campo>
+      <Campo rotulo="Regime"><select className="inp" value={f.regime} onChange={(e) => setF({ ...f, regime: e.target.value })}><option value="SIMPLES">Simples Nacional</option><option value="NORMAL">Regime normal</option></select></Campo>
+      <Campo rotulo="CFOP padrão"><input className="inp" value={f.cfopPadrao} onChange={(e) => setF({ ...f, cfopPadrao: e.target.value })} /></Campo>
+      {f.regime === 'SIMPLES' ? <Campo rotulo="CSOSN"><input className="inp" value={f.csosnPadrao} onChange={(e) => setF({ ...f, csosnPadrao: e.target.value })} /></Campo> : <><Campo rotulo="CST ICMS"><input className="inp" value={f.cstIcmsPadrao} onChange={(e) => setF({ ...f, cstIcmsPadrao: e.target.value })} /></Campo><Campo rotulo="Alíquota ICMS (%)"><input className="inp" type="number" value={f.aliquotaIcms} onChange={(e) => setF({ ...f, aliquotaIcms: e.target.value })} /></Campo></>}
+      <Campo rotulo="Origem da mercadoria"><input className="inp" value={f.origem} onChange={(e) => setF({ ...f, origem: e.target.value })} /></Campo>
+      {[['APARELHO', 'NCM aparelhos'], ['CAPA', 'NCM capas'], ['PELICULA', 'NCM películas'], ['OUTRO', 'NCM outros acessórios']].map(([k, r]) => <Campo key={k} rotulo={r}><input className="inp mono" value={f.ncm[k]} onChange={(e) => setF({ ...f, ncm: { ...f.ncm, [k]: e.target.value } })} /></Campo>)}
+    </div></div>;
 }

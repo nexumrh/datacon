@@ -191,7 +191,9 @@ export const salvarAcessorio = chamada('salvarAcessorio', async (req) => {
     tipo, marca: texto(d.marca, 40), modeloCompativel: texto(d.modeloCompativel, 120), cor: texto(d.cor, 40), tipoProduto: texto(d.tipoProduto, 60),
     tamanho: texto(d.tamanho, 30), categoria: texto(d.categoria, 60), descricao: texto(d.descricao, 200), preco: dinheiro(d.preco),
     codigoBarras: soDigitos(d.codigoBarras) || null, estoqueMinimo: Math.max(0, Math.floor(Number(d.estoqueMinimo) || 0)), ativo: d.ativo !== false,
+    ncm: soDigitos(d.ncm) || null, cest: soDigitos(d.cest) || null,
   };
+  if (f.ncm && f.ncm.length !== 8) throw erro('invalid-argument', 'NCM precisa ter 8 dígitos.');
   if (!(f.preco > 0)) throw erro('invalid-argument', 'Informe o preço de venda.');
   if (tipo === 'OUTRO' ? !f.categoria || !f.descricao : !f.modeloCompativel) throw erro('invalid-argument', tipo === 'OUTRO' ? 'Informe a categoria e a descrição.' : 'Informe o modelo compatível.');
   if (f.codigoBarras && (f.codigoBarras.length < 8 || f.codigoBarras.length > 14)) throw erro('invalid-argument', 'Código de barras do fabricante inválido (8 a 14 números).');

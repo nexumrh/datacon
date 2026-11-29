@@ -146,6 +146,28 @@ service cloud.firestore {
         allow read: if ehAdmin(tid);
         allow write: if false;
       }
+      // ---------- Caixa, financeiro e conciliação (Etapa 5) ----------
+      match /caixas/{id} {
+        allow read: if podeVer(tid, 'caixa.ver', ['CAIXA', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+      }
+      match /lancamentosCaixa/{id} {
+        allow read: if podeVer(tid, 'caixa.ver', ['CAIXA', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+      }
+      match /titulos/{id} {
+        allow read: if podeVer(tid, 'financeiro.ver', ['FINANCEIRO']);
+        allow write: if false;
+      }
+      match /importacoes/{id} {
+        allow read: if podeVer(tid, 'financeiro.ver', ['FINANCEIRO']);
+        allow write: if false;
+        match /linhas/{l} { allow read: if podeVer(tid, 'financeiro.ver', ['FINANCEIRO']); allow write: if false; }
+      }
+      match /conciliacoes/{id} {
+        allow read: if podeVer(tid, 'financeiro.ver', ['FINANCEIRO']);
+        allow write: if false;
+      }
       // cpfs, indices (IMEI, serial, código de barras), meta (contadores e ponteiro da auditoria) e qualquer outra coleção: somente o servidor.
       match /{outra}/{id} { allow read, write: if false; }
     }

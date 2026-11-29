@@ -220,6 +220,7 @@ function ProdutoAcessorio({ f, setF, lojas }: { f: any; setF: (x: any) => void; 
       {(!f.id || s.pode('custos.alterar')) && <Campo rotulo={f.id ? 'Novo custo (vazio = manter)' : 'Custo (R$)'}><input className="inp" type="number" step="0.01" value={f.custo} onChange={up('custo')} /></Campo>}
       <Campo rotulo="Preço de venda (R$)"><input className="inp" type="number" step="0.01" value={f.preco} onChange={up('preco')} /></Campo>
       <Campo rotulo="Código de barras do fabricante (opcional)"><input className="inp mono" value={f.codigoBarras} onChange={up('codigoBarras')} /></Campo>
+      <Campo rotulo="NCM (opcional)" dica="Vazio = NCM padrão do tipo na configuração fiscal"><input className="inp mono" value={f.ncm || ''} onChange={up('ncm')} /></Campo>
       <Campo rotulo="Estoque mínimo (alerta)"><input className="inp" type="number" value={f.estoqueMinimo} onChange={up('estoqueMinimo')} /></Campo>
       {!f.id && s.pode('movimentacoes.cadastrar') && <><Campo rotulo="Quantidade inicial (opcional)"><input className="inp" type="number" value={f.qtdInicial} onChange={up('qtdInicial')} /></Campo>
         <Campo rotulo="Na loja"><select className="inp" value={f.lojaId} onChange={up('lojaId')}>{lojas.filter((l) => l.situacao === 'ATIVA').map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo></>}

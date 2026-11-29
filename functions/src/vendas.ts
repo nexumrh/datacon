@@ -13,6 +13,8 @@ import { codigo, texto } from './lib/valida';
 import { pode } from './lib/perms';
 import { totais, limiteDesconto, validarPagamentos, FORMAS, RESERVAM, STATUS_VENDA, elegivelCancelamentoAdm, r2 } from './lib/vendas';
 import { disponivel, DIA } from './lib/analise';
+import { recebiveis } from './lib/financeiro';
+import { caixaDoOperador } from './caixa';
 
 type Tx = FirebaseFirestore.Transaction;
 type Ref = FirebaseFirestore.DocumentReference;
@@ -243,8 +245,11 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
   const ref = c.tenantRef.collection('vendas').doc(String(d.vendaId || '')), cfg = (await c.tenantRef.get()).get('config') || {};
   if (forma === 'CREDITO' && parcelas > (Number(cfg.parcelasMax) || 12)) throw erro('invalid-argument', `Parcelamento até ${cfg.parcelasMax || 12}x.`);
   return db.runTransaction(async (tx) => {
+    // o recebimento só acontece no DATACON CAIXA aberto do próprio operador, na loja da venda (item 25)
+    const cx = await caixaDoOperador(c, String(d.caixaId || ''), tx);
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Venda não encontrada.');
     const v: any = s.data(); exigirLoja(c, v.lojaId);
+    if (cx.get('lojaId') !== v.lojaId) throw erro('failed-precondition', 'O seu caixa aberto é de outra loja.');
     if (!['AGUARDANDO_PAGAMENTO', 'RESERVA_VENCIDA'].includes(v.status)) throw erro('failed-precondition', v.status === 'DESCONTO_PENDENTE' ? 'O desconto ainda aguarda autorização.' : `A venda está "${STATUS_VENDA[v.status]?.rotulo}".`);
     const L = await lerItens(tx, c.tenantRef, v);
     if (v.status === 'RESERVA_VENCIDA') conferirDisponiveis(v, ref.id, L);
@@ -252,7 +257,7 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
     if (forma !== 'DINHEIRO' && valorInformado > restante + 0.009) throw erro('invalid-argument', `O valor passa do restante (R$ ${restante.toFixed(2)}).`);
     const valor = Math.min(valorInformado, restante), troco = forma === 'DINHEIRO' ? r2(Math.max(0, valorInformado - restante)) : 0;
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    const pg = { id: String(Date.now()), forma, valor, parcelas: forma === 'CREDITO' || forma === 'FINANCIAMENTO' ? parcelas : 1, recebido: valorInformado, troco, ...comprovante, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: 'MANUAL_OPERADOR', conciliado: forma === 'DINHEIRO' ? null : false, caixaId: d.caixaId || null };
+    const pg = { id: String(Date.now()), forma, valor, parcelas: forma === 'CREDITO' || forma === 'FINANCIAMENTO' ? parcelas : 1, recebido: valorInformado, troco, ...comprovante, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: 'MANUAL_OPERADOR', conciliado: forma === 'DINHEIRO' ? null : false, caixaId: cx.id, caixaCodigo: cx.get('codigo') };
     const pago = r2(v.valorPago + valor), quitada = pago >= r2(v.total) - 0.009;
     const upd: any = { pagamentos: FieldValue.arrayUnion(pg), valorPago: pago, pagamentosConfirmados: (v.pagamentosConfirmados || 0) + 1, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, `Pagamento confirmado: ${FORMAS[forma as keyof typeof FORMAS]} R$ ${valor.toFixed(2)}`)) };
     if (v.status === 'RESERVA_VENCIDA' && !quitada) { reservar(tx, c.tenantRef, v, ref.id, L, c); upd.status = 'AGUARDANDO_PAGAMENTO'; upd.reservado = true; }
@@ -263,6 +268,12 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
       notificar(tx, c.tid, v.vendedorUid, 'PAGAMENTO_CONFIRMADO', `Venda ${v.protocolo} paga: R$ ${Number(v.total).toFixed(2)}.`, ref.id);
     }
     tx.update(ref, upd);
+    tx.create(c.tenantRef.collection('lancamentosCaixa').doc(), { caixaId: cx.id, lojaId: v.lojaId, tipo: 'RECEBIMENTO', forma, valor, troco, vendaId: ref.id, protocolo: v.protocolo, pagamentoId: pg.id, uid: c.uid, nome: c.nome, em: agora() });
+    // contas a receber da adquirente ou do parceiro (item 28: taxas de cartão e parcelamentos)
+    recebiveis(forma, valor, pg.parcelas, agora(), cfg.taxas || {}).forEach((r) => tx.create(c.tenantRef.collection('titulos').doc(), {
+      tipo: 'RECEBER', origem: forma === 'FINANCIAMENTO' ? 'FINANCIAMENTO' : 'ADQUIRENTE', descricao: `${FORMAS[forma as keyof typeof FORMAS]} ${v.protocolo} (${r.parcela}/${r.de})${comprovante.bandeira ? ' ' + comprovante.bandeira : ''}${comprovante.parceiro ? ' ' + comprovante.parceiro : ''}`,
+      categoria: 'Vendas', natureza: 'VARIAVEL', lojaId: v.lojaId, valor: r.liquido, valorBruto: r.bruto, taxa: r.taxa, vencimento: r.vencimento, competencia: agora(), status: 'ABERTO',
+      vendaId: ref.id, protocolo: v.protocolo, pagamentoId: pg.id, parcela: r.parcela, parcelas: r.de, nsu: comprovante.nsu, autorizacao: comprovante.autorizacao, criadoEm: agora(), criadoPor: c.uid }));
     a.registrar({ operacao: quitada ? 'Pagamento confirmado e venda concluída' : 'Pagamento parcial confirmado', uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, antes: { pago: v.valorPago, status: v.status }, depois: { pago, forma, valor, troco, comprovante, status: quitada ? 'PAGA' : upd.status || v.status } });
     a.fechar();
     return { quitada, restante: r2(v.total - pago), troco };
@@ -330,7 +341,7 @@ export const cancelarVenda = chamada('cancelarVenda', async (req) => {
     const valorEstorno = r2(pagos.reduce((s2: number, p: any) => s2 + p.valor, 0)), valorCredito = r2(creditos.reduce((s2: number, p: any) => s2 + p.valor, 0));
     if (origem?.exists && valorCredito) tx.update(origem.ref, { creditoTrocaUsado: r2(Math.max(0, (origem.get('creditoTrocaUsado') || 0) - valorCredito)), historico: FieldValue.arrayUnion(evento(c, 'Crédito de troca devolvido', `${v.protocolo} cancelada: R$ ${valorCredito.toFixed(2)}`)) });
     tx.update(ref, { status: 'CANCELADA', reservado: false, canceladoPor: c.nome, canceladoUid: c.uid, canceladoEm: agora(), motivoCancelamento: motivo, atualizadoEm: agora(),
-      ...(valorEstorno ? { estornoCancelamento: { valor: valorEstorno, pagamentos: pagos.map((p: any) => ({ forma: p.forma, valor: p.valor, nsu: p.nsu || null, txid: p.txid || null })), status: 'PENDENTE_CAIXA', autorizadoPor: c.nome, autorizadoUid: c.uid } } : {}),
+      ...(valorEstorno ? { estornoPendente: true, estornoCancelamento: { valor: valorEstorno, pagamentos: pagos.map((p: any) => ({ forma: p.forma, valor: p.valor, nsu: p.nsu || null, txid: p.txid || null })), status: 'PENDENTE_CAIXA', autorizadoPor: c.nome, autorizadoUid: c.uid } } : {}),
       historico: FieldValue.arrayUnion(evento(c, 'Ordem cancelada', motivo + (valorEstorno ? ` · estorno de R$ ${valorEstorno.toFixed(2)} pendente no caixa` : ''))) });
     if (valorEstorno) notificar(tx, c.tid, 'LOJA', 'ESTORNO', `Estorno de R$ ${valorEstorno.toFixed(2)} da ordem cancelada ${v.protocolo}: pagar no caixa.`, ref.id, v.lojaId);
     notificar(tx, c.tid, v.vendedorUid, 'CANCELAMENTO', `Ordem ${v.protocolo} cancelada por ${c.nome}: ${motivo}`, ref.id);
@@ -399,7 +410,7 @@ export const registrarDevolucao = chamada('registrarDevolucao', async (req) => {
     });
     const totalDevolvido = Object.values({ ...ja }).reduce((s2, n) => s2 + n, 0) + itensDev.reduce((s2: number, i: any) => s2 + i.qtd, 0), totalVendido = v.itens.reduce((s2: number, i: any) => s2 + i.qtd, 0);
     const dev = { id: String(Date.now()), tipo, itens: itensDev, valor, motivo, por: c.nome, uid: c.uid, em: agora(), estorno: tipo === 'DEVOLUCAO' ? { forma: estornoForma, valor, status: 'PENDENTE_CAIXA', autorizadoPor: c.nome, autorizadoUid: c.uid } : null };
-    tx.update(ref, { status: totalDevolvido >= totalVendido ? 'DEVOLVIDA' : 'DEVOLVIDA_PARCIAL', devolucoes: FieldValue.arrayUnion(dev), ...(tipo === 'TROCA' ? { creditoTroca: r2((v.creditoTroca || 0) + valor) } : {}), atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, tipo === 'TROCA' ? `Troca: crédito de R$ ${valor.toFixed(2)}` : `Devolução: estorno de R$ ${valor.toFixed(2)} autorizado`, motivo)) });
+    tx.update(ref, { status: totalDevolvido >= totalVendido ? 'DEVOLVIDA' : 'DEVOLVIDA_PARCIAL', devolucoes: FieldValue.arrayUnion(dev), ...(tipo === 'DEVOLUCAO' ? { estornoPendente: true } : {}), ...(tipo === 'TROCA' ? { creditoTroca: r2((v.creditoTroca || 0) + valor) } : {}), atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, tipo === 'TROCA' ? `Troca: crédito de R$ ${valor.toFixed(2)}` : `Devolução: estorno de R$ ${valor.toFixed(2)} autorizado`, motivo)) });
     if (tipo === 'DEVOLUCAO') notificar(tx, c.tid, 'LOJA', 'ESTORNO', `Estorno de R$ ${valor.toFixed(2)} autorizado na venda ${v.protocolo}: pagar no caixa (${estornoForma}).`, ref.id, v.lojaId);
     a.registrar({ operacao: tipo === 'TROCA' ? 'Troca registrada' : 'Devolução registrada com estorno autorizado', uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo, depois: { itens: itensDev.map((i: any) => `${i.codigo} x${i.qtd}${i.defeituoso ? ' (defeituoso)' : ''}`), valor, estorno: dev.estorno }, autorizacao: tipo === 'DEVOLUCAO' ? c.uid : null });
     a.fechar();
