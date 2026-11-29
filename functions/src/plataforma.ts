@@ -1,0 +1,240 @@
+/**
+ * PARTE 1 — Administração SaaS. O proprietário só lida com dados administrativos mínimos:
+ * identificação da empresa, situação cadastral, assinatura e situação de acesso (item 2).
+ */
+import { FieldValue } from 'firebase-admin/firestore';
+import { db, auth, erro, exigirLogin, exigirPlataforma, agora } from './contexto';
+import { chamada, notificar } from './comum';
+import { prepararAuditoria } from './lib/auditoria';
+import { cnpjValido, cpfValido, emailValido, soDigitos, texto, codigo, UFS, emailDoCpf } from './lib/valida';
+
+const P = db.collection('plataforma');
+const EMPRESAS = P.doc('registro').collection('empresas');
+const SOLIC = P.doc('registro').collection('solicitacoes');
+const CNPJS = P.doc('registro').collection('cnpjs');
+const PLANOS = P.doc('registro').collection('planos');
+const EQUIPE = P.doc('equipe').collection('usuarios');
+const CONFIG = P.doc('config');
+const CONTADORES = P.doc('contadores');
+
+/** 1. Empresa solicita acesso (item 5). Quem solicita já criou a conta de e-mail e vira o administrador da empresa. */
+export const solicitarCadastroEmpresa = chamada('solicitarCadastroEmpresa', async (req) => {
+  const uid = exigirLogin(req);
+  if (req.auth!.token.plat) throw erro('permission-denied', 'Contas da plataforma não solicitam cadastro de empresa.');
+  if (!req.auth!.token.email_verified) throw erro('failed-precondition', 'Confirme o seu e-mail antes de enviar a solicitação (enviamos um link para a sua caixa de entrada).');
+  const d = req.data || {};
+  const s = {
+    razaoSocial: texto(d.razaoSocial, 150), nomeFantasia: texto(d.nomeFantasia, 100), cnpj: soDigitos(d.cnpj),
+    cidade: texto(d.cidade, 80), uf: texto(d.uf, 2).toUpperCase(), qtdLojas: Math.max(1, Math.min(999, Number(d.qtdLojas) || 1)),
+    planoDesejado: texto(d.planoDesejado, 40),
+    responsavel: { nome: texto(d.responsavelNome, 120), cpf: soDigitos(d.responsavelCpf), telefone: soDigitos(d.responsavelTelefone), email: String(req.auth!.token.email || '').toLowerCase() },
+  };
+  if (s.razaoSocial.length < 3) throw erro('invalid-argument', 'Informe a razão social.');
+  if (!cnpjValido(s.cnpj)) throw erro('invalid-argument', 'CNPJ inválido.');
+  if (!s.cidade || !UFS.includes(s.uf)) throw erro('invalid-argument', 'Informe a cidade e a UF.');
+  if (s.responsavel.nome.split(' ').length < 2) throw erro('invalid-argument', 'Informe o nome completo do responsável.');
+  if (!cpfValido(s.responsavel.cpf)) throw erro('invalid-argument', 'CPF do responsável inválido.');
+  if (s.responsavel.telefone.length < 10) throw erro('invalid-argument', 'Informe o telefone do responsável com DDD.');
+  if (d.aceiteTermos !== true) throw erro('invalid-argument', 'É preciso aceitar os termos de uso e a política de privacidade.');
+  const pend = await SOLIC.where('solicitanteUid', '==', uid).where('status', '==', 'PENDENTE').limit(1).get();
+  if (!pend.empty) throw erro('already-exists', 'Você já tem uma solicitação em análise.');
+  const ref = SOLIC.doc();
+  await db.runTransaction(async (tx) => {
+    const cn = await tx.get(CNPJS.doc(s.cnpj));
+    if (cn.exists) throw erro('already-exists', 'Este CNPJ já possui ambiente no DATACON ou solicitação em análise.');
+    const a = await prepararAuditoria(db, tx, 'plataforma');
+    tx.create(CNPJS.doc(s.cnpj), { situacao: 'SOLICITADO', solicitacaoId: ref.id, em: agora() });
+    tx.create(ref, { ...s, status: 'PENDENTE', solicitanteUid: uid, criadoEm: agora(), aceiteTermosEm: agora() });
+    tx.set(db.collection('contas').doc(uid), { email: s.responsavel.email, nome: s.responsavel.nome }, { merge: true });
+    a.registrar({ operacao: 'Solicitação de cadastro de empresa', uid, nome: s.responsavel.nome, alvo: ref.id, depois: { razaoSocial: s.razaoSocial, cnpj: s.cnpj } });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+
+/** 3-5. Proprietário aprova: o sistema cria o ambiente independente da empresa (TENANT-0001...). */
+export const aprovarEmpresa = chamada('aprovarEmpresa', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const id = String(req.data?.solicitacaoId || '');
+  if (!id) throw erro('invalid-argument', 'Solicitação não informada.');
+  const r = await db.runTransaction(async (tx) => {
+    const sRef = SOLIC.doc(id), cnt = CONTADORES;
+    const [s, c] = await Promise.all([tx.get(sRef), tx.get(cnt)]);
+    if (!s.exists) throw erro('not-found', 'Solicitação não encontrada.');
+    if (s.get('status') !== 'PENDENTE') throw erro('failed-precondition', 'Esta solicitação já foi analisada.');
+    const n = (Number(c.get('tenant')) || 0) + 1, tid = codigo('TENANT', n, 4);
+    const aP = await prepararAuditoria(db, tx, 'plataforma');
+    const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    const sol = s.data()!, adminUid = String(sol.solicitanteUid), resp = sol.responsavel;
+    const nome = sol.nomeFantasia || sol.razaoSocial, T = db.collection('tenants').doc(tid);
+    tx.set(cnt, { tenant: n }, { merge: true });
+    tx.create(T, {
+      nome, situacao: 'ATIVA', criadoEm: agora(), permissoes: {},
+      config: { vendedorExigeAprovacaoAdmin: true, descontoMaxVendedorPct: 0, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60 },
+    });
+    tx.create(T.collection('membros').doc(adminUid), { nome: resp.nome, cpf: resp.cpf, email: resp.email, papel: 'ADMIN', lojas: [], status: 'ATIVO', criadoEm: agora(), origem: 'CADASTRO_EMPRESA' });
+    tx.create(T.collection('cpfs').doc(resp.cpf), { uid: adminUid });
+    tx.create(EMPRESAS.doc(tid), {
+      tenantId: tid, razaoSocial: sol.razaoSocial, nomeFantasia: sol.nomeFantasia, cnpj: sol.cnpj, cidade: sol.cidade, uf: sol.uf,
+      situacao: 'ATIVA', plano: sol.planoDesejado || null, assinatura: { situacao: 'SEM_PLANO' }, limiteLojas: null, limiteUsuarios: null,
+      qtdLojas: 0, qtdUsuarios: 1, adminUid, responsavelNome: resp.nome, responsavelEmail: resp.email, criadoEm: agora(), solicitacaoId: id,
+    });
+    tx.set(CNPJS.doc(sol.cnpj), { situacao: 'ATIVO', tenantId: tid }, { merge: true });
+    tx.update(sRef, { status: 'APROVADA', analisadoPor: p.uid, analisadoEm: agora(), tenantId: tid });
+    tx.set(db.collection('contas').doc(adminUid), { tenants: FieldValue.arrayUnion(tid) }, { merge: true });
+    aP.registrar({ operacao: 'Empresa aprovada e ambiente criado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: tid, depois: { solicitacaoId: id, razaoSocial: sol.razaoSocial } });
+    aT.registrar({ operacao: 'Ambiente da empresa criado', uid: p.uid, nome: 'Plataforma DATACON', papel: 'PLATAFORMA', alvo: tid, depois: { administrador: resp.nome } });
+    notificar(tx, tid, adminUid, 'APROVACAO_CADASTRO', `Cadastro aprovado. O ambiente ${tid} da ${nome} está pronto: configure a empresa e cadastre as lojas.`);
+    aP.fechar(); aT.fechar();
+    return { tid };
+  });
+  return r;
+});
+
+export const reprovarEmpresa = chamada('reprovarEmpresa', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const id = String(req.data?.solicitacaoId || ''), motivo = texto(req.data?.motivo, 500);
+  if (motivo.length < 5) throw erro('invalid-argument', 'Informe o motivo da reprovação.');
+  await db.runTransaction(async (tx) => {
+    const sRef = SOLIC.doc(id), s = await tx.get(sRef);
+    if (!s.exists) throw erro('not-found', 'Solicitação não encontrada.');
+    if (s.get('status') !== 'PENDENTE') throw erro('failed-precondition', 'Esta solicitação já foi analisada.');
+    const a = await prepararAuditoria(db, tx, 'plataforma');
+    tx.update(sRef, { status: 'REPROVADA', motivo, analisadoPor: p.uid, analisadoEm: agora() });
+    tx.delete(CNPJS.doc(String(s.get('cnpj'))));
+    a.registrar({ operacao: 'Solicitação de empresa reprovada', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: id, motivo });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+/** Ativa ou suspende o ambiente conforme regras contratuais. A suspensão vale na hora (as regras conferem a situação). */
+export const alterarSituacaoEmpresa = chamada('alterarSituacaoEmpresa', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const tid = String(req.data?.tenantId || ''), situacao = String(req.data?.situacao || ''), motivo = texto(req.data?.motivo, 500);
+  if (!['ATIVA', 'SUSPENSA'].includes(situacao)) throw erro('invalid-argument', 'Situação inválida.');
+  if (motivo.length < 5) throw erro('invalid-argument', 'Informe o motivo.');
+  await db.runTransaction(async (tx) => {
+    const e = await tx.get(EMPRESAS.doc(tid));
+    if (!e.exists) throw erro('not-found', 'Empresa não encontrada.');
+    if (e.get('situacao') === situacao) throw erro('failed-precondition', `A empresa já está ${situacao === 'ATIVA' ? 'ativa' : 'suspensa'}.`);
+    const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    tx.update(EMPRESAS.doc(tid), { situacao, situacaoMotivo: motivo, situacaoEm: agora() });
+    tx.update(db.collection('tenants').doc(tid), { situacao });
+    const op = situacao === 'ATIVA' ? 'Ambiente da empresa reativado' : 'Ambiente da empresa suspenso';
+    aP.registrar({ operacao: op, uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: tid, motivo, antes: { situacao: e.get('situacao') }, depois: { situacao } });
+    aT.registrar({ operacao: op, uid: p.uid, nome: 'Plataforma DATACON', papel: 'PLATAFORMA', alvo: tid, motivo });
+    notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', `${op} pela plataforma. Motivo: ${motivo}`);
+    aP.fechar(); aT.fechar();
+  });
+  return { ok: true };
+});
+
+/** Planos e assinaturas do DATACON (item 2, "caso sejam comercializados"). Cobrança automática depende de provedor externo. */
+export const salvarPlano = chamada('salvarPlano', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const d = req.data || {};
+  const plano = {
+    nome: texto(d.nome, 60), valorMensal: Math.max(0, Math.round(Number(d.valorMensal) * 100) / 100 || 0),
+    limiteLojas: d.limiteLojas ? Math.max(1, Math.floor(Number(d.limiteLojas))) : null,
+    limiteUsuarios: d.limiteUsuarios ? Math.max(1, Math.floor(Number(d.limiteUsuarios))) : null,
+    descricao: texto(d.descricao, 300), ativo: d.ativo !== false, atualizadoEm: agora(),
+  };
+  if (plano.nome.length < 2) throw erro('invalid-argument', 'Informe o nome do plano.');
+  const ref = d.id ? PLANOS.doc(String(d.id)) : PLANOS.doc();
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(ref), a = await prepararAuditoria(db, tx, 'plataforma');
+    tx.set(ref, plano, { merge: true });
+    a.registrar({ operacao: ant.exists ? 'Plano alterado' : 'Plano criado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: ref.id, antes: ant.data() || null, depois: plano });
+    a.fechar();
+  });
+  return { id: ref.id };
+});
+
+export const definirAssinatura = chamada('definirAssinatura', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const d = req.data || {}, tid = String(d.tenantId || '');
+  const situacao = String(d.situacao || '');
+  if (!['EM_DIA', 'PENDENTE', 'ATRASADA', 'CANCELADA', 'CORTESIA'].includes(situacao)) throw erro('invalid-argument', 'Situação da assinatura inválida.');
+  await db.runTransaction(async (tx) => {
+    const [e, pl] = await Promise.all([tx.get(EMPRESAS.doc(tid)), d.planoId ? tx.get(PLANOS.doc(String(d.planoId))) : Promise.resolve(null)]);
+    if (!e.exists) throw erro('not-found', 'Empresa não encontrada.');
+    if (d.planoId && !pl?.exists) throw erro('not-found', 'Plano não encontrado.');
+    const a = await prepararAuditoria(db, tx, 'plataforma');
+    const assinatura = { situacao, planoId: d.planoId || null, valor: Math.max(0, Number(d.valor) || Number(pl?.get('valorMensal')) || 0), diaVencimento: Math.min(28, Math.max(1, Number(d.diaVencimento) || 10)), atualizadaEm: agora() };
+    tx.update(EMPRESAS.doc(tid), { assinatura, plano: pl?.get('nome') || e.get('plano') || null, limiteLojas: pl?.get('limiteLojas') ?? null, limiteUsuarios: pl?.get('limiteUsuarios') ?? null });
+    a.registrar({ operacao: 'Assinatura alterada', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: tid, antes: e.get('assinatura') || null, depois: assinatura });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+/** Equipe de suporte da plataforma. A senha é definida pela própria pessoa pelo link enviado. */
+export const salvarMembroPlataforma = chamada('salvarMembroPlataforma', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const d = req.data || {}, email = String(d.email || '').trim().toLowerCase(), nome = texto(d.nome, 120);
+  if (d.uid) {
+    const uid = String(d.uid), ativo = d.ativo === true;
+    if (uid === p.uid) throw erro('failed-precondition', 'Você não pode desativar o próprio acesso.');
+    await db.runTransaction(async (tx) => {
+      const u = await tx.get(EQUIPE.doc(uid));
+      if (!u.exists || u.get('papel') === 'OWNER') throw erro('failed-precondition', 'Só a equipe de suporte pode ser alterada aqui.');
+      const a = await prepararAuditoria(db, tx, 'plataforma');
+      tx.update(EQUIPE.doc(uid), { ativo });
+      a.registrar({ operacao: ativo ? 'Acesso de suporte reativado' : 'Acesso de suporte desativado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: uid });
+      a.fechar();
+    });
+    if (!ativo) await auth.revokeRefreshTokens(uid);
+    return { ok: true };
+  }
+  if (!emailValido(email) || nome.length < 3) throw erro('invalid-argument', 'Informe nome e e-mail válidos.');
+  let user;
+  try { user = await auth.getUserByEmail(email); } catch { user = await auth.createUser({ email, displayName: nome, emailVerified: false }); }
+  const cl = user.customClaims || {};
+  if (cl.tid) throw erro('failed-precondition', 'Este e-mail já é usado por um usuário de empresa. Use outro e-mail para a equipe da plataforma.');
+  await auth.setCustomUserClaims(user.uid, { plat: 'SUPORTE' });
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, 'plataforma');
+    tx.set(EQUIPE.doc(user!.uid), { nome, email, papel: 'SUPORTE', ativo: true, criadoEm: agora(), criadoPor: p.uid });
+    a.registrar({ operacao: 'Membro de suporte cadastrado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: user!.uid, depois: { nome, email } });
+    a.fechar();
+  });
+  const link = await auth.generatePasswordResetLink(email);
+  return { uid: user.uid, link };
+});
+
+/** Bloqueio de acesso à plataforma por CPF ou e-mail, sem expor dados de empresa (item 2). */
+export const bloquearAcessoPlataforma = chamada('bloquearAcessoPlataforma', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const d = req.data || {}, bloquear = d.bloquear === true, motivo = texto(d.motivo, 300);
+  const login = String(d.login || '').trim();
+  if (motivo.length < 5) throw erro('invalid-argument', 'Informe o motivo.');
+  const email = login.includes('@') ? login.toLowerCase() : emailDoCpf(login);
+  let user;
+  try { user = await auth.getUserByEmail(email); } catch { throw erro('not-found', 'Nenhuma conta com este login.'); }
+  if ((user.customClaims || {}).plat === 'OWNER') throw erro('failed-precondition', 'A conta do proprietário não pode ser bloqueada.');
+  await auth.updateUser(user.uid, { disabled: bloquear });
+  if (bloquear) await auth.revokeRefreshTokens(user.uid);
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, 'plataforma');
+    tx.set(db.collection('contas').doc(user!.uid), { bloqueadoPlataforma: bloquear, bloqueioMotivo: motivo, bloqueioEm: agora() }, { merge: true });
+    a.registrar({ operacao: bloquear ? 'Acesso à plataforma bloqueado' : 'Acesso à plataforma desbloqueado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: user!.uid, motivo });
+    a.fechar();
+  });
+  return { ok: true, nome: user.displayName || '' };
+});
+
+/** Configuração geral: exigir aprovação da plataforma para novos gerentes e vendedores (item 2, "conforme o fluxo definido"). */
+export const salvarConfigPlataforma = chamada('salvarConfigPlataforma', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const cfg = { aprovarUsuariosEmpresas: req.data?.aprovarUsuariosEmpresas === true, atualizadoEm: agora() };
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(CONFIG), a = await prepararAuditoria(db, tx, 'plataforma');
+    tx.set(CONFIG, cfg, { merge: true });
+    a.registrar({ operacao: 'Configuração da plataforma alterada', uid: p.uid, nome: p.nome, papel: 'OWNER', antes: ant.data() || null, depois: cfg });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+export const REFS = { EMPRESAS, SOLIC, CNPJS, PLANOS, EQUIPE, CONFIG, CONTADORES };

@@ -1,0 +1,226 @@
+/**
+ * DATACON — testes obrigatórios de isolamento (documento master, item 47), rodando contra o projeto de HOMOLOGAÇÃO
+ * de verdade: contas reais do Firebase Authentication, regras reais do Firestore e Cloud Functions publicadas.
+ * Os dados criados aqui são de teste (nomes começam com "TESTE") e ficam só na homologação.
+ *
+ * Uso:  GOOGLE_APPLICATION_CREDENTIALS=conta-servico-homolog.json DATACON_WEB_CONFIG=web-config-homolog.json node isolamento.mjs
+ */
+import fs from 'fs';
+import { initializeApp as adminInit, cert } from 'firebase-admin/app';
+import { getAuth as adminAuth } from 'firebase-admin/auth';
+import { getFirestore as adminDb } from 'firebase-admin/firestore';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { getAuth, signInWithEmailAndPassword, multiFactor, TotpMultiFactorGenerator, getMultiFactorResolver } from 'firebase/auth';
+import { getFirestore, doc, getDoc, getDocs, collection, setDoc, updateDoc, query, limit, terminate } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { codigoTotp } from './totp.mjs';
+
+const cfg = JSON.parse(fs.readFileSync(process.env.DATACON_WEB_CONFIG || 'web-config-homolog.json', 'utf8'));
+if (!/homolog/i.test(cfg.projectId)) { console.error(`Recusado: "${cfg.projectId}" não é o projeto de homologação.`); process.exit(2); }
+const sa = JSON.parse(fs.readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8'));
+if (sa.project_id !== cfg.projectId) { console.error('A conta de serviço é de outro projeto.'); process.exit(2); }
+adminInit({ credential: cert(sa) });
+const A = adminAuth(), ADB = adminDb();
+const SEG = 'segredos-teste.json', segredos = fs.existsSync(SEG) ? JSON.parse(fs.readFileSync(SEG, 'utf8')) : {};
+const salvarSegredos = () => fs.writeFileSync(SEG, JSON.stringify(segredos, null, 2));
+const SENHA = 'Teste' + Math.random().toString(36).slice(2, 8) + '9a';
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- geradores de CPF/CNPJ válidos (somente para dados de teste) ----------
+const rnd = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 10));
+function cpf() { const d = rnd(9); for (const p of [10, 11]) { const s = d.reduce((a, x, i) => a + x * (p - i), 0); const r = (s * 10) % 11; d.push(r === 10 ? 0 : r); } return d.join(''); }
+function cnpj() { const d = [...rnd(8), 0, 0, 0, 1]; for (const pesos of [[5,4,3,2,9,8,7,6,5,4,3,2], [6,5,4,3,2,9,8,7,6,5,4,3,2]]) { const s = d.reduce((a, x, i) => a + x * pesos[i], 0) % 11; d.push(s < 2 ? 0 : 11 - s); } return d.join(''); }
+
+// ---------- pessoas ----------
+let seq = 0; const abertos = [];
+let ultimoPasso = 0;
+async function codigoNovo(segredo) { // o mesmo código não pode ser usado duas vezes: espera o próximo intervalo de 30s
+  let passo = Math.floor(Date.now() / 30000);
+  if (passo <= ultimoPasso) { await espera((ultimoPasso + 1) * 30000 - Date.now() + 1500); passo = Math.floor(Date.now() / 30000); }
+  ultimoPasso = passo; return codigoTotp(segredo);
+}
+async function pessoa(email, senha, segredoTotp) {
+  const app = initializeApp(cfg, 'p' + seq++); abertos.push(app);
+  const auth = getAuth(app);
+  try { await signInWithEmailAndPassword(auth, email, senha); }
+  catch (e) {
+    if (e.code !== 'auth/multi-factor-auth-required') throw e;
+    const r = getMultiFactorResolver(auth, e), h = r.hints.find((x) => x.factorId === 'totp');
+    await r.resolveSignIn(TotpMultiFactorGenerator.assertionForSignIn(h.uid, await codigoNovo(segredoTotp)));
+  }
+  const db = getFirestore(app), fns = getFunctions(app, 'southamerica-east1');
+  return { app, auth, db, uid: auth.currentUser.uid, fn: async (nome, d = {}) => (await httpsCallable(fns, nome)(d)).data, renovar: () => auth.currentUser.getIdToken(true) };
+}
+/** Conta da plataforma de teste, com verificação em duas etapas cadastrada (como exige o sistema). */
+async function contaPlataforma(email, papel) {
+  let u; try { u = await A.getUserByEmail(email); } catch { u = await A.createUser({ email, password: SENHA, emailVerified: true, displayName: `TESTE ${papel}` }); }
+  await A.updateUser(u.uid, { password: SENHA, disabled: false });
+  await A.setCustomUserClaims(u.uid, { plat: papel });
+  await ADB.doc(`plataforma/equipe/usuarios/${u.uid}`).set({ nome: `TESTE ${papel}`, email, papel, ativo: true, teste: true }, { merge: true });
+  if (!segredos[email]) {
+    const app = initializeApp(cfg, 'mfa' + seq++), auth = getAuth(app);
+    await signInWithEmailAndPassword(auth, email, SENHA);
+    const s = await TotpMultiFactorGenerator.generateSecret(await multiFactor(auth.currentUser).getSession());
+    await multiFactor(auth.currentUser).enroll(TotpMultiFactorGenerator.assertionForEnrollment(s, await codigoNovo(s.secretKey)), 'teste');
+    segredos[email] = s.secretKey; salvarSegredos(); await deleteApp(app);
+  }
+  return pessoa(email, SENHA, segredos[email]);
+}
+async function adminDeEmpresa(rotulo) {
+  const email = `admin.${rotulo}.${Date.now()}@datacon-teste.dev`;
+  await A.createUser({ email, password: SENHA, emailVerified: true, displayName: `TESTE Admin ${rotulo}` });
+  return { email, p: await pessoa(email, SENHA) };
+}
+const tokenDoLink = (link) => new URL(link).searchParams.get('t');
+
+// ---------- verificação ----------
+const resultado = []; let falhas = 0;
+async function teste(nome, fn) {
+  try { await fn(); resultado.push({ nome, ok: true }); console.log('  ok   ', nome); }
+  catch (e) { falhas++; resultado.push({ nome, ok: false, erro: String(e.message || e) }); console.log('  FALHA', nome, '\n        ', e.message || e); }
+}
+async function negado(p, oque) {
+  try { await p; } catch (e) { if (/permission-denied|PERMISSION_DENIED|insufficient permissions|failed-precondition|unauthenticated|user-disabled/i.test(String(e.code) + ' ' + e.message)) return; throw new Error(`${oque}: esperado NEGADO, veio erro diferente: ${e.code} ${e.message}`); }
+  throw new Error(`${oque}: esperado NEGADO, mas foi PERMITIDO`);
+}
+
+console.log(`\nDATACON — testes de isolamento em ${cfg.projectId}\n`);
+console.log('Preparando: proprietário, suporte e duas empresas de teste...');
+const owner = await contaPlataforma('proprietario.teste@datacon-teste.dev', 'OWNER');
+const sup = await contaPlataforma('suporte.teste@datacon-teste.dev', 'SUPORTE');
+
+async function novaEmpresa(rotulo) {
+  const adm = await adminDeEmpresa(rotulo);
+  const { id } = await adm.p.fn('solicitarCadastroEmpresa', { razaoSocial: `TESTE ${rotulo} LTDA`, nomeFantasia: `TESTE ${rotulo}`, cnpj: cnpj(), cidade: 'Foz do Iguaçu', uf: 'PR', qtdLojas: 2, responsavelNome: `Teste Admin ${rotulo}`, responsavelCpf: cpf(), responsavelTelefone: '45999990000', aceiteTermos: true });
+  const { tid } = await owner.fn('aprovarEmpresa', { solicitacaoId: id });
+  await adm.p.fn('selecionarEmpresa', { tenantId: tid }); await adm.p.renovar();
+  const l1 = (await adm.p.fn('salvarLoja', { nome: `TESTE ${rotulo} Centro`, logradouro: 'Rua Teste', numero: '1', bairro: 'Centro', cidade: 'Foz do Iguaçu', uf: 'PR' })).id;
+  const l2 = (await adm.p.fn('salvarLoja', { nome: `TESTE ${rotulo} Norte`, logradouro: 'Rua Teste', numero: '2', bairro: 'Norte', cidade: 'Foz do Iguaçu', uf: 'PR' })).id;
+  return { tid, adm: adm.p, l1, l2 };
+}
+const EA = await novaEmpresa('A'), EB = await novaEmpresa('B');
+
+// gerente da loja 1 da empresa A (cadastrado pelo admin) e vendedor (cadastrado pelo gerente e aprovado pelo admin)
+const cpfG = cpf(), cpfV = cpf();
+const g = await EA.adm.fn('cadastrarUsuario', { nome: 'Teste Gerente A', cpf: cpfG, papel: 'GERENTE', lojas: [EA.l1], telefone: '45999990001' });
+const appAnon = initializeApp(cfg, 'anonimo'); abertos.push(appAnon);
+const anon = { fn: async (n, d) => (await httpsCallable(getFunctions(appAnon, 'southamerica-east1'), n)(d)).data };
+await anon.fn('ativarConta', { token: tokenDoLink(g.link), senha: SENHA });
+const ger = await pessoa(`${cpfG}@cpf.datacon.app`, SENHA);
+await ger.fn('selecionarEmpresa', { tenantId: EA.tid }); await ger.renovar();
+const v = await ger.fn('cadastrarUsuario', { nome: 'Teste Vendedor A', cpf: cpfV, papel: 'VENDEDOR', lojas: [EA.l1] });
+const ap = await EA.adm.fn('aprovarConvite', { conviteId: v.conviteId, aprovar: true });
+await anon.fn('ativarConta', { token: tokenDoLink(ap.link), senha: SENHA });
+const ven = await pessoa(`${cpfV}@cpf.datacon.app`, SENHA);
+await ven.fn('selecionarEmpresa', { tenantId: EA.tid }); await ven.renovar();
+console.log(`Empresas ${EA.tid} e ${EB.tid} prontas.\n`);
+
+const ler = (p, caminho) => getDoc(doc(p.db, caminho));
+const listar = (p, caminho) => getDocs(query(collection(p.db, caminho), limit(5)));
+
+await teste('Controle: cada empresa lê os próprios dados', async () => {
+  await ler(EA.adm, `tenants/${EA.tid}`); await listar(EA.adm, `tenants/${EA.tid}/lojas`); await listar(EA.adm, `tenants/${EA.tid}/auditoria`);
+  await ler(EB.adm, `tenants/${EB.tid}`); await listar(EB.adm, `tenants/${EB.tid}/membros`);
+});
+await teste('1. Empresa A tentando acessar dados da Empresa B', async () => {
+  await negado(ler(EA.adm, `tenants/${EB.tid}`), 'ler empresa B');
+  await negado(listar(EA.adm, `tenants/${EB.tid}/lojas`), 'listar lojas de B');
+  await negado(listar(EA.adm, `tenants/${EB.tid}/membros`), 'listar usuários de B');
+  await negado(listar(EA.adm, `tenants/${EB.tid}/auditoria`), 'auditoria de B');
+  await negado(ler(EA.adm, `tenants/${EB.tid}/lojas/${EB.l1}`), 'ler loja de B pelo id');
+  await negado(EA.adm.fn('selecionarEmpresa', { tenantId: EB.tid }), 'trocar a identidade para B');
+});
+await teste('2. Empresa B tentando acessar dados da Empresa A', async () => {
+  await negado(ler(EB.adm, `tenants/${EA.tid}`), 'ler empresa A');
+  await negado(listar(EB.adm, `tenants/${EA.tid}/lojas`), 'listar lojas de A');
+  await negado(listar(EB.adm, `tenants/${EA.tid}/convites`), 'cadastros de A');
+  await negado(EB.adm.fn('selecionarEmpresa', { tenantId: EA.tid }), 'trocar a identidade para A');
+});
+await teste('3. Gerente tentando acessar loja não autorizada', async () => {
+  await ler(ger, `tenants/${EA.tid}/lojas/${EA.l1}`);
+  await negado(ler(ger, `tenants/${EA.tid}/lojas/${EA.l2}`), 'ler loja 2');
+  await negado(listar(ger, `tenants/${EA.tid}/lojas`), 'listar todas as lojas');
+  await negado(ger.fn('cadastrarUsuario', { nome: 'Teste Fora Loja', cpf: cpf(), papel: 'VENDEDOR', lojas: [EA.l2] }), 'cadastrar vendedor na loja 2');
+  await negado(ger.fn('cadastrarUsuario', { nome: 'Teste Outro Gerente', cpf: cpf(), papel: 'GERENTE', lojas: [EA.l1] }), 'cadastrar gerente');
+  await negado(ger.fn('salvarLoja', { nome: 'x', logradouro: 'x', cidade: 'x', uf: 'PR' }), 'cadastrar loja');
+});
+await teste('4. Vendedor tentando acessar financeiro e áreas administrativas', async () => {
+  await negado(listar(ven, `tenants/${EA.tid}/financeiro`), 'financeiro');
+  await negado(listar(ven, `tenants/${EA.tid}/auditoria`), 'auditoria');
+  await negado(listar(ven, `tenants/${EA.tid}/membros`), 'usuários');
+  await negado(ven.fn('salvarConfiguracoes', { permissoes: { VENDEDOR: { 'financeiro.ver': true } } }), 'liberar financeiro para si');
+  await negado(ven.fn('verificarAuditoria'), 'auditoria por função');
+  await negado(ven.fn('cadastrarUsuario', { nome: 'Teste X Y', cpf: cpf(), papel: 'VENDEDOR', lojas: [EA.l1] }), 'cadastrar usuário');
+});
+await teste('5. Proprietário tentando consultar vendas de uma empresa', async () => {
+  await negado(listar(owner, `tenants/${EA.tid}/vendas`), 'vendas');
+  await negado(ler(owner, `tenants/${EA.tid}`), 'documento da empresa');
+  await negado(owner.fn('selecionarEmpresa', { tenantId: EA.tid }), 'entrar como empresa');
+});
+await teste('6. Proprietário tentando consultar estoque de uma empresa', async () => {
+  await negado(listar(owner, `tenants/${EA.tid}/estoque`), 'estoque');
+  await negado(listar(owner, `tenants/${EA.tid}/lojas`), 'lojas');
+  await negado(owner.fn('verificarAuditoria'), 'auditoria da empresa');
+});
+await teste('7. Proprietário tentando acessar clientes', async () => {
+  await negado(listar(owner, `tenants/${EA.tid}/clientes`), 'clientes');
+  await negado(listar(owner, `tenants/${EA.tid}/membros`), 'usuários da empresa');
+  await negado(listar(owner, `tenants/${EA.tid}/auditoria`), 'auditoria operacional');
+});
+await teste('Proprietário vê somente os dados administrativos mínimos', async () => {
+  const e = await ler(owner, `plataforma/registro/empresas/${EA.tid}`);
+  const campos = Object.keys(e.data()).sort();
+  const proibidos = campos.filter((k) => /venda|estoque|cliente|fatur|caixa|lucro|custo|comiss|meta/i.test(k));
+  if (proibidos.length) throw new Error('campos indevidos: ' + proibidos.join(', '));
+});
+await teste('9. Suporte consultando informações fora do escopo', async () => {
+  await negado(listar(sup, `tenants/${EA.tid}/lojas`), 'leitura direta sem autorização');
+  await negado(sup.fn('consultaDelegada', { tenantId: EA.tid, delegacaoId: 'inexistente', modulo: 'lojas' }), 'consulta sem autorização');
+  const g1 = await EA.adm.fn('concederAcessoSuporte', { emailSuporte: 'suporte.teste@datacon-teste.dev', modulos: ['lojas'], horas: 1, motivo: 'TESTE de isolamento' });
+  const r = await sup.fn('consultaDelegada', { tenantId: EA.tid, delegacaoId: g1.id, modulo: 'lojas' });
+  if (r.itens.length !== 2) throw new Error('consulta autorizada deveria trazer as 2 lojas');
+  await negado(sup.fn('consultaDelegada', { tenantId: EA.tid, delegacaoId: g1.id, modulo: 'auditoria' }), 'módulo não autorizado');
+  await negado(sup.fn('consultaDelegada', { tenantId: EB.tid, delegacaoId: g1.id, modulo: 'lojas' }), 'autorização de A usada em B');
+  await negado(listar(sup, `tenants/${EA.tid}/lojas`), 'leitura direta mesmo com autorização');
+  await EA.adm.fn('revogarAcessoSuporte', { id: g1.id });
+  await negado(sup.fn('consultaDelegada', { tenantId: EA.tid, delegacaoId: g1.id, modulo: 'lojas' }), 'depois de revogado');
+  const aud = await getDocs(query(collection(EA.adm.db, `tenants/${EA.tid}/auditoria`)));
+  if (!aud.docs.some((d) => /Consulta do suporte/.test(d.get('operacao')))) throw new Error('a consulta do suporte não ficou na auditoria da empresa');
+});
+await teste('10. Usuário bloqueado tentando entrar e acessar', async () => {
+  await EA.adm.fn('bloquearUsuario', { uid: ven.uid, bloquear: true, motivo: 'TESTE de bloqueio' });
+  await negado(ler(ven, `tenants/${EA.tid}/lojas/${EA.l1}`), 'leitura com a sessão antiga');
+  await negado(ven.fn('minhasEmpresas').then(() => ven.fn('selecionarEmpresa', { tenantId: EA.tid })), 'voltar para a empresa');
+  await EA.adm.fn('bloquearUsuario', { uid: ven.uid, bloquear: false, motivo: 'TESTE fim do bloqueio' });
+  await owner.fn('bloquearAcessoPlataforma', { login: cpfV, bloquear: true, motivo: 'TESTE de bloqueio da plataforma' });
+  await negado(pessoa(`${cpfV}@cpf.datacon.app`, SENHA), 'login bloqueado pela plataforma');
+  await owner.fn('bloquearAcessoPlataforma', { login: cpfV, bloquear: false, motivo: 'TESTE fim do bloqueio' });
+});
+await teste('Empresa suspensa perde o acesso na hora', async () => {
+  await owner.fn('alterarSituacaoEmpresa', { tenantId: EB.tid, situacao: 'SUSPENSA', motivo: 'TESTE de suspensão' });
+  await negado(ler(EB.adm, `tenants/${EB.tid}`), 'ler a própria empresa suspensa');
+  await negado(EB.adm.fn('salvarLoja', { nome: 'x', logradouro: 'x', cidade: 'x', uf: 'PR' }), 'operar suspensa');
+  await owner.fn('alterarSituacaoEmpresa', { tenantId: EB.tid, situacao: 'ATIVA', motivo: 'TESTE reativação' });
+  await ler(EB.adm, `tenants/${EB.tid}`);
+});
+await teste('12. API tentando acessar dados de outro tenant', async () => {
+  const r = await EA.adm.fn('salvarLoja', { tenantId: EB.tid, tid: EB.tid, nome: 'TESTE injeção de tenant', logradouro: 'Rua X', numero: '9', bairro: 'X', cidade: 'Foz do Iguaçu', uf: 'PR' });
+  const emB = await ADB.doc(`tenants/${EB.tid}/lojas/${r.id}`).get(), emA = await ADB.doc(`tenants/${EA.tid}/lojas/${r.id}`).get();
+  if (emB.exists || !emA.exists) throw new Error('o tenant enviado pelo navegador foi aceito');
+  await negado(EA.adm.fn('alterarSituacaoLoja', { id: EB.l1, situacao: 'INATIVA', motivo: 'TESTE' }), 'alterar loja de B pelo id');
+  await negado(setDoc(doc(EA.adm.db, `tenants/${EA.tid}/lojas/forjada`), { nome: 'x' }), 'escrita direta do navegador');
+});
+await teste('Auditoria imutável e íntegra', async () => {
+  const s = await getDocs(query(collection(EA.adm.db, `tenants/${EA.tid}/auditoria`), limit(1)));
+  await negado(updateDoc(s.docs[0].ref, { operacao: 'forjado' }), 'alterar registro');
+  await negado(setDoc(doc(EA.adm.db, `tenants/${EA.tid}/auditoria/9999999999`), { operacao: 'x' }), 'criar registro');
+  const v1 = await EA.adm.fn('verificarAuditoria'); if (!v1.ok) throw new Error('cadeia da empresa A: ' + v1.motivo);
+  const v2 = await owner.fn('verificarAuditoriaPlataforma'); if (!v2.ok) throw new Error('cadeia da plataforma: ' + v2.motivo);
+});
+console.log('\n8. Cancelamento administrativo: pendente (depende do módulo de vendas, Etapa 4).');
+console.log('11. IA tentando responder sobre outra empresa: pendente (DATACON Intelligence, Etapa 9).');
+
+fs.writeFileSync('resultado-isolamento.json', JSON.stringify({ projeto: cfg.projectId, em: new Date().toISOString(), empresas: [EA.tid, EB.tid], resultado }, null, 2));
+console.log(`\n${resultado.length - falhas} de ${resultado.length} aprovados.${falhas ? ' HÁ FALHAS: não publicar.' : ''}\n`);
+for (const a of abertos) await terminate(getFirestore(a)).catch(() => {});
+process.exit(falhas ? 1 : 0);

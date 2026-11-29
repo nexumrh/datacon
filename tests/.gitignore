@@ -1,0 +1,6 @@
+node_modules/
+segredos-teste.json
+resultado-isolamento.json
+*.json.local
+conta-servico*.json
+web-config-*.json

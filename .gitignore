@@ -1,0 +1,11 @@
+node_modules/
+functions/lib/
+web/dist/
+web/.env.homolog
+web/.env.prod
+web/.env.local
+*.log
+conta-servico*.json
+tests/segredos-teste.json
+tests/resultado-isolamento.json
+tests/web-config-*.json

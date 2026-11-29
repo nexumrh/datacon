@@ -1,0 +1,64 @@
+# DATACON — Arquitetura
+
+Especificação oficial: Comando Master Definitivo — DATACON SaaS (12 partes, 50 itens).
+
+## Tecnologias
+- **Firebase Authentication (Identity Platform)**: e-mail e senha (administrador e plataforma), CPF e senha (gerente,
+  vendedor e demais perfis), verificação em duas etapas por aplicativo autenticador (TOTP), obrigatória para a plataforma.
+- **Cloud Firestore**: banco. **Cloud Functions (Node 20, TypeScript, região southamerica-east1)**: toda escrita sensível.
+- **Firebase Storage**: documentos (a partir das etapas que guardam arquivos). **Firebase Hosting**: aplicação.
+- **React + TypeScript + Vite**: uma só aplicação para web e mobile (as permissões são idênticas por construção).
+- Dois projetos: `datacon-homolog` (testes) e `datacon-prod` (produção).
+
+## Isolamento multiempresa (item 4)
+- Cada empresa tem um `tenant_id` sequencial (`TENANT-0001`), criado pelo servidor na aprovação.
+- Todos os dados da empresa ficam em `tenants/{tenantId}/...`.
+- O tenant ativo vem **somente** da identidade: a marca `tid` é gravada pelo servidor (`selecionarEmpresa`) depois de
+  conferir que a pessoa é membro ATIVO de uma empresa ATIVA. Nenhuma função aceita tenant enviado pelo navegador.
+- As regras conferem, a cada leitura: marca `tid`, empresa ATIVA e membro ATIVO. Suspensão e bloqueio valem na hora.
+- Contas da plataforma (marca `plat`) não têm nenhuma regra de leitura em `tenants/`, e não podem receber `tid`.
+
+## Banco de dados
+```
+plataforma/registro/empresas/{tid}       identificação, situação, plano, assinatura, contagem de lojas e usuários
+plataforma/registro/solicitacoes/{id}    pedidos de cadastro de empresas
+plataforma/registro/planos/{id}          planos do SaaS
+plataforma/registro/cnpjs/{cnpj}         índice anti-duplicidade (somente servidor)
+plataforma/equipe/usuarios/{uid}         proprietário e suporte; /delegacoes: acessos autorizados pelas empresas
+plataforma/config                        configuração; /aprovacoesUsuarios: liberação de usuários (opcional)
+plataforma/auditoria/registros/{seq}     auditoria SaaS (imutável, encadeada)
+plataforma/tecnico/erros, acessos        logs técnicos e de segurança (sem dados de empresa)
+tenants/{tid}                            nome, situação, configuração, permissões (overrides)
+tenants/{tid}/lojas, membros, convites, cpfs, auditoria, acessosDelegados, notificacoes, meta
+contas/{uid}                             empresas da pessoa (lida só pela própria pessoa)
+ativacoes/{hash}, cpfs/{cpf}             somente servidor
+```
+
+## Perfis e permissões (itens 8 e 9)
+Perfis da empresa: ADMIN, GERENTE, VENDEDOR, CAIXA, FINANCEIRO, SUPORTE_INT. Perfis da plataforma: OWNER, SUPORTE.
+A matriz `módulo.ação` (`functions/src/lib/perms.ts`) é a mesma no servidor e na tela; as regras do Firestore espelham
+as leituras. O administrador ajusta a matriz por perfil, exceto travas fixas: vendedor nunca cancela ordem nem exclui
+protocolo; gerente só com autorização específica; ninguém altera ou apaga auditoria.
+
+## Fluxos da Etapa 1
+1. Empresa cria a conta (e-mail confirmado) e solicita acesso → pendente.
+2. Proprietário (com duas etapas) analisa só os dados de identificação → aprova (cria `TENANT-xxxx`) ou reprova.
+3. Administrador configura a empresa e cadastra lojas (`LOJ-001`...) e gerentes.
+4. Gerente cadastra vendedores das lojas dele → aprovação do administrador (configurável) → liberação da plataforma
+   (opcional) → link de ativação (72 h) → a pessoa confirma o CPF e cria a senha.
+5. Login por CPF e senha; quem está em mais de uma empresa escolhe a empresa.
+
+## Acesso excepcional do suporte (item 7)
+A empresa autoriza um atendente por módulos e prazo (1 a 72 h). O atendente consulta só pela função `consultaDelegada`,
+que confere a autorização a cada chamada e registra nas duas auditorias. Expira sozinho (tarefa a cada 15 min) e pode
+ser revogado a qualquer momento.
+
+## Auditoria imutável (item 43)
+Dois ambientes: plataforma e empresa. Cada registro tem `seq`, `prevHash` e `hash = SHA-256(prevHash | conteúdo)`.
+Gravação só no servidor, na mesma transação da operação. As regras negam alteração e exclusão a todos. "Verificar
+integridade" recalcula a cadeia e aponta o registro alterado, removido ou forjado.
+
+## Limite conhecido: acesso ao Console do Firebase
+Quem administra o projeto no Google Cloud consegue abrir o banco pelo Console; nenhuma regra impede isso. Medidas:
+conta de infraestrutura separada, registro de acesso a dados (Cloud Audit Logs) e, na etapa de clientes, criptografia
+dos dados pessoais com chave no Cloud KMS (cada abertura registrada). Ver PENDENCIAS.md.

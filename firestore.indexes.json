@@ -1,0 +1,15 @@
+{
+  "indexes": [
+    { "collectionGroup": "solicitacoes", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "solicitanteUid", "order": "ASCENDING" }, { "fieldPath": "status", "order": "ASCENDING" }] },
+    { "collectionGroup": "solicitacoes", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "solicitanteUid", "order": "ASCENDING" }, { "fieldPath": "criadoEm", "order": "DESCENDING" }] },
+    { "collectionGroup": "solicitacoes", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "criadoEm", "order": "DESCENDING" }] },
+    { "collectionGroup": "membros", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "papel", "order": "ASCENDING" }, { "fieldPath": "status", "order": "ASCENDING" }] },
+    { "collectionGroup": "usuarios", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "email", "order": "ASCENDING" }, { "fieldPath": "ativo", "order": "ASCENDING" }] },
+    { "collectionGroup": "convites", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "criadoPor", "order": "ASCENDING" }, { "fieldPath": "criadoEm", "order": "DESCENDING" }] },
+    { "collectionGroup": "notificacoes", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "para", "order": "ASCENDING" }, { "fieldPath": "em", "order": "DESCENDING" }] }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "acessosDelegados", "fieldPath": "expiraEm", "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION" }, { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }] },
+    { "collectionGroup": "acessosDelegados", "fieldPath": "status", "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION" }, { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }] }
+  ]
+}

@@ -1,0 +1,8 @@
+rules_version = '2';
+// DATACON — Storage. Etapa 1 não grava arquivos. Os documentos (notas, comprovantes, termos) entram nas próximas etapas
+// sob tenants/{tid}/..., com as mesmas travas de empresa e permissão do Firestore. Até lá, tudo é negado.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{caminho=**} { allow read, write: if false; }
+  }
+}

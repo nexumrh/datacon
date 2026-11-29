@@ -1,0 +1,40 @@
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import './estilo.css';
+import { ProvedorSessao, useSessao } from './sessao';
+import { ProvedorToast } from './ui';
+import Entrar from './paginas/Entrar';
+import Cadastro from './paginas/Cadastro';
+import Ativar from './paginas/Ativar';
+import Empresas from './paginas/Empresas';
+import Painel from './plataforma/Painel';
+import AppEmpresa from './empresa/App';
+
+function Exige({ children, quem }: { children: JSX.Element; quem: 'logado' | 'plataforma' | 'empresa' }) {
+  const s = useSessao();
+  if (s.carregando) return <div className="acesso"><div className="card"><p className="mut">Carregando…</p></div></div>;
+  if (!s.user) return <Navigate to="/entrar" replace />;
+  if (quem === 'plataforma' && !s.plat) return <Navigate to="/empresas" replace />;
+  if (quem === 'empresa' && s.plat) return <Navigate to="/plataforma" replace />;
+  if (quem === 'empresa' && !s.tid) return <Navigate to="/empresas" replace />;
+  return children;
+}
+function Raiz() {
+  const s = useSessao();
+  if (s.carregando) return null;
+  return <Navigate to={!s.user ? '/entrar' : s.plat ? '/plataforma' : s.tid ? '/app' : '/empresas'} replace />;
+}
+
+ReactDOM.createRoot(document.getElementById('raiz')!).render(
+  <React.StrictMode><ProvedorToast><ProvedorSessao><BrowserRouter><Routes>
+    <Route path="/" element={<Raiz />} />
+    <Route path="/entrar" element={<Entrar />} />
+    <Route path="/cadastro" element={<Cadastro />} />
+    <Route path="/ativar" element={<Ativar />} />
+    <Route path="/empresas" element={<Exige quem="logado"><Empresas /></Exige>} />
+    <Route path="/plataforma/*" element={<Exige quem="plataforma"><Painel /></Exige>} />
+    <Route path="/app/*" element={<Exige quem="empresa"><AppEmpresa /></Exige>} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Routes></BrowserRouter></ProvedorSessao></ProvedorToast></React.StrictMode>,
+);

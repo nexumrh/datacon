@@ -1,0 +1,42 @@
+import { initializeApp } from 'firebase/app';
+import { getAuth } from 'firebase/auth';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+const cfg = {
+  apiKey: import.meta.env.VITE_FB_API_KEY, authDomain: import.meta.env.VITE_FB_AUTH_DOMAIN, projectId: import.meta.env.VITE_FB_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FB_STORAGE_BUCKET, messagingSenderId: import.meta.env.VITE_FB_MESSAGING_SENDER_ID, appId: import.meta.env.VITE_FB_APP_ID,
+};
+export const configurado = Boolean(cfg.apiKey && cfg.projectId);
+export const AMBIENTE = String(import.meta.env.VITE_AMBIENTE || '');
+
+export const app = initializeApp(configurado ? cfg : { apiKey: 'nao-configurado', projectId: 'nao-configurado', appId: 'x' });
+export const auth = getAuth(app);
+auth.languageCode = 'pt';
+// Cache local persistente: base do modo contingência (item 45). As escritas críticas continuam pelo servidor.
+export const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+export const fns = getFunctions(app, 'southamerica-east1');
+
+/** Chama uma Cloud Function e devolve a mensagem do servidor em português quando falha. */
+export async function api<T = any>(nome: string, dados: Record<string, unknown> = {}): Promise<T> {
+  try { return (await httpsCallable(fns, nome)(dados)).data as T; }
+  catch (e: any) {
+    const m = String(e?.message || '');
+    if (e?.code === 'functions/unavailable' || /network|Failed to fetch/i.test(m)) throw new Error('Sem conexão com o servidor. Verifique a internet e tente de novo.');
+    throw new Error(m.replace(/^FirebaseError:\s*/, '') || 'Não foi possível concluir a operação.');
+  }
+}
+
+export function msgAuth(e: any): string {
+  const c = String(e?.code || '');
+  if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(c)) return 'Login ou senha incorretos.';
+  if (c === 'auth/user-disabled') return 'Acesso bloqueado. Fale com o administrador da sua empresa ou com o suporte DATACON.';
+  if (c === 'auth/too-many-requests') return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+  if (c === 'auth/email-already-in-use') return 'Este e-mail já tem conta. Entre com ele.';
+  if (c === 'auth/weak-password') return 'Senha fraca: use ao menos 8 caracteres, com letras e números.';
+  if (c === 'auth/invalid-verification-code') return 'Código de verificação incorreto.';
+  if (c === 'auth/requires-recent-login') return 'Por segurança, saia e entre de novo antes de fazer esta alteração.';
+  if (c === 'auth/network-request-failed') return 'Sem conexão. Verifique a internet.';
+  if (/blocking|permission-denied/i.test(String(e?.message))) return 'Acesso bloqueado. Fale com o suporte DATACON.';
+  return e?.message || 'Não foi possível entrar.';
+}

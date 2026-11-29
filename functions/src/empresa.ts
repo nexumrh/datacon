@@ -1,0 +1,79 @@
+/** PARTE 1 (item 3) e PARTE 3 (item 10) — administração da própria empresa: configuração, permissões e lojas. */
+import { db, erro, exigirEmpresa, exigirPermissao, agora } from './contexto';
+import { chamada } from './comum';
+import { prepararAuditoria } from './lib/auditoria';
+import { limparOverrides } from './lib/perms';
+import { cnpjValido, soDigitos, texto, codigo, UFS } from './lib/valida';
+import { REFS } from './plataforma';
+
+export const salvarConfiguracoes = chamada('salvarConfiguracoes', async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, 'configuracoes.alterar');
+  const d = req.data || {};
+  const config = {
+    vendedorExigeAprovacaoAdmin: d.vendedorExigeAprovacaoAdmin !== false,
+    descontoMaxVendedorPct: Math.max(0, Math.min(100, Number(d.descontoMaxVendedorPct) || 0)),
+    descontoMaxGerentePct: Math.max(0, Math.min(100, Number(d.descontoMaxGerentePct) || 0)),
+    parcelasMax: [10, 12].includes(Number(d.parcelasMax)) ? Number(d.parcelasMax) : 12,
+    validadeOrcamentoDias: Math.max(1, Math.min(60, Number(d.validadeOrcamentoDias) || 7)),
+    reservaMinutos: Math.max(10, Math.min(72 * 60, Number(d.reservaMinutos) || 60)),
+  };
+  const permissoes = limparOverrides(d.permissoes);
+  await db.runTransaction(async (tx) => {
+    const t = await tx.get(c.tenantRef), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(c.tenantRef, { config, permissoes });
+    a.registrar({ operacao: 'Configurações e permissões alteradas', uid: c.uid, nome: c.nome, papel: c.papel, antes: { config: t.get('config'), permissoes: t.get('permissoes') }, depois: { config, permissoes } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+export const salvarLoja = chamada('salvarLoja', async (req) => {
+  const c = await exigirEmpresa(req);
+  const d = req.data || {}, novo = !d.id;
+  exigirPermissao(c, novo ? 'lojas.cadastrar' : 'lojas.alterar');
+  const loja = {
+    nome: texto(d.nome, 100), cnpj: soDigitos(d.cnpj) || null,
+    endereco: { logradouro: texto(d.logradouro, 150), numero: texto(d.numero, 20), bairro: texto(d.bairro, 80), cidade: texto(d.cidade, 80), uf: texto(d.uf, 2).toUpperCase(), cep: soDigitos(d.cep) },
+    telefone: soDigitos(d.telefone), responsavel: texto(d.responsavel, 120), atualizadoEm: agora(),
+  };
+  if (loja.nome.length < 2) throw erro('invalid-argument', 'Informe o nome da loja.');
+  if (loja.cnpj && !cnpjValido(loja.cnpj)) throw erro('invalid-argument', 'CNPJ da loja inválido.');
+  if (!loja.endereco.logradouro || !loja.endereco.cidade || !UFS.includes(loja.endereco.uf)) throw erro('invalid-argument', 'Informe o endereço completo (rua, cidade e UF).');
+  const L = c.tenantRef.collection('lojas'), ref = novo ? L.doc() : L.doc(String(d.id));
+  const r = await db.runTransaction(async (tx) => {
+    const cont = c.tenantRef.collection('meta').doc('contadores');
+    const [ant, ct, emp] = await Promise.all([tx.get(ref), tx.get(cont), tx.get(REFS.EMPRESAS.doc(c.tid))]);
+    if (!novo && !ant.exists) throw erro('not-found', 'Loja não encontrada.');
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    if (novo) {
+      const lim = emp.get('limiteLojas'), qtd = Number(emp.get('qtdLojas')) || 0;
+      if (lim && qtd >= lim) throw erro('resource-exhausted', `O plano da empresa permite ${lim} loja(s). Fale com o suporte DATACON para ampliar.`);
+      const n = (Number(ct.get('loja')) || 0) + 1;
+      tx.set(cont, { loja: n }, { merge: true });
+      tx.create(ref, { ...loja, codigo: codigo('LOJ', n, 3), situacao: 'ATIVA', criadoEm: agora(), criadoPor: c.uid });
+      tx.update(REFS.EMPRESAS.doc(c.tid), { qtdLojas: qtd + 1 });
+    } else tx.update(ref, loja);
+    a.registrar({ operacao: novo ? 'Loja cadastrada' : 'Loja alterada', uid: c.uid, nome: c.nome, papel: c.papel, loja: ref.id, alvo: ref.id, antes: ant.data() || null, depois: loja });
+    a.fechar();
+    return { id: ref.id };
+  });
+  return r;
+});
+
+export const alterarSituacaoLoja = chamada('alterarSituacaoLoja', async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, 'lojas.alterar');
+  const id = String(req.data?.id || ''), situacao = String(req.data?.situacao || ''), motivo = texto(req.data?.motivo, 300);
+  if (!['ATIVA', 'INATIVA'].includes(situacao)) throw erro('invalid-argument', 'Situação inválida.');
+  if (motivo.length < 3) throw erro('invalid-argument', 'Informe o motivo.');
+  await db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection('lojas').doc(id), l = await tx.get(ref);
+    if (!l.exists) throw erro('not-found', 'Loja não encontrada.');
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { situacao, situacaoMotivo: motivo, situacaoEm: agora() });
+    a.registrar({ operacao: situacao === 'ATIVA' ? 'Loja reativada' : 'Loja desativada', uid: c.uid, nome: c.nome, papel: c.papel, loja: id, alvo: id, motivo, antes: { situacao: l.get('situacao') }, depois: { situacao } });
+    a.fechar();
+  });
+  return { ok: true };
+});

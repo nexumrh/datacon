@@ -1,0 +1,70 @@
+import { ReactNode, useEffect, useState, createContext, useContext, useCallback } from 'react';
+import { X } from 'lucide-react';
+
+type Toast = { id: number; texto: string; erro?: boolean };
+const ToastCtx = createContext<(t: string, erro?: boolean) => void>(() => {});
+export const useToast = () => useContext(ToastCtx);
+export function ProvedorToast({ children }: { children: ReactNode }) {
+  const [l, setL] = useState<Toast[]>([]);
+  const add = useCallback((texto: string, erro?: boolean) => {
+    const id = Date.now() + Math.random(); setL((x) => [...x, { id, texto, erro }]);
+    setTimeout(() => setL((x) => x.filter((t) => t.id !== id)), erro ? 7000 : 4000);
+  }, []);
+  return <ToastCtx.Provider value={add}>{children}<div className="toasts">{l.map((t) => <div key={t.id} className={'toast' + (t.erro ? ' erro' : '')}>{t.texto}</div>)}</div></ToastCtx.Provider>;
+}
+
+export function Modal({ titulo, aoFechar, children, rodape, larga }: { titulo: string; aoFechar: () => void; children: ReactNode; rodape?: ReactNode; larga?: boolean }) {
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && aoFechar(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [aoFechar]);
+  return <div className="fundo-modal" onMouseDown={(e) => e.target === e.currentTarget && aoFechar()}>
+    <div className={'modal' + (larga ? ' larga' : '')} role="dialog" aria-label={titulo}>
+      <header><h2 style={{ margin: 0 }}>{titulo}</h2><button className="x" onClick={aoFechar} aria-label="Fechar"><X size={18} /></button></header>
+      <div className="corpo">{children}</div>{rodape && <footer>{rodape}</footer>}
+    </div></div>;
+}
+
+export function Campo({ rotulo, dica, children }: { rotulo: string; dica?: string; children: ReactNode }) {
+  return <label className="campo">{rotulo}{children}{dica && <span className="dica">{dica}</span>}</label>;
+}
+
+export function Aviso({ tipo = 'info', children }: { tipo?: 'info' | 'ok' | 'alerta' | 'erro'; children: ReactNode }) {
+  return <div className={'aviso ' + tipo}>{children}</div>;
+}
+
+export function Topo({ titulo, sub, acoes }: { titulo: string; sub?: string; acoes?: ReactNode }) {
+  return <div className="topo"><div><h1>{titulo}</h1>{sub && <p className="mut" style={{ margin: '4px 0 0' }}>{sub}</p>}</div>{acoes && <div className="linha">{acoes}</div>}</div>;
+}
+
+/** Botão que executa uma ação assíncrona, mostra "Aguarde" e trata o erro com aviso. */
+export function BotaoAcao({ acao, children, classe = 'btn', confirmar, desabilitado }: { acao: () => Promise<unknown>; children: ReactNode; classe?: string; confirmar?: string; desabilitado?: boolean }) {
+  const [ocupado, setOcupado] = useState(false); const toast = useToast();
+  return <button className={classe} disabled={ocupado || desabilitado} onClick={async () => {
+    if (confirmar && !confirm(confirmar)) return;
+    setOcupado(true);
+    try { await acao(); } catch (e: any) { toast(e?.message || 'Erro', true); } finally { setOcupado(false); }
+  }}>{ocupado ? 'Aguarde…' : children}</button>;
+}
+
+export const fmtData = (ms?: number | null) => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+export const fmtCpf = (c?: string) => { const d = String(c || '').replace(/\D/g, ''); return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : c || '—'; };
+export const fmtCnpj = (c?: string) => { const d = String(c || '').replace(/\D/g, ''); return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : c || '—'; };
+export const fmtTel = (t?: string) => { const d = String(t || '').replace(/\D/g, ''); return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}` : t || '—'; };
+export const brl = (v?: number) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+export const mascaraCpf = (v: string) => v.replace(/\D/g, '').slice(0, 11).replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+export const mascaraCnpj = (v: string) => v.replace(/\D/g, '').slice(0, 14).replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
+export const mascaraTel = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 11); return d.length > 10 ? d.replace(/(\d{2})(\d{5})(\d{0,4})/, '($1) $2-$3') : d.replace(/(\d{2})(\d{0,4})(\d{0,4})/, (_m, a, b, c) => (a ? `(${a}` : '') + (a.length === 2 ? ') ' : '') + b + (c ? '-' + c : '')); };
+
+export function Marca({ sub }: { sub?: string }) {
+  return <div className="marca"><svg width="30" height="30" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1D4ED8"/><path d="M18 16h14c11 0 18 7 18 16s-7 16-18 16H18z" fill="none" stroke="#fff" strokeWidth="5"/><circle cx="32" cy="32" r="5" fill="#fff"/></svg><div>DATACON<small>{sub || 'Gestão empresarial'}</small></div></div>;
+}
+
+export function SeloStatus({ s }: { s: string }) {
+  const m: Record<string, [string, string]> = {
+    ATIVA: ['Ativa', 'ok'], ATIVO: ['Ativo', 'ok'], SUSPENSA: ['Suspensa', 'erro'], BLOQUEADO: ['Bloqueado', 'erro'], INATIVA: ['Inativa', ''],
+    PENDENTE: ['Pendente', 'alerta'], APROVADA: ['Aprovada', 'ok'], REPROVADA: ['Reprovada', 'erro'], REPROVADO: ['Reprovado', 'erro'],
+    PENDENTE_ADMIN: ['Aguardando aprovação da empresa', 'alerta'], PENDENTE_PLATAFORMA: ['Aguardando liberação da plataforma', 'alerta'],
+    AGUARDANDO_ATIVACAO: ['Aguardando ativação', 'azul'], ATIVADO: ['Ativado', 'ok'], REVOGADO: ['Revogado', ''], EXPIRADO: ['Expirado', ''],
+    EM_DIA: ['Em dia', 'ok'], ATRASADA: ['Atrasada', 'erro'], CANCELADA: ['Cancelada', ''], CORTESIA: ['Cortesia', 'azul'], SEM_PLANO: ['Sem plano', ''],
+  };
+  const [t, c] = m[s] || [s, ''];
+  return <span className={'selo ' + c}>{t}</span>;
+}

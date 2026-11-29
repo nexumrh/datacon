@@ -1,0 +1,2 @@
+{ "name": "DATACON", "short_name": "DATACON", "start_url": "/", "display": "standalone", "background_color": "#F4F6FA", "theme_color": "#0B1F3A",
+  "icons": [{ "src": "/icone.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }

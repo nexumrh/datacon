@@ -1,0 +1,200 @@
+import { useState } from 'react';
+import { collection, doc, query, orderBy, limit, where } from 'firebase/firestore';
+import { db, api } from '../fb';
+import { useSessao } from '../sessao';
+import { useLista, useDoc } from '../dados';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCnpj, fmtCpf, fmtTel, brl, useToast } from '../ui';
+
+const R = (c: string) => collection(db, 'plataforma', 'registro', c);
+const Carregando = () => <p className="mut">Carregando…</p>;
+
+export function Solicitacoes() {
+  const [filtro, setFiltro] = useState('PENDENTE');
+  const { itens, erro } = useLista(query(R('solicitacoes'), where('status', '==', filtro), orderBy('criadoEm', 'desc'), limit(100)), [filtro]);
+  const [sel, setSel] = useState<any>(null); const [motivo, setMotivo] = useState(''); const toast = useToast();
+  return <div className="col">
+    <Topo titulo="Solicitações de empresas" sub="Análise dos dados de identificação. Dados comerciais e financeiros não fazem parte da análise." />
+    <div className="abas" style={{ maxWidth: 420 }}>{[['PENDENTE', 'Pendentes'], ['APROVADA', 'Aprovadas'], ['REPROVADA', 'Reprovadas']].map(([k, t]) => <button key={k} className={filtro === k ? 'on' : ''} onClick={() => setFiltro(k)}>{t}</button>)}</div>
+    {erro && <Aviso tipo="erro">{erro}</Aviso>}
+    <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhuma solicitação.</div> :
+      <table className="tab"><thead><tr><th>Empresa</th><th>CNPJ</th><th>Cidade</th><th>Responsável</th><th>Enviada</th><th></th></tr></thead><tbody>
+        {itens.map((s: any) => <tr key={s.id}><td><b>{s.nomeFantasia || s.razaoSocial}</b><div className="peq mut">{s.razaoSocial}</div></td><td>{fmtCnpj(s.cnpj)}</td><td>{s.cidade}/{s.uf}</td><td>{s.responsavel?.nome}</td><td>{fmtData(s.criadoEm)}</td>
+          <td style={{ textAlign: 'right' }}>{s.status === 'PENDENTE' ? <button className="btn sm" onClick={() => { setSel(s); setMotivo(''); }}>Analisar</button> : s.tenantId ? <span className="mono">{s.tenantId}</span> : <span className="peq mut">{s.motivo}</span>}</td></tr>)}
+      </tbody></table>}</div>
+    {sel && <Modal titulo="Analisar solicitação" aoFechar={() => setSel(null)} rodape={<>
+      <BotaoAcao classe="btn perigo" acao={async () => { await api('reprovarEmpresa', { solicitacaoId: sel.id, motivo }); toast('Solicitação reprovada'); setSel(null); }} desabilitado={motivo.trim().length < 5}>Reprovar</BotaoAcao>
+      <BotaoAcao acao={async () => { const r = await api('aprovarEmpresa', { solicitacaoId: sel.id }); toast(`Aprovada. Ambiente ${r.tid} criado.`); setSel(null); }} confirmar="Aprovar e criar o ambiente independente desta empresa?">Aprovar e criar ambiente</BotaoAcao></>}>
+      <div className="grade g2">
+        <div><span className="peq mut">Razão social</span><div><b>{sel.razaoSocial}</b></div></div><div><span className="peq mut">Nome fantasia</span><div>{sel.nomeFantasia || '—'}</div></div>
+        <div><span className="peq mut">CNPJ</span><div>{fmtCnpj(sel.cnpj)}</div></div><div><span className="peq mut">Cidade</span><div>{sel.cidade}/{sel.uf}</div></div>
+        <div><span className="peq mut">Lojas informadas</span><div>{sel.qtdLojas}</div></div><div><span className="peq mut">Plano desejado</span><div>{sel.planoDesejado || '—'}</div></div>
+        <div><span className="peq mut">Responsável</span><div>{sel.responsavel?.nome}</div><div className="peq">{fmtCpf(sel.responsavel?.cpf)}</div></div>
+        <div><span className="peq mut">Contato</span><div>{sel.responsavel?.email}</div><div className="peq">{fmtTel(sel.responsavel?.telefone)}</div></div>
+      </div>
+      <div style={{ marginTop: 14 }}><Campo rotulo="Motivo (obrigatório para reprovar)"><textarea className="inp" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Campo></div>
+    </Modal>}
+  </div>;
+}
+
+export function Empresas() {
+  const { itens, erro } = useLista(query(R('empresas'), orderBy('criadoEm', 'desc'), limit(500)));
+  const planos = useLista(query(R('planos'), orderBy('nome'))).itens || [];
+  const [sit, setSit] = useState<any>(null); const [ass, setAss] = useState<any>(null); const [motivo, setMotivo] = useState(''); const toast = useToast();
+  return <div className="col">
+    <Topo titulo="Empresas e assinaturas" sub="Somente identificação, situação de acesso e assinatura. A plataforma não vê vendas, estoque, clientes nem valores das empresas." />
+    {erro && <Aviso tipo="erro">{erro}</Aviso>}
+    <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhuma empresa aprovada ainda.</div> :
+      <table className="tab"><thead><tr><th>Ambiente</th><th>Empresa</th><th>Situação</th><th>Plano e assinatura</th><th>Uso</th><th></th></tr></thead><tbody>
+        {itens.map((e: any) => <tr key={e.id}><td className="mono">{e.tenantId}</td><td><b>{e.nomeFantasia || e.razaoSocial}</b><div className="peq mut">{fmtCnpj(e.cnpj)} · {e.cidade}/{e.uf}</div></td>
+          <td><SeloStatus s={e.situacao} /></td><td>{e.plano || '—'}<div><SeloStatus s={e.assinatura?.situacao || 'SEM_PLANO'} /> {e.assinatura?.valor ? <span className="peq">{brl(e.assinatura.valor)}/mês</span> : null}</div></td>
+          <td className="peq">{e.qtdLojas || 0}{e.limiteLojas ? '/' + e.limiteLojas : ''} lojas<br />{e.qtdUsuarios || 0}{e.limiteUsuarios ? '/' + e.limiteUsuarios : ''} usuários</td>
+          <td style={{ textAlign: 'right' }}><div className="linha fim"><button className="btn sec sm" onClick={() => setAss({ ...e, planoId: e.assinatura?.planoId || '', sit: e.assinatura?.situacao === 'SEM_PLANO' ? 'EM_DIA' : e.assinatura?.situacao, valor: e.assinatura?.valor || '', dia: e.assinatura?.diaVencimento || 10 })}>Assinatura</button>
+            <button className={'btn sm ' + (e.situacao === 'ATIVA' ? 'perigo' : '')} onClick={() => { setSit(e); setMotivo(''); }}>{e.situacao === 'ATIVA' ? 'Suspender' : 'Reativar'}</button></div></td></tr>)}
+      </tbody></table>}</div>
+    {sit && <Modal titulo={(sit.situacao === 'ATIVA' ? 'Suspender ' : 'Reativar ') + (sit.nomeFantasia || sit.razaoSocial)} aoFechar={() => setSit(null)} rodape={
+      <BotaoAcao classe={sit.situacao === 'ATIVA' ? 'btn perigo' : 'btn'} desabilitado={motivo.trim().length < 5} acao={async () => { await api('alterarSituacaoEmpresa', { tenantId: sit.tenantId, situacao: sit.situacao === 'ATIVA' ? 'SUSPENSA' : 'ATIVA', motivo }); toast('Situação alterada'); setSit(null); }}>Confirmar</BotaoAcao>}>
+      {sit.situacao === 'ATIVA' && <Aviso tipo="alerta">Com o ambiente suspenso, nenhum usuário da empresa consegue acessar o DATACON até a reativação. A empresa é notificada.</Aviso>}
+      <div style={{ marginTop: 12 }}><Campo rotulo="Motivo (conforme o contrato)"><textarea className="inp" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Campo></div>
+    </Modal>}
+    {ass && <Modal titulo="Assinatura" aoFechar={() => setAss(null)} rodape={
+      <BotaoAcao acao={async () => { await api('definirAssinatura', { tenantId: ass.tenantId, planoId: ass.planoId || null, situacao: ass.sit, valor: Number(ass.valor) || 0, diaVencimento: Number(ass.dia) }); toast('Assinatura salva'); setAss(null); }}>Salvar</BotaoAcao>}>
+      <div className="grade g2">
+        <Campo rotulo="Plano"><select className="inp" value={ass.planoId} onChange={(e) => setAss({ ...ass, planoId: e.target.value, valor: planos.find((p: any) => p.id === e.target.value)?.valorMensal ?? ass.valor })}><option value="">Sem plano</option>{planos.map((p: any) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></Campo>
+        <Campo rotulo="Situação"><select className="inp" value={ass.sit} onChange={(e) => setAss({ ...ass, sit: e.target.value })}>{[['EM_DIA', 'Em dia'], ['PENDENTE', 'Pendente'], ['ATRASADA', 'Atrasada'], ['CORTESIA', 'Cortesia'], ['CANCELADA', 'Cancelada']].map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Campo>
+        <Campo rotulo="Valor mensal (R$)"><input className="inp" type="number" step="0.01" value={ass.valor} onChange={(e) => setAss({ ...ass, valor: e.target.value })} /></Campo>
+        <Campo rotulo="Dia do vencimento"><input className="inp" type="number" min={1} max={28} value={ass.dia} onChange={(e) => setAss({ ...ass, dia: e.target.value })} /></Campo>
+      </div>
+      <p className="peq mut">A cobrança automática depende de integração com um provedor de pagamentos (pendente). Por enquanto a situação é atualizada aqui.</p>
+    </Modal>}
+  </div>;
+}
+
+export function AprovacoesUsuarios() {
+  const { itens, erro } = useLista(query(collection(db, 'plataforma', 'config', 'aprovacoesUsuarios'), where('status', '==', 'PENDENTE'), limit(200)));
+  const cfg = useDoc(doc(db, 'plataforma', 'config'));
+  const [mot, setMot] = useState<Record<string, string>>({}); const toast = useToast();
+  return <div className="col">
+    <Topo titulo="Liberação de usuários" sub="Etapa da plataforma no fluxo de gerentes e vendedores: mostra só o nome, o perfil e a empresa." />
+    {cfg && !cfg.aprovarUsuariosEmpresas && <Aviso>Esta etapa está desligada: os usuários são liberados só pela própria empresa. Ligue em Configurações.</Aviso>}
+    {erro && <Aviso tipo="erro">{erro}</Aviso>}
+    <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhum usuário aguardando liberação.</div> :
+      <table className="tab"><thead><tr><th>Nome</th><th>Perfil</th><th>Empresa</th><th>Pedido</th><th></th></tr></thead><tbody>
+        {itens.map((a: any) => <tr key={a.id}><td>{a.nome}</td><td>{a.papel}</td><td>{a.empresaNome} <span className="mono mut">{a.tenantId}</span></td><td>{fmtData(a.em)}</td>
+          <td><div className="linha fim"><input className="inp" style={{ height: 31, width: 180 }} placeholder="Motivo (se reprovar)" value={mot[a.id] || ''} onChange={(e) => setMot({ ...mot, [a.id]: e.target.value })} />
+            <BotaoAcao classe="btn perigo sm" desabilitado={(mot[a.id] || '').length < 3} acao={async () => { await api('aprovarUsuarioPlataforma', { id: a.id, aprovar: false, motivo: mot[a.id] }); toast('Reprovado'); }}>Reprovar</BotaoAcao>
+            <BotaoAcao classe="btn sm" acao={async () => { await api('aprovarUsuarioPlataforma', { id: a.id, aprovar: true }); toast('Liberado. A empresa gera o link de ativação.'); }}>Liberar</BotaoAcao></div></td></tr>)}
+      </tbody></table>}</div>
+  </div>;
+}
+
+export function Planos() {
+  const { itens } = useLista(query(R('planos'), orderBy('nome')));
+  const [f, setF] = useState<any>(null); const toast = useToast();
+  return <div className="col">
+    <Topo titulo="Planos" sub="Planos de assinatura do DATACON e os limites de lojas e usuários de cada um." acoes={<button className="btn" onClick={() => setF({ nome: '', valorMensal: '', limiteLojas: '', limiteUsuarios: '', descricao: '', ativo: true })}>Novo plano</button>} />
+    <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhum plano cadastrado.</div> :
+      <table className="tab"><thead><tr><th>Plano</th><th>Valor mensal</th><th>Lojas</th><th>Usuários</th><th>Situação</th><th></th></tr></thead><tbody>
+        {itens.map((p: any) => <tr key={p.id}><td><b>{p.nome}</b><div className="peq mut">{p.descricao}</div></td><td>{brl(p.valorMensal)}</td><td>{p.limiteLojas || 'Sem limite'}</td><td>{p.limiteUsuarios || 'Sem limite'}</td><td><SeloStatus s={p.ativo ? 'ATIVO' : 'INATIVA'} /></td><td style={{ textAlign: 'right' }}><button className="btn sec sm" onClick={() => setF({ ...p })}>Alterar</button></td></tr>)}
+      </tbody></table>}</div>
+    {f && <Modal titulo={f.id ? 'Alterar plano' : 'Novo plano'} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => { await api('salvarPlano', f); toast('Plano salvo'); setF(null); }}>Salvar</BotaoAcao>}>
+      <div className="grade g2">
+        <Campo rotulo="Nome"><input className="inp" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo>
+        <Campo rotulo="Valor mensal (R$)"><input className="inp" type="number" step="0.01" value={f.valorMensal} onChange={(e) => setF({ ...f, valorMensal: e.target.value })} /></Campo>
+        <Campo rotulo="Limite de lojas" dica="Vazio = sem limite"><input className="inp" type="number" value={f.limiteLojas || ''} onChange={(e) => setF({ ...f, limiteLojas: e.target.value })} /></Campo>
+        <Campo rotulo="Limite de usuários" dica="Vazio = sem limite"><input className="inp" type="number" value={f.limiteUsuarios || ''} onChange={(e) => setF({ ...f, limiteUsuarios: e.target.value })} /></Campo>
+      </div>
+      <div style={{ marginTop: 12 }} className="col"><Campo rotulo="Descrição"><input className="inp" value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></Campo>
+        <label className="linha"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Plano ativo (aparece no cadastro de empresas)</label></div>
+    </Modal>}
+  </div>;
+}
+
+export function Equipe() {
+  const { itens } = useLista(query(collection(db, 'plataforma', 'equipe', 'usuarios')));
+  const [f, setF] = useState<any>(null); const [link, setLink] = useState(''); const toast = useToast(); const s = useSessao();
+  return <div className="col">
+    <Topo titulo="Equipe de suporte" sub="Pessoas que atendem pelo suporte DATACON. Elas só veem dados de uma empresa quando a própria empresa autoriza, por prazo." acoes={<button className="btn" onClick={() => { setF({ nome: '', email: '' }); setLink(''); }}>Novo membro</button>} />
+    <div className="card rolagem">{!itens ? <Carregando /> : <table className="tab"><thead><tr><th>Nome</th><th>E-mail</th><th>Função</th><th>Situação</th><th></th></tr></thead><tbody>
+      {itens.map((u: any) => <tr key={u.id}><td>{u.nome}</td><td>{u.email}</td><td>{u.papel === 'OWNER' ? 'Proprietário' : 'Suporte'}</td><td><SeloStatus s={u.ativo ? 'ATIVO' : 'BLOQUEADO'} /></td>
+        <td style={{ textAlign: 'right' }}>{u.papel !== 'OWNER' && u.id !== s.user?.uid && <BotaoAcao classe={'btn sm ' + (u.ativo ? 'perigo' : 'sec')} acao={() => api('salvarMembroPlataforma', { uid: u.id, ativo: !u.ativo })}>{u.ativo ? 'Desativar' : 'Reativar'}</BotaoAcao>}</td></tr>)}
+    </tbody></table>}</div>
+    {f && <Modal titulo="Novo membro do suporte" aoFechar={() => setF(null)} rodape={!link && <BotaoAcao acao={async () => { const r = await api('salvarMembroPlataforma', f); setLink(r.link); toast('Membro cadastrado'); }}>Cadastrar</BotaoAcao>}>
+      {!link ? <div className="grade g2"><Campo rotulo="Nome"><input className="inp" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo><Campo rotulo="E-mail"><input className="inp" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Campo></div>
+        : <div className="col"><Aviso tipo="ok">Cadastrado. Envie este link para a pessoa criar a senha. Depois ela precisa ativar a verificação em duas etapas.</Aviso><textarea className="inp mono" readOnly value={link} /><button className="btn sec" onClick={() => navigator.clipboard.writeText(link).then(() => toast('Link copiado'))}>Copiar link</button></div>}
+    </Modal>}
+  </div>;
+}
+
+export function Bloqueios() {
+  const [login, setLogin] = useState(''); const [motivo, setMotivo] = useState(''); const toast = useToast();
+  const exec = (bloquear: boolean) => async () => { const r = await api('bloquearAcessoPlataforma', { login, motivo, bloquear }); toast(`${bloquear ? 'Bloqueado' : 'Desbloqueado'}: ${r.nome || login}`); setMotivo(''); };
+  return <div className="col">
+    <Topo titulo="Bloqueio de acesso à plataforma" sub="Bloqueia ou libera uma conta em todo o DATACON (todas as empresas). Use em caso de abuso, fraude ou ordem contratual." />
+    <div className="card col" style={{ maxWidth: 560 }}>
+      <Campo rotulo="CPF ou e-mail da conta"><input className="inp" value={login} onChange={(e) => setLogin(e.target.value)} /></Campo>
+      <Campo rotulo="Motivo"><textarea className="inp" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Campo>
+      <div className="linha fim"><BotaoAcao classe="btn sec" desabilitado={!login || motivo.length < 5} acao={exec(false)}>Desbloquear</BotaoAcao><BotaoAcao classe="btn perigo" desabilitado={!login || motivo.length < 5} confirmar="Bloquear o acesso desta conta em toda a plataforma?" acao={exec(true)}>Bloquear</BotaoAcao></div>
+    </div>
+  </div>;
+}
+
+export function Delegacoes() {
+  const s = useSessao();
+  const { itens } = useLista(s.user ? query(collection(db, 'plataforma', 'equipe', 'usuarios', s.user.uid, 'delegacoes'), orderBy('expiraEm', 'desc'), limit(50)) : null, [s.user?.uid]);
+  const [res, setRes] = useState<any>(null);
+  const ativo = (d: any) => d.status === 'ATIVO' && d.expiraEm > Date.now();
+  return <div className="col">
+    <Topo titulo="Acessos autorizados pelas empresas" sub="Assistência excepcional: só os módulos e o prazo que a empresa autorizou. Cada consulta fica registrada na auditoria da empresa e da plataforma." />
+    <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhuma empresa autorizou acesso para você.</div> :
+      <table className="tab"><thead><tr><th>Empresa</th><th>Motivo</th><th>Vence</th><th>Situação</th><th>Consultar</th></tr></thead><tbody>
+        {itens.map((d: any) => <tr key={d.id}><td>{d.empresaNome}<div className="mono mut">{d.tenantId}</div></td><td>{d.motivo}{d.chamado ? <div className="peq mut">Chamado {d.chamado}</div> : null}</td><td>{fmtData(d.expiraEm)}</td>
+          <td><SeloStatus s={ativo(d) ? 'ATIVO' : d.status === 'ATIVO' ? 'EXPIRADO' : d.status} /></td>
+          <td><div className="linha">{ativo(d) && d.modulos.map((m: string) => <BotaoAcao key={m} classe="btn sec sm" acao={async () => setRes(await api('consultaDelegada', { tenantId: d.tenantId, delegacaoId: d.delegacaoId, modulo: m }))}>{m}</BotaoAcao>)}</div></td></tr>)}
+      </tbody></table>}</div>
+    {res && <Modal larga titulo={`Consulta autorizada: ${res.modulo}`} aoFechar={() => setRes(null)}>
+      {!res.itens.length ? <div className="vazio">Sem registros.</div> : <div className="rolagem"><table className="tab"><thead><tr>{Object.keys(res.itens[0]).map((k) => <th key={k}>{k}</th>)}</tr></thead><tbody>
+        {res.itens.map((r: any) => <tr key={r.id}>{Object.keys(res.itens[0]).map((k) => <td key={k} className="peq">{typeof r[k] === 'object' && r[k] !== null ? JSON.stringify(r[k]) : k === 'em' ? fmtData(r[k]) : String(r[k] ?? '—')}</td>)}</tr>)}
+      </tbody></table></div>}
+    </Modal>}
+  </div>;
+}
+
+export function AuditoriaSaaS() {
+  const { itens } = useLista(query(collection(db, 'plataforma', 'auditoria', 'registros'), orderBy('seq', 'desc'), limit(300)));
+  const [v, setV] = useState<any>(null);
+  return <div className="col">
+    <Topo titulo="Auditoria da plataforma" sub="Cadastros, aprovações, suspensões, assinaturas, acessos autorizados e eventos da plataforma. Registros imutáveis e encadeados." acoes={<BotaoAcao classe="btn sec" acao={async () => setV(await api('verificarAuditoriaPlataforma'))}>Verificar integridade</BotaoAcao>} />
+    {v && <Aviso tipo={v.ok ? 'ok' : 'erro'}>{v.ok ? `Íntegra: ${v.total} registros conferidos, nenhuma alteração ou exclusão.` : `ALTERAÇÃO DETECTADA no registro ${v.quebraEm}: ${v.motivo}.`}</Aviso>}
+    <TabelaAuditoria itens={itens} />
+  </div>;
+}
+
+export function TabelaAuditoria({ itens }: { itens: any[] | null }) {
+  const [sel, setSel] = useState<any>(null);
+  return <><div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Sem registros.</div> :
+    <table className="tab"><thead><tr><th>Nº</th><th>Data</th><th>Operação</th><th>Quem</th><th>Motivo</th><th></th></tr></thead><tbody>
+      {itens.map((r: any) => <tr key={r.id}><td className="mono">{r.seq}</td><td>{fmtData(r.em)}</td><td>{r.operacao}</td><td>{r.nome}<div className="peq mut">{r.papel}</div></td><td className="peq">{r.motivo || '—'}</td><td><button className="btn sec sm" onClick={() => setSel(r)}>Detalhes</button></td></tr>)}
+    </tbody></table>}</div>
+    {sel && <Modal larga titulo={`Registro ${sel.seq}`} aoFechar={() => setSel(null)}><pre className="mono" style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{JSON.stringify(sel, null, 2)}</pre></Modal>}</>;
+}
+
+export function Tecnico() {
+  const er = useLista(query(collection(db, 'plataforma', 'tecnico', 'erros'), orderBy('em', 'desc'), limit(100))).itens;
+  const ac = useLista(query(collection(db, 'plataforma', 'tecnico', 'acessos'), orderBy('em', 'desc'), limit(100))).itens;
+  return <div className="col">
+    <Topo titulo="Logs técnicos e de segurança" sub="Erros do servidor (sem os dados enviados) e registro de logins (conta, data, IP e navegador)." />
+    <div className="card rolagem"><h2>Erros</h2>{!er ? <Carregando /> : !er.length ? <div className="vazio">Nenhum erro registrado.</div> : <table className="tab"><tbody>{er.map((e: any) => <tr key={e.id}><td className="mono">{e.id}</td><td>{fmtData(e.em)}</td><td>{e.funcao}</td><td className="peq">{e.mensagem}</td></tr>)}</tbody></table>}</div>
+    <div className="card rolagem"><h2>Logins</h2>{!ac ? <Carregando /> : !ac.length ? <div className="vazio">Nenhum login registrado.</div> : <table className="tab"><tbody>{ac.map((e: any) => <tr key={e.id}><td>{fmtData(e.em)}</td><td className="mono">{e.uid}</td><td>{e.ip}</td><td className="peq">{e.navegador}</td><td>{e.recusado ? <SeloStatus s="BLOQUEADO" /> : null}</td></tr>)}</tbody></table>}</div>
+  </div>;
+}
+
+export function ConfigPlataforma() {
+  const cfg = useDoc(doc(db, 'plataforma', 'config')); const toast = useToast();
+  return <div className="col">
+    <Topo titulo="Configurações da plataforma" />
+    <div className="card col" style={{ maxWidth: 640 }}>
+      <label className="linha" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={Boolean(cfg?.aprovarUsuariosEmpresas)} onChange={async (e) => { try { await api('salvarConfigPlataforma', { aprovarUsuariosEmpresas: e.target.checked }); toast('Configuração salva'); } catch (er: any) { toast(er.message, true); } }} style={{ marginTop: 4 }} />
+        <span><b>Liberação de gerentes e vendedores pela plataforma</b><br /><span className="mut peq">Depois da aprovação da empresa, o novo usuário também precisa ser liberado aqui (a plataforma vê só nome, perfil e empresa).</span></span></label>
+    </div>
+  </div>;
+}

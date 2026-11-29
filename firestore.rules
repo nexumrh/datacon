@@ -1,0 +1,131 @@
+rules_version = '2';
+// DATACON — regras de segurança (Etapa 1: plataforma, empresas, lojas, usuários, auditoria e acesso delegado).
+// Princípios (documento master, itens 2, 4, 9 e 43):
+//  * O tenant vem SOMENTE da identidade (marca "tid" gravada pelo servidor). O navegador não escolhe o tenant.
+//  * Contas da plataforma (marca "plat") não têm NENHUMA regra de leitura em /tenants. Não há acesso oculto.
+//  * Empresa suspensa ou usuário bloqueado perdem o acesso na hora: a situação é conferida a cada leitura.
+//  * Nenhuma escrita direta do navegador nos dados operacionais: tudo passa pelas Cloud Functions, que validam
+//    permissões e gravam a auditoria. A única escrita direta é marcar a própria notificação como lida.
+//  * A auditoria é somente leitura para todos.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function logado() { return request.auth != null; }
+    // Contas da plataforma só leem com verificação em duas etapas feita no login.
+    function doisFatores() { return request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) != null; }
+    function ehPlataforma() { return logado() && request.auth.token.get('plat', '') in ['OWNER', 'SUPORTE'] && doisFatores(); }
+    function ehOwner() { return ehPlataforma() && request.auth.token.plat == 'OWNER'; }
+
+    function tenantDoc(tid) { return get(/databases/$(database)/documents/tenants/$(tid)); }
+    function membroDoc(tid) { return get(/databases/$(database)/documents/tenants/$(tid)/membros/$(request.auth.uid)); }
+
+    // Usuário da empresa, com a empresa ativa na identidade, empresa ATIVA e usuário ATIVO.
+    function naEmpresa(tid) {
+      return logado()
+        && request.auth.token.get('plat', '') == ''
+        && request.auth.token.get('tid', '') == tid
+        && tenantDoc(tid).data.situacao == 'ATIVA'
+        && membroDoc(tid).data.status == 'ATIVO';
+    }
+    function papel(tid) { return membroDoc(tid).data.papel; }
+    function ehAdmin(tid) { return naEmpresa(tid) && papel(tid) == 'ADMIN'; }
+    // Permissão de leitura: padrão do papel, ajustável pelo administrador (overrides já saneados pelo servidor).
+    function podeVer(tid, chave, papeisPadrao) {
+      return naEmpresa(tid) && (
+        papel(tid) == 'ADMIN'
+        || tenantDoc(tid).data.get('permissoes', {}).get(papel(tid), {}).get(chave, papel(tid) in papeisPadrao) == true
+      );
+    }
+    function veTodasAsLojas(tid) { return papel(tid) in ['ADMIN', 'FINANCEIRO', 'SUPORTE_INT']; }
+    function lojaAutorizada(tid, lojaId) { return veTodasAsLojas(tid) || lojaId in membroDoc(tid).data.get('lojas', []); }
+
+    // ---------------- Empresas (tenants) ----------------
+    match /tenants/{tid} {
+      allow read: if naEmpresa(tid);
+      allow write: if false;
+
+      match /lojas/{lojaId} {
+        allow read: if podeVer(tid, 'lojas.ver', ['GERENTE', 'VENDEDOR', 'CAIXA', 'FINANCEIRO', 'SUPORTE_INT']) && lojaAutorizada(tid, lojaId);
+        allow write: if false;
+      }
+      match /membros/{uid} {
+        allow read: if naEmpresa(tid) && (
+          uid == request.auth.uid
+          || papel(tid) in ['ADMIN', 'SUPORTE_INT']
+        );
+        // O gerente vê a equipe das lojas dele pela função listarEquipeLoja (filtrada no servidor).
+        allow write: if false;
+      }
+      match /convites/{id} {
+        allow read: if ehAdmin(tid) || (naEmpresa(tid) && resource.data.criadoPor == request.auth.uid);
+        allow write: if false;
+      }
+      match /auditoria/{id} {
+        allow read: if podeVer(tid, 'auditoria.ver', []);
+        allow write: if false;
+      }
+      match /acessosDelegados/{id} {
+        allow read: if ehAdmin(tid);
+        allow write: if false;
+      }
+      match /notificacoes/{id} {
+        allow read: if naEmpresa(tid) && (resource.data.para == request.auth.uid || (resource.data.para == 'ADMIN' && papel(tid) == 'ADMIN'));
+        allow update: if naEmpresa(tid)
+          && (resource.data.para == request.auth.uid || (resource.data.para == 'ADMIN' && papel(tid) == 'ADMIN'))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lida'])
+          && request.resource.data.lida == true;
+        allow create, delete: if false;
+      }
+      // cpfs, meta (contadores e ponteiro da auditoria) e qualquer outra coleção: somente o servidor.
+      match /{outra}/{id} { allow read, write: if false; }
+    }
+
+    // ---------------- Plataforma (somente dados administrativos mínimos) ----------------
+    match /plataforma/registro/empresas/{tid} {
+      allow read: if ehPlataforma();
+      allow write: if false;
+    }
+    match /plataforma/registro/solicitacoes/{id} {
+      allow read: if ehOwner() || (logado() && resource.data.solicitanteUid == request.auth.uid);
+      allow write: if false;
+    }
+    match /plataforma/registro/planos/{id} {
+      allow read: if logado();
+      allow write: if false;
+    }
+    match /plataforma/registro/cnpjs/{id} { allow read, write: if false; }
+    match /plataforma/equipe/usuarios/{uid} {
+      allow read: if ehOwner() || (ehPlataforma() && uid == request.auth.uid);
+      allow write: if false;
+      match /delegacoes/{id} {
+        allow read: if ehPlataforma() && uid == request.auth.uid;
+        allow write: if false;
+      }
+    }
+    match /plataforma/config {
+      allow read: if ehPlataforma();
+      allow write: if false;
+      match /aprovacoesUsuarios/{id} {
+        allow read: if ehOwner();
+        allow write: if false;
+      }
+    }
+    match /plataforma/auditoria/registros/{id} {
+      allow read: if ehOwner();
+      allow write: if false;
+    }
+    match /plataforma/tecnico/{col}/{id} {
+      allow read: if ehOwner();
+      allow write: if false;
+    }
+
+    // ---------------- Conta da própria pessoa ----------------
+    match /contas/{uid} {
+      allow read: if logado() && uid == request.auth.uid;
+      allow write: if false;
+    }
+
+    // Tudo o que não foi liberado acima (ativacoes, cpfs, contadores...) é negado.
+    match /{caminho=**} { allow read, write: if false; }
+  }
+}

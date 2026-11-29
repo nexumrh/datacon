@@ -1,0 +1,31 @@
+# DATACON — Implantação (homologação e produção)
+
+Repita para `datacon-homolog` e, depois de aprovado, para `datacon-prod`.
+
+1. **Criar o projeto** no Console Firebase e mudar para o plano **Blaze** (necessário para Cloud Functions, Storage e
+   backup). Crie um alerta de orçamento em Faturamento.
+2. **Authentication**: ative *E-mail/senha*. Em *Configurações > Identity Platform*, faça o upgrade e ative
+   **Autenticação multifator > TOTP**. Em *Domínios autorizados*, inclua o domínio do Hosting.
+3. **Firestore**: crie o banco em `southamerica-east1` (modo produção).
+4. **Storage**: crie o bucket padrão em `southamerica-east1`.
+5. **App da Web**: em *Configurações do projeto > Seus apps*, crie um app Web e copie o `firebaseConfig` para
+   `web/.env.homolog` (ou `.env.prod`), seguindo `web/.env.example`.
+6. **Conta de serviço** (só para o deploy e os testes): *Configurações > Contas de serviço > Gerar nova chave*.
+   Nunca coloque no GitHub.
+7. **Publicar**:
+   ```
+   cd functions && npm ci && cd ../web && npm ci && npm run build:homolog && cd ..
+   firebase deploy --project homolog --only firestore,storage,functions,hosting
+   ```
+   Parâmetro `APP_URL` das Functions: endereço do Hosting (ex.: https://datacon-homolog.web.app).
+8. **Proprietário**: `node scripts/criar-proprietario.mjs seu@email.com "Seu Nome"`, crie a senha pelo link, entre e
+   ative a verificação em duas etapas (obrigatória para o painel da plataforma).
+9. **Testes de isolamento** (somente homologação):
+   ```
+   cd tests && npm ci
+   GOOGLE_APPLICATION_CREDENTIALS=../conta-servico-homolog.json DATACON_WEB_CONFIG=web-config-homolog.json node isolamento.mjs
+   ```
+   `web-config-homolog.json` = o mesmo firebaseConfig em JSON. Todos os testes críticos precisam passar antes de publicar
+   em produção.
+10. **Backup**: em Firestore > Recuperação de desastres, ative backups diários (retenção de 14 dias) e a recuperação
+    pontual (PITR, 7 dias). O teste de restauração é feito na homologação.

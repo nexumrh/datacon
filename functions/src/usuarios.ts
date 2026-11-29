@@ -1,0 +1,321 @@
+/**
+ * PARTE 2 — Usuários das empresas. Fluxo (item 5, passos 8-11): empresa cadastra gerentes; gerentes cadastram vendedores;
+ * o cadastro passa pela aprovação definida (administrador da empresa e, se ligada, a plataforma); depois a pessoa ativa
+ * a conta pelo link e entra com CPF e senha (gerente e vendedor) ou e-mail e senha (administrador).
+ */
+import { FieldValue } from 'firebase-admin/firestore';
+import { CallableRequest } from 'firebase-functions/v2/https';
+import { db, auth, erro, exigirLogin, exigirEmpresa, exigirPermissao, exigirPlataforma, CtxEmpresa, agora } from './contexto';
+import { chamada, novoToken, notificar, senhaForte, APP_URL } from './comum';
+import { prepararAuditoria } from './lib/auditoria';
+import { sha256 } from './lib/cadeia';
+import { podeCadastrarPapel, PAPEIS_EMPRESA, NOME_PAPEL, PapelEmpresa } from './lib/perms';
+import { cpfValido, emailValido, soDigitos, texto, emailDoCpf } from './lib/valida';
+import { REFS } from './plataforma';
+
+const ATIVACOES = db.collection('ativacoes');
+const CPFS = db.collection('cpfs');
+const HORAS_ATIVACAO = 72;
+const loginPorEmail = (papel: string) => papel === 'ADMIN';
+
+async function lojasValidas(c: CtxEmpresa, lojas: unknown, papel: string): Promise<string[]> {
+  const l = Array.isArray(lojas) ? [...new Set(lojas.map(String))].slice(0, 50) : [];
+  if (['ADMIN', 'FINANCEIRO', 'SUPORTE_INT'].includes(papel)) return [];
+  if (!l.length) throw erro('invalid-argument', 'Escolha ao menos uma loja para este usuário.');
+  const snaps = await db.getAll(...l.map((id) => c.tenantRef.collection('lojas').doc(id)));
+  for (const s of snaps) {
+    if (!s.exists) throw erro('invalid-argument', 'Loja inexistente na empresa.');
+    if (s.get('situacao') !== 'ATIVA') throw erro('invalid-argument', `A loja ${s.get('nome')} está inativa.`);
+    if (c.escopo !== 'todas' && !c.lojas.includes(s.id)) throw erro('permission-denied', 'Você só cadastra usuários nas suas lojas.');
+  }
+  return l;
+}
+
+/** Gera (ou renova) o link de ativação. Só o hash do token fica gravado. */
+function emitirAtivacao(tx: FirebaseFirestore.Transaction, tid: string, conviteId: string) {
+  const { token, hash } = novoToken(), expiraEm = agora() + HORAS_ATIVACAO * 3600e3;
+  tx.set(ATIVACOES.doc(hash), { tid, conviteId, expiraEm, criadoEm: agora() });
+  return { link: `${APP_URL.value()}/ativar?t=${token}`, expiraEm, hash };
+}
+
+export const cadastrarUsuario = chamada('cadastrarUsuario', async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, 'usuarios.cadastrar');
+  const d = req.data || {}, papel = String(d.papel || '') as PapelEmpresa;
+  if (!PAPEIS_EMPRESA.includes(papel)) throw erro('invalid-argument', 'Perfil inválido.');
+  if (!podeCadastrarPapel(c.papel, papel, c.overrides)) throw erro('permission-denied', `Seu perfil não cadastra ${NOME_PAPEL[papel].toLowerCase()}.`);
+  const nome = texto(d.nome, 120), cpf = soDigitos(d.cpf), email = String(d.email || '').trim().toLowerCase(), telefone = soDigitos(d.telefone);
+  if (nome.split(' ').length < 2) throw erro('invalid-argument', 'Informe o nome completo.');
+  if (!cpfValido(cpf)) throw erro('invalid-argument', 'CPF inválido.');
+  if (loginPorEmail(papel) && !emailValido(email)) throw erro('invalid-argument', 'O administrador entra com e-mail: informe um e-mail válido.');
+  if (email && !emailValido(email)) throw erro('invalid-argument', 'E-mail inválido.');
+  const lojas = await lojasValidas(c, d.lojas, papel);
+  const conv = c.tenantRef.collection('convites').doc();
+  return db.runTransaction(async (tx) => {
+    const [ix, t, emp, cfgP] = await Promise.all([tx.get(c.tenantRef.collection('cpfs').doc(cpf)), tx.get(c.tenantRef), tx.get(REFS.EMPRESAS.doc(c.tid)), tx.get(REFS.CONFIG)]);
+    if (ix.exists) throw erro('already-exists', 'Este CPF já está cadastrado nesta empresa.');
+    const lim = emp.get('limiteUsuarios'), qtd = Number(emp.get('qtdUsuarios')) || 0;
+    if (lim && qtd >= lim) throw erro('resource-exhausted', `O plano da empresa permite ${lim} usuário(s).`);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const precisaAdmin = c.papel !== 'ADMIN' && t.get('config.vendedorExigeAprovacaoAdmin') !== false;
+    const precisaPlat = cfgP.get('aprovarUsuariosEmpresas') === true && papel !== 'ADMIN';
+    let status = precisaAdmin ? 'PENDENTE_ADMIN' : precisaPlat ? 'PENDENTE_PLATAFORMA' : 'AGUARDANDO_ATIVACAO';
+    let ativ: ReturnType<typeof emitirAtivacao> | null = null;
+    if (status === 'AGUARDANDO_ATIVACAO') ativ = emitirAtivacao(tx, c.tid, conv.id);
+    tx.create(conv, { nome, cpf, email: email || null, telefone, papel, lojas, status, criadoPor: c.uid, criadoPorNome: c.nome, criadoEm: agora(), tokenHash: ativ?.hash || null, ativacaoExpira: ativ?.expiraEm || null });
+    tx.create(c.tenantRef.collection('cpfs').doc(cpf), { conviteId: conv.id });
+    if (status === 'PENDENTE_PLATAFORMA') tx.create(REFS.CONFIG.collection('aprovacoesUsuarios').doc(`${c.tid}_${conv.id}`), { tenantId: c.tid, conviteId: conv.id, empresaNome: c.empresaNome, nome, papel, status: 'PENDENTE', em: agora() });
+    if (status === 'PENDENTE_ADMIN') notificar(tx, c.tid, 'ADMIN', 'APROVACAO_USUARIO', `${c.nome} cadastrou ${nome} como ${NOME_PAPEL[papel].toLowerCase()}. Aprove ou reprove em Gerentes e vendedores.`, conv.id);
+    a.registrar({ operacao: 'Usuário cadastrado', uid: c.uid, nome: c.nome, papel: c.papel, loja: lojas[0] || null, alvo: conv.id, depois: { nome, papel, lojas, status } });
+    a.fechar();
+    return { conviteId: conv.id, status, link: ativ?.link || null, expiraEm: ativ?.expiraEm || null };
+  });
+});
+
+/** Administrador da empresa aprova ou reprova o cadastro feito pelo gerente. */
+export const aprovarConvite = chamada('aprovarConvite', async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, 'usuarios.aprovar');
+  const id = String(req.data?.conviteId || ''), aprovar = req.data?.aprovar === true, motivo = texto(req.data?.motivo, 300);
+  if (!aprovar && motivo.length < 3) throw erro('invalid-argument', 'Informe o motivo da reprovação.');
+  return db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection('convites').doc(id), [cv, cfgP] = await Promise.all([tx.get(ref), tx.get(REFS.CONFIG)]);
+    if (!cv.exists) throw erro('not-found', 'Cadastro não encontrado.');
+    if (cv.get('status') !== 'PENDENTE_ADMIN') throw erro('failed-precondition', 'Este cadastro não está aguardando aprovação da empresa.');
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    let out: { status: string; link?: string | null } = { status: 'REPROVADO' };
+    if (!aprovar) {
+      tx.update(ref, { status: 'REPROVADO', motivo, analisadoPor: c.uid, analisadoEm: agora() });
+      tx.delete(c.tenantRef.collection('cpfs').doc(String(cv.get('cpf'))));
+    } else if (cfgP.get('aprovarUsuariosEmpresas') === true) {
+      tx.update(ref, { status: 'PENDENTE_PLATAFORMA', analisadoPor: c.uid, analisadoEm: agora() });
+      tx.create(REFS.CONFIG.collection('aprovacoesUsuarios').doc(`${c.tid}_${id}`), { tenantId: c.tid, conviteId: id, empresaNome: c.empresaNome, nome: cv.get('nome'), papel: cv.get('papel'), status: 'PENDENTE', em: agora() });
+      out = { status: 'PENDENTE_PLATAFORMA' };
+    } else {
+      const at = emitirAtivacao(tx, c.tid, id);
+      tx.update(ref, { status: 'AGUARDANDO_ATIVACAO', analisadoPor: c.uid, analisadoEm: agora(), tokenHash: at.hash, ativacaoExpira: at.expiraEm });
+      out = { status: 'AGUARDANDO_ATIVACAO', link: at.link };
+    }
+    notificar(tx, c.tid, String(cv.get('criadoPor')), 'APROVACAO_USUARIO', `O cadastro de ${cv.get('nome')} foi ${aprovar ? 'aprovado' : 'reprovado'}${motivo ? ': ' + motivo : ''}.`, id);
+    a.registrar({ operacao: aprovar ? 'Cadastro de usuário aprovado' : 'Cadastro de usuário reprovado', uid: c.uid, nome: c.nome, papel: c.papel, alvo: id, motivo: motivo || null });
+    a.fechar();
+    return out;
+  });
+});
+
+/** Etapa opcional da plataforma: vê só nome, perfil e nome da empresa (nenhum dado comercial). */
+export const aprovarUsuarioPlataforma = chamada('aprovarUsuarioPlataforma', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const id = String(req.data?.id || ''), aprovar = req.data?.aprovar === true, motivo = texto(req.data?.motivo, 300);
+  if (!aprovar && motivo.length < 3) throw erro('invalid-argument', 'Informe o motivo.');
+  await db.runTransaction(async (tx) => {
+    const apRef = REFS.CONFIG.collection('aprovacoesUsuarios').doc(id), ap = await tx.get(apRef);
+    if (!ap.exists || ap.get('status') !== 'PENDENTE') throw erro('failed-precondition', 'Aprovação não está pendente.');
+    const tid = String(ap.get('tenantId')), cRef = db.collection('tenants').doc(tid).collection('convites').doc(String(ap.get('conviteId')));
+    const cv = await tx.get(cRef);
+    const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    tx.update(apRef, { status: aprovar ? 'APROVADO' : 'REPROVADO', motivo: motivo || null, analisadoPor: p.uid, analisadoEm: agora() });
+    if (aprovar) {
+      const at = emitirAtivacao(tx, tid, cRef.id);
+      tx.update(cRef, { status: 'AGUARDANDO_ATIVACAO', tokenHash: at.hash, ativacaoExpira: at.expiraEm, linkPendente: true });
+      notificar(tx, tid, String(cv.get('criadoPor')), 'APROVACAO_USUARIO', `A plataforma liberou o acesso de ${ap.get('nome')}. Gere o link de ativação em Gerentes e vendedores.`, cRef.id);
+    } else {
+      tx.update(cRef, { status: 'REPROVADO', motivo });
+      tx.delete(db.collection('tenants').doc(tid).collection('cpfs').doc(String(cv.get('cpf'))));
+    }
+    aP.registrar({ operacao: aprovar ? 'Usuário de empresa liberado pela plataforma' : 'Usuário de empresa reprovado pela plataforma', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: id, motivo: motivo || null });
+    aT.registrar({ operacao: aprovar ? 'Plataforma liberou o usuário' : 'Plataforma reprovou o usuário', uid: p.uid, nome: 'Plataforma DATACON', papel: 'PLATAFORMA', alvo: cRef.id, motivo: motivo || null });
+    aP.fechar(); aT.fechar();
+  });
+  return { ok: true };
+});
+
+/** Gera um novo link de ativação (o anterior deixa de valer). */
+export const novoLinkAtivacao = chamada('novoLinkAtivacao', async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, 'usuarios.cadastrar');
+  const id = String(req.data?.conviteId || '');
+  return db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection('convites').doc(id), cv = await tx.get(ref);
+    if (!cv.exists) throw erro('not-found', 'Cadastro não encontrado.');
+    if (c.papel !== 'ADMIN' && cv.get('criadoPor') !== c.uid) throw erro('permission-denied', 'Você só gera o link dos cadastros que fez.');
+    if (cv.get('status') !== 'AGUARDANDO_ATIVACAO') throw erro('failed-precondition', 'Este cadastro não está aguardando ativação.');
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    if (cv.get('tokenHash')) tx.delete(ATIVACOES.doc(String(cv.get('tokenHash'))));
+    const at = emitirAtivacao(tx, c.tid, id);
+    tx.update(ref, { tokenHash: at.hash, ativacaoExpira: at.expiraEm, linkPendente: false });
+    a.registrar({ operacao: 'Link de ativação gerado', uid: c.uid, nome: c.nome, papel: c.papel, alvo: id });
+    a.fechar();
+    return { link: at.link, expiraEm: at.expiraEm };
+  });
+});
+
+/** Consulta pública do link: mostra só o primeiro nome, o perfil e a empresa, para a pessoa conferir. */
+export const verAtivacao = chamada('verAtivacao', async (req) => {
+  const token = String(req.data?.token || '');
+  const at = token ? await ATIVACOES.doc(sha256(token)).get() : null;
+  if (!at?.exists || Number(at.get('expiraEm')) < agora()) throw erro('not-found', 'Link inválido ou vencido. Peça um novo link a quem fez o seu cadastro.');
+  const tid = String(at.get('tid'));
+  const [cv, t] = await Promise.all([db.collection('tenants').doc(tid).collection('convites').doc(String(at.get('conviteId'))).get(), db.collection('tenants').doc(tid).get()]);
+  if (!cv.exists || cv.get('status') !== 'AGUARDANDO_ATIVACAO') throw erro('not-found', 'Este link já foi usado.');
+  const cpf = String(cv.get('cpf')), papel = String(cv.get('papel'));
+  const login = loginPorEmail(papel) ? String(cv.get('email')) : emailDoCpf(cpf);
+  let jaTemConta = false;
+  try { await auth.getUserByEmail(login); jaTemConta = true; } catch { /* conta nova */ }
+  return { primeiroNome: String(cv.get('nome')).split(' ')[0], papel: NOME_PAPEL[papel as PapelEmpresa], empresa: t.get('nome'), loginPorEmail: loginPorEmail(papel), jaTemConta, cpfFinal: cpf.slice(-2) };
+});
+
+/** A pessoa define a senha e a conta passa a valer. Quem já tem conta (outra empresa) entra antes e só confirma. */
+export const ativarConta = chamada('ativarConta', async (req: CallableRequest) => {
+  const token = String(req.data?.token || ''), senha = req.data?.senha;
+  const hash = sha256(token), atRef = ATIVACOES.doc(hash), at = token ? await atRef.get() : null;
+  if (!at?.exists || Number(at.get('expiraEm')) < agora()) throw erro('not-found', 'Link inválido ou vencido.');
+  const tid = String(at.get('tid')), T = db.collection('tenants').doc(tid), cRef = T.collection('convites').doc(String(at.get('conviteId')));
+  const cv = await cRef.get();
+  if (!cv.exists || cv.get('status') !== 'AGUARDANDO_ATIVACAO' || cv.get('tokenHash') !== hash) throw erro('not-found', 'Este link já foi usado ou foi substituído por outro.');
+  const papel = String(cv.get('papel')), cpf = String(cv.get('cpf')), nome = String(cv.get('nome'));
+  const login = loginPorEmail(papel) ? String(cv.get('email')) : emailDoCpf(cpf);
+  let uid: string;
+  let existente = null;
+  try { existente = await auth.getUserByEmail(login); } catch { /* conta nova */ }
+  if (existente) {
+    if (req.auth?.uid !== existente.uid) throw erro('failed-precondition', 'Você já tem conta no DATACON. Entre com o seu login e senha e abra este link de novo para incluir a nova empresa.');
+    if ((existente.customClaims || {}).plat) throw erro('failed-precondition', 'Contas da plataforma não podem ser usuárias de empresas.');
+    uid = existente.uid;
+  } else {
+    if (!senhaForte(senha)) throw erro('invalid-argument', 'A senha precisa ter ao menos 8 caracteres, com letras e números.');
+    const u = await auth.createUser({ email: login, password: String(senha), displayName: nome, emailVerified: !loginPorEmail(papel) });
+    uid = u.uid;
+  }
+  await db.runTransaction(async (tx) => {
+    const [c2, emp, m] = await Promise.all([tx.get(cRef), tx.get(REFS.EMPRESAS.doc(tid)), tx.get(T.collection('membros').doc(uid))]);
+    if (c2.get('status') !== 'AGUARDANDO_ATIVACAO') throw erro('failed-precondition', 'Este link já foi usado.');
+    if (m.exists) throw erro('already-exists', 'Você já é usuário desta empresa.');
+    const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    tx.create(T.collection('membros').doc(uid), { nome, cpf, email: cv.get('email') || null, telefone: cv.get('telefone') || '', papel, lojas: cv.get('lojas') || [], status: 'ATIVO', criadoEm: agora(), criadoPor: cv.get('criadoPor'), conviteId: cRef.id });
+    tx.update(cRef, { status: 'ATIVADO', uid, ativadoEm: agora(), tokenHash: null });
+    tx.set(T.collection('cpfs').doc(cpf), { uid, conviteId: cRef.id });
+    tx.set(CPFS.doc(cpf), { uid }, { merge: true });
+    tx.set(db.collection('contas').doc(uid), { nome, cpf, tenants: FieldValue.arrayUnion(tid) }, { merge: true });
+    tx.update(REFS.EMPRESAS.doc(tid), { qtdUsuarios: (Number(emp.get('qtdUsuarios')) || 0) + 1 });
+    tx.delete(atRef);
+    notificar(tx, tid, String(cv.get('criadoPor')), 'USUARIO_ATIVO', `${nome} ativou o acesso ao DATACON.`, uid);
+    a.registrar({ operacao: 'Conta ativada', uid, nome, papel, loja: (cv.get('lojas') || [])[0] || null, alvo: uid });
+    a.fechar();
+  });
+  return { ok: true, login: loginPorEmail(papel) ? login : null };
+});
+
+/** Altera perfil, lojas ou nome. Mantém sempre ao menos um administrador ativo. */
+export const alterarUsuario = chamada('alterarUsuario', async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, 'usuarios.alterar');
+  const uid = String(req.data?.uid || ''), papel = String(req.data?.papel || '') as PapelEmpresa;
+  if (!PAPEIS_EMPRESA.includes(papel)) throw erro('invalid-argument', 'Perfil inválido.');
+  if (uid === c.uid && papel !== c.papel) throw erro('failed-precondition', 'Você não pode mudar o próprio perfil.');
+  if (!podeCadastrarPapel(c.papel, papel, c.overrides)) throw erro('permission-denied', 'Seu perfil não define este perfil.');
+  const lojas = await lojasValidas(c, req.data?.lojas, papel);
+  await db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection('membros').doc(uid), m = await tx.get(ref);
+    if (!m.exists) throw erro('not-found', 'Usuário não encontrado.');
+    if (c.papel !== 'ADMIN' && (m.get('papel') !== 'VENDEDOR' || !(m.get('lojas') || []).some((l: string) => c.lojas.includes(l)))) throw erro('permission-denied', 'Você só altera vendedores das suas lojas.');
+    if (m.get('papel') === 'ADMIN' && papel !== 'ADMIN') {
+      const adm = await tx.get(c.tenantRef.collection('membros').where('papel', '==', 'ADMIN').where('status', '==', 'ATIVO'));
+      if (adm.size <= 1) throw erro('failed-precondition', 'A empresa precisa ter ao menos um administrador ativo.');
+    }
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const depois = { papel, lojas };
+    tx.update(ref, { ...depois, atualizadoEm: agora() });
+    a.registrar({ operacao: 'Perfil e lojas do usuário alterados', uid: c.uid, nome: c.nome, papel: c.papel, alvo: uid, antes: { papel: m.get('papel'), lojas: m.get('lojas') }, depois });
+    a.fechar();
+  });
+  return { ok: true };
+});
+
+/** Bloqueio vale na hora: as regras e as funções conferem o status a cada acesso; a sessão também é encerrada. */
+export const bloquearUsuario = chamada('bloquearUsuario', async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, 'usuarios.aprovar');
+  const uid = String(req.data?.uid || ''), bloquear = req.data?.bloquear === true, motivo = texto(req.data?.motivo, 300);
+  if (uid === c.uid) throw erro('failed-precondition', 'Você não pode bloquear o próprio acesso.');
+  if (motivo.length < 3) throw erro('invalid-argument', 'Informe o motivo.');
+  await db.runTransaction(async (tx) => {
+    const ref = c.tenantRef.collection('membros').doc(uid), m = await tx.get(ref);
+    if (!m.exists) throw erro('not-found', 'Usuário não encontrado.');
+    if (bloquear && m.get('papel') === 'ADMIN') {
+      const adm = await tx.get(c.tenantRef.collection('membros').where('papel', '==', 'ADMIN').where('status', '==', 'ATIVO'));
+      if (adm.size <= 1) throw erro('failed-precondition', 'A empresa precisa ter ao menos um administrador ativo.');
+    }
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: bloquear ? 'BLOQUEADO' : 'ATIVO', bloqueioMotivo: bloquear ? motivo : null, bloqueioEm: agora(), bloqueioPor: c.uid });
+    a.registrar({ operacao: bloquear ? 'Usuário bloqueado' : 'Usuário desbloqueado', uid: c.uid, nome: c.nome, papel: c.papel, alvo: uid, motivo, antes: { status: m.get('status') }, depois: { status: bloquear ? 'BLOQUEADO' : 'ATIVO' } });
+    a.fechar();
+  });
+  if (bloquear) await auth.revokeRefreshTokens(uid);
+  return { ok: true };
+});
+
+/**
+ * Nova senha para quem entra por CPF (o e-mail técnico não recebe mensagens): o administrador, ou o gerente para os
+ * vendedores das lojas dele, gera um link de redefinição e entrega à pessoa. Fica registrado na auditoria.
+ */
+export const linkNovaSenha = chamada('linkNovaSenha', async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, 'usuarios.cadastrar');
+  const uid = String(req.data?.uid || '');
+  const m = await c.tenantRef.collection('membros').doc(uid).get();
+  if (!m.exists) throw erro('not-found', 'Usuário não encontrado.');
+  if (c.papel !== 'ADMIN' && (m.get('papel') !== 'VENDEDOR' || !(m.get('lojas') || []).some((l: string) => c.lojas.includes(l)))) throw erro('permission-denied', 'Você só gera senha para vendedores das suas lojas.');
+  if (m.get('status') !== 'ATIVO') throw erro('failed-precondition', 'Desbloqueie o usuário antes.');
+  const u = await auth.getUser(uid);
+  const link = await auth.generatePasswordResetLink(u.email!, { url: `${APP_URL.value()}/entrar` });
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    a.registrar({ operacao: 'Link de nova senha gerado', uid: c.uid, nome: c.nome, papel: c.papel, alvo: uid });
+    a.fechar();
+  });
+  return { link };
+});
+
+/** Equipe das lojas do gerente (o servidor filtra pelas lojas autorizadas; o gerente não lê a coleção inteira). */
+export const listarEquipeLoja = chamada('listarEquipeLoja', async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, 'usuarios.ver');
+  if (c.escopo === 'todas') throw erro('failed-precondition', 'Use a lista completa de usuários.');
+  if (!c.lojas.length) return { itens: [] };
+  const s = await c.tenantRef.collection('membros').where('lojas', 'array-contains-any', c.lojas.slice(0, 30)).get();
+  return { itens: s.docs.map((d) => ({ id: d.id, nome: d.get('nome'), papel: d.get('papel'), lojas: d.get('lojas') || [], status: d.get('status'), telefone: d.get('telefone') || '' })) };
+});
+
+/** Empresas em que a pessoa tem acesso (para escolher depois do login). */
+export const minhasEmpresas = chamada('minhasEmpresas', async (req) => {
+  const uid = exigirLogin(req);
+  if (req.auth!.token.plat) return { plataforma: req.auth!.token.plat, empresas: [] };
+  const conta = await db.collection('contas').doc(uid).get(), tids: string[] = conta.get('tenants') || [];
+  const empresas = [];
+  for (const tid of tids.slice(0, 30)) {
+    const [t, m] = await Promise.all([db.collection('tenants').doc(tid).get(), db.collection('tenants').doc(tid).collection('membros').doc(uid).get()]);
+    if (!t.exists || !m.exists) continue;
+    empresas.push({ tenantId: tid, nome: t.get('nome'), situacao: t.get('situacao'), papel: m.get('papel'), papelNome: NOME_PAPEL[m.get('papel') as PapelEmpresa], status: m.get('status') });
+  }
+  return { empresas, ativa: req.auth!.token.tid || null };
+});
+
+/** Grava na identidade a empresa ativa (a marca que as regras e as funções usam). */
+export const selecionarEmpresa = chamada('selecionarEmpresa', async (req) => {
+  const uid = exigirLogin(req);
+  if (req.auth!.token.plat) throw erro('permission-denied', 'Contas da plataforma não acessam empresas.');
+  const tid = String(req.data?.tenantId || '');
+  const T = db.collection('tenants').doc(tid);
+  const [t, m] = await Promise.all([T.get(), T.collection('membros').doc(uid).get()]);
+  if (!t.exists || !m.exists) throw erro('permission-denied', 'Você não tem acesso a esta empresa.');
+  if (t.get('situacao') !== 'ATIVA') throw erro('permission-denied', 'O ambiente desta empresa está suspenso.');
+  if (m.get('status') !== 'ATIVO') throw erro('permission-denied', 'Seu acesso a esta empresa está bloqueado.');
+  await auth.setCustomUserClaims(uid, { tid });
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    a.registrar({ operacao: 'Acesso à empresa', uid, nome: m.get('nome'), papel: m.get('papel'), alvo: uid });
+    a.fechar();
+  });
+  return { ok: true };
+});
