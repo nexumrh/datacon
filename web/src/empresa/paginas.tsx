@@ -42,7 +42,9 @@ export function useLojas() {
     const subs = lojas.map((id) => onSnapshot(doc(db, 'tenants', s.tid!, 'lojas', id), (d) => { if (d.exists()) mapa[id] = { id, ...d.data() }; setL(Object.values(mapa).sort((a, b) => a.codigo.localeCompare(b.codigo))); }, () => {}));
     return () => subs.forEach((u) => u());
   }, [s.tid, s.escopo, ids]);
-  return l;
+  // a loja escolhida na entrada (credencial) vem primeiro: vira a loja padrão dos formulários
+  let pref = ''; try { pref = s.tid ? localStorage.getItem(`datacon.loja.${s.tid}`) || '' : ''; } catch { /* sem armazenamento */ }
+  return l && pref ? [...l.filter((x) => x.id === pref), ...l.filter((x) => x.id !== pref)] : l;
 }
 
 export function Inicio() {

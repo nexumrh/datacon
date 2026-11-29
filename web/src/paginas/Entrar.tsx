@@ -1,52 +1,127 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
-import Codigo from './Codigo';
-import { auth, msgAuth, configurado } from '../fb';
+import { User, Lock, Eye, EyeOff, IdCard, ChevronDown, ArrowRight, ShieldCheck, Handshake, ChartNoAxesColumnIncreasing, Calculator, KeyRound } from 'lucide-react';
+import { auth, msgAuth, configurado, api } from '../fb';
+import { useSessao } from '../sessao';
 import { emailDoCpf, cpfValido } from '@nucleo/valida';
-import { Aviso, Campo, Marca, mascaraCpf } from '../ui';
+import { mascaraCpf } from '../ui';
+import fundo from '../assets/entrada-fundo.jpg';
+import logo from '../assets/entrada-logo.png';
 
-/** sub e semCadastro: usados pelo portal separado do caixa (repositório datacon-caixa). */
-export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false }: { sub?: string; semCadastro?: boolean } = {}) {
-  const nav = useNavigate();
-  const [modo, setModo] = useState<'cpf' | 'email'>('cpf');
-  const [login, setLogin] = useState(''); const [senha, setSenha] = useState('');
-  const [pedirCodigo, setPedirCodigo] = useState(false);
-  const [erro, setErro] = useState(''); const [info, setInfo] = useState(''); const [ocupado, setOcupado] = useState(false);
+type Loja = { tenantId: string; empresa: string; lojaId: string; nome: string; codigo: string; todas: boolean };
+/** Loja de trabalho escolhida na entrada (credencial). Fica no aparelho e vira a loja padrão das telas (useLojas). */
+export const CHAVE_LOJA = (tid: string) => `datacon.loja.${tid}`;
+const CHAVE_CAIXA = 'datacon.caixa.loja';
+const lerCaixa = (): Loja | null => { try { return JSON.parse(localStorage.getItem(CHAVE_CAIXA) || 'null'); } catch { return null; } };
+const nomeLoja = (l: Loja, varias: boolean) => (l.codigo ? `${l.codigo} · ` : '') + l.nome + (varias ? ` — ${l.empresa}` : '');
 
-  const ir = async () => { const t = await auth.currentUser!.getIdTokenResult(); nav(t.claims.plat ? '/plataforma' : '/empresas', { replace: true }); };
-  const depois = async () => { const t = await auth.currentUser!.getIdTokenResult(); if (t.claims.exige2fa && Number(t.claims.mfa) !== Number(t.claims.auth_time)) setPedirCodigo(true); else await ir(); };
+/**
+ * Tela de entrada. Sistema: CPF (ou e-mail do administrador), senha e credencial (a loja de trabalho).
+ * Portal do caixa (caixa=true): a loja vem primeiro e fica lembrada no aparelho do caixa.
+ * A lista de lojas só existe depois da senha conferida: antes disso o campo fica travado.
+ */
+export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false, caixa = false }: { sub?: string; semCadastro?: boolean; caixa?: boolean } = {}) {
+  const nav = useNavigate(), s = useSessao();
+  const [login, setLogin] = useState(''), [senha, setSenha] = useState(''), [ver, setVer] = useState(false);
+  const [etapa, setEtapa] = useState<'senha' | 'codigo' | 'loja'>('senha'), [codigo, setCodigo] = useState('');
+  const [lojas, setLojas] = useState<Loja[]>([]), [escolha, setEscolha] = useState('');
+  const [erro, setErro] = useState(''), [info, setInfo] = useState(''), [ocupado, setOcupado] = useState(false);
+  const lembrada = caixa ? lerCaixa() : null;
+  const email = login.includes('@');
+  const varias = new Set(lojas.map((l) => l.tenantId)).size > 1;
+  useEffect(() => { document.title = caixa ? 'DATACON CAIXA' : 'DATACON'; }, [caixa]);
 
-  async function entrar(e: React.FormEvent) {
-    e.preventDefault(); setErro(''); setInfo('');
-    if (modo === 'cpf' && !cpfValido(login)) return setErro('CPF inválido.');
-    setOcupado(true);
-    try { await signInWithEmailAndPassword(auth, modo === 'cpf' ? emailDoCpf(login) : login.trim(), senha); await depois(); }
-    catch (er: any) { setErro(msgAuth(er)); } finally { setOcupado(false); }
+  async function entrarNaLoja(l: Loja | null) {
+    const t = await auth.currentUser!.getIdTokenResult();
+    if (l) {
+      if (t.claims.tid !== l.tenantId) await api('selecionarEmpresa', { tenantId: l.tenantId });
+      try { localStorage.setItem(CHAVE_LOJA(l.tenantId), l.lojaId); if (caixa) localStorage.setItem(CHAVE_CAIXA, JSON.stringify(l)); } catch { /* navegador sem armazenamento */ }
+      await auth.currentUser!.getIdToken(true); await s.recarregar();
+      nav('/app', { replace: true });
+    } else nav('/empresas', { replace: true });
+  }
+  /** Senha (e código) conferidos: carrega as lojas da pessoa para a credencial. */
+  async function aposLogin() {
+    const t = await auth.currentUser!.getIdTokenResult();
+    if (t.claims.exige2fa && Number(t.claims.mfa) !== Number(t.claims.auth_time)) { setEtapa('codigo'); return; }
+    if (t.claims.plat) { nav('/plataforma', { replace: true }); return; }
+    const r = await api<{ lojas: Loja[] }>('minhasLojas');
+    if (!r.lojas.length) return entrarNaLoja(null); // empresa aguardando aprovação, sem lojas etc.: a tela de empresas explica
+    const lem = caixa && lembrada && r.lojas.find((l) => l.tenantId === lembrada.tenantId && l.lojaId === lembrada.lojaId);
+    if (lem) return entrarNaLoja(lem);
+    if (r.lojas.length === 1) return entrarNaLoja(r.lojas[0]);
+    setLojas(r.lojas); setEscolha(''); setEtapa('loja');
+    setInfo(caixa ? 'Escolha a loja deste caixa. Ela fica guardada neste aparelho.' : 'Escolha a credencial: a loja em que você vai trabalhar.');
+  }
+
+  async function enviar(e: React.FormEvent) {
+    e.preventDefault(); setErro(''); setInfo(''); setOcupado(true);
+    try {
+      if (etapa === 'senha') {
+        if (!email && !cpfValido(login)) throw new Error('CPF inválido. Administrador: entre com o e-mail.');
+        try { await signInWithEmailAndPassword(auth, email ? login.trim() : emailDoCpf(login), senha); } catch (er) { throw new Error(msgAuth(er)); }
+        await aposLogin();
+      } else if (etapa === 'codigo') {
+        await api('verificar2fa', { codigo }); await auth.currentUser!.getIdToken(true); setCodigo(''); await aposLogin();
+      } else {
+        const l = lojas.find((x) => `${x.tenantId}/${x.lojaId}` === escolha);
+        if (!l) throw new Error(caixa ? 'Escolha a loja deste caixa.' : 'Escolha a credencial (loja).');
+        await entrarNaLoja(l);
+      }
+    } catch (er: any) { setErro(er.message || 'Não foi possível entrar.'); } finally { setOcupado(false); }
   }
   async function esqueci() {
     setErro(''); setInfo('');
-    if (modo === 'cpf') return setInfo('Para quem entra com CPF: peça ao administrador da empresa ou ao seu gerente um link de nova senha (Gerentes e vendedores > Nova senha).');
-    if (!login.includes('@')) return setErro('Digite o seu e-mail para receber o link.');
+    if (!email) return setInfo('Gerente, vendedor e caixa: peça ao administrador da empresa ou ao seu gerente um link de nova senha. Administrador: digite o e-mail e toque de novo em "Esqueci a senha".');
     try { await sendPasswordResetEmail(auth, login.trim()); setInfo('Se o e-mail tiver conta, enviamos um link para criar uma nova senha.'); } catch (er) { setErro(msgAuth(er)); }
   }
+  async function voltar() { await auth.signOut().catch(() => null); setEtapa('senha'); setLojas([]); setSenha(''); setErro(''); setInfo(''); }
 
-  if (pedirCodigo) return <Codigo sub={sub} aoConfirmar={ir} aoVoltar={() => setPedirCodigo(false)} />;
-  return <div className="acesso"><div className="card col">
-    <Marca sub={sub} />
-    {!configurado && <Aviso tipo="erro">Ambiente sem configuração do Firebase. Preencha o arquivo .env deste ambiente.</Aviso>}
-    <form className="col" onSubmit={entrar}>
-      <div className="abas" role="tablist">
-        <button type="button" className={modo === 'cpf' ? 'on' : ''} onClick={() => { setModo('cpf'); setLogin(''); }}>Gerente e vendedor</button>
-        <button type="button" className={modo === 'email' ? 'on' : ''} onClick={() => { setModo('email'); setLogin(''); }}>Administrador</button>
-      </div>
-      {modo === 'cpf'
-        ? <Campo rotulo="CPF"><input className="inp" inputMode="numeric" autoComplete="username" value={login} onChange={(e) => setLogin(mascaraCpf(e.target.value))} placeholder="000.000.000-00" required /></Campo>
-        : <Campo rotulo="E-mail"><input className="inp" type="email" autoComplete="username" value={login} onChange={(e) => setLogin(e.target.value)} required /></Campo>}
-      <Campo rotulo="Senha"><input className="inp" type="password" autoComplete="current-password" value={senha} onChange={(e) => setSenha(e.target.value)} required /></Campo>
-      {erro && <Aviso tipo="erro">{erro}</Aviso>}{info && <Aviso>{info}</Aviso>}
-      <button className="btn larg" disabled={ocupado}>{ocupado ? 'Entrando…' : 'Entrar'}</button>
-      <div className="linha entre peq"><button type="button" className="x" style={{ color: 'var(--pri)' }} onClick={esqueci}>Esqueci a senha</button>{!semCadastro && <Link to="/cadastro">Cadastrar minha empresa</Link>}</div>
-    </form>
-  </div></div>;
+  const travado = etapa !== 'senha';
+  const campoLoja = <label className={`en-campo${etapa === 'loja' ? ' en-ativo' : ''}`}>
+    {caixa ? <Calculator size={22} /> : <IdCard size={22} />}
+    <select value={etapa === 'loja' ? escolha : ''} onChange={(e) => setEscolha(e.target.value)} disabled={etapa !== 'loja'} aria-label={caixa ? 'Loja do caixa' : 'Credencial'} required={etapa === 'loja'}>
+      <option value="">{etapa === 'loja' ? (caixa ? 'Escolha a loja' : 'Escolha a credencial') : caixa ? (lembrada ? nomeLoja(lembrada, false) : 'Caixa — loja') : 'Credencial'}</option>
+      {lojas.map((l) => <option key={l.tenantId + l.lojaId} value={`${l.tenantId}/${l.lojaId}`}>{nomeLoja(l, varias)}</option>)}
+    </select>
+    <ChevronDown size={20} className="en-seta" />
+  </label>;
+
+  return <div className="en">
+    <div className="en-palco">
+      <div className="en-arte" style={{ backgroundImage: `url(${fundo})` }} role="img" aria-label="DATACON — soluções que impulsionam seu negócio" />
+      <form className="en-painel" onSubmit={enviar}>
+        <img src={logo} alt="DATACON" className="en-logo" />
+        {caixa && <div className="en-sub">{sub}</div>}
+        {!configurado && <div className="en-msg erro">Ambiente sem configuração do Firebase.</div>}
+        {caixa && campoLoja}
+        {etapa !== 'codigo' ? <>
+          <label className="en-campo"><User size={22} />
+            <input value={login} onChange={(e) => setLogin(e.target.value.includes('@') || /[a-z]/i.test(e.target.value) ? e.target.value.trim() : mascaraCpf(e.target.value))} placeholder="CPF" autoComplete="username" inputMode={email ? 'email' : 'text'} disabled={travado} required aria-label="CPF ou e-mail do administrador" />
+          </label>
+          <label className="en-campo"><Lock size={22} />
+            <input type={ver ? 'text' : 'password'} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="Senha" autoComplete="current-password" disabled={travado} required aria-label="Senha" />
+            <button type="button" className="en-olho" onClick={() => setVer(!ver)} aria-label={ver ? 'Esconder senha' : 'Mostrar senha'}>{ver ? <Eye size={22} /> : <EyeOff size={22} />}</button>
+          </label>
+        </> : <label className="en-campo en-ativo"><KeyRound size={22} />
+          <input value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Código do autenticador (6 números)" inputMode="numeric" autoComplete="one-time-code" autoFocus required aria-label="Código do aplicativo autenticador" />
+        </label>}
+        {!caixa && campoLoja}
+        {erro && <div className="en-msg erro" role="alert">{erro}</div>}
+        {info && <div className="en-msg">{info}</div>}
+        <button className="en-entrar" disabled={ocupado}>{ocupado ? 'ENTRANDO…' : 'ENTRAR'} {!ocupado && <ArrowRight size={22} />}</button>
+        <div className="en-links">
+          {travado ? <button type="button" onClick={voltar}>Entrar com outra conta</button> : <button type="button" onClick={esqueci}>Esqueci a senha</button>}
+          {!semCadastro && !travado && <Link to="/cadastro">Cadastrar minha empresa</Link>}
+        </div>
+        <div className="en-seguro"><span /><ShieldCheck size={20} /> Acesso seguro<span /></div>
+      </form>
+    </div>
+    <div className="en-faixa">
+      <div><ShieldCheck size={30} /> Segurança em cada acesso</div>
+      <div><Handshake size={30} /> Parceria que gera resultados</div>
+      <div><ChartNoAxesColumnIncreasing size={30} /> Tecnologia a serviço do seu negócio</div>
+    </div>
+  </div>;
 }

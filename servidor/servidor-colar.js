@@ -609,6 +609,7 @@ __export(src_exports, {
   mensagemChamado: () => mensagemChamado,
   minhasAtividades: () => minhasAtividades,
   minhasEmpresas: () => minhasEmpresas,
+  minhasLojas: () => minhasLojas,
   movimentarAcessorio: () => movimentarAcessorio,
   movimentarAparelho: () => movimentarAparelho,
   movimentoCaixa: () => movimentoCaixa,
@@ -1648,6 +1649,23 @@ var minhasEmpresas = chamada("minhasEmpresas", async (req) => {
     empresas.push({ tenantId: tid, nome: t.get("nome"), situacao: t.get("situacao"), papel: m.get("papel"), papelNome: NOME_PAPEL[m.get("papel")], status: m.get("status") });
   }
   return { empresas, ativa: req.auth.token.tid || null };
+});
+var minhasLojas = chamada("minhasLojas", async (req) => {
+  const uid = exigirLogin(req);
+  exigirCodigoSeAtivo(req);
+  if (req.auth.token.plat) return { lojas: [] };
+  const tids = (await db.collection("contas").doc(uid).get()).get("tenants") || [];
+  const lojas = [];
+  for (const tid of tids.slice(0, 10)) {
+    const T4 = db.collection("tenants").doc(tid);
+    const [t, m] = await Promise.all([T4.get(), T4.collection("membros").doc(uid).get()]);
+    if (!t.exists || !m.exists || t.get("situacao") !== "ATIVA" || m.get("status") !== "ATIVO") continue;
+    const todas = ESCOPO[m.get("papel")] === "todas";
+    const docs = todas ? (await T4.collection("lojas").where("situacao", "==", "ATIVA").get()).docs : (await Promise.all((m.get("lojas") || []).slice(0, 30).map((id2) => T4.collection("lojas").doc(id2).get()))).filter((d) => d.exists && d.get("situacao") === "ATIVA");
+    for (const d of docs) lojas.push({ tenantId: tid, empresa: t.get("nome"), lojaId: d.id, nome: d.get("nome"), codigo: d.get("codigo") || "", todas });
+  }
+  lojas.sort((a, b) => a.empresa.localeCompare(b.empresa) || a.codigo.localeCompare(b.codigo));
+  return { lojas, ativa: req.auth.token.tid || null };
 });
 var selecionarEmpresa = chamada("selecionarEmpresa", async (req) => {
   const uid = exigirLogin(req);

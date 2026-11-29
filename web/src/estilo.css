@@ -52,3 +52,39 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .atalho svg{width:22px;height:22px;color:#257de0}
 @media(max-width:900px){.atalhos{display:grid}}
 @media(max-width:600px){.tab{font-size:13px}.inp,.btn{min-height:42px}}
+
+/* ---------- tela de entrada (sistema e portal do caixa) ---------- */
+.en{min-height:100vh;display:flex;flex-direction:column;background:linear-gradient(115deg,#0B3A86 0%,#062A66 45%,#011D46 75%,#0A3C8F 100%);color:#fff}
+.en-palco{flex:1;position:relative;display:flex;align-items:center;justify-content:flex-end;min-height:560px}
+.en-arte{position:absolute;left:0;bottom:0;width:min(calc(100% - 480px),calc((100vh - 64px) * 1.336));aspect-ratio:1125/842;background-size:cover;background-position:left bottom;-webkit-mask-image:linear-gradient(90deg,#000 86%,transparent),linear-gradient(180deg,transparent,#000 7%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,#000 86%,transparent),linear-gradient(180deg,transparent,#000 7%);mask-composite:intersect}
+.en-painel{position:relative;margin:28px clamp(16px,4vw,64px) 28px 0;padding:30px 30px 20px;border-radius:18px;background:rgba(1,29,70,.84);border:1px solid rgba(150,190,255,.35);box-shadow:0 20px 60px rgba(0,10,40,.55),inset 0 1px 0 rgba(255,255,255,.08);display:flex;flex-direction:column;gap:14px;width:440px;max-width:calc(100% - 28px)}
+.en-logo{width:min(320px,80%);align-self:center;margin:4px 0 10px;border-radius:8px}
+.en-sub{text-align:center;letter-spacing:.2em;font-weight:700;color:#9CC3FF;margin:-6px 0 4px}
+.en-campo{display:flex;align-items:center;gap:12px;border:1px solid rgba(160,195,255,.45);border-radius:12px;padding:0 14px;height:54px;background:rgba(255,255,255,.03);color:#E8F0FF;position:relative}
+.en-campo>svg:first-child{flex:none;padding-right:12px;box-sizing:content-box;border-right:1px solid rgba(160,195,255,.3)}
+.en-campo:focus-within,.en-ativo{border-color:#6FA8FF;box-shadow:0 0 0 3px rgba(80,140,255,.25)}
+.en-campo input,.en-campo select{flex:1;min-width:0;height:100%;background:transparent;border:0;outline:0;color:#fff;font-size:17px;appearance:none}
+.en-campo input::placeholder{color:#B8C8E6}
+.en-campo select{cursor:pointer;padding-right:26px}.en-campo select:disabled{cursor:default;color:#B8C8E6}
+.en-campo select option{color:#0B1F3A}
+.en-campo input:disabled{color:#B8C8E6}
+.en-seta{position:absolute;right:14px;pointer-events:none}
+.en-olho{background:none;border:0;color:#E8F0FF;cursor:pointer;display:flex;padding:4px}
+.en-entrar{height:56px;border:0;border-radius:12px;background:linear-gradient(180deg,#FFFFFF,#D9E2EF);color:#0B2A5E;font-weight:800;font-size:18px;letter-spacing:.04em;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;margin-top:4px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.en-entrar:disabled{opacity:.7;cursor:wait}
+.en-msg{font-size:14px;line-height:1.45;padding:10px 12px;border-radius:10px;background:rgba(120,170,255,.14);border:1px solid rgba(120,170,255,.35)}
+.en-msg.erro{background:rgba(220,60,60,.18);border-color:rgba(255,120,120,.5)}
+.en-links{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px}
+.en-links button,.en-links a{background:none;border:0;padding:0;color:#9CC3FF;cursor:pointer;font:inherit;text-decoration:none}
+.en-seguro{display:flex;align-items:center;gap:8px;color:#D6E2F7;font-size:14px;margin-top:2px}.en-seguro span{flex:1;height:1px;background:rgba(160,195,255,.3)}
+.en-faixa{display:flex;justify-content:center;background:#0A2557;border-top:1px solid rgba(160,195,255,.2)}
+.en-faixa>div{display:flex;align-items:center;gap:12px;padding:18px 40px;font-size:17px;color:#E8F0FF}
+.en-faixa>div+div{border-left:1px solid rgba(160,195,255,.35)}
+@media (max-width:900px){
+  .en-palco{flex-direction:column;justify-content:flex-start;min-height:0}
+  .en-arte{position:relative;width:100%;-webkit-mask-image:linear-gradient(180deg,#000 72%,transparent);mask-image:linear-gradient(180deg,#000 72%,transparent)}
+  .en-painel{margin:-56px auto 18px;padding:22px 18px 16px;width:auto;max-width:460px;align-self:stretch;margin-left:14px;margin-right:14px}
+  .en-faixa{flex-direction:column;align-items:stretch}.en-faixa>div{padding:10px 18px;font-size:14px}.en-faixa>div+div{border-left:0;border-top:1px solid rgba(160,195,255,.2)}
+}
+@media (min-width:600px) and (max-width:900px){.en-painel{align-self:center;width:460px}}
+}

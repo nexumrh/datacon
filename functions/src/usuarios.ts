@@ -9,7 +9,7 @@ import { db, auth, erro, exigirLogin, exigirCodigoSeAtivo, exigirEmpresa, exigir
 import { chamada, novoToken, notificar, senhaForte, APP_URL } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { sha256 } from './lib/cadeia';
-import { podeCadastrarPapel, PAPEIS_EMPRESA, NOME_PAPEL, PapelEmpresa } from './lib/perms';
+import { podeCadastrarPapel, PAPEIS_EMPRESA, NOME_PAPEL, PapelEmpresa, ESCOPO } from './lib/perms';
 import { cpfValido, emailValido, soDigitos, texto, emailDoCpf } from './lib/valida';
 import { REFS } from './plataforma';
 
@@ -302,6 +302,28 @@ export const minhasEmpresas = chamada('minhasEmpresas', async (req) => {
 });
 
 /** Grava na identidade a empresa ativa (a marca que as regras e as funções usam). */
+/**
+ * Credencial da tela de entrada: as lojas em que a pessoa pode trabalhar, em todas as empresas ativas dela.
+ * Administrador e financeiro (escopo "todas") veem todas as lojas ativas; os demais, só as autorizadas no cadastro.
+ */
+export const minhasLojas = chamada('minhasLojas', async (req) => {
+  const uid = exigirLogin(req); exigirCodigoSeAtivo(req);
+  if (req.auth!.token.plat) return { lojas: [] };
+  const tids: string[] = (await db.collection('contas').doc(uid).get()).get('tenants') || [];
+  const lojas: { tenantId: string; empresa: string; lojaId: string; nome: string; codigo: string; todas: boolean }[] = [];
+  for (const tid of tids.slice(0, 10)) {
+    const T = db.collection('tenants').doc(tid);
+    const [t, m] = await Promise.all([T.get(), T.collection('membros').doc(uid).get()]);
+    if (!t.exists || !m.exists || t.get('situacao') !== 'ATIVA' || m.get('status') !== 'ATIVO') continue;
+    const todas = ESCOPO[m.get('papel') as PapelEmpresa] === 'todas';
+    const docs = todas ? (await T.collection('lojas').where('situacao', '==', 'ATIVA').get()).docs
+      : (await Promise.all(((m.get('lojas') || []) as string[]).slice(0, 30).map((id) => T.collection('lojas').doc(id).get()))).filter((d) => d.exists && d.get('situacao') === 'ATIVA');
+    for (const d of docs) lojas.push({ tenantId: tid, empresa: t.get('nome'), lojaId: d.id, nome: d.get('nome'), codigo: d.get('codigo') || '', todas });
+  }
+  lojas.sort((a, b) => a.empresa.localeCompare(b.empresa) || a.codigo.localeCompare(b.codigo));
+  return { lojas, ativa: req.auth!.token.tid || null };
+});
+
 export const selecionarEmpresa = chamada('selecionarEmpresa', async (req) => {
   const uid = exigirLogin(req); exigirCodigoSeAtivo(req);
   if (req.auth!.token.plat) throw erro('permission-denied', 'Contas da plataforma não acessam empresas.');
