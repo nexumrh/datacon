@@ -17,8 +17,9 @@ Repita para `datacon-homolog` e, depois de aprovado, para `datacon-prod`.
    gcloud kms keyrings create datacon --location southamerica-east1
    gcloud kms keys create dados-clientes --keyring datacon --location southamerica-east1 --purpose encryption --rotation-period 365d --next-rotation-time $(date -u -d '+365 days' +%Y-%m-%dT%H:%M:%SZ)
    gcloud kms keys add-iam-policy-binding dados-clientes --keyring datacon --location southamerica-east1 \
-     --member serviceAccount:PROJETO@appspot.gserviceaccount.com --role roles/cloudkms.cryptoKeyEncrypterDecrypter
+     --member serviceAccount:NUMERO-DO-PROJETO-compute@developer.gserviceaccount.com --role roles/cloudkms.cryptoKeyEncrypterDecrypter
    ```
+   (conta padrão das Cloud Functions de 2ª geração; o número do projeto está em Configurações do projeto.)
    Parâmetro `KMS_CHAVE` das Functions: `projects/PROJETO/locations/southamerica-east1/keyRings/datacon/cryptoKeys/dados-clientes`.
    Ative os registros de acesso a dados do Cloud KMS (IAM > Registros de auditoria > Cloud KMS > Leitura de dados).
 8. **Publicar**:
