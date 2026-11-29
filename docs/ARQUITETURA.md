@@ -107,3 +107,9 @@ integridade" recalcula a cadeia e aponta o registro alterado, removido ou forjad
 Quem administra o projeto no Google Cloud consegue abrir o banco pelo Console; nenhuma regra impede isso. Medidas:
 conta de infraestrutura separada, registro de acesso a dados (Cloud Audit Logs) e, na etapa de clientes, criptografia
 dos dados pessoais com chave no Cloud KMS (cada abertura registrada). Ver PENDENCIAS.md.
+
+## Etapa 6 — compras e administração empresarial
+- `pedidosCompra/{id}`: código PC-000001, linhas (APARELHO ou ACESSORIO) com `recebido`, condição de pagamento, `recebimentos[]` (nota, itens, aparelhos criados, divergências) e `historico[]`. Situações: SOLICITADO → APROVADO/REPROVADO → ENVIADO → RECEBIDO_PARCIAL/RECEBIDO; CANCELADO antes do recebimento.
+- Gravação só pelas Functions (`criarPedidoCompra`, `aprovarPedidoCompra`, `enviarPedidoCompra`, `cancelarPedidoCompra`, `receberPedidoCompra`). Leitura: `compras.ver` (administrador, gerente e financeiro por padrão) restrita às lojas autorizadas.
+- O recebimento usa a mesma rotina da entrada manual (`prepararEntrada`), então IMEI duplicado, código, etiqueta, custo e auditoria seguem as mesmas regras. As contas a pagar saem com `origem: COMPRA` e ficam fora das despesas do resultado (já estão no custo das mercadorias).
+- `painelEmpresarial` calcula tudo no servidor a partir de vendas, custos, devoluções e títulos; nada é guardado pronto, então o número sempre bate com a origem.

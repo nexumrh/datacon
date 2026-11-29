@@ -492,6 +492,46 @@ await teste('NFC-e: sem provedor configurado a emissão não acontece (nada é s
   await recusado(EA.adm.fn('emitirNfce', { vendaId: v4.id }), /desligada|não configurada/, 'emissão sem configuração');
 });
 await teste('Auditoria íntegra depois da Etapa 5', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); });
+
+// =================== ETAPA 6: compras, fornecedores e administração empresarial ===================
+console.log('\nEtapa 6 — compras e administração empresarial');
+let pc = null;
+await teste('Compras: pedido da loja, aprovação só do administrador, recebimento conferido com a nota', async () => {
+  const forn = await EA.adm.fn('salvarFornecedor', { nome: 'TESTE Distribuidora', cnpj: cnpj(), condicoes: '28 dias', prazoPagamentoDias: 28, produtos: [{ descricao: 'Teste Compra 128', preco: 500 }] });
+  pc = await ger.fn('criarPedidoCompra', { fornecedorId: forn.id, lojaId: EA.l1, itens: [{ tipo: 'APARELHO', marca: 'Teste', modelo: 'Compra', capacidade: '128 GB', qtd: 2, preco: 500, precoVenda: 800 }, { tipo: 'ACESSORIO', acessorioId: capId, qtd: 5, preco: 10 }], condicaoPagamento: { parcelas: 2, primeiroVencimentoDias: 28, intervaloDias: 30 } });
+  await negado(ger.fn('aprovarPedidoCompra', { id: pc.id, aprovar: true }), 'gerente aprovando a própria compra');
+  await recusado(ger.fn('receberPedidoCompra', { id: pc.id, notaFiscal: { numero: '1', valorTotal: 1 }, linhas: [{ indice: 1, qtd: 1 }] }), /aprovado/, 'receber sem aprovação');
+  await EA.adm.fn('aprovarPedidoCompra', { id: pc.id, aprovar: true });
+  const I7 = imei(), saldoAntes = (await ADB.doc(`tenants/${EA.tid}/saldos/${EA.l1}_${capId}`).get()).get('qtd') || 0;
+  await recusado(ger.fn('receberPedidoCompra', { id: pc.id, notaFiscal: { numero: '9001', valorTotal: 600 }, linhas: [{ indice: 0, qtd: 1, imeis: [{ imei: I1 }] }] }), /já está cadastrado/, 'IMEI que já existe');
+  const r = await ger.fn('receberPedidoCompra', { id: pc.id, notaFiscal: { numero: '9001', valorTotal: 600 }, linhas: [{ indice: 0, qtd: 1, imeis: [{ imei: I7 }] }, { indice: 1, qtd: 5 }] });
+  if (r.status !== 'RECEBIDO_PARCIAL' || r.divergencias.length !== 2) throw new Error('conferência: ' + JSON.stringify(r));
+  const ap = (await ADB.collection(`tenants/${EA.tid}/aparelhos`).where('imei', '==', I7).get()).docs[0];
+  if (!ap || ap.get('preco') !== 800 || ap.get('pedidoCompra') !== pc.codigo) throw new Error('aparelho não entrou no estoque pelo pedido');
+  if ((await ADB.doc(`tenants/${EA.tid}/custos/${ap.id}`).get()).get('custo') !== 500) throw new Error('custo do pedido não aplicado');
+  if ((await ADB.doc(`tenants/${EA.tid}/saldos/${EA.l1}_${capId}`).get()).get('qtd') !== saldoAntes + 5) throw new Error('acessórios não entraram');
+  const t = await ADB.collection(`tenants/${EA.tid}/titulos`).where('origem', '==', 'COMPRA').get();
+  if (t.size !== 2 || Math.abs(t.docs.reduce((a, d) => a + d.get('valor'), 0) - 600) > 0.01) throw new Error('contas a pagar pela nota não lançadas');
+  const r2 = await ger.fn('receberPedidoCompra', { id: pc.id, notaFiscal: { numero: '9002', valorTotal: 500 }, linhas: [{ indice: 0, qtd: 1, imeis: [{ imei: imei() }] }] });
+  if (r2.status !== 'RECEBIDO' || r2.divergencias.length) throw new Error('segundo recebimento: ' + JSON.stringify(r2));
+  await negado(listar(ven, `tenants/${EA.tid}/pedidosCompra`), 'vendedor nas compras');
+  await negado(listar(EB.adm, `tenants/${EA.tid}/pedidosCompra`), 'empresa B nas compras de A');
+});
+await teste('Administração empresarial: exclusiva do administrador da empresa e com resultado coerente', async () => {
+  await negado(ger.fn('painelEmpresarial', {}), 'gerente na administração empresarial');
+  await negado(ven.fn('painelEmpresarial', {}), 'vendedor na administração empresarial');
+  await negado(owner.fn('painelEmpresarial', {}), 'proprietário na administração empresarial');
+  const r = await EA.adm.fn('painelEmpresarial', {});
+  const R = r.resultado;
+  if (!(R.faturamentoBruto > 0) || !(R.cmv > 0)) throw new Error('faturamento ou custo zerados: ' + JSON.stringify(R));
+  if (Math.abs(R.faturamentoLiquido - R.cmv - R.margemBruta) > 0.01 || Math.abs(R.margemBruta - R.despesas - R.taxasCartao - R.lucroEstimado) > 0.01) throw new Error('contas do resultado não fecham');
+  if (R.despesas < 2000 || R.despesas >= 2000 + 600) throw new Error('despesas: compra de mercadoria não pode contar como despesa (' + R.despesas + ')');
+  if (!r.desempenho.vendedores.some((v) => v.nome === 'Teste Vendedor A')) throw new Error('ranking de vendedores sem o vendedor');
+  if (r.crescimento.evolucao.length !== 12) throw new Error('evolução sem 12 meses');
+  const porLoja = await EA.adm.fn('painelEmpresarial', { lojaId: EA.l2 });
+  if (porLoja.resultado.faturamentoBruto > R.faturamentoBruto) throw new Error('visão por loja maior que a consolidada');
+});
+await teste('Auditoria íntegra depois da Etapa 6', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); });
 console.log('11. IA tentando responder sobre outra empresa: pendente (DATACON Intelligence, Etapa 9).');
 
 fs.writeFileSync('resultado-isolamento.json', JSON.stringify({ projeto: cfg.projectId, em: new Date().toISOString(), empresas: [EA.tid, EB.tid], resultado }, null, 2));

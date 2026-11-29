@@ -168,6 +168,11 @@ service cloud.firestore {
         allow read: if podeVer(tid, 'financeiro.ver', ['FINANCEIRO']);
         allow write: if false;
       }
+      // ---------- Compras (Etapa 6) ----------
+      match /pedidosCompra/{id} {
+        allow read: if podeVer(tid, 'compras.ver', ['GERENTE', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+      }
       // cpfs, indices (IMEI, serial, código de barras), meta (contadores e ponteiro da auditoria) e qualquer outra coleção: somente o servidor.
       match /{outra}/{id} { allow read, write: if false; }
     }

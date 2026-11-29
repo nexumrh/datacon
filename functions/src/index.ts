@@ -13,3 +13,5 @@ export { abrirCaixa, caixaAtual, movimentoCaixa, pagarEstorno, fecharCaixa, rela
 export { salvarTitulo, baixarTitulo, cancelarTitulo, registrarAntecipacao, fluxoCaixa, salvarTaxas } from './financeiro';
 export { importarArquivoConciliacao, executarConciliacao, confirmarConciliacao } from './conciliacao';
 export { salvarConfigFiscal, emitirNfce, consultarNfce, cancelarNfce } from './fiscal';
+export { criarPedidoCompra, aprovarPedidoCompra, enviarPedidoCompra, cancelarPedidoCompra, receberPedidoCompra } from './compras';
+export { painelEmpresarial } from './gestao';

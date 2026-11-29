@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare } from 'lucide-react';
+import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
@@ -11,6 +11,8 @@ import { Inventario, Transferencias, RelatoriosEstoque } from './etapa3';
 import { Vendas, Protocolos, Clientes } from './vendas';
 import { Caixa } from './caixa';
 import { Financeiro, Conciliacao } from './financeiro';
+import { Compras } from './compras';
+import { Administracao } from './administracao';
 
 /**
  * Aplicação da empresa. O menu mostra só os módulos já entregues E permitidos ao perfil (item 48 e regra 18:
@@ -42,6 +44,8 @@ export default function AppEmpresa() {
     ...(p('relatorios.ver') && p('estoque.ver') ? [{ para: '/app/relatorios-estoque', rotulo: 'Relatórios de estoque', icone: <BarChart3 /> }] : []),
     ...(p('lojas.ver') ? [{ para: '/app/lojas', rotulo: 'Lojas', icone: <Store />, grupo: 'Empresa' }] : []),
     ...(p('usuarios.ver') || p('usuarios.cadastrar') ? [{ para: '/app/usuarios', rotulo: 'Gerentes e vendedores', icone: <Users />, grupo: p('lojas.ver') ? undefined : 'Empresa' }] : []),
+    ...(p('compras.ver') ? [{ para: '/app/compras', rotulo: 'Compras', icone: <PackageCheck /> }] : []),
+    ...(p('administracao.ver') ? [{ para: '/app/administracao', rotulo: 'Administração empresarial', icone: <Building />, grupo: 'Administração' }] : []),
     ...(p('fornecedores.ver') ? [{ para: '/app/fornecedores', rotulo: 'Fornecedores', icone: <Truck /> }] : []),
     ...(p('auditoria.ver') ? [{ para: '/app/auditoria', rotulo: 'Auditoria', icone: <ScrollText />, grupo: 'Segurança' }] : []),
     ...(p('acessoSuporte.cadastrar') ? [{ para: '/app/acesso-suporte', rotulo: 'Acesso do suporte', icone: <KeyRound /> }] : []),
@@ -64,6 +68,8 @@ export default function AppEmpresa() {
       {p('inventario.ver') && <Route path="inventario" element={<Inventario />} />}
       {p('transferencias.ver') && <Route path="transferencias" element={<Transferencias />} />}
       {p('relatorios.ver') && p('estoque.ver') && <Route path="relatorios-estoque" element={<RelatoriosEstoque />} />}
+      {p('compras.ver') && <Route path="compras" element={<Compras />} />}
+      {p('administracao.ver') && <Route path="administracao" element={<Administracao />} />}
       {p('fornecedores.ver') && <Route path="fornecedores" element={<Fornecedores />} />}
       {p('lojas.ver') && <Route path="lojas" element={<Lojas />} />}
       {(p('usuarios.ver') || p('usuarios.cadastrar')) && <Route path="usuarios" element={<Usuarios />} />}

@@ -38,7 +38,7 @@ const P = (mod: string, ...a: Acao[]) => a.map((x) => `${mod}.${x}` as Chave);
 
 export const PADRAO: Matriz = {
   GERENTE: [
-    ...P('lojas', 'ver'), ...P('usuarios', 'ver', 'cadastrar'), ...P('fornecedores', 'ver'),
+    ...P('lojas', 'ver'), ...P('usuarios', 'ver', 'cadastrar'), ...P('fornecedores', 'ver'), ...P('compras', 'ver', 'cadastrar', 'receber'),
     ...P('estoque', 'ver', 'cadastrar', 'alterar'), ...P('etiquetas', 'ver', 'cadastrar'),
     ...P('movimentacoes', 'ver', 'cadastrar'), ...P('inventario', 'ver', 'cadastrar'),
     ...P('transferencias', 'ver', 'cadastrar', 'transferir'), ...P('vendas', 'ver', 'cadastrar', 'aprovar', 'relatorios'), ...P('devolucoes', 'ver', 'cadastrar'),
@@ -58,7 +58,7 @@ export const PADRAO: Matriz = {
   FINANCEIRO: [
     ...P('financeiro', 'ver', 'cadastrar', 'alterar', 'aprovar', 'relatorios'), ...P('custos', 'ver'), ...P('estoque', 'ver'), ...P('movimentacoes', 'ver'), ...P('caixa', 'ver', 'relatorios'),
     ...P('vendas', 'ver', 'relatorios'), ...P('protocolos', 'ver'), ...P('fornecedores', 'ver', 'cadastrar', 'alterar'),
-    ...P('compras', 'ver', 'cadastrar', 'alterar'), ...P('comissoes', 'ver', 'aprovar'), ...P('lojas', 'ver'),
+    ...P('compras', 'ver', 'cadastrar', 'alterar', 'receber'), ...P('comissoes', 'ver', 'aprovar'), ...P('lojas', 'ver'),
     ...P('relatorios', 'ver'), ...P('suporte', 'ver', 'cadastrar'),
   ],
   SUPORTE_INT: [...P('suporte', 'ver', 'cadastrar', 'alterar'), ...P('protocolos', 'ver'), ...P('usuarios', 'ver'), ...P('lojas', 'ver')],

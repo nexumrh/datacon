@@ -24,7 +24,7 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 | Custo separado do produto (vendedor nunca vê) | Pronto nas regras |
 | Etiquetas em PDF (Code 128 + QR), individual, em lote, folha A4, reimpressão | Pronto; testado: o PDF gerado foi lido por um leitor independente (ZXing) |
 | Leitor pela câmera e leitor físico | Pronto; a câmera precisa de HTTPS (o Firebase Hosting já usa) |
-| Fornecedores (base para as entradas) | Pronto; central completa na Etapa 6 |
+| Fornecedores (base para as entradas) | Pronto; central completa na Etapa 6 (feita) |
 | Testes da Etapa 2 | Escritos em `tests/isolamento.mjs` (seção Etapa 2); rodam na homologação |
 
 ## Etapa 3 (inventário, transferências e relatórios) — situação
@@ -65,6 +65,21 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 | Fluxo de caixa realizado e previsto, projeções de 30/60/90 dias e vencidos | Código pronto; núcleo testado |
 | Conciliação: venda, protocolo, pagamento, caixa, adquirente, banco, taxas, parcelas, nota; duplicados, divergências, sugestões a confirmar, vendas sem correspondência | Código pronto; núcleo testado; por importação de arquivos (CSV da adquirente, OFX do banco) |
 | NFC-e: emissão, XML, DANFE (impressão, PDF, 2ª via), envio por WhatsApp, consulta, cancelamento, rejeições | Integração escrita para a API da Focus NFe; **não testada** (depende da conta da empresa no provedor) |
+
+## Etapa 6 (administração empresarial, compras e fornecedores) — situação
+| Item | Situação |
+|---|---|
+| DATACON ADMINISTRAÇÃO EMPRESARIAL, exclusiva do administrador da empresa (gerente, vendedor e proprietário do SaaS negados) | Código pronto; teste real escrito |
+| Faturamento por dia, semana, mês e ano; por loja; comparativo com o período anterior | Código pronto; núcleo testado (fuso de Brasília, semana começando na segunda) |
+| Resultado: faturamento bruto e líquido, devoluções, custo das mercadorias, margem, despesas, taxas de cartão, lucro estimado | Código pronto; núcleo testado; o teste real confere que as contas fecham |
+| Despesas fixas e variáveis (compra de mercadoria não entra como despesa, entra no custo) | Código pronto; teste real escrito |
+| Desempenho por loja, gerente, vendedor e produto; perdas; ticket médio; acessórios por venda; conversão; desconto médio | Código pronto |
+| Crescimento: evolução de 12 meses, mês atual contra o anterior, previsão do próximo mês (tendência linear, só com 3 meses ou mais de dados) | Código pronto; núcleo testado. A previsão é estatística simples, não promessa |
+| Gráficos com tabela alternativa e detalhe ao passar o mouse | Pronto; conferido visualmente |
+| Fornecedores: produtos e preços, condições comerciais, prazos de entrega e pagamento, histórico de pedidos | Código pronto |
+| Compras: pedido da loja, aprovação ou reprovação pelo administrador, envio ao fornecedor, cancelamento | Código pronto; teste real escrito |
+| Recebimento conferido: pedido x nota fiscal x quantidade recebida, divergências registradas, recebimento parcial | Código pronto; teste real escrito |
+| Entrada no estoque pelo recebimento (aparelhos por IMEI com custo do pedido; acessórios por saldo) e contas a pagar pela condição combinada | Código pronto; teste real escrito |
 
 ## Dependências externas
 - Plano Blaze do Firebase (Functions, Storage, backups).

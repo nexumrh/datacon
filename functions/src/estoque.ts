@@ -37,6 +37,8 @@ export const salvarFornecedor = chamada('salvarFornecedor', async (req) => {
     nome: texto(d.nome, 120), razaoSocial: texto(d.razaoSocial, 150), cnpj: soDigitos(d.cnpj) || null, contato: texto(d.contato, 120),
     telefone: soDigitos(d.telefone), email: String(d.email || '').trim().toLowerCase(), cidade: texto(d.cidade, 80), uf: texto(d.uf, 2).toUpperCase(),
     observacoes: texto(d.observacoes, 500), ativo: d.ativo !== false, atualizadoEm: agora(),
+    condicoes: texto(d.condicoes, 300), prazoEntregaDias: Math.max(0, Math.min(180, Math.floor(Number(d.prazoEntregaDias) || 0))), prazoPagamentoDias: Math.max(0, Math.min(365, Math.floor(Number(d.prazoPagamentoDias) || 0))),
+    produtos: (Array.isArray(d.produtos) ? d.produtos : []).slice(0, 200).map((x: any) => ({ descricao: texto(x?.descricao, 120), codigo: texto(x?.codigo, 40), preco: dinheiro(x?.preco) || 0 })).filter((x: any) => x.descricao),
   };
   if (f.nome.length < 2) throw erro('invalid-argument', 'Informe o nome do fornecedor.');
   if (f.cnpj && !cnpjValido(f.cnpj)) throw erro('invalid-argument', 'CNPJ inválido.');
@@ -57,7 +59,7 @@ export const salvarFornecedor = chamada('salvarFornecedor', async (req) => {
   return { id: ref.id };
 });
 
-async function fornecedorDe(c: CtxEmpresa, id: unknown) {
+export async function fornecedorDe(c: CtxEmpresa, id: unknown) {
   if (!id) return { fornecedorId: null, fornecedorNome: '' };
   const f = await col(c, 'fornecedores').doc(String(id)).get();
   if (!f.exists) throw erro('invalid-argument', 'Fornecedor não encontrado.');
@@ -77,7 +79,20 @@ export const entradaAparelhos = chamada('entradaAparelhos', async (req) => {
   const tipo = d.tipo === 'ENTRADA' ? 'ENTRADA' : 'COMPRA', documento = texto(d.documento, 60);
   if (tipo === 'COMPRA' && !documento) throw erro('invalid-argument', 'Na entrada por compra, informe o documento (número da nota fiscal).');
   const forn = await fornecedorDe(c, d.fornecedorId);
-  const itens = (Array.isArray(d.itens) ? d.itens : []).map((i: any) => ({ imei: soDigitos(i?.imei), imei2: soDigitos(i?.imei2) || null, serial: serialNormal(i?.serial) || null }));
+  const itens = normalizarItensAparelho(d.itens);
+  return db.runTransaction(async (tx) => {
+    const escrever = await prepararEntrada(tx, c, [{ lojaId, lojaNome: loja.get('nome'), base, preco, custo, forn, documento: documento || null, tipo, itens }]);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const [criados] = escrever();
+    a.registrar({ operacao: `Entrada de ${criados.length} aparelho(s)`, uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, motivo: tipo === 'COMPRA' ? `Compra, documento ${documento}` : 'Entrada', depois: { ...base, preco, custo, fornecedor: forn.fornecedorNome, itens: criados.map((x) => `${x.codigo} ${x.imei}`) } });
+    a.fechar();
+    return { criados };
+  });
+});
+
+/** Confere IMEIs (dígito verificador) e seriais, sem repetição na lista. */
+export function normalizarItensAparelho(entrada: unknown) {
+  const itens = (Array.isArray(entrada) ? entrada : []).map((i: any) => ({ imei: soDigitos(i?.imei), imei2: soDigitos(i?.imei2) || null, serial: serialNormal(i?.serial) || null }));
   if (!itens.length) throw erro('invalid-argument', 'Informe ao menos um aparelho (IMEI).');
   if (itens.length > MAX_LOTE) throw erro('invalid-argument', `No máximo ${MAX_LOTE} aparelhos por entrada.`);
   const vistos = new Set<string>();
@@ -89,33 +104,43 @@ export const entradaAparelhos = chamada('entradaAparelhos', async (req) => {
       vistos.add(k);
     }
   }
-  return db.runTransaction(async (tx) => {
-    const ixs = await tx.getAll(...[...vistos].map((k) => idx(c, k)));
-    const dup = ixs.find((s) => s.exists);
-    if (dup) throw erro('already-exists', `${dup.id.startsWith('imei_') ? 'IMEI' : 'Serial'} ${dup.id.split('_')[1]} já está cadastrado (${dup.get('codigo')}).`);
-    const ct = await tx.get(contadores(c));
-    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+  return itens;
+}
+
+export interface LoteEntrada {
+  lojaId: string; lojaNome: string; base: { marca: string; modelo: string; cor: string; capacidade: string }; preco: number; custo: number;
+  forn: { fornecedorId: string | null; fornecedorNome: string }; documento: string | null; tipo: string; itens: ReturnType<typeof normalizarItensAparelho>; pedido?: string | null;
+}
+/**
+ * Entrada de aparelhos dentro de uma transação (usada pela entrada avulsa e pelo recebimento de pedidos de compra).
+ * Faz as leituras (índices de IMEI/serial e contador) e devolve a função que grava, para respeitar "ler antes de gravar".
+ */
+export async function prepararEntrada(tx: FirebaseFirestore.Transaction, c: CtxEmpresa, lotes: LoteEntrada[]) {
+  const chaves = new Set<string>();
+  for (const l of lotes) for (const i of l.itens) [`imei_${i.imei}`, i.imei2 && `imei_${i.imei2}`, i.serial && `serial_${i.serial}`].filter(Boolean).forEach((k) => { if (chaves.has(k as string)) throw erro('invalid-argument', `IMEI ou serial repetido: ${String(k).split('_')[1]}.`); chaves.add(k as string); });
+  const ixs = chaves.size ? await tx.getAll(...[...chaves].map((k) => idx(c, k))) : [];
+  const dup = ixs.find((s) => s.exists);
+  if (dup) throw erro('already-exists', `${dup.id.startsWith('imei_') ? 'IMEI' : 'Serial'} ${dup.id.split('_')[1]} já está cadastrado (${dup.get('codigo')}).`);
+  const ct = await tx.get(contadores(c));
+  return () => {
     let n = Number(ct.get(PREFIXO_APARELHO)) || 0;
-    const criados: { id: string; codigo: string; imei: string }[] = [];
-    for (const i of itens) {
+    const saida = lotes.map((l) => l.itens.map((i) => {
       const ref = col(c, 'aparelhos').doc(), cod = codigo(PREFIXO_APARELHO, ++n);
       tx.create(ref, {
-        codigo: cod, ...i, ...base, ...forn, documentoEntrada: documento || null, preco, lojaId, lojaNome: loja.get('nome'), status: 'DISPONIVEL',
-        entradaEm: agora(), ultimaMovEm: agora(), criadoPor: c.uid, busca: termosBusca(cod, base.marca, base.modelo, base.cor, base.capacidade, i.imei, i.imei2, i.serial),
+        codigo: cod, ...i, ...l.base, ...l.forn, documentoEntrada: l.documento, pedidoCompra: l.pedido || null, preco: l.preco, lojaId: l.lojaId, lojaNome: l.lojaNome, status: 'DISPONIVEL',
+        entradaEm: agora(), ultimaMovEm: agora(), criadoPor: c.uid, busca: termosBusca(cod, l.base.marca, l.base.modelo, l.base.cor, l.base.capacidade, i.imei, i.imei2, i.serial),
       });
-      tx.create(col(c, 'custos').doc(ref.id), { itemTipo: 'APARELHO', codigo: cod, custo, em: agora() });
+      tx.create(col(c, 'custos').doc(ref.id), { itemTipo: 'APARELHO', codigo: cod, custo: l.custo, em: agora() });
       tx.create(idx(c, `imei_${i.imei}`), { tipo: 'APARELHO', id: ref.id, codigo: cod });
       if (i.imei2) tx.create(idx(c, `imei_${i.imei2}`), { tipo: 'APARELHO', id: ref.id, codigo: cod });
       if (i.serial) tx.create(idx(c, `serial_${i.serial}`), { tipo: 'APARELHO', id: ref.id, codigo: cod });
-      mov(tx, c, { tipo, itemTipo: 'APARELHO', itemId: ref.id, codigo: cod, imei: i.imei, descricao: `${base.marca} ${base.modelo}`, lojaId, qtd: 1, statusAntes: null, statusDepois: 'DISPONIVEL', documento: documento || null, fornecedorNome: forn.fornecedorNome, motivo: null });
-      criados.push({ id: ref.id, codigo: cod, imei: i.imei });
-    }
+      mov(tx, c, { tipo: l.tipo, itemTipo: 'APARELHO', itemId: ref.id, codigo: cod, imei: i.imei, descricao: `${l.base.marca} ${l.base.modelo}`, lojaId: l.lojaId, qtd: 1, statusAntes: null, statusDepois: 'DISPONIVEL', documento: l.documento, fornecedorNome: l.forn.fornecedorNome, protocolo: l.pedido || null, motivo: null });
+      return { id: ref.id, codigo: cod, imei: i.imei };
+    }));
     tx.set(contadores(c), { [PREFIXO_APARELHO]: n }, { merge: true });
-    a.registrar({ operacao: `Entrada de ${criados.length} aparelho(s)`, uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, motivo: tipo === 'COMPRA' ? `Compra, documento ${documento}` : 'Entrada', depois: { ...base, preco, custo, fornecedor: forn.fornecedorNome, itens: criados.map((x) => `${x.codigo} ${x.imei}`) } });
-    a.fechar();
-    return { criados };
-  });
-});
+    return saida;
+  };
+}
 
 export const movimentarAparelho = chamada('movimentarAparelho', async (req) => {
   const c = await exigirEmpresa(req), id = String(req.data?.id || ''), tipo = String(req.data?.tipo || ''), motivo = texto(req.data?.motivo, 300);

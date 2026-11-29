@@ -301,9 +301,24 @@ export function Fornecedores() {
         <Campo rotulo="UF"><select className="inp" value={f.uf} onChange={(e) => setF({ ...f, uf: e.target.value })}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></Campo>
         <Campo rotulo="Situação"><select className="inp" value={f.ativo === false ? '0' : '1'} onChange={(e) => setF({ ...f, ativo: e.target.value === '1' })}><option value="1">Ativo</option><option value="0">Inativo</option></select></Campo>
       </div>
+      <div className="grade g3" style={{ marginTop: 10 }}>
+        <Campo rotulo="Condições comerciais"><input className="inp" value={f.condicoes || ''} onChange={(e) => setF({ ...f, condicoes: e.target.value })} placeholder="Ex.: 28 dias, frete grátis acima de R$ 5 mil" /></Campo>
+        <Campo rotulo="Prazo de entrega (dias)"><input className="inp" type="number" value={f.prazoEntregaDias || ''} onChange={(e) => setF({ ...f, prazoEntregaDias: e.target.value })} /></Campo>
+        <Campo rotulo="Prazo de pagamento (dias)"><input className="inp" type="number" value={f.prazoPagamentoDias || ''} onChange={(e) => setF({ ...f, prazoPagamentoDias: e.target.value })} /></Campo></div>
+      <div className="col" style={{ marginTop: 10 }}><b>Produtos e preços do fornecedor</b>
+        {(f.produtos || []).map((x: any, n: number) => <div key={n} className="linha"><input className="inp" style={{ flex: 1 }} placeholder="Produto" value={x.descricao} onChange={(e) => setF({ ...f, produtos: f.produtos.map((y: any, k: number) => k === n ? { ...y, descricao: e.target.value } : y) })} /><input className="inp" style={{ width: 120 }} placeholder="Código" value={x.codigo} onChange={(e) => setF({ ...f, produtos: f.produtos.map((y: any, k: number) => k === n ? { ...y, codigo: e.target.value } : y) })} /><input className="inp" type="number" step="0.01" style={{ width: 120 }} placeholder="Preço" value={x.preco} onChange={(e) => setF({ ...f, produtos: f.produtos.map((y: any, k: number) => k === n ? { ...y, preco: e.target.value } : y) })} /><button className="btn sec sm" onClick={() => setF({ ...f, produtos: f.produtos.filter((_: any, k: number) => k !== n) })}>Tirar</button></div>)}
+        <div><button className="btn sec sm" onClick={() => setF({ ...f, produtos: [...(f.produtos || []), { descricao: '', codigo: '', preco: '' }] })}>Adicionar produto</button></div></div>
       <div style={{ marginTop: 10 }}><Campo rotulo="Observações"><textarea className="inp" value={f.observacoes} onChange={(e) => setF({ ...f, observacoes: e.target.value })} /></Campo></div>
+      {f.id && s.pode('compras.ver') && <HistoricoFornecedor id={f.id} />}
     </Modal>}
   </div>;
+}
+
+function HistoricoFornecedor({ id }: { id: string }) {
+  const s = useSessao();
+  const { itens } = useLista(s.escopo === 'todas' ? query(T(s.tid!, 'pedidosCompra'), where('fornecedorId', '==', id), orderBy('criadoEm', 'desc'), limit(50)) : null, [id]);
+  if (!itens) return null;
+  return <div className="col" style={{ marginTop: 10 }}><b>Histórico de pedidos</b>{!itens.length ? <span className="peq mut">Nenhum pedido.</span> : itens.map((p: any) => <div key={p.id} className="linha entre peq"><span className="mono">{p.codigo}</span><span>{fmtData(p.criadoEm)}</span><span>{brl(p.total)}</span><span>{p.status}</span></div>)}</div>;
 }
 
 export { imprimir, etiquetaAparelho, etiquetaAcessorio, Historico };
