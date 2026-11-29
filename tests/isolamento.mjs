@@ -802,6 +802,38 @@ await teste('Fraudes: tentativas viram alertas para análise, sem bloquear; só 
 });
 await teste('Auditoria íntegra depois da Etapa 9', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); });
 
+// =================== ETAPA 10: contingência (sem duplicidade), atividades e integridade ===================
+console.log('\nEtapa 10 — contingência, atividades e integridade');
+await teste('Contingência: a mesma operação reenviada não duplica venda nem pagamento', async () => {
+  const k = 'teste-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+  const dados = { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'ACESSORIO', itemId: capId, qtd: 1 }], pagamentos: [{ forma: 'DINHEIRO', valor: 49.9 }], _idem: k, _offlineEm: Date.now() - 60000 };
+  const [r1, r2] = [await ven.fn('criarVenda', dados), await ven.fn('criarVenda', dados)];
+  if (r1.id !== r2.id || r1.protocolo !== r2.protocolo) throw new Error('reenvio criou outra venda');
+  const v = await ADB.doc(`tenants/${EA.tid}/vendas/${r1.id}`).get();
+  if (!v.get('contingencia')?.registradoNoAparelhoEm || v.get('status') !== 'AGUARDANDO_PAGAMENTO') throw new Error('venda de contingência deveria ficar aguardando pagamento e marcada');
+  await recusado(ven.fn('abrirChamado', { categoria: 'OUTRO', assunto: 'x', mensagem: 'y', _idem: k }), /outra operação/, 'mesma chave em outra operação');
+  const cx = (await ADB.collection(`tenants/${EA.tid}/caixas`).where('status', '==', 'ABERTO').where('lojaId', '==', EA.l1).get()).docs[0];
+  const kp = 'pag-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10), pg = { vendaId: r1.id, caixaId: cx.id, forma: 'DINHEIRO', valor: 49.9, _idem: kp };
+  await EA.adm.fn('confirmarPagamento', pg); await EA.adm.fn('confirmarPagamento', pg);
+  const v2 = await ADB.doc(`tenants/${EA.tid}/vendas/${r1.id}`).get();
+  if ((v2.get('pagamentos') || []).length !== 1 || Math.abs(v2.get('valorPago') - 49.9) > 0.01) throw new Error('pagamento reenviado foi lançado duas vezes');
+  await negado(listar(ven, `tenants/${EA.tid}/idempotencia`), 'leitura das chaves de reenvio');
+});
+await teste('Minhas atividades: cada pessoa vê só o que ela mesma fez', async () => {
+  const r = await ven.fn('minhasAtividades');
+  if (!r.itens.length) throw new Error('vendedor sem atividades');
+  const meus = await ADB.collection(`tenants/${EA.tid}/auditoria`).where('uid', '==', ven.uid).get();
+  if (r.itens.length > meus.size) throw new Error('atividades de outras pessoas na lista');
+  await negado(owner.fn('minhasAtividades'), 'proprietário nas atividades de empresa');
+});
+await teste('Integridade e backup: só o proprietário roda; cadeias de todas as empresas íntegras ao final', async () => {
+  await negado(EA.adm.fn('verificarIntegridadeAgora'), 'empresa rodando a verificação da plataforma');
+  await negado(EA.adm.fn('exportarAgora'), 'empresa disparando backup');
+  const r = await owner.fn('verificarIntegridadeAgora');
+  if (!r.ok) throw new Error('integridade: ' + JSON.stringify(r.falhas));
+  await negado(listar(EA.adm, 'plataforma/tecnico/integridade'), 'empresa nos registros técnicos');
+});
+
 fs.writeFileSync('resultado-isolamento.json', JSON.stringify({ projeto: cfg.projectId, em: new Date().toISOString(), empresas: [EA.tid, EB.tid], resultado }, null, 2));
 console.log(`\n${resultado.length - falhas} de ${resultado.length} aprovados.${falhas ? ' HÁ FALHAS: não publicar.' : ''}\n`);
 for (const a of abertos) await terminate(getFirestore(a)).catch(() => {});

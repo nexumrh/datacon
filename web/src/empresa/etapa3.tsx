@@ -1,3 +1,4 @@
+import { enfileirar, novaChave } from '../contingencia';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, doc, query, orderBy, limit, where, onSnapshot } from 'firebase/firestore';
 import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
@@ -63,7 +64,7 @@ function ContagemInventario({ id, voltar }: { id: string; voltar: () => void }) 
   const aberto = inv.status === 'ABERTO';
   const lista = itens.map((i: any) => ({ ...i, dv: divergencia(i) })).filter((i: any) => filtro === 'TODOS' || (filtro === 'PENDENTES' ? i.contado < i.esperado : filtro === 'DIVERGENCIAS' ? i.dv !== 'OK' : i.contado > 0)).sort((a: any, b: any) => String(a.codigo).localeCompare(String(b.codigo)));
   const esperado = itens.reduce((a: number, i: any) => a + i.esperado, 0), contado = itens.reduce((a: number, i: any) => a + Math.min(i.contado, i.esperado), 0);
-  const msg: Record<string, string> = { OK: 'Conferido', REPETIDO: 'Já contado: leitura repetida não soma', NAO_ESPERADO: 'Não esperado nesta loja', SEM_CADASTRO: 'Sem entrada registrada no sistema' };
+  const msg: Record<string, string> = { FILA: 'Guardado sem internet (enviado depois)', OK: 'Conferido', REPETIDO: 'Já contado: leitura repetida não soma', NAO_ESPERADO: 'Não esperado nesta loja', SEM_CADASTRO: 'Sem entrada registrada no sistema' };
   const acoesAjuste = (i: any): [string, string][] => i.ajuste || !s.pode('estoque.aprovar') || inv.status !== 'FINALIZADO' ? [] :
     i.itemTipo === 'APARELHO' ? (i.dv === 'FALTANTE' ? [['PERDIDO', 'Baixar como perdido'], ['EXTRAVIADO', 'Baixar como extraviado']] : i.dv === 'DANIFICADO' ? [['DANIFICADO', 'Marcar danificado']] : i.dv === 'NAO_ESPERADO' ? [['TRAZER_PARA_LOJA', 'Passar a constar nesta loja']] : [])
       : i.itemTipo === 'ACESSORIO' && ['FALTANTE', 'EXCEDENTE'].includes(i.dv) ? [['AJUSTAR_SALDO', `Ajustar saldo para ${i.contado}`]] : [];
@@ -81,7 +82,8 @@ function ContagemInventario({ id, voltar }: { id: string; voltar: () => void }) 
     </div>
     {aberto && <div className="card col">
       <CampoLeitura placeholder="Leia a etiqueta, o IMEI ou o código de barras" aoLer={async (t) => {
-        const r = await api('registrarContagem', { inventarioId: id, termo: t, qtd: Number(qtd) || 1, danificado: danif });
+        if (!navigator.onLine) { await enfileirar('registrarContagem', { inventarioId: id, termo: t, qtd: Number(qtd) || 1, danificado: danif }, `Contagem ${t}`, s.tid!); setUltimas((u) => [{ t, resultado: 'FILA', em: Date.now() }, ...u].slice(0, 6)); setDanif(false); return; }
+        const r = await api('registrarContagem', { inventarioId: id, termo: t, qtd: Number(qtd) || 1, danificado: danif, _idem: novaChave() });
         setUltimas((u) => [{ t, ...r, em: Date.now() }, ...u].slice(0, 6)); if (r.resultado !== 'OK') toast(`${t}: ${msg[r.resultado]}`, r.resultado !== 'OK'); setDanif(false);
       }} />
       <div className="linha"><Campo rotulo="Quantidade por leitura (acessórios)"><input className="inp" type="number" min={1} style={{ width: 120 }} value={qtd} onChange={(e) => setQtd(e.target.value)} /></Campo>

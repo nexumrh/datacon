@@ -46,3 +46,9 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:80}.toast{background:var(--azul);color:#fff;padding:11px 15px;border-radius:10px;box-shadow:var(--sh);max-width:380px;font-size:13.5px}.toast.erro{background:var(--erro)}
 .kpi b{display:block;font-size:24px;letter-spacing:-.02em}.kpi span{color:var(--mut);font-size:13px}
 .matriz td,.matriz th{text-align:center}.matriz td:first-child,.matriz th:first-child{text-align:left}
+/* DATACON Mobile: atalhos grandes para toque */
+.atalhos{display:none;grid-template-columns:repeat(3,1fr);gap:10px}
+.atalho{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;background:#fff;border:1px solid var(--linha2);border-radius:12px;color:var(--texto);text-decoration:none;font-size:13px;text-align:center;min-height:76px;justify-content:center}
+.atalho svg{width:22px;height:22px;color:#257de0}
+@media(max-width:900px){.atalhos{display:grid}}
+@media(max-width:600px){.tab{font-size:13px}.inp,.btn{min-height:42px}}

@@ -1,0 +1,16 @@
+# Verificação a cada envio: compila servidor e site e roda os testes automáticos (sem acesso a nenhum Firebase).
+name: Verificação
+on: [push, pull_request]
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Servidor (Functions)
+        working-directory: functions
+        run: npm ci && npm run build && npm test
+      - name: Site
+        working-directory: web
+        run: npm ci && npx tsc -p tsconfig.json --noEmit && npm run build

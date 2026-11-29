@@ -1,3 +1,4 @@
+import { novaChave } from '../contingencia';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, query, orderBy, limit, where } from 'firebase/firestore';
 import { db, api } from '../fb';
@@ -18,9 +19,10 @@ export function ReceberVenda({ v, caixaId, aoFechar }: { v: any; caixaId: string
   const s = useSessao(), toast = useToast(), cfg = s.empresa?.config || {}, restante = Math.round((v.total - v.valorPago) * 100) / 100;
   const prev = (v.pagamentosPrevistos || [])[0];
   const [m, setM] = useState<any>({ forma: prev?.forma && prev.forma !== 'CREDITO_TROCA' ? prev.forma : 'DINHEIRO', valor: restante.toFixed(2), parcelas: prev?.parcelas || 1, parceiro: prev?.parceiro || '' });
-  const [nota, setNota] = useState<any>(null);
+  const [nota, setNota] = useState<any>(null), [idem] = useState(novaChave);
   async function receber() {
-    const r = await api('confirmarPagamento', { vendaId: v.id, caixaId, ...m, valor: Number(m.valor), parcelas: Number(m.parcelas) });
+    if (!navigator.onLine) throw new Error('Sem internet: o pagamento só pode ser confirmado com conexão. A venda continua aguardando pagamento.');
+    const r = await api('confirmarPagamento', { vendaId: v.id, caixaId, ...m, valor: Number(m.valor), parcelas: Number(m.parcelas), _idem: idem });
     if (!r.quitada) { toast(`Recebido. Falta ${brl(r.restante)}`); aoFechar(); return; }
     toast(`Venda ${v.protocolo} paga${r.troco ? `. Troco: ${brl(r.troco)}` : ''}`);
     if (cfg.fiscal?.habilitado) { try { setNota(await api('emitirNfce', { vendaId: v.id })); } catch (e: any) { setNota({ status: 'ERRO', mensagem: e.message }); } } else aoFechar();

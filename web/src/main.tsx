@@ -10,6 +10,10 @@ import Ativar from './paginas/Ativar';
 import Empresas from './paginas/Empresas';
 import Painel from './plataforma/Painel';
 import AppEmpresa from './empresa/App';
+import { iniciarContingencia } from './contingencia';
+
+iniciarContingencia();
+if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => null); });
 
 function Exige({ children, quem }: { children: JSX.Element; quem: 'logado' | 'plataforma' | 'empresa' }) {
   const s = useSessao();

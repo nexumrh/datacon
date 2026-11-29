@@ -1,3 +1,4 @@
+import { enfileirar, novaChave } from '../contingencia';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { collection, query, orderBy, limit, where, doc } from 'firebase/firestore';
@@ -95,7 +96,14 @@ export function Vendas() {
   const pagamentos = pag.map((p) => ({ ...p, valor: Number(p.valor) || 0 }));
   const erroPag = aPagar > 0 ? validarPagamentos(pagamentos, aPagar, parcelasMax) : null;
   async function salvar(tipo: 'ORCAMENTO' | 'VENDA') {
-    const r = await api('criarVenda', { tipo, lojaId: L.loja, clienteId: cliente?.id || null, clienteNomeOrcamento: nomeOrc, itens: carrinho.map((c) => ({ itemTipo: c.itemTipo, itemId: c.itemId, qtd: c.qtd, desconto: Number(c.desconto) || 0 })), descontoGeral: Number(descGeral) || 0, pagamentos: aPagar > 0 ? pagamentos : [], reservar: reservarOrc, trocaDe: trocaDe || null });
+    const dados = { tipo, lojaId: L.loja, clienteId: cliente?.id || null, clienteNomeOrcamento: nomeOrc, itens: carrinho.map((c) => ({ itemTipo: c.itemTipo, itemId: c.itemId, qtd: c.qtd, desconto: Number(c.desconto) || 0 })), descontoGeral: Number(descGeral) || 0, pagamentos: aPagar > 0 ? pagamentos : [], reservar: reservarOrc, trocaDe: trocaDe || null };
+    if (!navigator.onLine) {
+      if (tipo === 'VENDA' && !cliente) throw new Error('Sem internet só dá para vender a cliente já escolhido neste aparelho. Sem cliente, registre como orçamento.');
+      await enfileirar('criarVenda', dados, `${tipo === 'ORCAMENTO' ? 'Orçamento' : 'Venda'} · ${carrinho.length} item(ns) · ${brl(tot.total)}`, s.tid!);
+      setCarrinho([]); setDescGeral(''); setCliente(null); setNomeOrc('');
+      toast('Sem internet: registrado neste aparelho. O protocolo sai quando a conexão voltar; o pagamento só pode ser confirmado depois, no caixa.'); return;
+    }
+    const r = await api('criarVenda', { ...dados, _idem: novaChave() });
     setRes(r); setCarrinho([]); setDescGeral(''); setCliente(null); setNomeOrc(''); toast(`${tipo === 'ORCAMENTO' ? 'Orçamento' : 'Venda'} ${r.protocolo} registrado`);
   }
   if (!L.loja) return <div className="col"><Topo titulo="Vendas" /><div className="linha">{L.seletor}</div><Aviso>Escolha a loja da venda.</Aviso></div>;

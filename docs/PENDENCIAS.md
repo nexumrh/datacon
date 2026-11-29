@@ -123,6 +123,21 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 | Fraudes: IMEI duplicado e venda dupla (na hora da tentativa), aparelho ligado a duas vendas, pagamento divergente, caixa com diferença, desconto alto, operações de madrugada, IMEI trocado, preço derrubado, rajada de operações, cancelamentos frequentes, acessos suspeitos (vários IPs, madrugada, conta bloqueada), divergências de inventário e transferência, perdas e ajustes repetidos | Código pronto; regras testadas; teste real escrito |
 | Alertas só para análise: nada é bloqueado automaticamente; o administrador marca em análise, procedente ou improcedente com parecer (auditado) | Código pronto; teste real escrito |
 
+## Etapa 10 (mobile, contingência, backups e homologação) — situação
+| Item | Situação |
+|---|---|
+| DATACON Mobile: o mesmo sistema instalável no celular (PWA), com atalhos por perfil (vender, ler QR, estoque, protocolos, metas, comissões, notificações, chamados, relatórios, minhas atividades) e as mesmas permissões da web | Pronto (é o mesmo código e as mesmas regras) |
+| Histórico de atividades da própria pessoa | Pronto; vem da auditoria imutável |
+| Contingência: venda (aguardando pagamento), contagem de inventário e chamado ficam no aparelho sem internet e são enviados em ordem | Pronto; testado no navegador (sem rede nada sai; com rede sai em ordem; recusa vira conflito visível) |
+| Sem duplicidade: chave única por operação; reenvio devolve o mesmo resultado (venda, contagem, chamado, pagamento, movimentação) | Pronto; reenvio testado no navegador; idempotência no servidor entra no roteiro real |
+| Pagamento só com internet e confirmação efetiva; venda de contingência fica aguardando pagamento | Pronto |
+| Ao sair, a cópia local dos dados é apagada (aparelho compartilhado); fila de contingência fica presa ao usuário | Pronto |
+| Backups automáticos (PITR 7 dias, diário 14 dias, exportação semanal 180 dias), proteção contra exclusão, versionamento dos documentos | Funções prontas; **ligar com `scripts/backup-config.sh`** (precisa do gcloud no projeto) |
+| Recuperação por empresa sem apagar nada e registrada na auditoria; plano de desastres | Pronto (`scripts/restaurar-empresa.mjs`, `docs/RECUPERACAO.md`) |
+| Monitoramento de integridade diário (auditoria de todas as empresas e da plataforma, amostra de documentos) | Pronto; resultado no painel da plataforma |
+| Teste de restauração | Pronto (`tests/restauracao.sh`); **roda na homologação** |
+| Homologação final: roteiro completo, checklist do item 47 e esteira no GitHub | Pronto (`docs/HOMOLOGACAO.md`, `.github/workflows`); **roda quando o Firebase de homologação existir** |
+
 ## Dependências externas
 - Plano Blaze do Firebase (Functions, Storage, backups).
 - Cloud KMS: chave `dados-clientes` para a criptografia dos dados pessoais (ver IMPLANTACAO.md, passo 7).

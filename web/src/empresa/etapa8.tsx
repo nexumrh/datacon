@@ -8,6 +8,7 @@ import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, useToast } from '../ui';
 import { useLojas, useNotificacoes } from './paginas';
 import { useLojaSel } from './estoque';
 import { pdfAssistencia } from '../documentos';
+import { enfileirar, novaChave } from '../contingencia';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
 const Carregando = () => <p className="mut">Carregando…</p>;
@@ -186,7 +187,7 @@ const CAT_SUP: Record<string, string> = { LOGIN: 'Login e acesso', CADASTRO: 'Ca
 const ST_SUP: Record<string, [string, string]> = { BOT: ['Com a assistente', ''], HUMANO: ['Com a equipe', 'azul'], CONCLUIDO: ['Concluído', 'ok'] };
 
 export function Suporte() {
-  const s = useSessao(), interno = s.pode('suporte.alterar'), [ver, setVer] = useState<'meus' | 'empresa'>('meus'), [novo, setNovo] = useState<any>(null), [sel, setSel] = useState<string | null>(null);
+  const s = useSessao(), toast = useToast(), interno = s.pode('suporte.alterar'), [ver, setVer] = useState<'meus' | 'empresa'>('meus'), [novo, setNovo] = useState<any>(null), [sel, setSel] = useState<string | null>(null);
   const q = useMemo(() => (ver === 'empresa' && interno ? query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), orderBy('atualizadoEm', 'desc'), limit(200)) : query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(100))), [s.tid, ver, interno]);
   const { itens } = useLista(q, [q]);
   const L = useLojas() || [];
@@ -196,7 +197,7 @@ export function Suporte() {
     <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhum chamado.</div> : <table className="tab"><thead><tr><th>Protocolo</th><th>Assunto</th>{ver === 'empresa' && <th>Aberto por</th>}<th>Atualizado</th><th>Situação</th></tr></thead><tbody>
       {itens.map((c: any) => <tr key={c.id} style={{ cursor: 'pointer', fontWeight: c.naoLidoUsuario && c.uid === s.user!.uid ? 600 : 400 }} onClick={() => setSel(c.id)}><td className="mono">{c.protocolo}</td><td>{c.assunto}<div className="peq mut">{CAT_SUP[c.categoria]}</div></td>{ver === 'empresa' && <td className="peq">{c.nome}</td>}<td className="peq">{fmtData(c.atualizadoEm)}</td><td><span className={'selo ' + ST_SUP[c.status][1]}>{ST_SUP[c.status][0]}</span>{c.naoLidoUsuario && c.uid === s.user!.uid && <div className="peq" style={{ color: 'var(--pri)' }}>resposta nova</div>}</td></tr>)}
     </tbody></table>}</div>
-    {novo && <Modal larga titulo="Novo chamado" aoFechar={() => setNovo(null)} rodape={<BotaoAcao desabilitado={!novo.assunto.trim() || !novo.mensagem.trim()} acao={async () => { const r = await api('abrirChamado', novo); setNovo(null); setSel(r.id); }}>Abrir chamado</BotaoAcao>}>
+    {novo && <Modal larga titulo="Novo chamado" aoFechar={() => setNovo(null)} rodape={<BotaoAcao desabilitado={!novo.assunto.trim() || !novo.mensagem.trim()} acao={async () => { if (!navigator.onLine) { await enfileirar('abrirChamado', novo, `Chamado: ${novo.assunto}`, s.tid!); setNovo(null); toast('Sem internet: o chamado será enviado quando a conexão voltar.'); return; } const r = await api('abrirChamado', { ...novo, _idem: novaChave() }); setNovo(null); setSel(r.id); }}>Abrir chamado</BotaoAcao>}>
       <div className="col">
         <Aviso>Não escreva CPF, telefone ou outros dados de clientes no chamado: a equipe do Suporte DATACON não precisa deles e não tem acesso aos dados da sua empresa.</Aviso>
         <div className="grade g3"><Campo rotulo="Assunto do chamado"><select className="inp" value={novo.categoria} onChange={(e) => setNovo({ ...novo, categoria: e.target.value })}>{Object.entries(CAT_SUP).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Campo>

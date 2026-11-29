@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, ReactNode } from 'react';
 import { onIdTokenChanged, User, signOut } from 'firebase/auth';
+import { terminate, clearIndexedDbPersistence } from 'firebase/firestore';
+import { pendentesDoUsuario } from './contingencia';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './fb';
 import { pode as podeMatriz, Chave, Overrides, ESCOPO, PapelEmpresa } from '@nucleo/perms';
@@ -39,7 +41,14 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
     carregando, user, plat: claims.plat, tid: claims.tid, doisFatores: claims.mfa, membro, empresa,
     pode: (k) => Boolean(membro && membro.status === 'ATIVO' && podeMatriz(membro.papel, k, empresa?.permissoes)),
     escopo: membro ? ESCOPO[membro.papel] : 'proprio',
-    sair: async () => { await signOut(auth); location.assign('/entrar'); },
+    sair: async () => {
+      const n = await pendentesDoUsuario().catch(() => 0);
+      if (n && !confirm(`Há ${n} operação(ões) feitas sem internet que ainda não foram enviadas. Se sair agora, elas só serão enviadas quando você entrar de novo neste aparelho. Sair mesmo assim?`)) return;
+      await signOut(auth);
+      // aparelho compartilhado: apaga a cópia local dos dados da empresa (a fila de contingência fica, presa ao usuário)
+      try { await terminate(db); await clearIndexedDbPersistence(db); } catch { /* outra aba aberta: o cache some ao fechar */ }
+      location.assign('/entrar');
+    },
     recarregar: async () => { if (auth.currentUser) await auth.currentUser.getIdToken(true); },
   }), [carregando, user, claims, membro, empresa]);
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;

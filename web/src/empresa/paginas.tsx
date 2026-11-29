@@ -3,6 +3,7 @@ import { collection, doc, query, orderBy, limit, where, onSnapshot, updateDoc } 
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
+import { Atalhos } from './movel';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCpf, fmtTel, fmtCnpj, mascaraCpf, mascaraTel, mascaraCnpj, useToast } from '../ui';
 import { TabelaAuditoria } from '../plataforma/paginas';
 import { NOME_PAPEL, PAPEIS_EMPRESA, MODULOS, ACOES, PADRAO, NUNCA, NINGUEM, PapelEmpresa, Chave, podeCadastrarPapel } from '@nucleo/perms';
@@ -50,6 +51,7 @@ export function Inicio() {
   const noti = useNotificacoes(8);
   return <div className="col">
     <Topo titulo={`Olá, ${s.membro!.nome.split(' ')[0]}`} sub={`${NOME_PAPEL[s.membro!.papel]} · ${s.empresa!.nome}`} />
+    <Atalhos />
     <div className="grade g3">
       {s.pode('lojas.ver') && <div className="card kpi"><b>{lojas?.length ?? '…'}</b><span>{s.escopo === 'todas' ? 'Lojas da empresa' : 'Suas lojas'}</span></div>}
       {pend && <div className="card kpi"><b>{pend.length}</b><span>Cadastros aguardando a sua aprovação</span></div>}

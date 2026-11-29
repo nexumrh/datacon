@@ -9,3 +9,4 @@ conta-servico*.json
 tests/segredos-teste.json
 tests/resultado-isolamento.json
 tests/web-config-*.json
+tests/resultado-restauracao.txt

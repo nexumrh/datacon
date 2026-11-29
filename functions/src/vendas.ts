@@ -133,7 +133,7 @@ export const criarVenda = chamada('criarVenda', async (req) => {
       protocolo, tipo: ehOrc ? 'ORCAMENTO' : 'VENDA', status, lojaId, lojaNome: loja.get('nome'), vendedorUid: c.uid, vendedorNome: c.nome, vendedorPapel: c.papel,
       gerenteUid: gerente.uid, gerenteNome: gerente.nome, clienteId: cliente?.id || null, clienteNome: cliente?.nome || texto(d.clienteNomeOrcamento, 120) || null, clienteCpfMasc: cliente?.cpfMasc || '',
       itens, ...tot, descontoGeral: r2(Number(d.descontoGeral) || 0), descontoAutorizado: !precisaAut, limiteDescontoPct: limite,
-      pagamentosPrevistos: pagamentos, pagamentos: [], valorPago: 0, pagamentosConfirmados: 0, obs,
+      pagamentosPrevistos: pagamentos, pagamentos: [], valorPago: 0, pagamentosConfirmados: 0, obs, contingencia: Number(d._offlineEm) > 0 && Number(d._offlineEm) <= agora() ? { registradoNoAparelhoEm: Number(d._offlineEm), sincronizadoEm: agora() } : null,
       validadeEm: ehOrc ? agora() + (Number(cfg.validadeOrcamentoDias) || 7) * DIA : null,
       reservado: reservaAgora, reservaAte: reservaAgora ? agora() + (Number(cfg.reservaMinutos) || 60) * 60e3 : null,
       criadoEm: agora(), atualizadoEm: agora(), historico: [evento(c, ehOrc ? 'Orçamento emitido' : 'Venda registrada', obs)], devolucoes: [], trocaDe,

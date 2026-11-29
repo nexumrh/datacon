@@ -147,3 +147,11 @@ dos dados pessoais com chave no Cloud KMS (cada abertura registrada). Ver PENDEN
 - `alertasFraude/{chave}` (dedupe pela chave), aviso crítico ATIVIDADE_SUSPEITA ao administrador. Origem: ganchos de recusa em
   `chamada` (`aoRecusar`) e a rotina `analiseFraudes` (30 min, janela de 2 h; acessos e cancelamentos em 24 h/7 dias).
   Regras puras em `lib/fraude.ts`. Nenhum detector altera ou bloqueia operação.
+
+## Etapa 10 — mobile, contingência e recuperação
+- Mobile = o mesmo app React como PWA (manifest, ícones, `sw.js` que guarda só o aplicativo; Firestore e funções não passam por ele).
+- Contingência: cache local do Firestore (leitura sem internet) + fila em IndexedDB (`web/src/contingencia.ts`) para
+  criarVenda, registrarContagem e abrirChamado. Cada item leva `_idem`; o `chamada` do servidor guarda
+  `tenants/{tid}/idempotencia/{uid}_{chave}` (TTL 30 dias) e devolve o resultado guardado em reenvios.
+- Manutenção: `manutencao.ts` (exportação semanal, verificação diária de integridade, minhas atividades); registros técnicos em
+  `plataforma/tecnico/{backups,integridade,testesRestauracao}` (só leitura do proprietário, sem dados de empresa).

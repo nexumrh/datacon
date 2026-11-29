@@ -4,7 +4,7 @@ import { chamada } from './comum';
 import { colecaoAuditoria } from './lib/auditoria';
 import { verificarCadeia, RegistroAuditoria, ResultadoVerificacao } from './lib/cadeia';
 
-async function verificar(escopo: string): Promise<ResultadoVerificacao> {
+export async function verificar(escopo: string): Promise<ResultadoVerificacao> {
   const col = colecaoAuditoria(db, escopo), regs: RegistroAuditoria[] = [];
   let ultimo: FirebaseFirestore.QueryDocumentSnapshot | null = null;
   for (;;) {

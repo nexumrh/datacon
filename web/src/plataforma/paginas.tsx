@@ -183,6 +183,7 @@ export function Tecnico() {
   const ac = useLista(query(collection(db, 'plataforma', 'tecnico', 'acessos'), orderBy('em', 'desc'), limit(100))).itens;
   return <div className="col">
     <Topo titulo="Logs técnicos e de segurança" sub="Erros do servidor (sem os dados enviados) e registro de logins (conta, data, IP e navegador)." />
+    <IntegridadeBackups />
     <div className="card rolagem"><h2>Erros</h2>{!er ? <Carregando /> : !er.length ? <div className="vazio">Nenhum erro registrado.</div> : <table className="tab"><tbody>{er.map((e: any) => <tr key={e.id}><td className="mono">{e.id}</td><td>{fmtData(e.em)}</td><td>{e.funcao}</td><td className="peq">{e.mensagem}</td></tr>)}</tbody></table>}</div>
     <div className="card rolagem"><h2>Logins</h2>{!ac ? <Carregando /> : !ac.length ? <div className="vazio">Nenhum login registrado.</div> : <table className="tab"><tbody>{ac.map((e: any) => <tr key={e.id}><td>{fmtData(e.em)}</td><td className="mono">{e.uid}</td><td>{e.ip}</td><td className="peq">{e.navegador}</td><td>{e.recusado ? <SeloStatus s="BLOQUEADO" /> : null}</td></tr>)}</tbody></table>}</div>
   </div>;
@@ -220,5 +221,24 @@ export function CancelamentoAdm() {
           <div><BotaoAcao classe="btn perigo" desabilitado={f.motivo.length < 10 || !f.referencia} confirmar="Executar e notificar a empresa?" acao={async () => { const r = await api('cancelamentoAdministrativo', f); setO({ ...r, motivoInelegivel: 'Executado.' }); toast('Feito. A empresa foi notificada.'); }}>Executar</BotaoAcao></div></>}
       </>}
     </div>
+  </div>;
+}
+
+/** Monitoramento de integridade e backups (item 44): só resultado técnico, nenhum dado de empresa. */
+function IntegridadeBackups() {
+  const toast = useToast();
+  const ig = useLista(query(collection(db, 'plataforma', 'tecnico', 'integridade'), orderBy('em', 'desc'), limit(14))).itens;
+  const bk = useLista(query(collection(db, 'plataforma', 'tecnico', 'backups'), orderBy('em', 'desc'), limit(8))).itens;
+  const tr = useLista(query(collection(db, 'plataforma', 'tecnico', 'testesRestauracao'), orderBy('em', 'desc'), limit(6))).itens;
+  return <div className="grade g3">
+    <div className="card col"><div className="linha entre"><h2>Integridade</h2><BotaoAcao classe="btn sec sm" acao={async () => { const r = await api('verificarIntegridadeAgora'); toast(r.ok ? `Tudo íntegro (${r.escopos} cadeias)` : `${r.falhas.length} problema(s)`, !r.ok); }}>Verificar agora</BotaoAcao></div>
+      <span className="peq mut">Todo dia às 4h30: cadeia da auditoria da plataforma e de cada empresa e amostra dos documentos guardados.</span>
+      {!ig ? <Carregando /> : !ig.length ? <div className="vazio">Ainda não rodou.</div> : ig.map((x: any) => <div key={x.id} className="linha entre peq"><span>{fmtData(x.em)}</span><span className={'selo ' + (x.ok ? 'ok' : '')} style={x.ok ? {} : { color: 'var(--erro)' }}>{x.ok ? `${x.escopos} íntegras` : `${x.falhas.length} falha(s)`}</span></div>)}
+      {(ig?.[0]?.falhas?.length || 0) > 0 && <Aviso tipo="erro">{ig![0].falhas.map((f: any) => `${f.escopo}: ${f.motivo}`).join(' · ')}</Aviso>}</div>
+    <div className="card col"><div className="linha entre"><h2>Backups</h2><BotaoAcao classe="btn sec sm" acao={async () => { const r = await api('exportarAgora'); toast(r.destino ? `Exportação iniciada em ${r.destino}` : 'BACKUP_BUCKET não configurado', !r.destino); }}>Exportar agora</BotaoAcao></div>
+      <span className="peq mut">Backup gerenciado diário (14 dias) e recuperação pontual de 7 dias no próprio Firestore; exportação completa todo domingo às 3h para o bucket de backup.</span>
+      {!bk ? <Carregando /> : !bk.length ? <div className="vazio">Nenhuma exportação ainda.</div> : bk.map((x: any) => <div key={x.id} className="peq"><span className={'selo ' + (x.ok ? 'ok' : '')}>{x.ok ? 'Iniciada' : 'Falhou'}</span> {fmtData(x.em)}<div className="mut">{x.destino || ''} {x.ok ? '' : x.mensagem}</div></div>)}</div>
+    <div className="card col"><h2>Testes de restauração</h2><span className="peq mut">Mensal, na homologação (tests/restauracao.sh): exporta, restaura num banco separado e confere empresa por empresa.</span>
+      {!tr ? <Carregando /> : !tr.length ? <div className="vazio">Nenhum teste registrado.</div> : tr.map((x: any) => <div key={x.id} className="linha entre peq"><span>{fmtData(x.em)}</span><span className={'selo ' + (x.resultado && !x.resultado.falhas.length ? 'ok' : '')}>{!x.resultado ? 'incompleto' : x.resultado.falhas.length ? 'falhou' : 'aprovado'}</span></div>)}</div>
   </div>;
 }

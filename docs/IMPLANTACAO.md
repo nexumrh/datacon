@@ -36,8 +36,9 @@ Repita para `datacon-homolog` e, depois de aprovado, para `datacon-prod`.
    ```
    `web-config-homolog.json` = o mesmo firebaseConfig em JSON. Todos os testes críticos precisam passar antes de publicar
    em produção.
-11. **Backup**: em Firestore > Recuperação de desastres, ative backups diários (retenção de 14 dias) e a recuperação
-    pontual (PITR, 7 dias). O teste de restauração é feito na homologação.
+11. **Backup**: `./scripts/backup-config.sh PROJETO` (liga PITR de 7 dias, backup diário de 14 dias, proteção contra
+    exclusão do banco, bucket da exportação semanal e versionamento dos documentos). Depois publique as funções de novo.
+    Plano completo e restauração: `docs/RECUPERACAO.md`. Teste de restauração mensal: `tests/restauracao.sh`.
 12. **Gatilhos do Firestore (comissões)**: no primeiro deploy das funções `comissaoPorVenda` e `comissaoPorRecebivel`
     o Firebase pede para ativar o Eventarc e dar permissão à conta de serviço; aceite (é automático no `firebase deploy`).
 13. **Integração com o Minhas Metas** (só para a empresa que usa o app Minhas Metas da NexumCell):
@@ -56,3 +57,8 @@ Repita para `datacon-homolog` e, depois de aprovado, para `datacon-prod`.
     - no painel da plataforma DATACON (proprietário), *Chamados do suporte → Integração com o CRM*: informe
       `https://SEU-SERVIDOR/api/datacon-suporte` e o mesmo segredo, ligue e toque em **Testar conexão**.
 15. **Documentos**: usam o bucket padrão do Storage (passo 4). Nada mais a configurar: o acesso é só pelas funções.
+16. **Contingência e celular**: nada a configurar. O site é instalável (Android: "Instalar app"; iPhone: Compartilhar →
+    "Adicionar à Tela de Início"). A limpeza automática das chaves de reenvio usa a política TTL do campo `expira`
+    (criada pelo `firebase deploy --only firestore`).
+17. **GitHub**: `ci.yml` verifica cada envio; `homologacao.yml` publica na homologação e roda o roteiro (segredos
+    FIREBASE_SA_HOMOLOG, WEB_CONFIG_HOMOLOG e ENV_WEB_HOMOLOG no repositório).

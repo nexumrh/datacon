@@ -14,9 +14,29 @@ export const APP_URL = defineString('APP_URL', { default: 'https://datacon-homol
 const observadores: Record<string, (req: CallableRequest<any>, e: HttpsError) => Promise<void>> = {};
 export function aoRecusar(nome: string, f: (req: CallableRequest<any>, e: HttpsError) => Promise<void>) { observadores[nome] = f; }
 
+/**
+ * Operações que aceitam chave de idempotência (modo contingência, item 45): a mesma chave enviada de novo (reenvio da
+ * fila offline, rede instável, duplo clique) devolve o resultado da primeira vez em vez de repetir a operação.
+ */
+export const IDEMPOTENTES = new Set(['criarVenda', 'registrarContagem', 'abrirChamado', 'confirmarPagamento', 'movimentarAcessorio']);
+async function comIdempotencia<T>(nome: string, req: CallableRequest<any>, fn: (req: CallableRequest<any>) => Promise<T>): Promise<T> {
+  const chave = req.data?._idem, tid = req.auth?.token?.tid, uid = req.auth?.uid;
+  if (!IDEMPOTENTES.has(nome) || typeof chave !== 'string' || !/^[A-Za-z0-9-]{16,64}$/.test(chave) || !tid || !uid || req.auth?.token?.plat) return fn(req);
+  const ref = db.collection('tenants').doc(String(tid)).collection('idempotencia').doc(`${uid}_${chave}`);
+  try { await ref.create({ fn: nome, status: 'PROCESSANDO', em: agora(), expira: new Date(agora() + 30 * 864e5) }); }
+  catch {
+    const s = await ref.get();
+    if (s.get('fn') !== nome) throw new HttpsError('invalid-argument', 'Chave de operação reutilizada em outra operação.');
+    if (s.get('status') === 'OK') return s.get('resultado') as T;
+    throw new HttpsError('aborted', 'Esta operação já está sendo processada. Aguarde alguns segundos.');
+  }
+  try { const r = await fn(req); await ref.set({ fn: nome, status: 'OK', resultado: JSON.parse(JSON.stringify(r ?? null)), em: agora(), expira: new Date(agora() + 30 * 864e5) }); return r; }
+  catch (e) { await ref.delete().catch(() => null); throw e; }
+}
+
 export function chamada<T>(nome: string, fn: (req: CallableRequest<any>) => Promise<T>) {
   return onCall({ region: REGIAO, cors: true }, async (req) => {
-    try { return await fn(req); }
+    try { return await comIdempotencia(nome, req, fn); }
     catch (e: any) {
       if (e instanceof HttpsError) { if (observadores[nome]) await observadores[nome](req, e).catch(() => null); throw e; }
       const ref = db.collection('plataforma').doc('tecnico').collection('erros').doc();
