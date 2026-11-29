@@ -5,7 +5,8 @@ import { auth, msgAuth, configurado } from '../fb';
 import { emailDoCpf, cpfValido } from '@nucleo/valida';
 import { Aviso, Campo, Marca, mascaraCpf } from '../ui';
 
-export default function Entrar() {
+/** sub e semCadastro: usados pelo portal separado do caixa (repositório datacon-caixa). */
+export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false }: { sub?: string; semCadastro?: boolean } = {}) {
   const nav = useNavigate();
   const [modo, setModo] = useState<'cpf' | 'email'>('cpf');
   const [login, setLogin] = useState(''); const [senha, setSenha] = useState('');
@@ -41,7 +42,7 @@ export default function Entrar() {
   }
 
   return <div className="acesso"><div className="card col">
-    <Marca sub="Acesso ao sistema" />
+    <Marca sub={sub} />
     {!configurado && <Aviso tipo="erro">Ambiente sem configuração do Firebase. Preencha o arquivo .env deste ambiente.</Aviso>}
     {!resolver ? <form className="col" onSubmit={entrar}>
       <div className="abas" role="tablist">
@@ -54,7 +55,7 @@ export default function Entrar() {
       <Campo rotulo="Senha"><input className="inp" type="password" autoComplete="current-password" value={senha} onChange={(e) => setSenha(e.target.value)} required /></Campo>
       {erro && <Aviso tipo="erro">{erro}</Aviso>}{info && <Aviso>{info}</Aviso>}
       <button className="btn larg" disabled={ocupado}>{ocupado ? 'Entrando…' : 'Entrar'}</button>
-      <div className="linha entre peq"><button type="button" className="x" style={{ color: 'var(--pri)' }} onClick={esqueci}>Esqueci a senha</button><Link to="/cadastro">Cadastrar minha empresa</Link></div>
+      <div className="linha entre peq"><button type="button" className="x" style={{ color: 'var(--pri)' }} onClick={esqueci}>Esqueci a senha</button>{!semCadastro && <Link to="/cadastro">Cadastrar minha empresa</Link>}</div>
     </form> : <form className="col" onSubmit={verificar}>
       <h2>Verificação em duas etapas</h2>
       <p className="mut" style={{ margin: 0 }}>Digite o código de 6 números do seu aplicativo autenticador.</p>
