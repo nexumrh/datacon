@@ -21,7 +21,7 @@ export type Acao = (typeof ACOES)[number];
 export const MODULOS: Record<string, string> = {
   vendas: 'Vendas', estoque: 'Estoque (aparelhos, capas, películas e acessórios)', custos: 'Custos dos produtos', etiquetas: 'Etiquetas',
   movimentacoes: 'Movimentações', inventario: 'Inventário', transferencias: 'Transferências',
-  protocolos: 'Ordens e protocolos', caixa: 'DATACON CAIXA', clientes: 'Clientes', garantias: 'Garantias e assistência',
+  protocolos: 'Ordens e protocolos', devolucoes: 'Trocas, devoluções e estornos', caixa: 'DATACON CAIXA', clientes: 'Clientes', garantias: 'Garantias e assistência',
   lojas: 'Lojas', usuarios: 'Gerentes e vendedores', fornecedores: 'Fornecedores', compras: 'Compras',
   financeiro: 'Financeiro', comissoes: 'Comissões', metas: 'Minhas Metas', campanhas: 'Campanhas', ranking: 'Ranking',
   suporte: 'Suporte DATACON', relatorios: 'Relatórios', auditoria: 'Auditoria', intelligence: 'DATACON Intelligence',
@@ -41,7 +41,7 @@ export const PADRAO: Matriz = {
     ...P('lojas', 'ver'), ...P('usuarios', 'ver', 'cadastrar'), ...P('fornecedores', 'ver'),
     ...P('estoque', 'ver', 'cadastrar', 'alterar'), ...P('etiquetas', 'ver', 'cadastrar'),
     ...P('movimentacoes', 'ver', 'cadastrar'), ...P('inventario', 'ver', 'cadastrar'),
-    ...P('transferencias', 'ver', 'cadastrar', 'transferir'), ...P('vendas', 'ver', 'cadastrar', 'relatorios'),
+    ...P('transferencias', 'ver', 'cadastrar', 'transferir'), ...P('vendas', 'ver', 'cadastrar', 'aprovar', 'relatorios'), ...P('devolucoes', 'ver', 'cadastrar'),
     ...P('protocolos', 'ver'), ...P('clientes', 'ver', 'cadastrar', 'alterar'), ...P('garantias', 'ver', 'cadastrar'),
     ...P('metas', 'ver'), ...P('campanhas', 'ver'), ...P('ranking', 'ver'), ...P('comissoes', 'ver'),
     ...P('suporte', 'ver', 'cadastrar'), ...P('relatorios', 'ver'), ...P('intelligence', 'ver'),

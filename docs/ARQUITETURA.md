@@ -70,6 +70,19 @@ protocolo; gerente só com autorização específica; ninguém altera ou apaga a
 - `alertasIdadeEstoque`: tarefa diária que avisa a equipe da loja quando aparelhos completam 30, 60 e 90 dias.
 - Notificações com `para: 'LOJA'` chegam à equipe da loja e aos administradores.
 
+## Vendas e clientes (Etapa 4)
+- `vendas/{id}`: a ordem (orçamento ou venda) com protocolo VEN, loja, vendedor, gerente, cliente (nome e CPF mascarado),
+  itens com IMEI e serial, preços do cadastro, descontos, pagamentos previstos e confirmados, devoluções, estornos e
+  `historico`. Situações em `lib/vendas.ts`. Nunca é apagada: cancelada, perdida ou excluída administrativamente fica com
+  o histórico.
+- Reserva: aparelhos ficam RESERVADO e acessórios somam em `reservado` no saldo; `expirarVendas` libera orçamentos e
+  reservas vencidos. Baixa definitiva (VENDIDO, saldo menor e movimentação VENDA) só em `confirmarPagamento` quitado.
+- `clientes/{id}`: nome e CPF mascarado abertos; CPF, telefone, e-mail, nascimento e endereço em `dados` (AES-256-GCM com
+  a chave da empresa, guardada cifrada pelo Cloud KMS em `meta/chave`); `cpfHash` (HMAC) para busca. `verCliente` abre os
+  dados e grava em `acessosClientes` (quem, quando, finalidade).
+- Cancelamento administrativo: `consultarOrdemAdministrativa` e `cancelamentoAdministrativo` (proprietário, com duas
+  etapas) localizam a ordem pelo índice do protocolo e devolvem só protocolo, tipo, situação, data e loja.
+
 ## Acesso excepcional do suporte (item 7)
 A empresa autoriza um atendente por módulos e prazo (1 a 72 h). O atendente consulta só pela função `consultaDelegada`,
 que confere a autorização a cada chamada e registra nas duas auditorias. Expira sozinho (tarefa a cada 15 min) e pode

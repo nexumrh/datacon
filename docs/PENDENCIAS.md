@@ -37,8 +37,25 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 | Classificação por idade e alertas de 30, 60 e 90 dias (tarefa diária às 7h10) | Código pronto; núcleo testado |
 | Sugestão de reposição pelo histórico de vendas | Pronta; passa a ter dados quando o módulo de vendas registrar vendas (Etapa 4) |
 
+## Etapa 4 (vendas, clientes e cancelamento administrativo) — situação
+| Item | Situação |
+|---|---|
+| PDV: pesquisa por nome, modelo, código e IMEI, leitor, cliente, descontos, vários meios de pagamento, parcelamento até 10x/12x | Código pronto; testes reais pendentes |
+| Orçamento com validade, reserva opcional, conversão em venda, orçamentos e reservas vencidos (tarefa a cada 10 min), vendas perdidas com motivo | Código pronto; testes reais pendentes |
+| Reserva durante a venda pendente e baixa definitiva só com o pagamento confirmado | Código pronto; testes reais pendentes |
+| Desconto acima do limite com autorização de outra pessoa, dentro do limite dela | Código pronto; núcleo testado |
+| Protocolo único (VEN), histórico, responsável, pagamentos, devoluções, cancelamentos; PDF de orçamento e pedido | Código pronto |
+| Vendedor e gerente não cancelam (pedem); cancelamento com pagamento gera estorno autorizado | Código pronto; testes reais pendentes |
+| Trocas (crédito para nova venda), devoluções com estorno autorizado, produtos defeituosos | Código pronto; o pagamento do estorno é feito no DATACON CAIXA (Etapa 5) |
+| Clientes com CPF, telefone, e-mail, nascimento e endereço cifrados (Cloud KMS), busca por CPF, registro de cada consulta, anonimização | Código pronto; criptografia testada; depende da chave no Cloud KMS |
+| Cancelamento administrativo pela plataforma com dados mínimos (teste 8) | Código pronto; teste escrito |
+| Confirmação de cartão e PIX | Manual com comprovante (NSU, autorização ou ID do PIX), marcada como pendente de conciliação até a integração com adquirente e banco |
+| Financiamento por parceiro | Registro do parceiro e do contrato aprovado; integração com a API do parceiro pendente |
+| Nota fiscal no pedido | Depende do provedor de NFC-e (Etapa 5) |
+
 ## Dependências externas
 - Plano Blaze do Firebase (Functions, Storage, backups).
+- Cloud KMS: chave `dados-clientes` para a criptografia dos dados pessoais (ver IMPLANTACAO.md, passo 7).
 - Identity Platform (MFA TOTP e função antes do login).
 - Cobrança automática das assinaturas: provedor de pagamentos (a definir).
 - NFC-e: provedor fiscal autorizado, certificado digital A1, CSC e inscrição estadual de cada empresa.
@@ -53,5 +70,5 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 - Metas, campanhas e ranking ficam dentro do DATACON por empresa; envio ao app Minhas Metas no Firebase da NexumCell só
   para a própria NexumCell e só quando o administrador dela ligar (evita que a plataforma veja desempenho de clientes).
 - Uma conta por CPF; quem trabalha em mais de uma empresa escolhe a empresa depois do login.
-- Dados pessoais de clientes criptografados com chave no Cloud KMS (Etapa 4).
+- Dados pessoais de clientes criptografados com chave no Cloud KMS: sem a chave, o cadastro de clientes não funciona (não existe modo sem criptografia).
 - Gerente vê a equipe das próprias lojas por função filtrada no servidor (não lê a coleção de usuários inteira).

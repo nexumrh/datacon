@@ -7,3 +7,5 @@ export { salvarFornecedor, entradaAparelhos, movimentarAparelho, alterarAparelho
 export { abrirInventario, registrarContagem, definirContagem, finalizarInventario, cancelarInventario, ajustarPeloInventario } from './inventario';
 export { solicitarTransferencia, aprovarTransferencia, separarTransferencia, enviarTransferencia, receberTransferencia, cancelarTransferencia } from './transferencias';
 export { relatorioEstoque, alertasIdadeEstoque } from './relatorios';
+export { salvarCliente, buscarClientePorCpf, verCliente, anonimizarCliente, historicoCliente } from './clientes';
+export { criarVenda, converterOrcamento, autorizarDesconto, confirmarPagamento, marcarPerdida, reativarReserva, cancelarVenda, solicitarCancelamento, registrarDevolucao, expirarVendas, consultarOrdemAdministrativa, cancelamentoAdministrativo } from './vendas';

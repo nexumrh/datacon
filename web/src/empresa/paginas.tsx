@@ -56,7 +56,7 @@ export function Inicio() {
     </div>
     {s.membro!.papel === 'ADMIN' && lojas && !lojas.length && <Aviso>Próximo passo: cadastre as lojas da empresa em <b>Lojas</b>. Depois cadastre os gerentes em <b>Gerentes e vendedores</b>.</Aviso>}
     <div className="card col"><h2>Notificações recentes</h2>{!noti ? <Carregando /> : !noti.length ? <div className="vazio">Nada por aqui.</div> : noti.map((n: any) => <div key={n.id} className="linha entre" style={{ borderBottom: '1px solid var(--linha2)', paddingBottom: 8 }}><span style={{ fontWeight: n.lida ? 400 : 600 }}>{n.texto}</span><span className="peq mut">{fmtData(n.em)}</span></div>)}</div>
-    <Aviso>Já disponíveis: acesso, lojas, usuários, permissões, auditoria , estoque (aparelhos, capas, películas, acessórios, etiquetas, leitor e movimentações), inventário, transferências e relatórios de estoque. Vendas, caixa e os demais módulos entram nas próximas etapas e aparecem no menu quando estiverem prontos.</Aviso>
+    <Aviso>Já disponíveis: vendas, orçamentos, ordens e protocolos, clientes, acesso, lojas, usuários, permissões, auditoria , estoque (aparelhos, capas, películas, acessórios, etiquetas, leitor e movimentações), inventário, transferências e relatórios de estoque. Caixa e os demais módulos entram nas próximas etapas e aparecem no menu quando estiverem prontos.</Aviso>
   </div>;
 }
 

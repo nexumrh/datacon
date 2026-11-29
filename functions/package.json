@@ -10,6 +10,7 @@
     "test": "npm run build && node --test lib/test/*.test.js"
   },
   "dependencies": {
+    "@google-cloud/kms": "^5.7.0",
     "firebase-admin": "^13.10.0",
     "firebase-functions": "^6.6.0"
   },

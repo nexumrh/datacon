@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3 } from 'lucide-react';
+import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
@@ -8,6 +8,7 @@ import { Inicio, Lojas, Usuarios, Auditoria, AcessoSuporte, Configuracoes, Notif
 import { Aparelhos, Acessorios, Movimentacoes, Etiquetas, Fornecedores } from './estoque';
 import { Leitor } from './leitor';
 import { Inventario, Transferencias, RelatoriosEstoque } from './etapa3';
+import { Vendas, Protocolos, Clientes } from './vendas';
 
 /**
  * Aplicação da empresa. O menu mostra só os módulos já entregues E permitidos ao perfil (item 48 e regra 18:
@@ -20,6 +21,9 @@ export default function AppEmpresa() {
   const p = s.pode;
   const itens: ItemMenu[] = [
     { para: '/app', rotulo: 'Início', icone: <LayoutDashboard /> },
+    ...(p('vendas.cadastrar') ? [{ para: '/app/vendas', rotulo: 'Vendas', icone: <ShoppingCart />, grupo: 'Vendas' }, { para: '/app/minhas-vendas', rotulo: 'Minhas vendas', icone: <Receipt /> }] : []),
+    ...(p('protocolos.ver') ? [{ para: '/app/protocolos', rotulo: 'Ordens e protocolos', icone: <FileText />, grupo: p('vendas.cadastrar') ? undefined : 'Vendas' }] : []),
+    ...(p('clientes.ver') ? [{ para: '/app/clientes', rotulo: 'Clientes', icone: <Contact /> }] : []),
     ...(p('estoque.ver') ? [
       { para: '/app/aparelhos', rotulo: 'Estoque de aparelhos', icone: <Smartphone />, grupo: 'Estoque' },
       { para: '/app/capas', rotulo: 'Estoque de capas', icone: <Shield /> },
@@ -45,6 +49,9 @@ export default function AppEmpresa() {
   return <Casca itens={itens} sub={s.empresa.nome} rodape={<div className="mut">{s.tid}</div>}>
     <Routes>
       <Route index element={<Inicio />} />
+      {p('vendas.cadastrar') && <><Route path="vendas" element={<Vendas />} /><Route path="minhas-vendas" element={<Protocolos key="m" minhas />} /></>}
+      {p('protocolos.ver') && <Route path="protocolos" element={<Protocolos key="p" />} />}
+      {p('clientes.ver') && <Route path="clientes" element={<Clientes />} />}
       {p('estoque.ver') && <><Route path="aparelhos" element={<Aparelhos />} /><Route path="capas" element={<Acessorios key="c" tipo="CAPA" />} /><Route path="peliculas" element={<Acessorios key="p" tipo="PELICULA" />} /><Route path="acessorios" element={<Acessorios key="o" tipo="OUTRO" />} /><Route path="leitor" element={<Leitor />} /></>}
       {(p('etiquetas.ver') || p('etiquetas.cadastrar')) && <Route path="etiquetas" element={<Etiquetas />} />}
       {p('movimentacoes.ver') && <Route path="movimentacoes" element={<Movimentacoes />} />}

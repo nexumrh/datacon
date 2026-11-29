@@ -198,3 +198,27 @@ export function ConfigPlataforma() {
     </div>
   </div>;
 }
+
+/** Cancelamento administrativo (item 6): só o protocolo e a situação; sem cliente, produtos ou valores. */
+export function CancelamentoAdm() {
+  const { itens: empresas } = useLista(query(R('empresas'), orderBy('nomeFantasia'), limit(500)));
+  const [f, setF] = useState({ tenantId: '', protocolo: '', motivo: '', referencia: '', acao: 'CANCELAR' }); const [o, setO] = useState<any>(null); const toast = useToast();
+  return <div className="col">
+    <Topo titulo="Cancelamento administrativo de ordens" sub="Função específica para ordens abertas, a pedido da empresa. Mostra só o mínimo necessário e fica registrada na auditoria da plataforma e da empresa, que é notificada." />
+    <div className="card col" style={{ maxWidth: 720 }}>
+      <div className="grade g2">
+        <Campo rotulo="Empresa"><select className="inp" value={f.tenantId} onChange={(e) => { setF({ ...f, tenantId: e.target.value }); setO(null); }}><option value="">Escolha</option>{(empresas || []).map((e: any) => <option key={e.id} value={e.tenantId}>{e.nomeFantasia || e.razaoSocial} ({e.tenantId})</option>)}</select></Campo>
+        <Campo rotulo="Protocolo"><input className="inp mono" placeholder="VEN-000123" value={f.protocolo} onChange={(e) => { setF({ ...f, protocolo: e.target.value.toUpperCase() }); setO(null); }} /></Campo>
+      </div>
+      <div><BotaoAcao classe="btn sec" desabilitado={!f.tenantId || !f.protocolo} acao={async () => setO(await api('consultarOrdemAdministrativa', { tenantId: f.tenantId, protocolo: f.protocolo }))}>Verificar a ordem</BotaoAcao></div>
+      {o && <>
+        <div className="grade g3"><div><span className="peq mut">Protocolo</span><div className="mono">{o.protocolo}</div></div><div><span className="peq mut">Tipo</span><div>{o.tipo}</div></div><div><span className="peq mut">Situação</span><div>{o.situacao}</div></div><div><span className="peq mut">Criada em</span><div>{fmtData(o.criadaEm)}</div></div><div><span className="peq mut">Loja</span><div>{o.loja}</div></div><div><span className="peq mut">Pedido da empresa no sistema</span><div>{o.cancelamentoSolicitadoPelaEmpresa ? 'Sim' : 'Não'}</div></div></div>
+        {o.motivoInelegivel ? <Aviso tipo="alerta">Não pode ser cancelada administrativamente: {o.motivoInelegivel}</Aviso> : <>
+          <Campo rotulo="Referência da solicitação (chamado ou documento)"><input className="inp" value={f.referencia} onChange={(e) => setF({ ...f, referencia: e.target.value })} /></Campo>
+          <Campo rotulo="Motivo"><textarea className="inp" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} /></Campo>
+          <Campo rotulo="Ação"><select className="inp" value={f.acao} onChange={(e) => setF({ ...f, acao: e.target.value })}><option value="CANCELAR">Cancelar a ordem</option><option value="EXCLUIR">Excluir a ordem aberta (fica oculta nas listas; histórico preservado)</option></select></Campo>
+          <div><BotaoAcao classe="btn perigo" desabilitado={f.motivo.length < 10 || !f.referencia} confirmar="Executar e notificar a empresa?" acao={async () => { const r = await api('cancelamentoAdministrativo', f); setO({ ...r, motivoInelegivel: 'Executado.' }); toast('Feito. A empresa foi notificada.'); }}>Executar</BotaoAcao></div></>}
+      </>}
+    </div>
+  </div>;
+}

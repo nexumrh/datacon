@@ -129,6 +129,23 @@ service cloud.firestore {
           || resource.data.destinoId in membroDoc(tid).data.get('lojas', []));
         allow write: if false;
       }
+      // ---------- Vendas, ordens e clientes (Etapa 4) ----------
+      // O vendedor vê só as próprias ordens; gerente e caixa, as das lojas deles; administrador e financeiro, todas.
+      match /vendas/{id} {
+        allow read: if podeVer(tid, 'vendas.ver', ['GERENTE', 'VENDEDOR', 'CAIXA', 'FINANCEIRO'])
+          && lojaAutorizada(tid, resource.data.lojaId)
+          && (papel(tid) != 'VENDEDOR' || resource.data.vendedorUid == request.auth.uid);
+        allow write: if false;
+      }
+      // Dados pessoais ficam cifrados no documento; os dados abertos só pela função verCliente (com registro).
+      match /clientes/{id} {
+        allow read: if podeVer(tid, 'clientes.ver', ['GERENTE', 'VENDEDOR', 'CAIXA']);
+        allow write: if false;
+      }
+      match /acessosClientes/{id} {
+        allow read: if ehAdmin(tid);
+        allow write: if false;
+      }
       // cpfs, indices (IMEI, serial, código de barras), meta (contadores e ponteiro da auditoria) e qualquer outra coleção: somente o servidor.
       match /{outra}/{id} { allow read, write: if false; }
     }

@@ -12,20 +12,29 @@ Repita para `datacon-homolog` e, depois de aprovado, para `datacon-prod`.
    `web/.env.homolog` (ou `.env.prod`), seguindo `web/.env.example`.
 6. **Conta de serviço** (só para o deploy e os testes): *Configurações > Contas de serviço > Gerar nova chave*.
    Nunca coloque no GitHub.
-7. **Publicar**:
+7. **Chave de criptografia dos clientes (Cloud KMS)**, no Google Cloud Console do mesmo projeto:
+   ```
+   gcloud kms keyrings create datacon --location southamerica-east1
+   gcloud kms keys create dados-clientes --keyring datacon --location southamerica-east1 --purpose encryption --rotation-period 365d --next-rotation-time $(date -u -d '+365 days' +%Y-%m-%dT%H:%M:%SZ)
+   gcloud kms keys add-iam-policy-binding dados-clientes --keyring datacon --location southamerica-east1 \
+     --member serviceAccount:PROJETO@appspot.gserviceaccount.com --role roles/cloudkms.cryptoKeyEncrypterDecrypter
+   ```
+   Parâmetro `KMS_CHAVE` das Functions: `projects/PROJETO/locations/southamerica-east1/keyRings/datacon/cryptoKeys/dados-clientes`.
+   Ative os registros de acesso a dados do Cloud KMS (IAM > Registros de auditoria > Cloud KMS > Leitura de dados).
+8. **Publicar**:
    ```
    cd functions && npm ci && cd ../web && npm ci && npm run build:homolog && cd ..
    firebase deploy --project homolog --only firestore,storage,functions,hosting
    ```
    Parâmetro `APP_URL` das Functions: endereço do Hosting (ex.: https://datacon-homolog.web.app).
-8. **Proprietário**: `node scripts/criar-proprietario.mjs seu@email.com "Seu Nome"`, crie a senha pelo link, entre e
+9. **Proprietário**: `node scripts/criar-proprietario.mjs seu@email.com "Seu Nome"`, crie a senha pelo link, entre e
    ative a verificação em duas etapas (obrigatória para o painel da plataforma).
-9. **Testes de isolamento** (somente homologação):
+10. **Testes de isolamento** (somente homologação):
    ```
    cd tests && npm ci
    GOOGLE_APPLICATION_CREDENTIALS=../conta-servico-homolog.json DATACON_WEB_CONFIG=web-config-homolog.json node isolamento.mjs
    ```
    `web-config-homolog.json` = o mesmo firebaseConfig em JSON. Todos os testes críticos precisam passar antes de publicar
    em produção.
-10. **Backup**: em Firestore > Recuperação de desastres, ative backups diários (retenção de 14 dias) e a recuperação
+11. **Backup**: em Firestore > Recuperação de desastres, ative backups diários (retenção de 14 dias) e a recuperação
     pontual (PITR, 7 dias). O teste de restauração é feito na homologação.

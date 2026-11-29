@@ -346,7 +346,88 @@ await teste('Transferência e relatórios respeitam as lojas e os perfis', async
   const rep = await EA.adm.fn('relatorioEstoque', { tipo: 'REPOSICAO' }); if (!rep.resumo.semVendas) throw new Error('reposição sem vendas deveria vir vazia');
 });
 await teste('Auditoria íntegra depois da Etapa 3', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); });
-console.log('\n8. Cancelamento administrativo: pendente (depende do módulo de vendas, Etapa 4).');
+
+// =================== ETAPA 4: vendas, clientes e cancelamento administrativo ===================
+console.log('\nEtapa 4 — vendas, clientes e cancelamento administrativo');
+await EA.adm.fn('salvarConfiguracoes', { vendedorExigeAprovacaoAdmin: true, descontoMaxVendedorPct: 5, descontoMaxGerentePct: 10, parcelasMax: 10, validadeOrcamentoDias: 7, reservaMinutos: 60 });
+const I3 = imei(), I4 = imei();
+const novos = (await ger.fn('entradaAparelhos', { lojaId: EA.l1, tipo: 'ENTRADA', marca: 'Teste', modelo: 'Venda', preco: 1000, custo: 600, itens: [{ imei: I3 }, { imei: I4 }] })).criados;
+const [ap3, ap4] = novos;
+let cli = null, v1 = null, v2 = null, v3 = null;
+const cpfCli = cpf();
+await teste('Clientes: dados pessoais gravados cifrados, busca por CPF e consulta registrada', async () => {
+  cli = await ven.fn('salvarCliente', { nome: 'Teste Cliente Silva', cpf: cpfCli, telefone: '45988887777', email: 'cliente.teste@datacon-teste.dev', lojaId: EA.l1 });
+  const bruto = (await ADB.doc(`tenants/${EA.tid}/clientes/${cli.id}`).get()).data();
+  if (JSON.stringify(bruto).includes(cpfCli) || JSON.stringify(bruto).includes('988887777') || bruto.cpf) throw new Error('dado pessoal gravado legível no banco');
+  const b = await ven.fn('buscarClientePorCpf', { cpf: cpfCli }); if (b.cliente?.id !== cli.id) throw new Error('busca por CPF falhou');
+  const d = await ven.fn('verCliente', { id: cli.id, finalidade: 'VENDA' }); if (d.cpf !== cpfCli) throw new Error('decifragem falhou');
+  const log = await ADB.collection(`tenants/${EA.tid}/acessosClientes`).where('clienteId', '==', cli.id).get(); if (!log.size) throw new Error('consulta não registrada');
+  await recusado(ven.fn('salvarCliente', { nome: 'Outro Nome Teste', cpf: cpfCli }), /Já existe/, 'CPF duplicado');
+  await negado(EB.adm.fn('verCliente', { id: cli.id }), 'empresa B abrindo cliente de A');
+});
+await teste('Venda: estoque reservado, baixa só com pagamento confirmado e aparelho não vende duas vezes', async () => {
+  v1 = await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap3.id }], pagamentos: [{ forma: 'PIX', valor: 1000 }] });
+  if (v1.status !== 'AGUARDANDO_PAGAMENTO' || !/^VEN-\d{6}$/.test(v1.protocolo)) throw new Error('venda não ficou aguardando pagamento');
+  if ((await ADB.doc(`tenants/${EA.tid}/aparelhos/${ap3.id}`).get()).get('status') !== 'RESERVADO') throw new Error('aparelho não foi reservado');
+  await recusado(ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap3.id }], pagamentos: [{ forma: 'PIX', valor: 1000 }] }), /não está disponível/, 'segunda venda do mesmo aparelho');
+  await negado(ven.fn('confirmarPagamento', { vendaId: v1.id, forma: 'PIX', valor: 1000, txid: 'E123' }), 'vendedor confirmando pagamento');
+  await recusado(EA.adm.fn('confirmarPagamento', { vendaId: v1.id, forma: 'PIX', valor: 1000 }), /identificador da transação/, 'PIX sem comprovante');
+  const r = await EA.adm.fn('confirmarPagamento', { vendaId: v1.id, forma: 'PIX', valor: 1000, txid: 'E00000000TESTE' }); if (!r.quitada) throw new Error('não quitou');
+  const ap = await ADB.doc(`tenants/${EA.tid}/aparelhos/${ap3.id}`).get(); if (ap.get('status') !== 'VENDIDO' || ap.get('venda')?.protocolo !== v1.protocolo) throw new Error('baixa não feita');
+  const mv = await ADB.collection(`tenants/${EA.tid}/movimentacoes`).where('itemId', '==', ap3.id).where('tipo', '==', 'VENDA').get(); if (mv.size !== 1) throw new Error('movimentação de venda ausente');
+});
+await teste('Venda: preço vem do cadastro e desconto acima do limite exige autorização de outra pessoa', async () => {
+  v2 = await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap4.id, desconto: 100, precoUnit: 1 }], pagamentos: [{ forma: 'CREDITO', valor: 900, parcelas: 10 }] });
+  if (v2.total !== 900) throw new Error('o preço enviado pelo navegador foi aceito');
+  if (v2.status !== 'DESCONTO_PENDENTE') throw new Error('desconto de 10% deveria esperar autorização (limite do vendedor 5%)');
+  await negado(ven.fn('autorizarDesconto', { vendaId: v2.id, aprovar: true }), 'vendedor autorizando');
+  await recusado(ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap4.id }], pagamentos: [{ forma: 'CREDITO', valor: 1000, parcelas: 12 }] }), /até 10x|disponível/, 'parcelamento acima do configurado');
+  await ger.fn('autorizarDesconto', { vendaId: v2.id, aprovar: true });
+  if ((await ADB.doc(`tenants/${EA.tid}/vendas/${v2.id}`).get()).get('status') !== 'AGUARDANDO_PAGAMENTO') throw new Error('autorização não aplicada');
+});
+await teste('Ordens: vendedor e gerente não cancelam; pedem; o administrador cancela e o estoque volta', async () => {
+  await negado(ven.fn('cancelarVenda', { vendaId: v2.id, motivo: 'TESTE vendedor' }), 'vendedor cancelando');
+  await negado(ger.fn('cancelarVenda', { vendaId: v2.id, motivo: 'TESTE gerente' }), 'gerente cancelando sem autorização específica');
+  await recusado(ven.fn('marcarPerdida', { vendaId: v2.id, motivoCodigo: 'PRECO' }), /cancelada por quem tem autorização/, 'vendedor "perdendo" venda pendente');
+  await ven.fn('solicitarCancelamento', { vendaId: v2.id, motivo: 'TESTE cliente desistiu' });
+  await EA.adm.fn('cancelarVenda', { vendaId: v2.id, motivo: 'TESTE pedido do vendedor' });
+  if ((await ADB.doc(`tenants/${EA.tid}/aparelhos/${ap4.id}`).get()).get('status') !== 'DISPONIVEL') throw new Error('reserva não liberada');
+});
+await teste('8. Proprietário executando cancelamento permitido sem acesso geral', async () => {
+  v3 = await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap4.id }], pagamentos: [{ forma: 'DINHEIRO', valor: 1000 }] });
+  const o = await owner.fn('consultarOrdemAdministrativa', { tenantId: EA.tid, protocolo: v3.protocolo });
+  const proibidos = Object.keys(o).filter((k) => /cliente|total|valor|itens|imei|pagamento|vendedor/i.test(k) && k !== 'cancelamentoSolicitadoPelaEmpresa');
+  if (proibidos.length) throw new Error('dados além do mínimo: ' + proibidos.join(', '));
+  await negado(ler(owner, `tenants/${EA.tid}/vendas/${v3.id}`), 'leitura direta da venda');
+  await recusado(owner.fn('consultarOrdemAdministrativa', { tenantId: EA.tid, protocolo: v1.protocolo }).then((x) => { if (x.motivoInelegivel) throw new Error(x.motivoInelegivel); }), /não está aberta/, 'venda paga como elegível');
+  await recusado(owner.fn('cancelamentoAdministrativo', { tenantId: EA.tid, protocolo: v1.protocolo, motivo: 'TESTE ordem paga', referencia: 'CH-TESTE' }), /não está aberta/, 'cancelar venda paga');
+  await owner.fn('cancelamentoAdministrativo', { tenantId: EA.tid, protocolo: v3.protocolo, motivo: 'TESTE pedido formal da empresa', referencia: 'CH-TESTE-1' });
+  const v = await ADB.doc(`tenants/${EA.tid}/vendas/${v3.id}`).get();
+  if (v.get('status') !== 'CANCELADA' || !v.get('historico').some((h) => /Cancelamento administrativo/.test(h.evento))) throw new Error('histórico não preservado');
+  const aud = await ADB.collection(`tenants/${EA.tid}/auditoria`).where('operacao', '==', 'Ordem cancelada pela plataforma').get(); if (!aud.size) throw new Error('auditoria da empresa sem o registro');
+  const n = await ADB.collection(`tenants/${EA.tid}/notificacoes`).where('tipo', '==', 'CANCELAMENTO_ADMINISTRATIVO').get(); if (!n.size) throw new Error('empresa não notificada');
+});
+await teste('Trocas e devoluções: produto volta ao estoque e o crédito paga a nova venda', async () => {
+  await negado(ven.fn('registrarDevolucao', { vendaId: v1.id, tipo: 'TROCA', motivo: 'TESTE vendedor', itens: [{ itemId: ap3.id, qtd: 1 }] }), 'vendedor registrando devolução');
+  await negado(ger.fn('registrarDevolucao', { vendaId: v1.id, tipo: 'DEVOLUCAO', estornoForma: 'PIX', motivo: 'TESTE estorno sem autorização', itens: [{ itemId: ap3.id, qtd: 1 }] }), 'gerente autorizando estorno');
+  const t = await ger.fn('registrarDevolucao', { vendaId: v1.id, tipo: 'TROCA', motivo: 'TESTE troca de cor', itens: [{ itemId: ap3.id, qtd: 1 }] });
+  if (t.credito !== 1000) throw new Error('crédito errado: ' + t.credito);
+  if ((await ADB.doc(`tenants/${EA.tid}/aparelhos/${ap3.id}`).get()).get('status') !== 'DISPONIVEL') throw new Error('aparelho não voltou ao estoque');
+  const nv = await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap4.id }], trocaDe: v1.id, pagamentos: [] });
+  if (nv.status !== 'PAGA') throw new Error('venda paga com crédito deveria fechar na hora');
+  await recusado(ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap3.id }], trocaDe: v1.id, pagamentos: [] }), /Não há crédito/, 'crédito usado duas vezes');
+});
+await teste('Vendas respeitam lojas, vendedores e empresas', async () => {
+  await negado(getDocs(query(collection(ven.db, `tenants/${EA.tid}/vendas`), where('lojaId', '==', EA.l1))), 'vendedor listando vendas de todos');
+  const minhas = await getDocs(query(collection(ven.db, `tenants/${EA.tid}/vendas`), where('lojaId', '==', EA.l1), where('vendedorUid', '==', ven.uid)));
+  if (minhas.size < 3) throw new Error('vendedor não vê as próprias vendas');
+  await negado(listar(EB.adm, `tenants/${EA.tid}/vendas`), 'empresa B lendo vendas de A');
+  await negado(listar(owner, `tenants/${EA.tid}/clientes`), 'proprietário lendo clientes');
+});
+await teste('Reposição passa a usar as vendas registradas', async () => {
+  const r = await EA.adm.fn('relatorioEstoque', { tipo: 'REPOSICAO', lojaId: EA.l1 }); if (r.resumo.semVendas) throw new Error('as vendas pagas não entraram na reposição');
+});
+await teste('Auditoria íntegra depois da Etapa 4', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); const p = await owner.fn('verificarAuditoriaPlataforma'); if (!p.ok) throw new Error(p.motivo); });
 console.log('11. IA tentando responder sobre outra empresa: pendente (DATACON Intelligence, Etapa 9).');
 
 fs.writeFileSync('resultado-isolamento.json', JSON.stringify({ projeto: cfg.projectId, em: new Date().toISOString(), empresas: [EA.tid, EB.tid], resultado }, null, 2));

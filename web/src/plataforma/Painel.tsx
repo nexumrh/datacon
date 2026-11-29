@@ -1,9 +1,9 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck } from 'lucide-react';
+import { Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
-import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Equipe, Bloqueios, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma } from './paginas';
+import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Equipe, Bloqueios, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma, CancelamentoAdm } from './paginas';
 
 /** Painel SaaS do proprietário (item 48: separado, sem acesso aos módulos privados das empresas). */
 export default function Painel() {
@@ -18,6 +18,7 @@ export default function Painel() {
       { para: '/plataforma/equipe', rotulo: 'Equipe de suporte', icone: <Users /> },
     ] : []),
     { para: owner ? '/plataforma/delegacoes' : '/plataforma', rotulo: 'Acessos autorizados', icone: <KeyRound />, grupo: 'Suporte' },
+    ...(owner ? [{ para: '/plataforma/cancelamento', rotulo: 'Cancelamento administrativo', icone: <Ban /> }] : []),
     ...(owner ? [
       { para: '/plataforma/auditoria', rotulo: 'Auditoria da plataforma', icone: <ScrollText />, grupo: 'Segurança' },
       { para: '/plataforma/tecnico', rotulo: 'Logs técnicos', icone: <Wrench /> },
@@ -32,7 +33,7 @@ export default function Painel() {
       {owner && <>
         <Route path="empresas" element={<Empresas />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} />
         <Route path="planos" element={<Planos />} /><Route path="bloqueios" element={<Bloqueios />} /><Route path="equipe" element={<Equipe />} />
-        <Route path="delegacoes" element={<Delegacoes />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
+        <Route path="delegacoes" element={<Delegacoes />} /><Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
         <Route path="tecnico" element={<Tecnico />} /><Route path="config" element={<ConfigPlataforma />} />
       </>}
       <Route path="seguranca" element={<Seguranca />} />
