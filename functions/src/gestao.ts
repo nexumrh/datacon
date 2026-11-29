@@ -37,7 +37,12 @@ async function periodo(c: CtxEmpresa, de: number, ate: number, lojaId: string | 
 export const painelEmpresarial = chamada('painelEmpresarial', async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, 'administracao.ver');
-  const ate = Number(req.data?.ate) || agora(), de = Number(req.data?.de) || ate - 30 * DIA, lojaId = req.data?.lojaId ? String(req.data.lojaId) : null;
+  return calcularPainel(c, req.data || {});
+});
+
+/** Números da administração empresarial (também usados pela DATACON Intelligence, com a mesma permissão). */
+export async function calcularPainel(c: CtxEmpresa, dados: any) {
+  const ate = Number(dados?.ate) || agora(), de = Number(dados?.de) || ate - 30 * DIA, lojaId = dados?.lojaId ? String(dados.lojaId) : null;
   if (ate < de || ate - de > 400 * DIA) throw erro('invalid-argument', 'Período inválido (até 400 dias).');
   const dur = ate - de, [atual, anterior] = await Promise.all([periodo(c, de, ate, lojaId), periodo(c, de - dur - 1, de - 1, lojaId)]);
   const V = atual.vendas, qtdAp = (v: any) => v.itens.filter((i: any) => i.itemTipo === 'APARELHO').length, qtdAc = (v: any) => v.itens.filter((i: any) => i.itemTipo === 'ACESSORIO').reduce((s: number, i: any) => s + i.qtd, 0);
@@ -68,4 +73,4 @@ export const painelEmpresarial = chamada('painelEmpresarial', async (req) => {
     },
     crescimento: { evolucao, previsaoProximoMes: primeiro >= 0 ? previsaoLinear(completos.slice(primeiro)) : null, mesAtualVsAnterior: variacao(evolucao[11].faturamento, evolucao[10].faturamento) },
   };
-});
+}

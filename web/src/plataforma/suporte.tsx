@@ -57,3 +57,18 @@ function IntegracaoCrm() {
     <div className="linha"><BotaoAcao acao={async () => { await api('salvarIntegracaoCrm', f); toast('Integração salva'); setN(n + 1); }}>Salvar</BotaoAcao>
       {st.ativo && <BotaoAcao classe="btn sec" acao={async () => setSt(await api('statusIntegracaoCrm', { testar: true }))}>Testar conexão</BotaoAcao>}</div></div>;
 }
+
+/** Provedor do modelo de linguagem (opcional). Cada empresa ainda precisa autorizar o uso no DATACON Intelligence. */
+export function ProvedorIA() {
+  const toast = useToast(), [f, setF] = useState<any>(null), [n, setN] = useState(0);
+  useEffect(() => { api('statusProvedorIA').then((x) => setF({ ...x, chave: '' })); }, [n]);
+  if (!f) return <p className="mut">Carregando…</p>;
+  return <div className="col"><Topo titulo="Provedor de IA" sub="Modelo de linguagem opcional para o DATACON Intelligence. Ele só classifica a pergunta e redige a resposta a partir dos números que o DATACON já calculou — nunca acessa o banco, e só é usado nas empresas que autorizarem. Você não tem acesso às perguntas nem às respostas das empresas." />
+    <div className="card col"><div className="grade g2">
+      <label className="linha"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Oferecer às empresas</label>
+      <Campo rotulo="Nome do provedor"><input className="inp" value={f.nomeProvedor} onChange={(e) => setF({ ...f, nomeProvedor: e.target.value })} placeholder="Groq" /></Campo>
+      <Campo rotulo="Endereço (compatível com chat/completions)"><input className="inp" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></Campo>
+      <Campo rotulo="Modelo"><input className="inp" value={f.modelo} onChange={(e) => setF({ ...f, modelo: e.target.value })} /></Campo>
+      <Campo rotulo={f.temChave ? 'Chave de API (deixe vazio para manter)' : 'Chave de API'}><input className="inp" type="password" autoComplete="new-password" value={f.chave} onChange={(e) => setF({ ...f, chave: e.target.value })} /></Campo></div>
+      <div><BotaoAcao acao={async () => { await api('salvarProvedorIA', f); toast('Provedor salvo'); setN(n + 1); }}>Salvar</BotaoAcao></div></div></div>;
+}

@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy } from 'lucide-react';
+import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
@@ -15,6 +15,7 @@ import { Compras } from './compras';
 import { Administracao } from './administracao';
 import { Comissoes, Metas, Campanhas, RankingPag } from './metas';
 import { Garantias, Documentos, Suporte, CentralNotificacoes } from './etapa8';
+import { Intelligence, Fraudes } from './intel';
 
 /**
  * Aplicação da empresa. O menu mostra só os módulos já entregues E permitidos ao perfil (item 48 e regra 18:
@@ -53,6 +54,8 @@ export default function AppEmpresa() {
     ...(p('comissoes.ver') ? [{ para: '/app/comissoes', rotulo: 'Comissões', icone: <BadgeDollarSign /> }] : []),
     ...(p('campanhas.ver') ? [{ para: '/app/campanhas', rotulo: 'Campanhas', icone: <Medal /> }] : []),
     ...(p('ranking.ver') ? [{ para: '/app/ranking', rotulo: 'Ranking', icone: <Trophy /> }] : []),
+    ...(p('intelligence.ver') ? [{ para: '/app/intelligence', rotulo: 'DATACON Intelligence', icone: <Sparkles /> }] : []),
+    ...(p('auditoria.ver') ? [{ para: '/app/fraudes', rotulo: 'Prevenção de fraudes', icone: <ShieldAlert /> }] : []),
     ...(p('administracao.ver') ? [{ para: '/app/administracao', rotulo: 'Administração empresarial', icone: <Building />, grupo: 'Administração' }] : []),
     ...(p('fornecedores.ver') ? [{ para: '/app/fornecedores', rotulo: 'Fornecedores', icone: <Truck /> }] : []),
     ...(p('auditoria.ver') ? [{ para: '/app/auditoria', rotulo: 'Auditoria', icone: <ScrollText />, grupo: 'Segurança' }] : []),
@@ -85,6 +88,8 @@ export default function AppEmpresa() {
       {p('comissoes.ver') && <Route path="comissoes" element={<Comissoes />} />}
       {p('campanhas.ver') && <Route path="campanhas" element={<Campanhas />} />}
       {p('ranking.ver') && <Route path="ranking" element={<RankingPag />} />}
+      {p('intelligence.ver') && <Route path="intelligence" element={<Intelligence />} />}
+      {p('auditoria.ver') && <Route path="fraudes" element={<Fraudes />} />}
       {p('administracao.ver') && <Route path="administracao" element={<Administracao />} />}
       {p('fornecedores.ver') && <Route path="fornecedores" element={<Fornecedores />} />}
       {p('lojas.ver') && <Route path="lojas" element={<Lojas />} />}

@@ -137,3 +137,13 @@ dos dados pessoais com chave no Cloud KMS (cada abertura registrada). Ver PENDEN
   gatilho em cada notificação nova para o envio externo.
 - Documentos: metadados em `documentos/{id}`; arquivo em Storage `tenants/{tid}/documentos/{id}.{ext}`, regras do Storage negam tudo;
   envio e download pelas funções (tipo pelo conteúdo, até 6 MB, SHA-256 conferido no download, auditoria).
+
+## Etapa 9 — DATACON Intelligence e prevenção de fraudes
+- `lib/intel.ts`: pergunta → intenção + período (regras, fuso de Brasília). `ia.ts`: uma consulta fixa por intenção em `c.tenantRef`,
+  com a permissão (tabela PERM) e o escopo do usuário. Não há parâmetro de empresa, coleção ou filtro livre: o teste 11 é garantido
+  pela forma do código, e conferido no roteiro de homologação.
+- Modelo externo: `plataforma/ia` (chave cifrada com a chave da plataforma) + `config.ia.externa` da empresa. Recebe só a pergunta e
+  os fatos agregados (sem dados de clientes); a redação só é aceita se todo valor em R$ estiver na resposta-base.
+- `alertasFraude/{chave}` (dedupe pela chave), aviso crítico ATIVIDADE_SUSPEITA ao administrador. Origem: ganchos de recusa em
+  `chamada` (`aoRecusar`) e a rotina `analiseFraudes` (30 min, janela de 2 h; acessos e cancelamentos em 24 h/7 dias).
+  Regras puras em `lib/fraude.ts`. Nenhum detector altera ou bloqueia operação.

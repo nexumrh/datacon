@@ -20,3 +20,5 @@ export { abrirChamado, mensagemChamado, pedirAtendente, concluirChamado, avaliar
 export { consultarGarantia, abrirAssistencia, atualizarAssistencia, garantiasVencendo, alertasGarantia } from './garantias';
 export { enviarDocumento, baixarDocumento, excluirDocumento } from './documentos';
 export { avisoNovaVenda, avisosPeriodicos, salvarPreferenciasAvisos, salvarWebhookAvisos, statusWebhookAvisos, enviarWebhookAviso } from './avisos';
+export { perguntarIA, salvarConfigIA, statusIA, salvarProvedorIA, statusProvedorIA, resumoDiario } from './ia';
+export { analiseFraudes, analisarFraudesAgora, analisarAlerta } from './fraude';

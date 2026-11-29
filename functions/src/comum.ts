@@ -10,11 +10,15 @@ export const APP_URL = defineString('APP_URL', { default: 'https://datacon-homol
  * Envolve cada função: erros previstos (HttpsError) voltam com a mensagem; erros inesperados viram um registro técnico
  * na plataforma SEM os dados enviados (só nome da função, código e mensagem técnica) e uma mensagem genérica ao usuário.
  */
+/** Observadores de recusas (prevenção de fraudes): recebem a chamada e o erro, nunca mudam a resposta. */
+const observadores: Record<string, (req: CallableRequest<any>, e: HttpsError) => Promise<void>> = {};
+export function aoRecusar(nome: string, f: (req: CallableRequest<any>, e: HttpsError) => Promise<void>) { observadores[nome] = f; }
+
 export function chamada<T>(nome: string, fn: (req: CallableRequest<any>) => Promise<T>) {
   return onCall({ region: REGIAO, cors: true }, async (req) => {
     try { return await fn(req); }
     catch (e: any) {
-      if (e instanceof HttpsError) throw e;
+      if (e instanceof HttpsError) { if (observadores[nome]) await observadores[nome](req, e).catch(() => null); throw e; }
       const ref = db.collection('plataforma').doc('tecnico').collection('erros').doc();
       await ref.set({ funcao: nome, em: agora(), mensagem: String(e?.message || e).slice(0, 500), uid: req.auth?.uid || null }).catch(() => {});
       throw new HttpsError('internal', `Não foi possível concluir a operação. Código do erro: ${ref.id}`);

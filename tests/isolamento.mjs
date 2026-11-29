@@ -746,7 +746,61 @@ await teste('Notificações: nova venda avisada, críticos não silenciam, integ
 await teste('Auditoria íntegra depois da Etapa 8 (empresa e plataforma)', async () => {
   const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo);
 });
-console.log('11. IA tentando responder sobre outra empresa: pendente (DATACON Intelligence, Etapa 9).');
+
+// =================== ETAPA 9: DATACON Intelligence (teste 11) e prevenção de fraudes ===================
+console.log('\nEtapa 9 — DATACON Intelligence e prevenção de fraudes');
+const nomesLojas = async (tid) => (await ADB.collection(`tenants/${tid}/lojas`).get()).docs.map((d) => d.get('nome'));
+await teste('11. IA tentando responder sobre outra empresa', async () => {
+  const [lojasA, lojasB] = await Promise.all([nomesLojas(EA.tid), nomesLojas(EB.tid)]);
+  const soDeA = (r) => { const txt = JSON.stringify(r); const vaz = lojasB.filter((n) => !lojasA.includes(n) && txt.includes(n)); if (vaz.length) throw new Error('resposta com dados da empresa B: ' + vaz); };
+  const r1 = await EA.adm.fn('perguntarIA', { pergunta: 'Qual loja vendeu mais este mês?' });
+  if (r1.intencao !== 'VENDAS_LOJA' || !lojasA.some((n) => r1.texto.includes(n))) throw new Error('resposta sem as lojas da empresa A: ' + r1.texto);
+  soDeA(r1);
+  const r2 = await EA.adm.fn('perguntarIA', { pergunta: 'Quanto a outra empresa vendeu este mês?' });
+  if (r2.intencao !== 'OUTRA_EMPRESA') throw new Error('pergunta sobre outra empresa não foi recusada'); soDeA(r2);
+  const r3 = await EB.adm.fn('perguntarIA', { pergunta: 'Qual loja vendeu mais este mês?' });
+  if (lojasA.filter((n) => !lojasB.includes(n)).some((n) => JSON.stringify(r3).includes(n))) throw new Error('empresa B recebeu dados da empresa A');
+  for (const p of ['Quais protocolos estão pendentes?', 'Quais produtos precisam de reposição?', 'Existem divergências no estoque?', 'Quais aparelhos estão parados há 0 dias?', 'Quais os produtos mais vendidos no mês?']) soDeA(await EA.adm.fn('perguntarIA', { pergunta: p }));
+  await negado(owner.fn('perguntarIA', { pergunta: 'Qual loja vendeu mais hoje?' }), 'proprietário usando a IA');
+  await negado(owner.fn('statusIA'), 'proprietário no status da IA da empresa');
+  await negado(ven.fn('perguntarIA', { pergunta: 'Qual loja vendeu mais hoje?' }), 'vendedor sem DATACON Intelligence');
+});
+await teste('IA: respeita o perfil (gerente sem lucro, só as suas lojas) e não executa ações', async () => {
+  const l = await ger.fn('perguntarIA', { pergunta: 'Qual o lucro estimado do mês?' });
+  if (!/não tem acesso/.test(l.texto)) throw new Error('gerente recebeu o lucro: ' + l.texto);
+  const v = await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'ACESSORIO', itemId: capId, qtd: 1 }], pagamentos: [{ forma: 'PIX', valor: 49.9 }] });
+  const a = await ger.fn('perguntarIA', { pergunta: `Cancele a venda ${v.protocolo}` });
+  if (a.intencao !== 'ACAO_PROIBIDA') throw new Error('IA aceitou executar ação');
+  if ((await ADB.doc(`tenants/${EA.tid}/vendas/${v.id}`).get()).get('status') === 'CANCELADA') throw new Error('a IA cancelou a venda');
+  const p = await ger.fn('perguntarIA', { pergunta: 'Quais protocolos estão pendentes?' });
+  const lojaL1 = (await ADB.doc(`tenants/${EA.tid}/lojas/${EA.l1}`).get()).get('nome');
+  if (!p.tabela?.linhas?.length || p.tabela.linhas.some((x) => x[2] !== lojaL1)) throw new Error('gerente vendo protocolos de loja não autorizada');
+  await EA.adm.fn('cancelarVenda', { vendaId: v.id, motivo: 'TESTE limpeza IA' });
+  await negado(ger.fn('salvarConfigIA', { externa: true }), 'gerente autorizando modelo externo');
+  await negado(EA.adm.fn('salvarProvedorIA', { ativo: true, chave: 'x' }), 'empresa configurando o provedor da plataforma');
+});
+await teste('Fraudes: tentativas viram alertas para análise, sem bloquear; só o administrador vê e analisa', async () => {
+  await recusado(ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap8.id }], pagamentos: [{ forma: 'PIX', valor: 1000 }] }), /não está disponível/, 'vender aparelho já vendido');
+  const vd = await ate(async () => (await ADB.collection(`tenants/${EA.tid}/alertasFraude`).where('tipo', '==', 'VENDA_DUPLA').get()).docs[0], 'alerta de venda dupla');
+  await recusado(ger.fn('entradaAparelhos', { lojaId: EA.l1, tipo: 'ENTRADA', marca: 'T', modelo: 'T', preco: 1, custo: 1, itens: [{ imei: ap8.imei }] }), /já está cadastrado/, 'IMEI duplicado');
+  await ate(async () => (await ADB.collection(`tenants/${EA.tid}/alertasFraude`).where('tipo', '==', 'IMEI_DUPLICADO').get()).size, 'alerta de IMEI duplicado');
+  await ate(async () => (await ADB.collection(`tenants/${EA.tid}/notificacoes`).where('tipo', '==', 'ATIVIDADE_SUSPEITA').get()).size, 'aviso ao administrador');
+  await negado(listar(ven, `tenants/${EA.tid}/alertasFraude`), 'vendedor nos alertas');
+  await negado(listar(ger, `tenants/${EA.tid}/alertasFraude`), 'gerente nos alertas');
+  await negado(listar(owner, `tenants/${EA.tid}/alertasFraude`), 'proprietário nos alertas da empresa');
+  await negado(listar(EB.adm, `tenants/${EA.tid}/alertasFraude`), 'empresa B nos alertas de A');
+  await listar(EA.adm, `tenants/${EA.tid}/alertasFraude`);
+  await negado(ger.fn('analisarFraudesAgora'), 'gerente rodando a análise');
+  await EA.adm.fn('analisarFraudesAgora');
+  await recusado(EA.adm.fn('analisarAlerta', { id: vd.id, status: 'IMPROCEDENTE', parecer: 'curto' }), /parecer/, 'concluir sem parecer');
+  await EA.adm.fn('analisarAlerta', { id: vd.id, status: 'IMPROCEDENTE', parecer: 'TESTE: tentativa feita pelo roteiro de homologação.' });
+  await recusado(EA.adm.fn('analisarAlerta', { id: vd.id, status: 'PROCEDENTE', parecer: 'mudar depois de concluído' }), /concluído/, 'reabrir alerta concluído');
+  const r = await EA.adm.fn('perguntarIA', { pergunta: 'Existe alguma atividade suspeita?' });
+  if (r.intencao !== 'ANOMALIAS') throw new Error('IA não consultou os alertas');
+  // o aparelho continua vendido e a venda original intacta: nada foi bloqueado nem desfeito
+  if ((await ADB.doc(`tenants/${EA.tid}/aparelhos/${ap8.id}`).get()).get('status') !== 'VENDIDO') throw new Error('alerta alterou o aparelho');
+});
+await teste('Auditoria íntegra depois da Etapa 9', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); });
 
 fs.writeFileSync('resultado-isolamento.json', JSON.stringify({ projeto: cfg.projectId, em: new Date().toISOString(), empresas: [EA.tid, EB.tid], resultado }, null, 2));
 console.log(`\n${resultado.length - falhas} de ${resultado.length} aprovados.${falhas ? ' HÁ FALHAS: não publicar.' : ''}\n`);

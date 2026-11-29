@@ -1,9 +1,9 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy } from 'lucide-react';
+import { Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
-import { SuportePlataforma } from './suporte';
+import { SuportePlataforma, ProvedorIA } from './suporte';
 import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Equipe, Bloqueios, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma, CancelamentoAdm } from './paginas';
 
 /** Painel SaaS do proprietário (item 48: separado, sem acesso aos módulos privados das empresas). */
@@ -24,6 +24,7 @@ export default function Painel() {
     ...(owner ? [
       { para: '/plataforma/auditoria', rotulo: 'Auditoria da plataforma', icone: <ScrollText />, grupo: 'Segurança' },
       { para: '/plataforma/tecnico', rotulo: 'Logs técnicos', icone: <Wrench /> },
+      { para: '/plataforma/ia', rotulo: 'Provedor de IA', icone: <Sparkles /> },
       { para: '/plataforma/config', rotulo: 'Configurações', icone: <Settings /> },
     ] : []),
     { para: '/plataforma/seguranca', rotulo: 'Minha conta', icone: <ShieldCheck /> },
@@ -37,7 +38,7 @@ export default function Painel() {
         <Route path="empresas" element={<Empresas />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} />
         <Route path="planos" element={<Planos />} /><Route path="bloqueios" element={<Bloqueios />} /><Route path="equipe" element={<Equipe />} />
         <Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
-        <Route path="tecnico" element={<Tecnico />} /><Route path="config" element={<ConfigPlataforma />} />
+        <Route path="tecnico" element={<Tecnico />} /><Route path="ia" element={<ProvedorIA />} /><Route path="config" element={<ConfigPlataforma />} />
       </>}
       <Route path="seguranca" element={<Seguranca />} />
       <Route path="*" element={<Navigate to="/plataforma" replace />} />

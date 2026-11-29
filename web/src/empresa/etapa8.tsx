@@ -245,7 +245,7 @@ const TIPOS: Record<string, { nome: string; critico?: boolean }> = {
   PRODUTO_PARADO: { nome: 'Produto parado' }, IDADE_ESTOQUE: { nome: 'Idade do estoque' }, DIVERGENCIA_ESTOQUE: { nome: 'Divergência de estoque', critico: true }, DIVERGENCIA_CAIXA: { nome: 'Divergência de caixa', critico: true },
   TRANSFERENCIA: { nome: 'Transferência' }, COMPRA: { nome: 'Compras' }, APROVACAO_USUARIO: { nome: 'Aprovação de cadastro' }, APROVACAO_CADASTRO: { nome: 'Cadastro da empresa' }, USUARIO_ATIVO: { nome: 'Acesso ativado' },
   CHAMADO_RESPONDIDO: { nome: 'Chamado respondido' }, META: { nome: 'Metas' }, META_ATINGIDA: { nome: 'Meta atingida' }, COMISSAO: { nome: 'Comissões' }, CAMPANHA: { nome: 'Campanhas' }, ASSISTENCIA: { nome: 'Assistência técnica' },
-  ASSISTENCIA_PRAZO: { nome: 'Prazo da assistência', critico: true }, GARANTIA_VENCENDO: { nome: 'Garantia vencendo' }, SITUACAO_EMPRESA: { nome: 'Situação da empresa', critico: true }, ATIVIDADE_SUSPEITA: { nome: 'Atividade suspeita', critico: true },
+  ASSISTENCIA_PRAZO: { nome: 'Prazo da assistência', critico: true }, GARANTIA_VENCENDO: { nome: 'Garantia vencendo' }, RESUMO_DIARIO: { nome: 'Resumo diário' }, SITUACAO_EMPRESA: { nome: 'Situação da empresa', critico: true }, ATIVIDADE_SUSPEITA: { nome: 'Atividade suspeita', critico: true },
 };
 export function usePreferenciasAvisos() { const s = useSessao(); return useDoc(doc(db, 'tenants', s.tid!, 'preferencias', s.user!.uid), [s.tid]) as any; }
 

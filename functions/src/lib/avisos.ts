@@ -11,6 +11,6 @@ export const TIPOS_AVISO: Record<string, { nome: string; critico?: boolean }> = 
   CHAMADO_RESPONDIDO: { nome: 'Chamado respondido' }, META: { nome: 'Metas' }, META_ATINGIDA: { nome: 'Meta atingida' },
   COMISSAO: { nome: 'Comissões' }, CAMPANHA: { nome: 'Campanhas' }, ASSISTENCIA: { nome: 'Assistência técnica' },
   ASSISTENCIA_PRAZO: { nome: 'Prazo da assistência', critico: true }, GARANTIA_VENCENDO: { nome: 'Garantia vencendo' },
-  SITUACAO_EMPRESA: { nome: 'Situação da empresa', critico: true }, ATIVIDADE_SUSPEITA: { nome: 'Atividade suspeita', critico: true },
+  RESUMO_DIARIO: { nome: 'Resumo diário' }, SITUACAO_EMPRESA: { nome: 'Situação da empresa', critico: true }, ATIVIDADE_SUSPEITA: { nome: 'Atividade suspeita', critico: true },
 };
 export const silenciaveis = (l: unknown): string[] => (Array.isArray(l) ? l : []).map(String).filter((t) => TIPOS_AVISO[t] && !TIPOS_AVISO[t].critico);

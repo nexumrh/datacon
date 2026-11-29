@@ -111,6 +111,18 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 | Documentos digitais no Storage: envio e download só pelo servidor, tipo conferido pelo conteúdo, SHA-256, categorias, vínculo com venda, pedido, transferência, fornecedor e assistência; download auditado; exclusão lógica | Código pronto; núcleo testado; teste real escrito |
 | Atividade suspeita | O tipo de aviso já existe e é crítico; a detecção é da Etapa 9 (prevenção de fraudes) |
 
+## Etapa 9 (DATACON Intelligence e prevenção de fraudes) — situação
+| Item | Situação |
+|---|---|
+| Perguntas em linguagem natural: loja que mais vendeu, vendedor, metas, aparelhos parados, recebido, lucro estimado, reposição, divergências, protocolos pendentes, produtos mais vendidos | Código pronto; entendimento testado com as perguntas do documento master; teste real escrito |
+| Comparação de períodos, análise de desempenho, previsões (ritmo do mês e tendência), sugestões de reposição (mínimo e giro de 30 dias), anomalias (alertas de fraude), resumo gerencial automático diário | Código pronto; núcleo testado |
+| Respeita permissões e empresa: cada intenção é uma consulta fixa na empresa do token, com o escopo de lojas de quem pergunta; perfil sem acesso recebe "seu perfil não tem acesso" | Código pronto; teste real 11 escrito (A, B, proprietário, vendedor, gerente) |
+| A IA não cancela, não exclui, não bloqueia e não mexe no financeiro (só leitura; pedidos de ação são recusados) | Código pronto; testado; teste real confere que a venda não foi cancelada |
+| Proprietário não usa a IA para consultar empresas | Recusado na entrada (conta da plataforma); teste real escrito |
+| Modelo de linguagem externo (opcional): a plataforma oferece o provedor; cada empresa autoriza. Só classifica a pergunta e redige com os números já calculados; resposta com valor em reais que não esteja nos números é descartada | Código pronto. **Uso real depende** da chave do provedor (ex.: Groq) — sem ela tudo funciona pelo motor do DATACON |
+| Fraudes: IMEI duplicado e venda dupla (na hora da tentativa), aparelho ligado a duas vendas, pagamento divergente, caixa com diferença, desconto alto, operações de madrugada, IMEI trocado, preço derrubado, rajada de operações, cancelamentos frequentes, acessos suspeitos (vários IPs, madrugada, conta bloqueada), divergências de inventário e transferência, perdas e ajustes repetidos | Código pronto; regras testadas; teste real escrito |
+| Alertas só para análise: nada é bloqueado automaticamente; o administrador marca em análise, procedente ou improcedente com parecer (auditado) | Código pronto; teste real escrito |
+
 ## Dependências externas
 - Plano Blaze do Firebase (Functions, Storage, backups).
 - Cloud KMS: chave `dados-clientes` para a criptografia dos dados pessoais (ver IMPLANTACAO.md, passo 7).

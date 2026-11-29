@@ -239,7 +239,7 @@ export async function realizados(tid: string, de: number, ate: number, filtro?: 
 export const doAlvo = (por: Awaited<ReturnType<typeof realizados>>, a: Alvo): Indicadores => (por[a.tipo][a.id] as Indicadores) || zerados();
 
 /** Quem vê qual meta: administrador todas; gerente as das suas lojas e a própria; vendedor a própria e a da loja dele. */
-function vejoMeta(c: CtxEmpresa, a: Alvo) {
+export function vejoMeta(c: CtxEmpresa, a: Alvo) {
   if (c.escopo === 'todas') return true;
   if (a.id === c.uid) return true;
   if (a.tipo === 'LOJA') return c.lojas.includes(a.id);

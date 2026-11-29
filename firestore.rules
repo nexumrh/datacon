@@ -187,6 +187,11 @@ service cloud.firestore {
                   && (veTodasAsLojas(tid) || lojaAutorizada(tid, resource.data.lojaId))));
         allow write: if false;
       }
+      // Prevenção de fraudes: alertas para análise do administrador (auditoria.ver). Gravação só pelo servidor.
+      match /alertasFraude/{id} {
+        allow read: if podeVer(tid, 'auditoria.ver', []);
+        allow write: if false;
+      }
       match /preferencias/{uid} {
         allow read: if naEmpresa(tid) && uid == request.auth.uid;
         allow write: if false;
