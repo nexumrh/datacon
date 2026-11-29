@@ -41,7 +41,7 @@ export const PADRAO: Matriz = {
     ...P('lojas', 'ver'), ...P('usuarios', 'ver', 'cadastrar'), ...P('fornecedores', 'ver'),
     ...P('estoque', 'ver', 'cadastrar', 'alterar'), ...P('etiquetas', 'ver', 'cadastrar'),
     ...P('movimentacoes', 'ver', 'cadastrar'), ...P('inventario', 'ver', 'cadastrar'),
-    ...P('transferencias', 'ver', 'cadastrar'), ...P('vendas', 'ver', 'cadastrar', 'relatorios'),
+    ...P('transferencias', 'ver', 'cadastrar', 'transferir'), ...P('vendas', 'ver', 'cadastrar', 'relatorios'),
     ...P('protocolos', 'ver'), ...P('clientes', 'ver', 'cadastrar', 'alterar'), ...P('garantias', 'ver', 'cadastrar'),
     ...P('metas', 'ver'), ...P('campanhas', 'ver'), ...P('ranking', 'ver'), ...P('comissoes', 'ver'),
     ...P('suporte', 'ver', 'cadastrar'), ...P('relatorios', 'ver'), ...P('intelligence', 'ver'),

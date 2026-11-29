@@ -13,10 +13,19 @@ const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
 
 /** Notificações da pessoa e, para administradores, as da administração (duas consultas: as regras conferem cada uma). */
 export function useNotificacoes(max = 100) {
-  const s = useSessao(), adm = s.membro?.papel === 'ADMIN';
+  const s = useSessao(), adm = s.membro?.papel === 'ADMIN', todas = s.escopo === 'todas', lojas = s.membro?.lojas || [];
   const a = useLista(query(T(s.tid!, 'notificacoes'), where('para', '==', s.user!.uid), orderBy('em', 'desc'), limit(max)), [s.tid]).itens;
   const b = useLista(adm ? query(T(s.tid!, 'notificacoes'), where('para', '==', 'ADMIN'), orderBy('em', 'desc'), limit(max)) : null, [s.tid, adm]).itens;
-  return a && b ? [...a, ...b].sort((x: any, y: any) => y.em - x.em).slice(0, max) : null;
+  const c = useLista(todas ? query(T(s.tid!, 'notificacoes'), where('para', '==', 'LOJA'), orderBy('em', 'desc'), limit(max)) : null, [s.tid, todas]).itens;
+  // equipe de loja: uma consulta por loja autorizada (as regras conferem cada loja)
+  const [porLoja, setPorLoja] = useState<Record<string, any[]>>({});
+  useEffect(() => {
+    if (todas || !s.tid) return;
+    const subs = lojas.slice(0, 10).map((l) => onSnapshot(query(T(s.tid!, 'notificacoes'), where('para', '==', 'LOJA'), where('lojaId', '==', l), orderBy('em', 'desc'), limit(max)), (q) => setPorLoja((x) => ({ ...x, [l]: q.docs.map((d) => ({ id: d.id, ...d.data() })) })), () => {}));
+    return () => subs.forEach((u) => u());
+  }, [s.tid, todas, lojas.join(',')]);
+  const lojaItens = todas ? c : Object.values(porLoja).flat();
+  return a && b && lojaItens ? [...a, ...b, ...lojaItens].sort((x: any, y: any) => y.em - x.em).slice(0, max) : null;
 }
 
 /** Lojas visíveis: a empresa toda (administrador/financeiro) ou só as autorizadas do usuário. */
@@ -47,7 +56,7 @@ export function Inicio() {
     </div>
     {s.membro!.papel === 'ADMIN' && lojas && !lojas.length && <Aviso>Próximo passo: cadastre as lojas da empresa em <b>Lojas</b>. Depois cadastre os gerentes em <b>Gerentes e vendedores</b>.</Aviso>}
     <div className="card col"><h2>Notificações recentes</h2>{!noti ? <Carregando /> : !noti.length ? <div className="vazio">Nada por aqui.</div> : noti.map((n: any) => <div key={n.id} className="linha entre" style={{ borderBottom: '1px solid var(--linha2)', paddingBottom: 8 }}><span style={{ fontWeight: n.lida ? 400 : 600 }}>{n.texto}</span><span className="peq mut">{fmtData(n.em)}</span></div>)}</div>
-    <Aviso>Já disponíveis: acesso, lojas, usuários, permissões, auditoria e estoque (aparelhos, capas, películas, acessórios, etiquetas, leitor e movimentações). Vendas, caixa e os demais módulos entram nas próximas etapas e aparecem no menu quando estiverem prontos.</Aviso>
+    <Aviso>Já disponíveis: acesso, lojas, usuários, permissões, auditoria , estoque (aparelhos, capas, películas, acessórios, etiquetas, leitor e movimentações), inventário, transferências e relatórios de estoque. Vendas, caixa e os demais módulos entram nas próximas etapas e aparecem no menu quando estiverem prontos.</Aviso>
   </div>;
 }
 

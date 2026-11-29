@@ -18,7 +18,7 @@ const NOME_MOV: Record<string, string> = { COMPRA: 'Entrada por compra', ENTRADA
 const dias = (ms: number) => Math.floor((Date.now() - ms) / 864e5);
 
 /** Seletor de loja: administrador e financeiro podem ver todas; os demais escolhem entre as lojas autorizadas. */
-function useLojaSel() {
+export function useLojaSel() {
   const s = useSessao(), lojas = useLojas();
   const [loja, setLoja] = useState<string>(() => sessionStorage.getItem('dc_loja') || '');
   useEffect(() => { if (lojas && s.escopo !== 'todas' && !lojas.some((l) => l.id === loja) && lojas[0]) setLoja(lojas[0].id); }, [lojas]);

@@ -37,6 +37,12 @@ service cloud.firestore {
       );
     }
     function veTodasAsLojas(tid) { return papel(tid) in ['ADMIN', 'FINANCEIRO', 'SUPORTE_INT']; }
+    // Notificação da pessoa, da administração ou da equipe de uma loja autorizada.
+    function paraMim(tid) {
+      return resource.data.para == request.auth.uid
+        || (resource.data.para == 'ADMIN' && papel(tid) == 'ADMIN')
+        || (resource.data.para == 'LOJA' && lojaAutorizada(tid, resource.data.lojaId));
+    }
     function lojaAutorizada(tid, lojaId) { return veTodasAsLojas(tid) || lojaId in membroDoc(tid).data.get('lojas', []); }
 
     // ---------------- Empresas (tenants) ----------------
@@ -69,9 +75,9 @@ service cloud.firestore {
         allow write: if false;
       }
       match /notificacoes/{id} {
-        allow read: if naEmpresa(tid) && (resource.data.para == request.auth.uid || (resource.data.para == 'ADMIN' && papel(tid) == 'ADMIN'));
+        allow read: if naEmpresa(tid) && paraMim(tid);
         allow update: if naEmpresa(tid)
-          && (resource.data.para == request.auth.uid || (resource.data.para == 'ADMIN' && papel(tid) == 'ADMIN'))
+          && paraMim(tid)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lida'])
           && request.resource.data.lida == true;
         allow create, delete: if false;
@@ -104,6 +110,23 @@ service cloud.firestore {
       }
       match /etiquetas/{id} {
         allow read: if podeVer(tid, 'etiquetas.ver', ['GERENTE']) && (resource.data.lojaId == null || lojaAutorizada(tid, resource.data.lojaId));
+        allow write: if false;
+      }
+      // ---------- Inventário, transferências (Etapa 3) ----------
+      match /inventarios/{id} {
+        allow read: if podeVer(tid, 'inventario.ver', ['GERENTE']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+        match /itens/{item} {
+          allow read: if podeVer(tid, 'inventario.ver', ['GERENTE'])
+            && lojaAutorizada(tid, get(/databases/$(database)/documents/tenants/$(tid)/inventarios/$(id)).data.lojaId);
+          allow write: if false;
+        }
+      }
+      match /transferencias/{id} {
+        allow read: if podeVer(tid, 'transferencias.ver', ['GERENTE']) && (
+          veTodasAsLojas(tid)
+          || resource.data.origemId in membroDoc(tid).data.get('lojas', [])
+          || resource.data.destinoId in membroDoc(tid).data.get('lojas', []));
         allow write: if false;
       }
       // cpfs, indices (IMEI, serial, código de barras), meta (contadores e ponteiro da auditoria) e qualquer outra coleção: somente o servidor.

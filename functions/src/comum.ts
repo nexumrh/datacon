@@ -27,9 +27,12 @@ export function novoToken(): { token: string; hash: string } {
   return { token, hash: sha256(token) };
 }
 
-/** Notificação interna (item 40). para: uid do destinatário ou 'ADMIN' (todos os administradores da empresa). */
-export function notificar(tx: FirebaseFirestore.Transaction, tid: string, para: string, tipo: string, texto: string, ref?: string) {
-  tx.create(db.collection('tenants').doc(tid).collection('notificacoes').doc(), { para, tipo, texto, ref: ref || null, lida: false, em: agora() });
+/**
+ * Notificação interna (item 40). para: uid do destinatário, 'ADMIN' (administradores) ou 'LOJA' (equipe da loja lojaId,
+ * além dos administradores, que veem todas as lojas).
+ */
+export function notificar(tx: FirebaseFirestore.Transaction | FirebaseFirestore.WriteBatch, tid: string, para: string, tipo: string, texto: string, ref?: string, lojaId?: string) {
+  (tx as any).create(db.collection('tenants').doc(tid).collection('notificacoes').doc(), { para, tipo, texto, ref: ref || null, lojaId: lojaId || null, lida: false, em: agora() });
 }
 
 export const senhaForte = (s: unknown): boolean => typeof s === 'string' && s.length >= 8 && s.length <= 128 && /[A-Za-z]/.test(s) && /\d/.test(s);

@@ -77,3 +77,11 @@ export const alterarSituacaoLoja = chamada('alterarSituacaoLoja', async (req) =>
   });
   return { ok: true };
 });
+
+/** Nomes das lojas da empresa (para escolher origem e destino de transferências). Sem endereço nem outros dados. */
+export const lojasDaEmpresa = chamada('lojasDaEmpresa', async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, 'transferencias.ver');
+  const s = await c.tenantRef.collection('lojas').orderBy('codigo').get();
+  return { lojas: s.docs.map((d) => ({ id: d.id, codigo: d.get('codigo'), nome: d.get('nome'), situacao: d.get('situacao'), minha: c.escopo === 'todas' || c.lojas.includes(d.id) })) };
+});

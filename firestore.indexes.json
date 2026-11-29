@@ -12,6 +12,13 @@
     { "collectionGroup": "movimentacoes", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "itemId", "order": "ASCENDING" }, { "fieldPath": "em", "order": "DESCENDING" }] },
     { "collectionGroup": "movimentacoes", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "lojaId", "order": "ASCENDING" }, { "fieldPath": "em", "order": "DESCENDING" }] },
     { "collectionGroup": "etiquetas", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "lojaId", "order": "ASCENDING" }, { "fieldPath": "em", "order": "DESCENDING" }] },
+    { "collectionGroup": "inventarios", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "lojaId", "order": "ASCENDING" }, { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "finalizadoEm", "order": "DESCENDING" }] },
+    { "collectionGroup": "inventarios", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "lojaId", "order": "ASCENDING" }, { "fieldPath": "abertoEm", "order": "DESCENDING" }] },
+    { "collectionGroup": "transferencias", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "origemId", "order": "ASCENDING" }, { "fieldPath": "criadoEm", "order": "DESCENDING" }] },
+    { "collectionGroup": "transferencias", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "destinoId", "order": "ASCENDING" }, { "fieldPath": "criadoEm", "order": "DESCENDING" }] },
+    { "collectionGroup": "transferencias", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "destinoId", "order": "ASCENDING" }, { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "recebidoEm", "order": "DESCENDING" }] },
+    { "collectionGroup": "movimentacoes", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "lojaId", "order": "ASCENDING" }, { "fieldPath": "tipo", "order": "ASCENDING" }, { "fieldPath": "em", "order": "ASCENDING" }] },
+    { "collectionGroup": "notificacoes", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "para", "order": "ASCENDING" }, { "fieldPath": "lojaId", "order": "ASCENDING" }, { "fieldPath": "em", "order": "DESCENDING" }] },
     { "collectionGroup": "notificacoes", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "para", "order": "ASCENDING" }, { "fieldPath": "em", "order": "DESCENDING" }] }
   ],
   "fieldOverrides": [

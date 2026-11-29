@@ -67,7 +67,7 @@ export function Leitor() {
           {s.pode('etiquetas.cadastrar') && <div><BotaoAcao classe="btn sec sm" acao={() => imprimir([etiquetaAcessorio(i)], '50x30')}>Reimprimir etiqueta</BotaoAcao></div>}
           <Historico itemId={i.id} />
         </div>)}
-        {!lido && <Aviso>Para registrar entradas e saídas, use o estoque do produto lido. A conferência de inventário e as transferências entram na próxima etapa.</Aviso>}
+        {!lido && <Aviso>Para registrar entradas e saídas, use o estoque do produto lido. A conferência de inventário fica em Inventário e a conferência de transferências em Transferências.</Aviso>}
       </div>
     </div>
   </div>;

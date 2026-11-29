@@ -4,5 +4,5 @@
     "jsx": "react-jsx", "strict": true, "skipLibCheck": true, "noEmit": true, "isolatedModules": true,
     "baseUrl": ".", "paths": { "@nucleo/*": ["../functions/src/lib/*"] }, "types": ["vite/client"]
   },
-  "include": ["src", "../functions/src/lib/perms.ts", "../functions/src/lib/valida.ts", "../functions/src/lib/estoque.ts", "../functions/src/lib/code128.ts"]
+  "include": ["src", "../functions/src/lib/perms.ts", "../functions/src/lib/valida.ts", "../functions/src/lib/estoque.ts", "../functions/src/lib/code128.ts", "../functions/src/lib/analise.ts"]
 }

@@ -284,6 +284,68 @@ await teste('Estoque: código de barras do fabricante duplicado é recusado', as
 await teste('Auditoria continua íntegra depois do estoque', async () => {
   const v1 = await EA.adm.fn('verificarAuditoria'); if (!v1.ok) throw new Error(v1.motivo);
 });
+
+// =================== ETAPA 3: inventário, transferências e relatórios ===================
+console.log('\nEtapa 3 — inventário, transferências e relatórios');
+let invId = null, capId = null;
+await teste('Inventário: contagem aponta conferido, repetido, faltante e sem cadastro', async () => {
+  capId = (await EA.adm.fn('salvarAcessorio', { tipo: 'CAPA', modeloCompativel: 'Modelo X', tipoProduto: 'Silicone', preco: 49.9, custo: 10, qtdInicial: 4, lojaId: EA.l1 })).id;
+  const capCod = (await ADB.doc(`tenants/${EA.tid}/acessorios/${capId}`).get()).get('codigo');
+  const inv = await ger.fn('abrirInventario', { lojaId: EA.l1, escopo: 'TUDO' }); invId = inv.id;
+  await negado(ger.fn('abrirInventario', { lojaId: EA.l2, escopo: 'TUDO' }), 'inventário em loja não autorizada');
+  const r1 = await ger.fn('registrarContagem', { inventarioId: invId, termo: apA.codigo }); if (r1.resultado !== 'OK') throw new Error('leitura 1: ' + r1.resultado);
+  const r2 = await ger.fn('registrarContagem', { inventarioId: invId, termo: I1 }); if (r2.resultado !== 'REPETIDO') throw new Error('a leitura repetida pelo IMEI deveria ser avisada');
+  await ger.fn('registrarContagem', { inventarioId: invId, termo: capCod, qtd: 3 });
+  const r4 = await ger.fn('registrarContagem', { inventarioId: invId, termo: 'APA-99999' }); if (r4.resultado !== 'SEM_CADASTRO') throw new Error('código inexistente deveria ser "sem cadastro"');
+  const f = await ger.fn('finalizarInventario', { inventarioId: invId });
+  if (f.resumo.FALTANTE !== 2 || f.resumo.NAO_ESPERADO !== 1 || f.resumo.OK < 1) throw new Error('resumo inesperado: ' + JSON.stringify(f.resumo));
+});
+await teste('Inventário: ajuste só com autorização, e cada ajuste vira movimentação', async () => {
+  const apI2 = (await ADB.collection(`tenants/${EA.tid}/aparelhos`).where('imei', '==', I2).get()).docs[0];
+  await negado(ger.fn('ajustarPeloInventario', { inventarioId: invId, itemId: apI2.id, acao: 'EXTRAVIADO', justificativa: 'TESTE gerente' }), 'ajuste pelo gerente');
+  await EA.adm.fn('ajustarPeloInventario', { inventarioId: invId, itemId: apI2.id, acao: 'EXTRAVIADO', justificativa: 'TESTE não localizado no inventário' });
+  await EA.adm.fn('ajustarPeloInventario', { inventarioId: invId, itemId: capId, acao: 'AJUSTAR_SALDO', justificativa: 'TESTE contagem física' });
+  await recusado(EA.adm.fn('ajustarPeloInventario', { inventarioId: invId, itemId: capId, acao: 'AJUSTAR_SALDO', justificativa: 'TESTE de novo' }), /já foi ajustado/, 'ajuste em dobro');
+  if ((await ADB.doc(`tenants/${EA.tid}/aparelhos/${apI2.id}`).get()).get('status') !== 'EXTRAVIADO') throw new Error('aparelho não foi baixado');
+  if ((await ADB.doc(`tenants/${EA.tid}/saldos/${EA.l1}_${capId}`).get()).get('qtd') !== 3) throw new Error('saldo não foi ajustado para 3');
+  const mv = await ADB.collection(`tenants/${EA.tid}/movimentacoes`).where('tipo', '==', 'AJUSTE_INVENTARIO').get();
+  if (mv.size !== 2) throw new Error('ajustes sem movimentação registrada');
+});
+let trf = null;
+await teste('Transferência: 7 etapas, reserva impede saída e o estoque do destino é atualizado', async () => {
+  trf = await ger.fn('solicitarTransferencia', { origemId: EA.l1, destinoId: EA.l2, itens: [{ tipo: 'MODELO', marca: 'Teste', modelo: 'Modelo X', qtd: 1 }, { tipo: 'ACESSORIO', id: capId, qtd: 2 }] });
+  if (!/^TRF-\d{6}$/.test(trf.protocolo)) throw new Error('protocolo não gerado');
+  await negado(ger.fn('aprovarTransferencia', { id: trf.id, aprovar: true }), 'gerente aprovando');
+  await EA.adm.fn('aprovarTransferencia', { id: trf.id, aprovar: true });
+  await recusado(ger.fn('separarTransferencia', { id: trf.id, aparelhos: [] }), /Faltam 1 aparelho/, 'separação incompleta');
+  await ger.fn('separarTransferencia', { id: trf.id, aparelhos: [apA.id] });
+  if ((await ADB.doc(`tenants/${EA.tid}/aparelhos/${apA.id}`).get()).get('status') !== 'RESERVADO') throw new Error('aparelho não foi reservado');
+  await recusado(ger.fn('movimentarAcessorio', { acessorioId: capId, lojaId: EA.l1, tipo: 'SAIDA', qtd: 2, motivo: 'TESTE sair o reservado' }), /reservadas/, 'saída do que está reservado');
+  await ger.fn('enviarTransferencia', { id: trf.id, obs: 'TESTE malote' });
+  await negado(ger.fn('receberTransferencia', { id: trf.id, aparelhos: [apA.id], acessorios: [{ id: capId, qtd: 2 }] }), 'gerente da origem recebendo no destino');
+  const r = await EA.adm.fn('receberTransferencia', { id: trf.id, aparelhos: [apA.id], acessorios: [{ id: capId, qtd: 1 }], obs: 'TESTE faltou 1 capa' });
+  if (r.divergencias.length !== 1) throw new Error('divergência de recebimento não registrada');
+  const ap = await ADB.doc(`tenants/${EA.tid}/aparelhos/${apA.id}`).get();
+  if (ap.get('lojaId') !== EA.l2 || ap.get('status') !== 'DISPONIVEL') throw new Error('aparelho não entrou no destino');
+  const s1 = (await ADB.doc(`tenants/${EA.tid}/saldos/${EA.l1}_${capId}`).get()).data(), s2 = (await ADB.doc(`tenants/${EA.tid}/saldos/${EA.l2}_${capId}`).get()).data();
+  if (s1.qtd !== 1 || s1.reservado !== 0 || s2.qtd !== 1) throw new Error(`saldos errados: origem ${s1.qtd}/${s1.reservado}, destino ${s2.qtd}`);
+  const t = (await ADB.doc(`tenants/${EA.tid}/transferencias/${trf.id}`).get()).data();
+  const etapas = t.etapas.map((e) => e.etapa).join(',');
+  if (etapas !== 'SOLICITACAO,APROVACAO,SEPARACAO,RESERVA,ENVIO,RECEBIMENTO,ATUALIZACAO_ESTOQUE') throw new Error('etapas: ' + etapas);
+  const h = await EA.adm.fn('historicoItem', { itemId: apA.id });
+  if (!['RESERVA_TRANSFERENCIA', 'TRANSFERENCIA_SAIDA', 'TRANSFERENCIA_ENTRADA'].every((k) => h.itens.some((m) => m.tipo === k))) throw new Error('histórico do aparelho sem a transferência');
+});
+await teste('Transferência e relatórios respeitam as lojas e os perfis', async () => {
+  await negado(listar(EB.adm, `tenants/${EA.tid}/transferencias`), 'empresa B lendo transferências de A');
+  await negado(ger.fn('relatorioEstoque', { tipo: 'IDADE', lojaId: EA.l2 }), 'relatório de loja não autorizada');
+  await negado(ven.fn('relatorioEstoque', { tipo: 'IDADE' }), 'vendedor em relatórios');
+  const r = await ger.fn('relatorioEstoque', { tipo: 'ATUAL', lojaId: EA.l1 });
+  if (r.resumo.valorCusto !== null || r.aparelhos.some((x) => 'custo' in x)) throw new Error('gerente recebeu custo no relatório');
+  const adm = await EA.adm.fn('relatorioEstoque', { tipo: 'ATUAL' }); if (adm.resumo.valorCusto === null) throw new Error('administrador deveria ver o custo');
+  const div = await EA.adm.fn('relatorioEstoque', { tipo: 'DIVERGENCIAS' }); if (div.divergencias.length < 3) throw new Error('relatório de divergências incompleto');
+  const rep = await EA.adm.fn('relatorioEstoque', { tipo: 'REPOSICAO' }); if (!rep.resumo.semVendas) throw new Error('reposição sem vendas deveria vir vazia');
+});
+await teste('Auditoria íntegra depois da Etapa 3', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); });
 console.log('\n8. Cancelamento administrativo: pendente (depende do módulo de vendas, Etapa 4).');
 console.log('11. IA tentando responder sobre outra empresa: pendente (DATACON Intelligence, Etapa 9).');
 

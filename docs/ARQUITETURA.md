@@ -59,6 +59,17 @@ protocolo; gerente só com autorização específica; ninguém altera ou apaga a
   e motivo. É o histórico individual de cada aparelho e de cada produto.
 - `etiquetas/{id}`: registro das impressões (reimpressão).
 
+## Inventário, transferências e relatórios (Etapa 3)
+- `inventarios/{id}` + `itens/{itemId}`: fotografia do estoque registrado na abertura e a contagem de cada item.
+  Divergências calculadas por `lib/analise.ts`. Ajustes (`ajustarPeloInventario`) exigem `estoque.aprovar`.
+- `transferencias/{id}`: protocolo TRF, linhas pedidas (modelo e quantidade, aparelho específico ou acessório),
+  aparelhos separados, `etapas` (linha do tempo com responsável e horário) e divergências do recebimento.
+  Aparelho: DISPONIVEL → RESERVADO → EM_TRANSFERENCIA → DISPONIVEL no destino. Acessório: `reservado` no saldo da
+  origem; sai do saldo no envio; entra no destino na conferência.
+- `relatorioEstoque`: relatórios calculados no servidor, limitados às lojas do usuário; custo só com `custos.ver`.
+- `alertasIdadeEstoque`: tarefa diária que avisa a equipe da loja quando aparelhos completam 30, 60 e 90 dias.
+- Notificações com `para: 'LOJA'` chegam à equipe da loja e aos administradores.
+
 ## Acesso excepcional do suporte (item 7)
 A empresa autoriza um atendente por módulos e prazo (1 a 72 h). O atendente consulta só pela função `consultaDelegada`,
 que confere a autorização a cada chamada e registra nas duas auditorias. Expira sozinho (tarefa a cada 15 min) e pode

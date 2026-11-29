@@ -4,7 +4,8 @@
  * transação. Nenhum aparelho sai do estoque sem movimentação registrada.
  */
 import { db, erro, exigirEmpresa, exigirPermissao, exigirLoja, CtxEmpresa, agora } from './contexto';
-import { chamada } from './comum';
+import { chamada, notificar } from './comum';
+import { disponivel } from './lib/analise';
 import { prepararAuditoria } from './lib/auditoria';
 import { pode } from './lib/perms';
 import { cnpjValido, soDigitos, texto, codigo, UFS, emailValido } from './lib/valida';
@@ -239,11 +240,13 @@ export const movimentarAcessorio = chamada('movimentarAcessorio', async (req) =>
   return db.runTransaction(async (tx) => {
     const [ac, sd] = await Promise.all([tx.get(aRef), tx.get(sRef)]);
     if (!ac.exists) throw erro('not-found', 'Produto não encontrado.');
-    const antes = sd.exists ? Number(sd.get('qtd')) || 0 : 0, depois = novoSaldo(antes, tipo, qtd);
+    const antes = sd.exists ? Number(sd.get('qtd')) || 0 : 0, depois = novoSaldo(antes, tipo, qtd), reservado = sd.exists ? Number(sd.get('reservado')) || 0 : 0;
     if (depois === null) throw erro('failed-precondition', `Saldo insuficiente: a loja tem ${antes} unidade(s).`);
+    if (depois < antes && depois < reservado) throw erro('failed-precondition', `${reservado} unidade(s) estão reservadas para transferência; disponíveis: ${disponivel(antes, reservado)}.`);
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     tx.set(sRef, { lojaId, acessorioId: aRef.id, codigo: ac.get('codigo'), tipo: ac.get('tipo'), qtd: depois, atualizadoEm: agora() }, { merge: true });
     mov(tx, c, { tipo, itemTipo: 'ACESSORIO', itemId: aRef.id, codigo: ac.get('codigo'), descricao: ac.get('descricao') || `${ac.get('tipoProduto')} ${ac.get('modeloCompativel')}`.trim(), lojaId, qtd: depois - antes, saldoAntes: antes, saldoDepois: depois, documento: documento || null, motivo: motivo || null });
+    if (depois < antes && depois <= (Number(ac.get('estoqueMinimo')) || 0)) notificar(tx, c.tid, 'LOJA', depois === 0 ? 'ESTOQUE_ESGOTADO' : 'ESTOQUE_BAIXO', `${ac.get('codigo')} ${depois === 0 ? 'esgotou' : `está com estoque baixo (${depois})`} na loja.`, aRef.id, lojaId);
     a.registrar({ operacao: `Estoque: ${m.rotulo.toLowerCase()}`, uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: ac.get('codigo'), motivo: motivo || (documento ? `Documento ${documento}` : null), antes: { saldo: antes }, depois: { saldo: depois }, autorizacao: m.aprovar ? c.uid : null });
     a.fechar();
     return { saldo: depois };
@@ -281,7 +284,7 @@ export const localizarItem = chamada('localizarItem', async (req) => {
       const ac = await col(c, 'acessorios').doc(i.id).get();
       if (!ac.exists) continue;
       const sd = await col(c, 'saldos').where('acessorioId', '==', i.id).get();
-      const saldos = sd.docs.filter((x) => c.escopo === 'todas' || c.lojas.includes(x.get('lojaId'))).map((x) => ({ lojaId: x.get('lojaId'), qtd: x.get('qtd') }));
+      const saldos = sd.docs.filter((x) => c.escopo === 'todas' || c.lojas.includes(x.get('lojaId'))).map((x) => ({ lojaId: x.get('lojaId'), qtd: x.get('qtd'), reservado: x.get('reservado') || 0 }));
       itens.push({ itemTipo: 'ACESSORIO', id: ac.id, ...ac.data(), busca: undefined, saldos });
     }
   }

@@ -27,6 +27,16 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 | Fornecedores (base para as entradas) | Pronto; central completa na Etapa 6 |
 | Testes da Etapa 2 | Escritos em `tests/isolamento.mjs` (seção Etapa 2); rodam na homologação |
 
+## Etapa 3 (inventário, transferências e relatórios) — situação
+| Item | Situação |
+|---|---|
+| Inventário: fotografia do estoque, contagem por leitor ou câmera, faltantes, excedentes, não esperados, sem cadastro, danificados | Código pronto; testes reais pendentes |
+| Ajustes a partir do inventário, só com autorização e justificativa, cada um com movimentação | Código pronto; testes reais pendentes |
+| Transferências com as 7 etapas, reserva na origem, conferência por IMEI no destino, divergência registrada | Código pronto; testes reais pendentes |
+| Relatórios: atual, idade, não vendidos, vendidos, perdidos, extraviados, danificados, sem entrada, baixo, esgotado, divergências, sem movimentação, reposição; exportação CSV | Código pronto; testes reais pendentes |
+| Classificação por idade e alertas de 30, 60 e 90 dias (tarefa diária às 7h10) | Código pronto; núcleo testado |
+| Sugestão de reposição pelo histórico de vendas | Pronta; passa a ter dados quando o módulo de vendas registrar vendas (Etapa 4) |
+
 ## Dependências externas
 - Plano Blaze do Firebase (Functions, Storage, backups).
 - Identity Platform (MFA TOTP e função antes do login).
