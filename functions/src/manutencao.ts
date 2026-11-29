@@ -75,3 +75,12 @@ export const minhasAtividades = chamada('minhasAtividades', async (req) => {
   const s = await c.tenantRef.collection('auditoria').where('uid', '==', c.uid).orderBy('seq', 'desc').limit(100).get();
   return { itens: s.docs.map((d) => ({ em: d.get('em'), operacao: d.get('operacao'), alvo: d.get('alvo') || null, protocolo: d.get('protocolo') || null, motivo: d.get('motivo') || null })) };
 });
+
+/**
+ * Plano grátis: a expiração automática (TTL) do Firestore exige faturamento. Esta rotina apaga, uma vez por dia,
+ * os registros de repetição de pedido (idempotência) vencidos (30 dias). Até 400 por dia, para poupar a cota de gravações.
+ */
+export const limparIdempotencia = onSchedule({ schedule: '50 4 * * *', region: REGIAO, timeZone: 'America/Sao_Paulo' }, async () => {
+  const velhos = await db.collectionGroup('idempotencia').where('expira', '<', new Date()).limit(400).get();
+  const b = db.batch(); velhos.docs.forEach((d) => b.delete(d.ref)); if (velhos.size) await b.commit();
+});

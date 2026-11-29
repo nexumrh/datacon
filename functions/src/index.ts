@@ -22,5 +22,5 @@ export { enviarDocumento, baixarDocumento, excluirDocumento } from './documentos
 export { avisoNovaVenda, avisosPeriodicos, salvarPreferenciasAvisos, salvarWebhookAvisos, statusWebhookAvisos, enviarWebhookAviso } from './avisos';
 export { perguntarIA, salvarConfigIA, statusIA, salvarProvedorIA, statusProvedorIA, resumoDiario } from './ia';
 export { analiseFraudes, analisarFraudesAgora, analisarAlerta } from './fraude';
-export { exportacaoSemanal, exportarAgora, verificacaoIntegridade, verificarIntegridadeAgora, minhasAtividades } from './manutencao';
+export { exportacaoSemanal, exportarAgora, verificacaoIntegridade, limparIdempotencia, verificarIntegridadeAgora, minhasAtividades } from './manutencao';
 export { iniciar2fa, confirmar2fa, verificar2fa, status2fa, desativar2fa } from './doisfatores';

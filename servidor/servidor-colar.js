@@ -599,6 +599,7 @@ __export(src_exports, {
   importarArquivoConciliacao: () => importarArquivoConciliacao,
   iniciar2fa: () => iniciar2fa,
   integracaoMetasAgendada: () => integracaoMetasAgendada,
+  limparIdempotencia: () => limparIdempotencia,
   linkNovaSenha: () => linkNovaSenha,
   listarEquipeLoja: () => listarEquipeLoja,
   localizarItem: () => localizarItem,
@@ -6819,6 +6820,12 @@ var minhasAtividades = chamada("minhasAtividades", async (req) => {
   const c = await exigirEmpresa(req);
   const s = await c.tenantRef.collection("auditoria").where("uid", "==", c.uid).orderBy("seq", "desc").limit(100).get();
   return { itens: s.docs.map((d) => ({ em: d.get("em"), operacao: d.get("operacao"), alvo: d.get("alvo") || null, protocolo: d.get("protocolo") || null, motivo: d.get("motivo") || null })) };
+});
+var limparIdempotencia = onSchedule({ schedule: "50 4 * * *", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  const velhos = await db.collectionGroup("idempotencia").where("expira", "<", /* @__PURE__ */ new Date()).limit(400).get();
+  const b = db.batch();
+  velhos.docs.forEach((d) => b.delete(d.ref));
+  if (velhos.size) await b.commit();
 });
 
 // ../functions/src/lib/totp.ts
