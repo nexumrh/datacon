@@ -95,6 +95,22 @@ Atualizado ao fim de cada etapa. Nada aqui é simulado no sistema: o que depende
 | Ranking diário, semanal e mensal por vendedor, gerente e loja (aparelhos, faturamento, acessórios, metas atingidas, desempenho) | Código pronto; núcleo testado; teste real confere que bate com a meta |
 | Integração Minhas Metas: envio assinado (HMAC) de hora em hora do realizado por CPF, só vendas válidas e pagas | DATACON: código pronto, teste real da configuração e da falha escrito. Servidor NexumCell: recepção pronta e testada localmente (assinatura, prazo, gravação, soma com as vendas NexumCell); **envio real depende** do segredo publicado nos dois lados |
 
+## Etapa 8 (garantias, Suporte DATACON, notificações e documentos) — situação
+| Item | Situação |
+|---|---|
+| Garantia por aparelho (IMEI, cliente, data da venda, nota fiscal, prazo); consulta por IMEI, código ou protocolo, respeitando loja e vendedor | Código pronto; núcleo testado; teste real escrito |
+| Assistência: solicitação com defeito, estado e acessórios; etapas (enviada, em reparo, pronta, entregue, recusada, troca); histórico; laudo; termo de entrada e comprovante de entrega em PDF | Código pronto; PDF conferido; teste real escrito |
+| Alertas: garantia vencendo em 7 dias; assistência a 10 e 5 dias do prazo legal de 30 dias e vencida (avisa também o administrador) | Código pronto (rotina diária) |
+| CRM de clientes: garantias e atendimentos de assistência no histórico do cliente | Código pronto; teste real escrito |
+| Suporte DATACON: chamado com protocolo SUP-ANO-000000, assistente com respostas automáticas sobre o sistema, atendimento humano, histórico, avaliação, solicitação de cancelamento (avisa o administrador) | Código pronto; base de ajuda testada; teste real escrito |
+| Suporte interno da empresa: vê e responde os chamados da própria empresa, sem acesso a outras | Regras e funções prontas |
+| Plataforma: caixa de chamados de todas as empresas, resposta e conclusão, sem acesso aos dados das empresas | Código pronto; teste real escrito |
+| Integração com o CRM da NexumCell (chamado vira atendimento no CRM; respostas voltam a cada 2 minutos; notas internas não saem) | DATACON: pronto, teste real da configuração e da falha escrito. Servidor NexumCell: rota `/api/datacon-suporte` pronta e testada localmente; **conexão real depende** do segredo nos dois lados |
+| Central de notificações: nova venda, pagamento pendente (2 h), meta atingida, chamado respondido, garantia e assistência (além dos avisos das etapas anteriores); filtros, marcar todas como lidas; preferências (críticos não silenciam) | Código pronto; teste real escrito |
+| Integração externa de avisos (webhook https assinado, escolhido pelo administrador) | Código pronto; teste real da configuração e da falha escrito |
+| Documentos digitais no Storage: envio e download só pelo servidor, tipo conferido pelo conteúdo, SHA-256, categorias, vínculo com venda, pedido, transferência, fornecedor e assistência; download auditado; exclusão lógica | Código pronto; núcleo testado; teste real escrito |
+| Atividade suspeita | O tipo de aviso já existe e é crítico; a detecção é da Etapa 9 (prevenção de fraudes) |
+
 ## Dependências externas
 - Plano Blaze do Firebase (Functions, Storage, backups).
 - Cloud KMS: chave `dados-clientes` para a criptografia dos dados pessoais (ver IMPLANTACAO.md, passo 7).

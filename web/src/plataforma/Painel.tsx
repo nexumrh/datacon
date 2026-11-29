@@ -1,8 +1,9 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban } from 'lucide-react';
+import { Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
+import { SuportePlataforma } from './suporte';
 import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Equipe, Bloqueios, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma, CancelamentoAdm } from './paginas';
 
 /** Painel SaaS do proprietário (item 48: separado, sem acesso aos módulos privados das empresas). */
@@ -17,7 +18,8 @@ export default function Painel() {
       { para: '/plataforma/bloqueios', rotulo: 'Bloqueio de acesso', icone: <ShieldBan />, grupo: 'Acessos' },
       { para: '/plataforma/equipe', rotulo: 'Equipe de suporte', icone: <Users /> },
     ] : []),
-    { para: owner ? '/plataforma/delegacoes' : '/plataforma', rotulo: 'Acessos autorizados', icone: <KeyRound />, grupo: 'Suporte' },
+    { para: owner ? '/plataforma/suporte' : '/plataforma', rotulo: 'Chamados do suporte', icone: <LifeBuoy />, grupo: 'Suporte' },
+    { para: '/plataforma/delegacoes', rotulo: 'Acessos autorizados', icone: <KeyRound /> },
     ...(owner ? [{ para: '/plataforma/cancelamento', rotulo: 'Cancelamento administrativo', icone: <Ban /> }] : []),
     ...(owner ? [
       { para: '/plataforma/auditoria', rotulo: 'Auditoria da plataforma', icone: <ScrollText />, grupo: 'Segurança' },
@@ -29,11 +31,12 @@ export default function Painel() {
   if (!s.doisFatores) return <Casca itens={[]} sub="Plataforma SaaS"><Seguranca obrigatorio /></Casca>;
   return <Casca itens={itens} sub={owner ? 'Proprietário da plataforma' : 'Suporte da plataforma'}>
     <Routes>
-      {owner ? <Route index element={<Solicitacoes />} /> : <Route index element={<Delegacoes />} />}
+      {owner ? <Route index element={<Solicitacoes />} /> : <Route index element={<SuportePlataforma />} />}
+      <Route path="suporte" element={<SuportePlataforma />} /><Route path="delegacoes" element={<Delegacoes />} />
       {owner && <>
         <Route path="empresas" element={<Empresas />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} />
         <Route path="planos" element={<Planos />} /><Route path="bloqueios" element={<Bloqueios />} /><Route path="equipe" element={<Equipe />} />
-        <Route path="delegacoes" element={<Delegacoes />} /><Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
+        <Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
         <Route path="tecnico" element={<Tecnico />} /><Route path="config" element={<ConfigPlataforma />} />
       </>}
       <Route path="seguranca" element={<Seguranca />} />

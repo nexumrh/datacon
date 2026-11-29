@@ -48,3 +48,11 @@ Repita para `datacon-homolog` e, depois de aprovado, para `datacon-prod`.
       `https://SEU-SERVIDOR/api/metas` e o mesmo segredo, liga e toca em **Enviar agora**;
     - as pessoas precisam estar cadastradas no Minhas Metas com o mesmo CPF; o retorno mostra quantas foram atualizadas
       e quais CPFs não existem lá.
+14. **Suporte DATACON → CRM da NexumCell** (opcional; sem ela, a equipe responde pelo painel da plataforma em
+    *Chamados do suporte*):
+    - gere outro segredo longo (`openssl rand -hex 32`);
+    - no servidor da NexumCell (Cloudflare), crie o segredo `DATACON_SUPORTE_SEGREDO` com esse valor e publique o
+      `servidor-colar.js` novo;
+    - no painel da plataforma DATACON (proprietário), *Chamados do suporte → Integração com o CRM*: informe
+      `https://SEU-SERVIDOR/api/datacon-suporte` e o mesmo segredo, ligue e toque em **Testar conexão**.
+15. **Documentos**: usam o bucket padrão do Storage (passo 4). Nada mais a configurar: o acesso é só pelas funções.

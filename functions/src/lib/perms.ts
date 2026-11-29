@@ -25,7 +25,7 @@ export const MODULOS: Record<string, string> = {
   lojas: 'Lojas', usuarios: 'Gerentes e vendedores', fornecedores: 'Fornecedores', compras: 'Compras',
   financeiro: 'Financeiro', comissoes: 'Comissões', metas: 'Minhas Metas', campanhas: 'Campanhas', ranking: 'Ranking',
   suporte: 'Suporte DATACON', relatorios: 'Relatórios', auditoria: 'Auditoria', intelligence: 'DATACON Intelligence',
-  administracao: 'Administração empresarial', configuracoes: 'Configurações', acessoSuporte: 'Acesso do suporte aos dados',
+  administracao: 'Administração empresarial', configuracoes: 'Configurações', acessoSuporte: 'Acesso do suporte aos dados', documentos: 'Documentos digitais',
 };
 
 export type Chave = `${string}.${Acao}`;
@@ -44,7 +44,7 @@ export const PADRAO: Matriz = {
     ...P('transferencias', 'ver', 'cadastrar', 'transferir'), ...P('vendas', 'ver', 'cadastrar', 'aprovar', 'relatorios'), ...P('devolucoes', 'ver', 'cadastrar'),
     ...P('protocolos', 'ver'), ...P('clientes', 'ver', 'cadastrar', 'alterar'), ...P('garantias', 'ver', 'cadastrar'),
     ...P('metas', 'ver'), ...P('campanhas', 'ver'), ...P('ranking', 'ver'), ...P('comissoes', 'ver'),
-    ...P('suporte', 'ver', 'cadastrar'), ...P('relatorios', 'ver'), ...P('intelligence', 'ver'),
+    ...P('suporte', 'ver', 'cadastrar'), ...P('relatorios', 'ver'), ...P('intelligence', 'ver'), ...P('documentos', 'ver', 'cadastrar'),
   ],
   VENDEDOR: [
     ...P('lojas', 'ver'), ...P('vendas', 'ver', 'cadastrar'), ...P('estoque', 'ver'), ...P('protocolos', 'ver'),
@@ -59,7 +59,7 @@ export const PADRAO: Matriz = {
     ...P('financeiro', 'ver', 'cadastrar', 'alterar', 'aprovar', 'relatorios'), ...P('custos', 'ver'), ...P('estoque', 'ver'), ...P('movimentacoes', 'ver'), ...P('caixa', 'ver', 'relatorios'),
     ...P('vendas', 'ver', 'relatorios'), ...P('protocolos', 'ver'), ...P('fornecedores', 'ver', 'cadastrar', 'alterar'),
     ...P('compras', 'ver', 'cadastrar', 'alterar', 'receber'), ...P('comissoes', 'ver', 'aprovar'), ...P('lojas', 'ver'),
-    ...P('relatorios', 'ver'), ...P('suporte', 'ver', 'cadastrar'),
+    ...P('relatorios', 'ver'), ...P('suporte', 'ver', 'cadastrar'), ...P('documentos', 'ver', 'cadastrar'),
   ],
   SUPORTE_INT: [...P('suporte', 'ver', 'cadastrar', 'alterar'), ...P('protocolos', 'ver'), ...P('usuarios', 'ver'), ...P('lojas', 'ver')],
 };

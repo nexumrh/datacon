@@ -1,3 +1,4 @@
+import { Anexos } from './etapa8';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, getDoc, query, orderBy, limit, where } from 'firebase/firestore';
 import { db, api } from '../fb';
@@ -310,6 +311,7 @@ export function Fornecedores() {
         <div><button className="btn sec sm" onClick={() => setF({ ...f, produtos: [...(f.produtos || []), { descricao: '', codigo: '', preco: '' }] })}>Adicionar produto</button></div></div>
       <div style={{ marginTop: 10 }}><Campo rotulo="Observações"><textarea className="inp" value={f.observacoes} onChange={(e) => setF({ ...f, observacoes: e.target.value })} /></Campo></div>
       {f.id && s.pode('compras.ver') && <HistoricoFornecedor id={f.id} />}
+      {f.id && s.escopo === 'todas' && <Anexos tipo="FORNECEDOR" id={f.id} rotulo={f.nome} categoria="FORNECEDOR" />}
     </Modal>}
   </div>;
 }

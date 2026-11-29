@@ -1,10 +1,10 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign } from 'lucide-react';
+import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
 import { Aviso } from '../ui';
-import { Inicio, Lojas, Usuarios, Auditoria, AcessoSuporte, Configuracoes, Notificacoes } from './paginas';
+import { Inicio, Lojas, Usuarios, Auditoria, AcessoSuporte, Configuracoes } from './paginas';
 import { Aparelhos, Acessorios, Movimentacoes, Etiquetas, Fornecedores } from './estoque';
 import { Leitor } from './leitor';
 import { Inventario, Transferencias, RelatoriosEstoque } from './etapa3';
@@ -14,6 +14,7 @@ import { Financeiro, Conciliacao } from './financeiro';
 import { Compras } from './compras';
 import { Administracao } from './administracao';
 import { Comissoes, Metas, Campanhas, RankingPag } from './metas';
+import { Garantias, Documentos, Suporte, CentralNotificacoes } from './etapa8';
 
 /**
  * Aplicação da empresa. O menu mostra só os módulos já entregues E permitidos ao perfil (item 48 e regra 18:
@@ -46,6 +47,8 @@ export default function AppEmpresa() {
     ...(p('lojas.ver') ? [{ para: '/app/lojas', rotulo: 'Lojas', icone: <Store />, grupo: 'Empresa' }] : []),
     ...(p('usuarios.ver') || p('usuarios.cadastrar') ? [{ para: '/app/usuarios', rotulo: 'Gerentes e vendedores', icone: <Users />, grupo: p('lojas.ver') ? undefined : 'Empresa' }] : []),
     ...(p('compras.ver') ? [{ para: '/app/compras', rotulo: 'Compras', icone: <PackageCheck /> }] : []),
+    ...(p('garantias.ver') ? [{ para: '/app/garantias', rotulo: 'Garantias e assistência', icone: <ShieldCheck /> }] : []),
+    ...(p('documentos.ver') ? [{ para: '/app/documentos', rotulo: 'Documentos', icone: <FolderOpen /> }] : []),
     ...(p('metas.ver') ? [{ para: '/app/metas', rotulo: 'Metas', icone: <Target /> }] : []),
     ...(p('comissoes.ver') ? [{ para: '/app/comissoes', rotulo: 'Comissões', icone: <BadgeDollarSign /> }] : []),
     ...(p('campanhas.ver') ? [{ para: '/app/campanhas', rotulo: 'Campanhas', icone: <Medal /> }] : []),
@@ -55,6 +58,7 @@ export default function AppEmpresa() {
     ...(p('auditoria.ver') ? [{ para: '/app/auditoria', rotulo: 'Auditoria', icone: <ScrollText />, grupo: 'Segurança' }] : []),
     ...(p('acessoSuporte.cadastrar') ? [{ para: '/app/acesso-suporte', rotulo: 'Acesso do suporte', icone: <KeyRound /> }] : []),
     ...(p('configuracoes.ver') ? [{ para: '/app/configuracoes', rotulo: 'Configurações', icone: <Settings /> }] : []),
+    ...(p('suporte.ver') ? [{ para: '/app/suporte', rotulo: 'Suporte DATACON', icone: <LifeBuoy />, grupo: 'Conta' }] : []),
     { para: '/app/notificacoes', rotulo: 'Notificações', icone: <Bell />, grupo: 'Conta' },
     { para: '/app/conta', rotulo: 'Minha conta', icone: <ShieldCheck /> },
     { para: '/empresas', rotulo: 'Trocar de empresa', icone: <Repeat /> },
@@ -74,6 +78,9 @@ export default function AppEmpresa() {
       {p('transferencias.ver') && <Route path="transferencias" element={<Transferencias />} />}
       {p('relatorios.ver') && p('estoque.ver') && <Route path="relatorios-estoque" element={<RelatoriosEstoque />} />}
       {p('compras.ver') && <Route path="compras" element={<Compras />} />}
+      {p('garantias.ver') && <Route path="garantias" element={<Garantias />} />}
+      {p('documentos.ver') && <Route path="documentos" element={<Documentos />} />}
+      {p('suporte.ver') && <Route path="suporte" element={<Suporte />} />}
       {p('metas.ver') && <Route path="metas" element={<Metas />} />}
       {p('comissoes.ver') && <Route path="comissoes" element={<Comissoes />} />}
       {p('campanhas.ver') && <Route path="campanhas" element={<Campanhas />} />}
@@ -85,7 +92,7 @@ export default function AppEmpresa() {
       {p('auditoria.ver') && <Route path="auditoria" element={<Auditoria />} />}
       {p('acessoSuporte.cadastrar') && <Route path="acesso-suporte" element={<AcessoSuporte />} />}
       {p('configuracoes.ver') && <Route path="configuracoes" element={<Configuracoes />} />}
-      <Route path="notificacoes" element={<Notificacoes />} />
+      <Route path="notificacoes" element={<CentralNotificacoes />} />
       <Route path="conta" element={<Seguranca />} />
       <Route path="*" element={<Navigate to="/app" replace />} />
     </Routes>

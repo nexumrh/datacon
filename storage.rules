@@ -1,6 +1,7 @@
 rules_version = '2';
-// DATACON — Storage. Etapa 1 não grava arquivos. Os documentos (notas, comprovantes, termos) entram nas próximas etapas
-// sob tenants/{tid}/..., com as mesmas travas de empresa e permissão do Firestore. Até lá, tudo é negado.
+// DATACON — Storage. Os documentos ficam em tenants/{tid}/documentos/{id}.{ext}, mas o navegador NUNCA acessa o
+// Storage direto: envio e download passam pelas funções enviarDocumento e baixarDocumento, que conferem empresa,
+// permissão, loja e categoria, guardam o SHA-256 e auditam cada download. Por isso tudo aqui é negado.
 service firebase.storage {
   match /b/{bucket}/o {
     match /{caminho=**} { allow read, write: if false; }

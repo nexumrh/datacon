@@ -125,3 +125,15 @@ dos dados pessoais com chave no Cloud KMS (cada abertura registrada). Ver PENDEN
 - Minhas Metas: `meta/integracaoMetas` (endereço e segredo cifrado com a chave da empresa) e `integracoesAtivas/{tid}`
   (só o indicador, para a rotina horária achar as empresas). Corpo JSON assinado com HMAC-SHA256 de `ts.corpo`
   (cabeçalhos `X-Datacon-Ts` e `X-Datacon-Assinatura`); o servidor da NexumCell recusa assinatura errada ou fora de 5 min.
+
+## Etapa 8 — garantias, suporte, notificações e documentos
+- Garantia: o próprio aparelho vendido (`status VENDIDO`, `garantiaAte`, `venda`). `assistencias/{id}` (AST-00001) com etapas,
+  histórico, laudo e `prazoLegal` (30 dias). O aparelho recebe `assistenciaAberta` enquanto houver uma aberta.
+- `suporteChamados/{id}` fica FORA das empresas, com `tid`: a empresa lê os seus (quem abriu, ou `suporte.alterar`),
+  a plataforma lê todos. O chamado só tem o que a pessoa escreveu, nome, papel, empresa e loja.
+  A assistente é a base `lib/ajuda.ts` (palavras-chave sobre textos escritos à mão). Integração com o CRM: `plataforma/integracaoCrm`
+  (segredo cifrado com a chave da plataforma, envelope KMS em `plataforma/chave`), chamadas assinadas HMAC e rotina de 2 minutos.
+- Notificações: `preferencias/{uid}` (silenciados; críticos não), `meta/webhookAvisos` (segredo cifrado com a chave da empresa),
+  gatilho em cada notificação nova para o envio externo.
+- Documentos: metadados em `documentos/{id}`; arquivo em Storage `tenants/{tid}/documentos/{id}.{ext}`, regras do Storage negam tudo;
+  envio e download pelas funções (tipo pelo conteúdo, até 6 MB, SHA-256 conferido no download, auditoria).

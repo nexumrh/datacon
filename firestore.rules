@@ -173,6 +173,24 @@ service cloud.firestore {
         allow read: if podeVer(tid, 'compras.ver', ['GERENTE', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
         allow write: if false;
       }
+      // Assistências técnicas (garantia): gerente nas suas lojas; vendedor consulta pela função (só as próprias vendas)
+      match /assistencias/{id} {
+        allow read: if podeVer(tid, 'garantias.ver', ['GERENTE']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+      }
+      // Documentos (só metadados; o arquivo sai pela função, que confere tudo de novo e audita o download).
+      // Administrativo: só administrador e financeiro. Demais: loja autorizada; a consulta precisa filtrar a categoria.
+      match /documentos/{id} {
+        allow read: if podeVer(tid, 'documentos.ver', ['GERENTE', 'FINANCEIRO']) && resource.data.status == 'ATIVO'
+          && (papel(tid) in ['ADMIN', 'FINANCEIRO']
+              || (resource.data.categoria in ['NOTA_FISCAL', 'COMPROVANTE', 'FORNECEDOR', 'PEDIDO_COMPRA', 'TERMO', 'TRANSFERENCIA', 'ASSISTENCIA']
+                  && (veTodasAsLojas(tid) || lojaAutorizada(tid, resource.data.lojaId))));
+        allow write: if false;
+      }
+      match /preferencias/{uid} {
+        allow read: if naEmpresa(tid) && uid == request.auth.uid;
+        allow write: if false;
+      }
       // Comissões: administrador e financeiro veem todas; cada pessoa vê só as próprias (valores de pagamento são pessoais)
       match /comissoes/{id} {
         allow read: if podeVer(tid, 'comissoes.ver', ['GERENTE', 'VENDEDOR', 'FINANCEIRO'])
@@ -236,6 +254,13 @@ service cloud.firestore {
     }
 
     // ---------------- Conta da própria pessoa ----------------
+    // Suporte DATACON: fora das empresas, com o tid. A empresa vê os próprios chamados (quem abriu, ou o suporte
+    // interno/administrador); a plataforma vê todos os chamados — e só os chamados, nunca os dados da empresa.
+    match /suporteChamados/{id} {
+      allow read: if ehPlataforma()
+        || (naEmpresa(resource.data.tid) && (resource.data.uid == request.auth.uid || podeVer(resource.data.tid, 'suporte.alterar', ['SUPORTE_INT'])));
+      allow write: if false;
+    }
     match /contas/{uid} {
       allow read: if logado() && uid == request.auth.uid;
       allow write: if false;

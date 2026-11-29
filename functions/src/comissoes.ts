@@ -180,7 +180,7 @@ export const pagarComissoes = chamada('pagarComissoes', async (req) => {
 // Metas
 // =====================================================================================================================
 
-type Alvo = { tipo: 'VENDEDOR' | 'GERENTE' | 'LOJA'; id: string; nome: string; lojaId: string | null };
+export type Alvo = { tipo: 'VENDEDOR' | 'GERENTE' | 'LOJA'; id: string; nome: string; lojaId: string | null };
 
 export const salvarMeta = chamada('salvarMeta', async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {}, mes = String(d.mes || '');
@@ -228,7 +228,7 @@ export const excluirMeta = chamada('excluirMeta', async (req) => {
 });
 
 /** Vendas válidas pagas no período, agregadas por vendedor, gerente e loja. */
-async function realizados(tid: string, de: number, ate: number, filtro?: { categoria?: string | null; marca?: string | null }, lojas?: string[] | null) {
+export async function realizados(tid: string, de: number, ate: number, filtro?: { categoria?: string | null; marca?: string | null }, lojas?: string[] | null) {
   const vs = (await T(tid).collection('vendas').where('pagaEm', '>=', de).where('pagaEm', '<=', ate).get()).docs.map((d) => d.data() as any)
     .filter((v) => VALIDAS.includes(v.status) && (!lojas || lojas.includes(v.lojaId)));
   const por = { VENDEDOR: {} as Record<string, Indicadores & { nome: string }>, GERENTE: {} as Record<string, Indicadores & { nome: string }>, LOJA: {} as Record<string, Indicadores & { nome: string }> };
@@ -236,7 +236,7 @@ async function realizados(tid: string, de: number, ate: number, filtro?: { categ
   for (const v of vs) { add(por.VENDEDOR, v.vendedorUid, v.vendedorNome, v); add(por.GERENTE, v.gerenteUid, v.gerenteNome, v); add(por.LOJA, v.lojaId, v.lojaNome, v); }
   return por;
 }
-const doAlvo = (por: Awaited<ReturnType<typeof realizados>>, a: Alvo): Indicadores => (por[a.tipo][a.id] as Indicadores) || zerados();
+export const doAlvo = (por: Awaited<ReturnType<typeof realizados>>, a: Alvo): Indicadores => (por[a.tipo][a.id] as Indicadores) || zerados();
 
 /** Quem vê qual meta: administrador todas; gerente as das suas lojas e a própria; vendedor a própria e a da loja dele. */
 function vejoMeta(c: CtxEmpresa, a: Alvo) {

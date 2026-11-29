@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, query, orderBy, limit, where, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
-import { useLista } from '../dados';
+import { useLista, useDoc } from '../dados';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCpf, fmtTel, fmtCnpj, mascaraCpf, mascaraTel, mascaraCnpj, useToast } from '../ui';
 import { TabelaAuditoria } from '../plataforma/paginas';
 import { NOME_PAPEL, PAPEIS_EMPRESA, MODULOS, ACOES, PADRAO, NUNCA, NINGUEM, PapelEmpresa, Chave, podeCadastrarPapel } from '@nucleo/perms';
@@ -25,7 +25,8 @@ export function useNotificacoes(max = 100) {
     return () => subs.forEach((u) => u());
   }, [s.tid, todas, lojas.join(',')]);
   const lojaItens = todas ? c : Object.values(porLoja).flat();
-  return a && b && lojaItens ? [...a, ...b, ...lojaItens].sort((x: any, y: any) => y.em - x.em).slice(0, max) : null;
+  const pref = useDoc(doc(db, 'tenants', s.tid!, 'preferencias', s.user!.uid), [s.tid]) as any, mudos: string[] = pref?.mudos || [];
+  return a && b && lojaItens ? [...a, ...b, ...lojaItens].filter((n: any) => !mudos.includes(n.tipo)).sort((x: any, y: any) => y.em - x.em).slice(0, max) : null;
 }
 
 /** Lojas visíveis: a empresa toda (administrador/financeiro) ou só as autorizadas do usuário. */

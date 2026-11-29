@@ -34,3 +34,31 @@ export function pdfOrdem(v: any, empresa: string) {
   pdf.text(`DATACON · ${v.protocolo}`, W / 2, 290, { align: 'center' });
   return pdf;
 }
+
+/** Termo de entrada na assistência (via do cliente e da loja) ou comprovante de entrega, conforme a situação. */
+export function pdfAssistencia(a: any, empresa: string, tipo: 'ENTRADA' | 'ENTREGA') {
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4' }), W = 210, m = 16;
+  let y = 18;
+  const campo = (r: string, v: string) => { pdf.setFont('helvetica', 'bold'); pdf.text(r, m, y); pdf.setFont('helvetica', 'normal'); const t = pdf.splitTextToSize(v || '—', W - m * 2 - 42); pdf.text(t, m + 42, y); y += 4.8 * t.length + 1; };
+  pdf.setFont('helvetica', 'bold'); pdf.setFontSize(15); pdf.text(empresa, m, y);
+  pdf.setFontSize(11); pdf.text(tipo === 'ENTRADA' ? 'TERMO DE ENTRADA NA ASSISTÊNCIA' : 'COMPROVANTE DE ENTREGA', W - m, y, { align: 'right' }); y += 6;
+  pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9);
+  pdf.text(a.lojaNome || '', m, y); pdf.text(`Nº ${a.codigo}`, W - m, y, { align: 'right' }); y += 4.5;
+  pdf.text(`Aberta em ${dt(a.criadoEm)} por ${a.criadoPor}`, m, y); y += 8;
+  pdf.setFontSize(10);
+  campo('Cliente', `${a.cliente?.nome || 'Não identificado'}${a.cliente?.cpfMasc ? ' · CPF ' + a.cliente.cpfMasc : ''}${a.contato ? ' · contato ' + a.contato : ''}`);
+  campo('Aparelho', a.aparelho?.descricao); campo('IMEI', a.aparelho?.imei); campo('Código', a.aparelho?.codigo);
+  campo('Venda', a.venda ? `${a.venda.protocolo} em ${dt(a.venda.em).slice(0, 10)}${a.venda.notaFiscal?.numero ? ` · NFC-e ${a.venda.notaFiscal.numero}` : ''}` : '—');
+  campo('Garantia', a.emGarantia ? `Em garantia até ${dt(a.garantiaAte).slice(0, 10)}` : `Fora da garantia${a.garantiaAte ? ` (venceu em ${dt(a.garantiaAte).slice(0, 10)})` : ''}`);
+  campo('Defeito relatado', a.defeito); campo('Estado do aparelho', a.estado); campo('Acessórios entregues', (a.acessorios || []).join(', ') || 'Nenhum');
+  if (tipo === 'ENTREGA') { campo('Situação', a.status === 'TROCA' ? 'Resolvido com troca do aparelho' : a.status === 'RECUSADA' ? 'Reparo recusado' : 'Reparo concluído'); campo('Laudo', a.laudo || '—'); }
+  y += 4; pdf.setFontSize(8.5); pdf.setTextColor(70);
+  const aviso = tipo === 'ENTRADA'
+    ? `Prazo para a solução: até 30 dias a partir desta data (Código de Defesa do Consumidor, art. 18, §1º). Passado o prazo sem solução, o consumidor pode exigir a troca do produto, a devolução do valor pago ou o abatimento proporcional. O aparelho deve ser retirado com este termo. Faça cópia de segurança dos seus dados: a loja não se responsabiliza por dados, contas e senhas do aparelho.`
+    : 'Declaro que recebi o aparelho descrito acima, conferi o funcionamento e os acessórios devolvidos.';
+  const t = pdf.splitTextToSize(aviso, W - m * 2); pdf.text(t, m, y); y += 4 * t.length + 16; pdf.setTextColor(0); pdf.setFontSize(9);
+  pdf.line(m, y, m + 75, y); pdf.line(W - m - 75, y, W - m, y); y += 4;
+  pdf.text('Assinatura do cliente', m, y); pdf.text('Assinatura da loja', W - m - 75, y);
+  pdf.setFontSize(8); pdf.setTextColor(90); pdf.text(`DATACON · ${a.codigo}`, W / 2, 290, { align: 'center' });
+  return pdf;
+}

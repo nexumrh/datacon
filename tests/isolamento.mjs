@@ -644,6 +644,108 @@ await teste('Minhas Metas: integração só do administrador, só https, segredo
   await EA.adm.fn('salvarIntegracaoMetas', { ativo: false, url: '' });
 });
 await teste('Auditoria íntegra depois da Etapa 7', async () => { const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo); });
+
+// =================== ETAPA 8: suporte, garantias, documentos e notificações ===================
+console.log('\nEtapa 8 — suporte, garantias, documentos e notificações');
+const ate = async (f, oque, n = 25) => { for (let i = 0; i < n; i++) { const r = await f(); if (r) return r; await espera(1500); } throw new Error('não aconteceu a tempo: ' + oque); };
+let chA = null;
+await teste('Suporte: assistente responde, chamado vai para a equipe, protocolo SUP e isolamento entre empresas', async () => {
+  const r = await ven.fn('abrirChamado', { categoria: 'LOGIN', assunto: 'TESTE senha', mensagem: 'Esqueci a senha, como redefinir?' });
+  if (!/^SUP-\d{4}-\d{6}$/.test(r.protocolo) || r.status !== 'BOT') throw new Error('protocolo/assistente: ' + JSON.stringify(r));
+  const d = (await ADB.doc(`suporteChamados/${r.id}`).get()).data();
+  if (!d.msgs.some((m) => m.de === 'bot' && /Esqueci a senha/.test(m.t))) throw new Error('assistente não respondeu com a ajuda de senha');
+  if (d.tid !== EA.tid || d.uid !== ven.uid) throw new Error('chamado sem empresa/autor');
+  await ven.fn('pedirAtendente', { id: r.id });
+  if ((await ADB.doc(`suporteChamados/${r.id}`).get()).get('status') !== 'HUMANO') throw new Error('não passou para a equipe');
+  chA = r.id;
+  await ler(ven, `suporteChamados/${r.id}`);
+  await negado(ler(ger, `suporteChamados/${r.id}`), 'gerente lendo chamado do vendedor');
+  await negado(ler(EB.adm, `suporteChamados/${r.id}`), 'empresa B lendo chamado de A');
+  await ler(EA.adm, `suporteChamados/${r.id}`); // administrador da empresa acompanha os chamados da empresa
+  await ler(owner, `suporteChamados/${r.id}`); // a plataforma vê o chamado...
+  await negado(listar(owner, `tenants/${EA.tid}/vendas`), 'proprietário nas vendas pelo suporte'); // ...e continua sem ver a empresa
+  const c = await ven.fn('abrirChamado', { categoria: 'CANCELAMENTO', assunto: 'TESTE cancelar ordem', mensagem: 'Preciso cancelar uma ordem aberta', referencia: 'VEN-TESTE' });
+  if (c.status !== 'HUMANO') throw new Error('solicitação de cancelamento deveria ir direto para a equipe');
+  await ate(async () => (await ADB.collection(`tenants/${EA.tid}/notificacoes`).where('tipo', '==', 'CANCELAMENTO_SOLICITADO').where('ref', '==', c.id).get()).size, 'aviso ao administrador');
+});
+await teste('Suporte: resposta da plataforma chega ao usuário com notificação; avaliação só de quem abriu', async () => {
+  await negado(EA.adm.fn('responderChamadoPlataforma', { id: chA, texto: 'x' }), 'administrador da empresa respondendo como plataforma');
+  await owner.fn('responderChamadoPlataforma', { id: chA, texto: 'TESTE: use Esqueci a senha na tela de entrada.' });
+  await ate(async () => (await ADB.collection(`tenants/${EA.tid}/notificacoes`).where('para', '==', ven.uid).where('tipo', '==', 'CHAMADO_RESPONDIDO').get()).size, 'notificação ao vendedor');
+  await ven.fn('mensagemChamado', { id: chA, texto: 'Deu certo, obrigado' });
+  await recusado(ven.fn('avaliarChamado', { id: chA, nota: 5 }), /concluído/, 'avaliar antes de concluir');
+  await ven.fn('concluirChamado', { id: chA });
+  await negado(ger.fn('avaliarChamado', { id: chA, nota: 1 }), 'outra pessoa avaliando');
+  await ven.fn('avaliarChamado', { id: chA, nota: 5, comentario: 'TESTE' });
+});
+await teste('Suporte: integração com o CRM só do proprietário; falha fica registrada sem perder o chamado', async () => {
+  await negado(EA.adm.fn('salvarIntegracaoCrm', { ativo: true, url: 'https://exemplo.invalid/api/datacon-suporte', segredo: 'S'.repeat(40) }), 'empresa mexendo na integração da plataforma');
+  await owner.fn('salvarIntegracaoCrm', { ativo: true, url: 'https://exemplo.invalid/api/datacon-suporte', segredo: 'S'.repeat(40) });
+  if (JSON.stringify((await ADB.doc('plataforma/integracaoCrm').get()).data()).includes('S'.repeat(40))) throw new Error('segredo gravado sem criptografia');
+  const t = await owner.fn('statusIntegracaoCrm', { testar: true });
+  if (t.teste.ok) throw new Error('teste com endereço inexistente deveria falhar');
+  const r = await ven.fn('abrirChamado', { categoria: 'PROBLEMA', assunto: 'TESTE erro', mensagem: 'zzz qqq', atendente: true });
+  const d = (await ADB.doc(`suporteChamados/${r.id}`).get()).data();
+  if (d.status !== 'HUMANO' || !d.crm?.erro) throw new Error('falha do CRM não registrada: ' + JSON.stringify(d.crm));
+  await owner.fn('salvarIntegracaoCrm', { ativo: false, url: '' });
+  await owner.fn('responderChamadoPlataforma', { id: r.id, concluir: true });
+});
+let ast = null;
+await teste('Garantias: consulta pelo IMEI respeita loja e vendedor; assistência com etapas e prazo legal', async () => {
+  const g = await ven.fn('consultarGarantia', { imei: ap7.imei });
+  if (g.situacao !== 'EM_GARANTIA' || g.venda.protocolo !== v7.protocolo || !g.cliente?.nome) throw new Error('consulta: ' + JSON.stringify(g));
+  await recusado(EB.adm.fn('consultarGarantia', { imei: ap7.imei }), /não encontrado/, 'empresa B consultando IMEI de A');
+  await negado(ven.fn('abrirAssistencia', { aparelhoId: ap7.id, lojaId: EA.l1, defeito: 'x' }), 'vendedor abrindo assistência');
+  ast = await ger.fn('abrirAssistencia', { aparelhoId: ap7.id, lojaId: EA.l1, defeito: 'TESTE não carrega', estado: 'sem riscos', acessorios: ['Carregador'] });
+  if (!/^AST-\d{5}$/.test(ast.codigo) || !ast.emGarantia || Math.abs(ast.prazoLegal - Date.now() - 30 * 864e5) > 3600e3) throw new Error('assistência: ' + JSON.stringify(ast));
+  await recusado(ger.fn('abrirAssistencia', { aparelhoId: ap7.id, lojaId: EA.l1, defeito: 'de novo' }), /Já existe/, 'duas assistências abertas');
+  await recusado(ger.fn('atualizarAssistencia', { id: ast.id, etapa: 'ENVIADA' }), /assistência técnica/, 'enviar sem dizer para onde');
+  await recusado(ger.fn('atualizarAssistencia', { id: ast.id, etapa: 'ENTREGUE' }), /Não dá para ir/, 'pular etapa');
+  await ger.fn('atualizarAssistencia', { id: ast.id, etapa: 'ENVIADA', assistenciaTecnica: 'TESTE Autorizada', os: '123' });
+  await ger.fn('atualizarAssistencia', { id: ast.id, etapa: 'PRONTA', laudo: 'Bateria trocada' });
+  await ger.fn('atualizarAssistencia', { id: ast.id, etapa: 'ENTREGUE' });
+  if ((await ADB.doc(`tenants/${EA.tid}/aparelhos/${ap7.id}`).get()).get('assistenciaAberta')) throw new Error('aparelho continua marcado em assistência');
+  await negado(listar(ven, `tenants/${EA.tid}/assistencias`), 'vendedor listando assistências');
+  await negado(listar(EB.adm, `tenants/${EA.tid}/assistencias`), 'empresa B nas assistências de A');
+  const h = await ger.fn('historicoCliente', { id: cli.id });
+  if (!h.garantias.some((x) => x.aparelhoId === ap7.id) || !h.assistencias.some((x) => x.id === ast.id)) throw new Error('garantia/assistência fora do histórico do cliente');
+});
+let docId = null;
+await teste('Documentos: tipo conferido pelo conteúdo, permissão por categoria e loja, download auditado', async () => {
+  const pdf = Buffer.from('%PDF-1.4\n% TESTE DATACON\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF').toString('base64');
+  await negado(ven.fn('enviarDocumento', { categoria: 'COMPROVANTE', nome: 'TESTE', base64: pdf, lojaId: EA.l1 }), 'vendedor enviando documento');
+  await recusado(ger.fn('enviarDocumento', { categoria: 'NOTA_FISCAL', nome: 'TESTE exe', base64: Buffer.from('MZ\x90\x00programa').toString('base64'), lojaId: EA.l1 }), /Formato/, 'executável disfarçado');
+  await negado(ger.fn('enviarDocumento', { categoria: 'ADMINISTRATIVO', nome: 'TESTE', base64: pdf }), 'gerente enviando documento administrativo');
+  await negado(ger.fn('enviarDocumento', { categoria: 'NOTA_FISCAL', nome: 'TESTE', base64: pdf, lojaId: EA.l2 }), 'gerente em loja não autorizada');
+  const r = await ger.fn('enviarDocumento', { categoria: 'NOTA_FISCAL', nome: 'TESTE NF fornecedor', base64: pdf, vinculo: { tipo: 'PEDIDO_COMPRA', id: pc.id } });
+  docId = r.id;
+  const b = await ger.fn('baixarDocumento', { id: r.id });
+  if (b.base64 !== pdf || b.mime !== 'application/pdf') throw new Error('arquivo baixado diferente do enviado');
+  await negado(listar(ven, `tenants/${EA.tid}/documentos`), 'vendedor listando documentos');
+  await recusado(EB.adm.fn('baixarDocumento', { id: r.id }), /não encontrado/, 'empresa B baixando documento de A');
+  const adm = await EA.adm.fn('enviarDocumento', { categoria: 'ADMINISTRATIVO', nome: 'TESTE contrato social', base64: pdf });
+  await negado(ger.fn('baixarDocumento', { id: adm.id }), 'gerente baixando documento administrativo');
+  await negado(ger.fn('excluirDocumento', { id: r.id, motivo: 'x' }), 'gerente excluindo documento');
+  await EA.adm.fn('excluirDocumento', { id: adm.id, motivo: 'TESTE limpeza' });
+  await recusado(EA.adm.fn('baixarDocumento', { id: adm.id }), /não encontrado/, 'baixar documento excluído');
+  const aud = await ADB.collection(`tenants/${EA.tid}/auditoria`).where('operacao', '==', 'Documento baixado').get();
+  if (!aud.size) throw new Error('download não auditado');
+});
+await teste('Notificações: nova venda avisada, críticos não silenciam, integração externa só do administrador', async () => {
+  await ate(async () => (await ADB.collection(`tenants/${EA.tid}/notificacoes`).where('tipo', '==', 'NOVA_VENDA').limit(1).get()).size, 'aviso de nova venda');
+  const p = await ven.fn('salvarPreferenciasAvisos', { mudos: ['NOVA_VENDA', 'DIVERGENCIA_CAIXA', 'ATIVIDADE_SUSPEITA'] });
+  if (p.mudos.join() !== 'NOVA_VENDA') throw new Error('aviso crítico silenciado: ' + p.mudos);
+  await negado(ger.fn('salvarWebhookAvisos', { ativo: true, url: 'https://exemplo.invalid/x', segredo: 'W'.repeat(40), tipos: ['NOVA_VENDA'] }), 'gerente ligando webhook');
+  await recusado(EA.adm.fn('salvarWebhookAvisos', { ativo: true, url: 'http://exemplo.invalid/x', segredo: 'W'.repeat(40), tipos: ['NOVA_VENDA'] }), /https/, 'webhook sem https');
+  await EA.adm.fn('salvarWebhookAvisos', { ativo: true, url: 'https://exemplo.invalid/x', segredo: 'W'.repeat(40), tipos: ['ESTOQUE_BAIXO', 'NOVA_VENDA'] });
+  await ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'ACESSORIO', itemId: capId, qtd: 1 }], pagamentos: [{ forma: 'DINHEIRO', valor: 49.9 }] });
+  const st = await ate(async () => { const x = await EA.adm.fn('statusWebhookAvisos'); return x.ultimoEnvio ? x : null; }, 'tentativa de envio do webhook');
+  if (st.ultimoEnvio.ok) throw new Error('envio para endereço inexistente não pode dar certo');
+  await EA.adm.fn('salvarWebhookAvisos', { ativo: false, url: '', tipos: [] });
+});
+await teste('Auditoria íntegra depois da Etapa 8 (empresa e plataforma)', async () => {
+  const v = await EA.adm.fn('verificarAuditoria'); if (!v.ok) throw new Error(v.motivo);
+});
 console.log('11. IA tentando responder sobre outra empresa: pendente (DATACON Intelligence, Etapa 9).');
 
 fs.writeFileSync('resultado-isolamento.json', JSON.stringify({ projeto: cfg.projectId, em: new Date().toISOString(), empresas: [EA.tid, EB.tid], resultado }, null, 2));

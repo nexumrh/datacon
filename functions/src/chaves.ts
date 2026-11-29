@@ -13,12 +13,21 @@ let kms: KeyManagementServiceClient | null = null;
 const cache = new Map<string, { k: Buffer; em: number }>();
 
 export async function chaveDaEmpresa(tid: string): Promise<Buffer> {
+  return envelope(tid, db.collection('tenants').doc(tid).collection('meta').doc('chave'), tid);
+}
+/** Chave da própria plataforma (segredos de integração da plataforma). Separada das chaves das empresas. */
+export async function chaveDaPlataforma(): Promise<Buffer> {
+  return envelope('__plataforma__', db.collection('plataforma').doc('chave'), 'DATACON-PLATAFORMA');
+}
+
+async function envelope(id: string, ref: FirebaseFirestore.DocumentReference, aadTxt: string): Promise<Buffer> {
+  const tid = id;
   const c = cache.get(tid);
   if (c && Date.now() - c.em < 10 * 60e3) return c.k;
   const nome = KMS_CHAVE.value();
   if (!nome) throw erro('failed-precondition', 'A proteção de dados de clientes (Cloud KMS) ainda não foi configurada neste ambiente. Fale com o suporte DATACON.');
   kms ??= new KeyManagementServiceClient();
-  const ref = db.collection('tenants').doc(tid).collection('meta').doc('chave'), aad = Buffer.from(tid);
+  const aad = Buffer.from(aadTxt);
   let s = await ref.get();
   if (!s.exists) {
     const dek = randomBytes(32);

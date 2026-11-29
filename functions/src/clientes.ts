@@ -10,6 +10,7 @@ import { cpfMascarado } from './lib/vendas';
 import { cpfValido, emailValido, soDigitos, texto, UFS } from './lib/valida';
 import { termosBusca } from './lib/estoque';
 import { chaveDaEmpresa } from './chaves';
+import { pode } from './lib/perms';
 
 const col = (c: CtxEmpresa, n: string) => c.tenantRef.collection(n);
 
@@ -100,7 +101,17 @@ export const anonimizarCliente = chamada('anonimizarCliente', async (req) => {
 export const historicoCliente = chamada('historicoCliente', async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, 'clientes.ver');
-  const s = await col(c, 'vendas').where('clienteId', '==', String(req.data?.id || '')).orderBy('criadoEm', 'desc').limit(200).get();
-  return { itens: s.docs.filter((d) => (c.escopo === 'todas' || c.lojas.includes(d.get('lojaId'))) && (c.escopo !== 'proprio' || d.get('vendedorUid') === c.uid))
+  const cid = String(req.data?.id || '');
+  const s = await col(c, 'vendas').where('clienteId', '==', cid).orderBy('criadoEm', 'desc').limit(200).get();
+  // garantias (aparelhos comprados) e assistências: só para quem vê garantias, nas lojas no alcance
+  const vg = pode(c.papel, 'garantias.ver', c.overrides);
+  const visiveis = s.docs.filter((d) => (c.escopo === 'todas' || c.lojas.includes(d.get('lojaId'))) && (c.escopo !== 'proprio' || d.get('vendedorUid') === c.uid));
+  const apIds = vg ? visiveis.filter((d) => ['PAGA', 'DEVOLVIDA_PARCIAL'].includes(d.get('status'))).flatMap((d) => (d.get('itens') || []).filter((i: any) => i.itemTipo === 'APARELHO').map((i: any) => i.itemId)).slice(0, 100) : [];
+  const aps = apIds.length ? await db.getAll(...apIds.map((i) => col(c, 'aparelhos').doc(i))) : [];
+  const garantias = aps.filter((a) => a.exists && a.get('status') === 'VENDIDO' && a.get('venda')?.clienteId === cid)
+    .map((a) => ({ aparelhoId: a.id, codigo: a.get('codigo'), imei: a.get('imei'), descricao: `${a.get('marca')} ${a.get('modelo')}`, protocolo: a.get('venda')?.protocolo, garantiaAte: a.get('garantiaAte') || null, emGarantia: (a.get('garantiaAte') || 0) >= Date.now() }));
+  const assistencias = vg ? (await col(c, 'assistencias').where('cliente.id', '==', cid).orderBy('criadoEm', 'desc').limit(50).get()).docs
+    .filter((a) => c.escopo === 'todas' || c.lojas.includes(a.get('lojaId'))).map((a) => ({ id: a.id, codigo: a.get('codigo'), status: a.get('status'), aparelho: a.get('aparelho')?.descricao, defeito: a.get('defeito'), criadoEm: a.get('criadoEm') })) : [];
+  return { garantias, assistencias, itens: s.docs.filter((d) => (c.escopo === 'todas' || c.lojas.includes(d.get('lojaId'))) && (c.escopo !== 'proprio' || d.get('vendedorUid') === c.uid))
     .map((d) => ({ id: d.id, protocolo: d.get('protocolo'), status: d.get('status'), tipo: d.get('tipo'), total: d.get('total'), criadoEm: d.get('criadoEm'), lojaNome: d.get('lojaNome'), vendedorNome: d.get('vendedorNome'), itens: (d.get('itens') || []).map((i: any) => ({ codigo: i.codigo, descricao: i.descricao, imei: i.imei || null, qtd: i.qtd })) })) };
 });

@@ -6,6 +6,7 @@ import { useLista, useDoc } from '../dados';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, brl, useToast } from '../ui';
 import { useLojaSel } from './estoque';
 import { imeiValido } from '@nucleo/estoque';
+import { Anexos } from './etapa8';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
 const Carregando = () => <p className="mut">Carregando…</p>;
@@ -76,6 +77,7 @@ function DetalhePedido({ id, aoFechar }: { id: string; aoFechar: () => void }) {
       <table className="tab"><thead><tr><th>Item</th><th>Pedido</th><th>Recebido</th><th>Custo</th><th>Total</th></tr></thead><tbody>{p.linhas.map((l: any, i: number) => <tr key={i}><td>{l.descricao}{l.precoVenda ? <div className="peq mut">venda {brl(l.precoVenda)}</div> : null}</td><td>{l.qtd}</td><td style={{ color: l.recebido < l.qtd ? 'var(--alerta)' : 'var(--ok)' }}>{l.recebido}</td><td>{brl(l.preco)}</td><td>{brl(l.qtd * l.preco)}</td></tr>)}</tbody></table>
       <div className="linha fim"><b>Total {brl(p.total)}</b><span className="peq mut">Pagamento em {p.condicaoPagamento.parcelas}x, 1º vencimento {p.condicaoPagamento.primeiroVencimentoDias} dias após a nota</span></div>
       {p.recebimentos.map((r: any, n: number) => <div key={n} className="card col" style={{ boxShadow: 'none' }}><b>Recebimento {n + 1} · {fmtData(r.em)} · {r.por}</b><div className="peq">NF {r.notaFiscal.numero} · {brl(r.notaFiscal.valorTotal)} · itens a preço do pedido {brl(r.valorRecebido)}</div>{r.aparelhos.length > 0 && <div className="peq mono">{r.aparelhos.join(' · ')}</div>}{r.divergencias.map((d: string) => <Aviso key={d} tipo="alerta">{d}</Aviso>)}</div>)}
+      <Anexos tipo="PEDIDO_COMPRA" id={id} rotulo={p.codigo} categoria="NOTA_FISCAL" lojaId={p.lojaId} />
       <table className="tab"><tbody>{p.historico.map((h: any, n: number) => <tr key={n}><td className="peq">{fmtData(h.em)}</td><td>{h.evento}{h.obs && <div className="peq mut">{h.obs}</div>}</td><td className="peq">{h.por}</td></tr>)}</tbody></table>
     </div>
     {rec && <Modal larga titulo={`Receber ${p.codigo}`} aoFechar={() => setRec(null)} rodape={<BotaoAcao acao={async () => {
