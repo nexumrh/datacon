@@ -7,6 +7,9 @@ import { useLista } from '../dados';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, brl, useToast } from '../ui';
 import { useLojaSel } from './estoque';
 import { SeloVenda } from './vendas';
+
+/** Portal separado do caixa (repositório datacon-caixa). Só o sistema principal define; no próprio portal fica vazio. */
+const URL_CAIXA = String(import.meta.env.VITE_URL_CAIXA || '');
 import { FORMAS } from '@nucleo/vendas';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
@@ -63,7 +66,7 @@ export function Caixa() {
   useEffect(() => { recarregar(); }, []);
   if (cx === undefined) return <Carregando />;
   if (!cx) return <div className="col">
-    <Topo titulo="DATACON CAIXA" sub="Recebimento das vendas pelo protocolo, sangrias, suprimentos, estornos e fechamento." />
+    <Topo titulo="DATACON CAIXA" sub="Recebimento das vendas pelo protocolo, sangrias, suprimentos, estornos e fechamento." acoes={URL_CAIXA && <a className="btn sec" href={URL_CAIXA} target="_blank" rel="noreferrer">Abrir o portal do caixa</a>} />
     <div className="card col" style={{ maxWidth: 520 }}><h2>Abrir caixa</h2>
       <Campo rotulo="Loja">{L.seletor}</Campo>
       <Campo rotulo="Valor inicial em dinheiro (troco)"><input className="inp" type="number" step="0.01" value={abrir.valorInicial} onChange={(e) => setAbrir({ ...abrir, valorInicial: e.target.value })} /></Campo>
