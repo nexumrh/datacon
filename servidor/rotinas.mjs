@@ -1560,6 +1560,25 @@ var ATIVACOES = db.collection("ativacoes");
 var CPFS = db.collection("cpfs");
 var HORAS_ATIVACAO = 72;
 var loginPorEmail = (papel) => papel === "ADMIN";
+async function emailAcesso(d) {
+  if (!d.email) return { emailEnviado: false, emailErro: "Cadastro sem e-mail." };
+  const L = links(), caixa = d.papel === "CAIXA", entrar = caixa ? L.caixa : L.sistema;
+  const ate = new Date(d.expiraEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
+  const login = loginPorEmail(d.papel) ? "o seu e-mail" : "o seu CPF (s\xF3 os n\xFAmeros)";
+  const corpo = `Ol\xE1, ${d.nome.split(" ")[0]}!
+
+${d.empresa || "A sua empresa"} cadastrou voc\xEA no DATACON como ${NOME_PAPEL[d.papel]?.toLowerCase() || d.papel}.
+
+1. Crie a sua senha neste link (vale at\xE9 ${ate}):
+${d.link}
+
+2. Depois, entre ${caixa ? "no DATACON CAIXA" : "no DATACON"} com ${login} e a senha que voc\xEA criou:
+${entrar}
+
+Se voc\xEA n\xE3o esperava este e-mail, ignore. N\xE3o compartilhe o link com ningu\xE9m.`;
+  const r = await enviarEmail(d.email, caixa ? "Seu acesso ao DATACON CAIXA" : "Seu acesso ao DATACON", corpo, "acesso-usuario");
+  return { emailEnviado: r.ok, emailErro: r.ok ? null : r.erro || null };
+}
 async function lojasValidas(c, lojas, papel) {
   const l = Array.isArray(lojas) ? [...new Set(lojas.map(String))].slice(0, 50) : [];
   if (["ADMIN", "FINANCEIRO", "SUPORTE_INT"].includes(papel)) return [];
@@ -1590,7 +1609,7 @@ var cadastrarUsuario = chamada("cadastrarUsuario", async (req) => {
   if (email && !emailValido(email)) throw erro("invalid-argument", "E-mail inv\xE1lido.");
   const lojas = await lojasValidas(c, d.lojas, papel);
   const conv = c.tenantRef.collection("convites").doc();
-  return db.runTransaction(async (tx) => {
+  const out = await db.runTransaction(async (tx) => {
     const [ix, t, emp, cfgP] = await Promise.all([tx.get(c.tenantRef.collection("cpfs").doc(cpf)), tx.get(c.tenantRef), tx.get(REFS.EMPRESAS.doc(c.tid)), tx.get(REFS.CONFIG)]);
     if (ix.exists) throw erro("already-exists", "Este CPF j\xE1 est\xE1 cadastrado nesta empresa.");
     const lim = emp.get("limiteUsuarios"), qtd = Number(emp.get("qtdUsuarios")) || 0;
@@ -1609,13 +1628,16 @@ var cadastrarUsuario = chamada("cadastrarUsuario", async (req) => {
     a2.fechar();
     return { conviteId: conv.id, status, link: ativ?.link || null, expiraEm: ativ?.expiraEm || null };
   });
+  if (!out.link) return { ...out, emailEnviado: false, emailErro: null };
+  return { ...out, ...await emailAcesso({ email, nome, papel, empresa: c.empresaNome, link: out.link, expiraEm: out.expiraEm }) };
 });
 var aprovarConvite = chamada("aprovarConvite", async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, "usuarios.aprovar");
   const id2 = String(req.data?.conviteId || ""), aprovar = req.data?.aprovar === true, motivo = texto(req.data?.motivo, 300);
   if (!aprovar && motivo.length < 3) throw erro("invalid-argument", "Informe o motivo da reprova\xE7\xE3o.");
-  return db.runTransaction(async (tx) => {
+  let dest = null;
+  const res = await db.runTransaction(async (tx) => {
     const ref = c.tenantRef.collection("convites").doc(id2), [cv, cfgP] = await Promise.all([tx.get(ref), tx.get(REFS.CONFIG)]);
     if (!cv.exists) throw erro("not-found", "Cadastro n\xE3o encontrado.");
     if (cv.get("status") !== "PENDENTE_ADMIN") throw erro("failed-precondition", "Este cadastro n\xE3o est\xE1 aguardando aprova\xE7\xE3o da empresa.");
@@ -1632,12 +1654,16 @@ var aprovarConvite = chamada("aprovarConvite", async (req) => {
       const at = emitirAtivacao(tx, c.tid, id2);
       tx.update(ref, { status: "AGUARDANDO_ATIVACAO", analisadoPor: c.uid, analisadoEm: agora(), tokenHash: at.hash, ativacaoExpira: at.expiraEm });
       out = { status: "AGUARDANDO_ATIVACAO", link: at.link };
+      dest = { email: cv.get("email") || null, nome: String(cv.get("nome")), papel: String(cv.get("papel")), expiraEm: at.expiraEm };
     }
     notificar(tx, c.tid, String(cv.get("criadoPor")), "APROVACAO_USUARIO", `O cadastro de ${cv.get("nome")} foi ${aprovar ? "aprovado" : "reprovado"}${motivo ? ": " + motivo : ""}.`, id2);
     a2.registrar({ operacao: aprovar ? "Cadastro de usu\xE1rio aprovado" : "Cadastro de usu\xE1rio reprovado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: id2, motivo: motivo || null });
     a2.fechar();
     return out;
   });
+  const d = dest;
+  if (!d || !res.link) return res;
+  return { ...res, ...await emailAcesso({ ...d, empresa: c.empresaNome, link: res.link }) };
 });
 var aprovarUsuarioPlataforma = chamada("aprovarUsuarioPlataforma", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]);
@@ -1669,9 +1695,11 @@ var novoLinkAtivacao = chamada("novoLinkAtivacao", async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, "usuarios.cadastrar");
   const id2 = String(req.data?.conviteId || "");
-  return db.runTransaction(async (tx) => {
+  let dest = { email: null, nome: "", papel: "" };
+  const res = await db.runTransaction(async (tx) => {
     const ref = c.tenantRef.collection("convites").doc(id2), cv = await tx.get(ref);
     if (!cv.exists) throw erro("not-found", "Cadastro n\xE3o encontrado.");
+    dest = { email: cv.get("email") || null, nome: String(cv.get("nome")), papel: String(cv.get("papel")) };
     if (c.papel !== "ADMIN" && cv.get("criadoPor") !== c.uid) throw erro("permission-denied", "Voc\xEA s\xF3 gera o link dos cadastros que fez.");
     if (cv.get("status") !== "AGUARDANDO_ATIVACAO") throw erro("failed-precondition", "Este cadastro n\xE3o est\xE1 aguardando ativa\xE7\xE3o.");
     const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
@@ -1682,6 +1710,7 @@ var novoLinkAtivacao = chamada("novoLinkAtivacao", async (req) => {
     a2.fechar();
     return { link: at.link, expiraEm: at.expiraEm };
   });
+  return { ...res, ...await emailAcesso({ ...dest, empresa: c.empresaNome, link: res.link, expiraEm: res.expiraEm }) };
 });
 var verAtivacao = chamada("verAtivacao", async (req) => {
   const token = String(req.data?.token || "");

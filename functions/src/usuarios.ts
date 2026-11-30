@@ -12,11 +12,37 @@ import { sha256 } from './lib/cadeia';
 import { podeCadastrarPapel, PAPEIS_EMPRESA, NOME_PAPEL, PapelEmpresa, ESCOPO } from './lib/perms';
 import { cpfValido, emailValido, soDigitos, texto, emailDoCpf } from './lib/valida';
 import { REFS } from './plataforma';
+import { enviarEmail, links } from './email';
 
 const ATIVACOES = db.collection('ativacoes');
 const CPFS = db.collection('cpfs');
 const HORAS_ATIVACAO = 72;
 const loginPorEmail = (papel: string) => papel === 'ADMIN';
+
+/**
+ * E-mail automático (Brevo) com o link para criar a senha e o endereço certo para entrar: o operador de caixa
+ * recebe o link do DATACON CAIXA; os demais, o do sistema. Sem Brevo configurado ou sem e-mail, só não envia
+ * (quem cadastrou continua com o link na tela para mandar pelo WhatsApp).
+ */
+async function emailAcesso(d: { email?: string | null; nome: string; papel: string; empresa: string; link: string; expiraEm: number }) {
+  if (!d.email) return { emailEnviado: false, emailErro: 'Cadastro sem e-mail.' };
+  const L = links(), caixa = d.papel === 'CAIXA', entrar = caixa ? L.caixa : L.sistema;
+  const ate = new Date(d.expiraEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
+  const login = loginPorEmail(d.papel) ? 'o seu e-mail' : 'o seu CPF (só os números)';
+  const corpo = `Olá, ${d.nome.split(' ')[0]}!
+
+${d.empresa || 'A sua empresa'} cadastrou você no DATACON como ${NOME_PAPEL[d.papel as PapelEmpresa]?.toLowerCase() || d.papel}.
+
+1. Crie a sua senha neste link (vale até ${ate}):
+${d.link}
+
+2. Depois, entre ${caixa ? 'no DATACON CAIXA' : 'no DATACON'} com ${login} e a senha que você criou:
+${entrar}
+
+Se você não esperava este e-mail, ignore. Não compartilhe o link com ninguém.`;
+  const r = await enviarEmail(d.email, caixa ? 'Seu acesso ao DATACON CAIXA' : 'Seu acesso ao DATACON', corpo, 'acesso-usuario');
+  return { emailEnviado: r.ok, emailErro: r.ok ? null : r.erro || null };
+}
 
 async function lojasValidas(c: CtxEmpresa, lojas: unknown, papel: string): Promise<string[]> {
   const l = Array.isArray(lojas) ? [...new Set(lojas.map(String))].slice(0, 50) : [];
@@ -51,7 +77,7 @@ export const cadastrarUsuario = chamada('cadastrarUsuario', async (req) => {
   if (email && !emailValido(email)) throw erro('invalid-argument', 'E-mail inválido.');
   const lojas = await lojasValidas(c, d.lojas, papel);
   const conv = c.tenantRef.collection('convites').doc();
-  return db.runTransaction(async (tx) => {
+  const out = await db.runTransaction(async (tx) => {
     const [ix, t, emp, cfgP] = await Promise.all([tx.get(c.tenantRef.collection('cpfs').doc(cpf)), tx.get(c.tenantRef), tx.get(REFS.EMPRESAS.doc(c.tid)), tx.get(REFS.CONFIG)]);
     if (ix.exists) throw erro('already-exists', 'Este CPF já está cadastrado nesta empresa.');
     const lim = emp.get('limiteUsuarios'), qtd = Number(emp.get('qtdUsuarios')) || 0;
@@ -70,6 +96,8 @@ export const cadastrarUsuario = chamada('cadastrarUsuario', async (req) => {
     a.fechar();
     return { conviteId: conv.id, status, link: ativ?.link || null, expiraEm: ativ?.expiraEm || null };
   });
+  if (!out.link) return { ...out, emailEnviado: false, emailErro: null };
+  return { ...out, ...(await emailAcesso({ email, nome, papel, empresa: c.empresaNome, link: out.link, expiraEm: out.expiraEm! })) };
 });
 
 /** Administrador da empresa aprova ou reprova o cadastro feito pelo gerente. */
@@ -78,7 +106,9 @@ export const aprovarConvite = chamada('aprovarConvite', async (req) => {
   exigirPermissao(c, 'usuarios.aprovar');
   const id = String(req.data?.conviteId || ''), aprovar = req.data?.aprovar === true, motivo = texto(req.data?.motivo, 300);
   if (!aprovar && motivo.length < 3) throw erro('invalid-argument', 'Informe o motivo da reprovação.');
-  return db.runTransaction(async (tx) => {
+  type Dest = { email: string | null; nome: string; papel: string; expiraEm: number };
+  let dest = null as Dest | null;
+  const res = await db.runTransaction(async (tx) => {
     const ref = c.tenantRef.collection('convites').doc(id), [cv, cfgP] = await Promise.all([tx.get(ref), tx.get(REFS.CONFIG)]);
     if (!cv.exists) throw erro('not-found', 'Cadastro não encontrado.');
     if (cv.get('status') !== 'PENDENTE_ADMIN') throw erro('failed-precondition', 'Este cadastro não está aguardando aprovação da empresa.');
@@ -95,12 +125,16 @@ export const aprovarConvite = chamada('aprovarConvite', async (req) => {
       const at = emitirAtivacao(tx, c.tid, id);
       tx.update(ref, { status: 'AGUARDANDO_ATIVACAO', analisadoPor: c.uid, analisadoEm: agora(), tokenHash: at.hash, ativacaoExpira: at.expiraEm });
       out = { status: 'AGUARDANDO_ATIVACAO', link: at.link };
+      dest = { email: cv.get('email') || null, nome: String(cv.get('nome')), papel: String(cv.get('papel')), expiraEm: at.expiraEm };
     }
     notificar(tx, c.tid, String(cv.get('criadoPor')), 'APROVACAO_USUARIO', `O cadastro de ${cv.get('nome')} foi ${aprovar ? 'aprovado' : 'reprovado'}${motivo ? ': ' + motivo : ''}.`, id);
     a.registrar({ operacao: aprovar ? 'Cadastro de usuário aprovado' : 'Cadastro de usuário reprovado', uid: c.uid, nome: c.nome, papel: c.papel, alvo: id, motivo: motivo || null });
     a.fechar();
     return out;
   });
+  const d = dest as Dest | null;
+  if (!d || !res.link) return res;
+  return { ...res, ...(await emailAcesso({ ...d, empresa: c.empresaNome, link: res.link })) };
 });
 
 /** Etapa opcional da plataforma: vê só nome, perfil e nome da empresa (nenhum dado comercial). */
@@ -135,9 +169,11 @@ export const novoLinkAtivacao = chamada('novoLinkAtivacao', async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, 'usuarios.cadastrar');
   const id = String(req.data?.conviteId || '');
-  return db.runTransaction(async (tx) => {
+  let dest: { email: string | null; nome: string; papel: string } = { email: null, nome: '', papel: '' };
+  const res = await db.runTransaction(async (tx) => {
     const ref = c.tenantRef.collection('convites').doc(id), cv = await tx.get(ref);
     if (!cv.exists) throw erro('not-found', 'Cadastro não encontrado.');
+    dest = { email: cv.get('email') || null, nome: String(cv.get('nome')), papel: String(cv.get('papel')) };
     if (c.papel !== 'ADMIN' && cv.get('criadoPor') !== c.uid) throw erro('permission-denied', 'Você só gera o link dos cadastros que fez.');
     if (cv.get('status') !== 'AGUARDANDO_ATIVACAO') throw erro('failed-precondition', 'Este cadastro não está aguardando ativação.');
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
@@ -148,6 +184,7 @@ export const novoLinkAtivacao = chamada('novoLinkAtivacao', async (req) => {
     a.fechar();
     return { link: at.link, expiraEm: at.expiraEm };
   });
+  return { ...res, ...(await emailAcesso({ ...dest, empresa: c.empresaNome, link: res.link, expiraEm: res.expiraEm })) };
 });
 
 /** Consulta pública do link: mostra só o primeiro nome, o perfil e a empresa, para a pessoa conferir. */
