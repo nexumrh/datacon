@@ -1164,6 +1164,7 @@ var aprovarEmpresa = chamada("aprovarEmpresa", async (req) => {
       adminUid,
       responsavelNome: resp.nome,
       responsavelEmail: resp.email,
+      responsavelTelefone: resp.telefone || null,
       criadoEm: agora(),
       solicitacaoId: id2
     });

@@ -3,35 +3,31 @@ import { collection, doc, query, orderBy, limit, where } from 'firebase/firestor
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
+import { LINKS, EnviarMensagem, Destino } from './links';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCnpj, fmtCpf, fmtTel, brl, useToast, mascaraTel } from '../ui';
 
 const R = (c: string) => collection(db, 'plataforma', 'registro', c);
 const Carregando = () => <p className="mut">Carregando…</p>;
 
-/** Link que a plataforma manda para a empresa se cadastrar (a empresa preenche, a plataforma aprova aqui). */
+/** Link de cadastro com a mensagem pronta (WhatsApp e e-mail). */
 function LinkCadastro() {
-  const toast = useToast(), link = `${location.origin}${import.meta.env.BASE_URL}cadastro`;
-  const [tel, setTel] = useState('');
-  const msg = `Olá! Segue o link para cadastrar a sua empresa no DATACON:\n${link}\n\nPreencha os dados da empresa e do responsável (ele será o administrador). Assim que aprovarmos, você recebe o acesso.`;
-  const n = tel.replace(/\D/g, ''), wa = `https://wa.me/${n ? (n.length <= 11 ? '55' + n : n) : ''}?text=${encodeURIComponent(msg)}`;
+  const toast = useToast(), link = LINKS().cadastro; const [env, setEnv] = useState(false);
   return <div className="card col">
     <b>Link de cadastro para empresas</b>
-    <p className="mut" style={{ margin: 0 }}>Envie este link para a empresa. Ela preenche os dados, o pedido aparece aqui embaixo e você aprova.</p>
+    <p className="mut" style={{ margin: 0 }}>Envie para a empresa. Ela preenche os dados, o pedido aparece aqui embaixo e você aprova. Todos os links estão em Links e mensagens.</p>
     <div className="linha" style={{ flexWrap: 'wrap', gap: 8 }}>
       <input className="inp" readOnly value={link} onFocus={(e) => e.target.select()} style={{ flex: '1 1 260px' }} aria-label="Link de cadastro" />
       <button className="btn sec" onClick={() => navigator.clipboard.writeText(link).then(() => toast('Link copiado'))}>Copiar link</button>
+      <button className="btn" onClick={() => setEnv(true)}>Enviar por WhatsApp ou e-mail</button>
     </div>
-    <div className="linha" style={{ flexWrap: 'wrap', gap: 8 }}>
-      <input className="inp" placeholder="WhatsApp da empresa (com DDD), opcional" value={tel} onChange={(e) => setTel(mascaraTel(e.target.value))} inputMode="tel" style={{ flex: '1 1 260px' }} aria-label="WhatsApp da empresa" />
-      <a className="btn" href={wa} target="_blank" rel="noreferrer">Enviar pelo WhatsApp</a>
-    </div>
+    {env && <EnviarMensagem modelo="cadastro" aoFechar={() => setEnv(false)} />}
   </div>;
 }
 
 export function Solicitacoes() {
   const [filtro, setFiltro] = useState('PENDENTE');
   const { itens, erro } = useLista(query(R('solicitacoes'), where('status', '==', filtro), orderBy('criadoEm', 'desc'), limit(100)), [filtro]);
-  const [sel, setSel] = useState<any>(null); const [motivo, setMotivo] = useState(''); const toast = useToast();
+  const [sel, setSel] = useState<any>(null); const [motivo, setMotivo] = useState(''); const toast = useToast(); const [boas, setBoas] = useState<Destino | null>(null);
   return <div className="col">
     <Topo titulo="Solicitações de empresas" sub="Análise dos dados de identificação. Dados comerciais e financeiros não fazem parte da análise." />
     <LinkCadastro />
@@ -42,9 +38,10 @@ export function Solicitacoes() {
         {itens.map((s: any) => <tr key={s.id}><td><b>{s.nomeFantasia || s.razaoSocial}</b><div className="peq mut">{s.razaoSocial}</div></td><td>{fmtCnpj(s.cnpj)}</td><td>{s.cidade}/{s.uf}</td><td>{s.responsavel?.nome}</td><td>{fmtData(s.criadoEm)}</td>
           <td style={{ textAlign: 'right' }}>{s.status === 'PENDENTE' ? <button className="btn sm" onClick={() => { setSel(s); setMotivo(''); }}>Analisar</button> : s.tenantId ? <span className="mono">{s.tenantId}</span> : <span className="peq mut">{s.motivo}</span>}</td></tr>)}
       </tbody></table>}</div>
+    {boas && <EnviarMensagem modelo="aprovada" destino={boas} aoFechar={() => setBoas(null)} />}
     {sel && <Modal titulo="Analisar solicitação" aoFechar={() => setSel(null)} rodape={<>
       <BotaoAcao classe="btn perigo" acao={async () => { await api('reprovarEmpresa', { solicitacaoId: sel.id, motivo }); toast('Solicitação reprovada'); setSel(null); }} desabilitado={motivo.trim().length < 5}>Reprovar</BotaoAcao>
-      <BotaoAcao acao={async () => { const r = await api('aprovarEmpresa', { solicitacaoId: sel.id }); toast(`Aprovada. Ambiente ${r.tid} criado.`); setSel(null); }} confirmar="Aprovar e criar o ambiente independente desta empresa?">Aprovar e criar ambiente</BotaoAcao></>}>
+      <BotaoAcao acao={async () => { const r = await api('aprovarEmpresa', { solicitacaoId: sel.id }); toast(`Aprovada. Ambiente ${r.tid} criado.`); setBoas({ nome: sel.responsavel?.nome, empresa: sel.nomeFantasia || sel.razaoSocial, telefone: sel.responsavel?.telefone, email: sel.responsavel?.email }); setSel(null); }} confirmar="Aprovar e criar o ambiente independente desta empresa?">Aprovar e criar ambiente</BotaoAcao></>}>
       <div className="grade g2">
         <div><span className="peq mut">Razão social</span><div><b>{sel.razaoSocial}</b></div></div><div><span className="peq mut">Nome fantasia</span><div>{sel.nomeFantasia || '—'}</div></div>
         <div><span className="peq mut">CNPJ</span><div>{fmtCnpj(sel.cnpj)}</div></div><div><span className="peq mut">Cidade</span><div>{sel.cidade}/{sel.uf}</div></div>
@@ -60,7 +57,7 @@ export function Solicitacoes() {
 export function Empresas() {
   const { itens, erro } = useLista(query(R('empresas'), orderBy('criadoEm', 'desc'), limit(500)));
   const planos = useLista(query(R('planos'), orderBy('nome'))).itens || [];
-  const [sit, setSit] = useState<any>(null); const [ass, setAss] = useState<any>(null); const [motivo, setMotivo] = useState(''); const toast = useToast();
+  const [sit, setSit] = useState<any>(null); const [ass, setAss] = useState<any>(null); const [motivo, setMotivo] = useState(''); const toast = useToast(); const [env, setEnv] = useState<Destino | null>(null);
   return <div className="col">
     <Topo titulo="Empresas e assinaturas" sub="Somente identificação, situação de acesso e assinatura. A plataforma não vê vendas, estoque, clientes nem valores das empresas." />
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
@@ -69,9 +66,10 @@ export function Empresas() {
         {itens.map((e: any) => <tr key={e.id}><td className="mono">{e.tenantId}</td><td><b>{e.nomeFantasia || e.razaoSocial}</b><div className="peq mut">{fmtCnpj(e.cnpj)} · {e.cidade}/{e.uf}</div></td>
           <td><SeloStatus s={e.situacao} /></td><td>{e.plano || '—'}<div><SeloStatus s={e.assinatura?.situacao || 'SEM_PLANO'} /> {e.assinatura?.valor ? <span className="peq">{brl(e.assinatura.valor)}/mês</span> : null}</div></td>
           <td className="peq">{e.qtdLojas || 0}{e.limiteLojas ? '/' + e.limiteLojas : ''} lojas<br />{e.qtdUsuarios || 0}{e.limiteUsuarios ? '/' + e.limiteUsuarios : ''} usuários</td>
-          <td style={{ textAlign: 'right' }}><div className="linha fim"><button className="btn sec sm" onClick={() => setAss({ ...e, planoId: e.assinatura?.planoId || '', sit: e.assinatura?.situacao === 'SEM_PLANO' ? 'EM_DIA' : e.assinatura?.situacao, valor: e.assinatura?.valor || '', dia: e.assinatura?.diaVencimento || 10 })}>Assinatura</button>
+          <td style={{ textAlign: 'right' }}><div className="linha fim"><button className="btn sec sm" onClick={() => setEnv({ nome: e.responsavelNome, empresa: e.nomeFantasia || e.razaoSocial, email: e.responsavelEmail, telefone: e.responsavelTelefone })}>Enviar acesso</button><button className="btn sec sm" onClick={() => setAss({ ...e, planoId: e.assinatura?.planoId || '', sit: e.assinatura?.situacao === 'SEM_PLANO' ? 'EM_DIA' : e.assinatura?.situacao, valor: e.assinatura?.valor || '', dia: e.assinatura?.diaVencimento || 10 })}>Assinatura</button>
             <button className={'btn sm ' + (e.situacao === 'ATIVA' ? 'perigo' : '')} onClick={() => { setSit(e); setMotivo(''); }}>{e.situacao === 'ATIVA' ? 'Suspender' : 'Reativar'}</button></div></td></tr>)}
       </tbody></table>}</div>
+    {env && <EnviarMensagem modelo="aprovada" destino={env} aoFechar={() => setEnv(null)} />}
     {sit && <Modal titulo={(sit.situacao === 'ATIVA' ? 'Suspender ' : 'Reativar ') + (sit.nomeFantasia || sit.razaoSocial)} aoFechar={() => setSit(null)} rodape={
       <BotaoAcao classe={sit.situacao === 'ATIVA' ? 'btn perigo' : 'btn'} desabilitado={motivo.trim().length < 5} acao={async () => { await api('alterarSituacaoEmpresa', { tenantId: sit.tenantId, situacao: sit.situacao === 'ATIVA' ? 'SUSPENSA' : 'ATIVA', motivo }); toast('Situação alterada'); setSit(null); }}>Confirmar</BotaoAcao>}>
       {sit.situacao === 'ATIVA' && <Aviso tipo="alerta">Com o ambiente suspenso, nenhum usuário da empresa consegue acessar o DATACON até a reativação. A empresa é notificada.</Aviso>}

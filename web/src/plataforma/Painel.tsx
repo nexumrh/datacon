@@ -1,9 +1,10 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles } from 'lucide-react';
+import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
 import { SuportePlataforma, ProvedorIA } from './suporte';
+import { LinksDatacon } from './links';
 import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Equipe, Bloqueios, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma, CancelamentoAdm } from './paginas';
 
 /** Painel SaaS do proprietário (item 48: separado, sem acesso aos módulos privados das empresas). */
@@ -15,6 +16,7 @@ export default function Painel() {
       { para: '/plataforma/empresas', rotulo: 'Empresas e assinaturas', icone: <Building2 /> },
       { para: '/plataforma/aprovacoes', rotulo: 'Liberação de usuários', icone: <UserCheck /> },
       { para: '/plataforma/planos', rotulo: 'Planos', icone: <CreditCard /> },
+      { para: '/plataforma/links', rotulo: 'Links e mensagens', icone: <Link2 /> },
       { para: '/plataforma/bloqueios', rotulo: 'Bloqueio de acesso', icone: <ShieldBan />, grupo: 'Acessos' },
       { para: '/plataforma/equipe', rotulo: 'Equipe de suporte', icone: <Users /> },
     ] : []),
@@ -35,7 +37,7 @@ export default function Painel() {
       {owner ? <Route index element={<Solicitacoes />} /> : <Route index element={<SuportePlataforma />} />}
       <Route path="suporte" element={<SuportePlataforma />} /><Route path="delegacoes" element={<Delegacoes />} />
       {owner && <>
-        <Route path="empresas" element={<Empresas />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} />
+        <Route path="empresas" element={<Empresas />} /><Route path="links" element={<LinksDatacon />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} />
         <Route path="planos" element={<Planos />} /><Route path="bloqueios" element={<Bloqueios />} /><Route path="equipe" element={<Equipe />} />
         <Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
         <Route path="tecnico" element={<Tecnico />} /><Route path="ia" element={<ProvedorIA />} /><Route path="config" element={<ConfigPlataforma />} />

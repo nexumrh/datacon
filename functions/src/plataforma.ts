@@ -77,7 +77,7 @@ export const aprovarEmpresa = chamada('aprovarEmpresa', async (req) => {
     tx.create(EMPRESAS.doc(tid), {
       tenantId: tid, razaoSocial: sol.razaoSocial, nomeFantasia: sol.nomeFantasia, cnpj: sol.cnpj, cidade: sol.cidade, uf: sol.uf,
       situacao: 'ATIVA', plano: sol.planoDesejado || null, assinatura: { situacao: 'SEM_PLANO' }, limiteLojas: null, limiteUsuarios: null,
-      qtdLojas: 0, qtdUsuarios: 1, adminUid, responsavelNome: resp.nome, responsavelEmail: resp.email, criadoEm: agora(), solicitacaoId: id,
+      qtdLojas: 0, qtdUsuarios: 1, adminUid, responsavelNome: resp.nome, responsavelEmail: resp.email, responsavelTelefone: resp.telefone || null, criadoEm: agora(), solicitacaoId: id,
     });
     tx.set(CNPJS.doc(sol.cnpj), { situacao: 'ATIVO', tenantId: tid }, { merge: true });
     tx.update(sRef, { status: 'APROVADA', analisadoPor: p.uid, analisadoEm: agora(), tenantId: tid });
