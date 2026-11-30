@@ -575,6 +575,7 @@ __export(src_exports, {
   confirmarConciliacao: () => confirmarConciliacao,
   confirmarPagamento: () => confirmarPagamento,
   consultaDelegada: () => consultaDelegada,
+  consultarContaPlataforma: () => consultarContaPlataforma,
   consultarGarantia: () => consultarGarantia,
   consultarNfce: () => consultarNfce,
   consultarOrdemAdministrativa: () => consultarOrdemAdministrativa,
@@ -614,6 +615,7 @@ __export(src_exports, {
   integracaoMetasAgendada: () => integracaoMetasAgendada,
   limparIdempotencia: () => limparIdempotencia,
   linkNovaSenha: () => linkNovaSenha,
+  listarBloqueiosPlataforma: () => listarBloqueiosPlataforma,
   listarEquipeLoja: () => listarEquipeLoja,
   localizarItem: () => localizarItem,
   lojasDaEmpresa: () => lojasDaEmpresa,
@@ -692,6 +694,7 @@ __export(src_exports, {
   statusProvedorIA: () => statusProvedorIA,
   statusWebhookAvisos: () => statusWebhookAvisos,
   suporteSincronizarCrm: () => suporteSincronizarCrm,
+  testarProvedorIA: () => testarProvedorIA,
   verAtivacao: () => verAtivacao,
   verCliente: () => verCliente,
   verificacaoIntegridade: () => verificacaoIntegridade,
@@ -1442,25 +1445,65 @@ var salvarMembroPlataforma = chamada("salvarMembroPlataforma", async (req) => {
   const link = await auth2.generatePasswordResetLink(email);
   return { uid: user.uid, link };
 });
+var CAT_BLOQUEIO = { FRAUDE: "Suspeita de fraude", ABUSO: "Uso indevido", CONTRATO: "Ordem contratual ou judicial", PEDIDO_EMPRESA: "Pedido da empresa", SEGURANCA: "Seguran\xE7a da conta", OUTRO: "Outro motivo" };
+var PAPEIS_EMP = { ADMIN: "Administrador", GERENTE: "Gerente", VENDEDOR: "Vendedor", CAIXA: "Caixa", FINANCEIRO: "Financeiro", SUPORTE_INT: "Suporte interno" };
+var mascarar = (login) => login.includes("@") ? login.replace(/^(.{2}).*(@.*)$/, "$1\u2022\u2022\u2022$2") : `\u2022\u2022\u2022.${soDigitos(login).slice(3, 6)}.\u2022\u2022\u2022-${soDigitos(login).slice(9)}`;
+async function contaPorLogin(login) {
+  const email = login.includes("@") ? login.toLowerCase() : emailDoCpf(login);
+  try {
+    return await auth2.getUserByEmail(email);
+  } catch {
+    throw erro("not-found", "Nenhuma conta com este CPF ou e-mail.");
+  }
+}
+var consultarContaPlataforma = chamada("consultarContaPlataforma", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  const login = String(req.data?.login || "").trim();
+  if (login.length < 5) throw erro("invalid-argument", "Informe o CPF ou o e-mail.");
+  const u = await contaPorLogin(login), cl = u.customClaims || {}, conta2 = await db.collection("contas").doc(u.uid).get();
+  const emp = cl.tid ? await db.collection("tenants").doc(cl.tid).get() : null;
+  return {
+    uid: u.uid,
+    nome: u.displayName || conta2.get("nome") || "",
+    login: mascarar(login),
+    tipo: cl.plat ? cl.plat === "OWNER" ? "Propriet\xE1rio da plataforma" : "Equipe de suporte DATACON" : PAPEIS_EMP[cl.papel] || "Usu\xE1rio de empresa",
+    empresa: emp?.exists ? `${emp.get("nome")} (c\xF3digo ${emp.get("codigo") || codigoEmpresa(emp.id)})` : null,
+    protegida: cl.plat === "OWNER",
+    bloqueado: !!u.disabled,
+    criadoEm: Date.parse(u.metadata.creationTime) || null,
+    ultimoAcesso: Date.parse(u.metadata.lastSignInTime || "") || null,
+    bloqueio: conta2.get("bloqueadoPlataforma") ? { motivo: conta2.get("bloqueioMotivo"), categoria: conta2.get("bloqueioCategoria") || null, em: conta2.get("bloqueioEm"), por: conta2.get("bloqueioPor") || null } : null
+  };
+});
+var listarBloqueiosPlataforma = chamada("listarBloqueiosPlataforma", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  const s = await db.collection("contas").where("bloqueadoPlataforma", "==", true).limit(300).get();
+  return { itens: s.docs.map((d) => ({ uid: d.id, nome: d.get("bloqueioNome") || d.get("nome") || "", login: d.get("bloqueioLogin") || "", motivo: d.get("bloqueioMotivo") || "", categoria: d.get("bloqueioCategoria") || null, em: d.get("bloqueioEm") || 0, por: d.get("bloqueioPor") || "" })).sort((a, b) => b.em - a.em), categorias: CAT_BLOQUEIO };
+});
 var bloquearAcessoPlataforma = chamada("bloquearAcessoPlataforma", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]);
-  const d = req.data || {}, bloquear = d.bloquear === true, motivo = texto(d.motivo, 300);
+  const d = req.data || {}, bloquear = d.bloquear === true, motivo = texto(d.motivo, 300), categoria = d.categoria in CAT_BLOQUEIO ? d.categoria : "OUTRO";
   const login = String(d.login || "").trim();
   if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
-  const email = login.includes("@") ? login.toLowerCase() : emailDoCpf(login);
-  let user;
-  try {
-    user = await auth2.getUserByEmail(email);
-  } catch {
-    throw erro("not-found", "Nenhuma conta com este login.");
-  }
+  const user = d.uid ? await auth2.getUser(String(d.uid)).catch(() => {
+    throw erro("not-found", "Conta n\xE3o encontrada.");
+  }) : await contaPorLogin(login);
   if ((user.customClaims || {}).plat === "OWNER") throw erro("failed-precondition", "A conta do propriet\xE1rio n\xE3o pode ser bloqueada.");
   await auth2.updateUser(user.uid, { disabled: bloquear });
   if (bloquear) await auth2.revokeRefreshTokens(user.uid);
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, "plataforma");
-    tx.set(db.collection("contas").doc(user.uid), { bloqueadoPlataforma: bloquear, bloqueioMotivo: motivo, bloqueioEm: agora() }, { merge: true });
-    a.registrar({ operacao: bloquear ? "Acesso \xE0 plataforma bloqueado" : "Acesso \xE0 plataforma desbloqueado", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: user.uid, motivo });
+    tx.set(db.collection("contas").doc(user.uid), {
+      bloqueadoPlataforma: bloquear,
+      bloqueioMotivo: motivo,
+      bloqueioCategoria: categoria,
+      bloqueioEm: agora(),
+      bloqueioPor: p.nome,
+      bloqueioNome: user.displayName || "",
+      ...login ? { bloqueioLogin: mascarar(login) } : {},
+      historicoBloqueio: FieldValue.arrayUnion({ acao: bloquear ? "BLOQUEIO" : "DESBLOQUEIO", motivo, categoria, em: agora(), por: p.nome })
+    }, { merge: true });
+    a.registrar({ operacao: bloquear ? "Acesso \xE0 plataforma bloqueado" : "Acesso \xE0 plataforma desbloqueado", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: user.uid, motivo: `${CAT_BLOQUEIO[categoria]}: ${motivo}` });
     a.fechar();
   });
   return { ok: true, nome: user.displayName || "" };
@@ -6922,7 +6965,18 @@ var salvarProvedorIA = chamada("salvarProvedorIA", async (req) => {
 var statusProvedorIA = chamada("statusProvedorIA", async (req) => {
   await exigirPlataforma(req, ["OWNER"]);
   const s = await CFG2.get();
-  return { ativo: !!s.get("ativo"), url: s.get("url") || "https://api.groq.com/openai/v1/chat/completions", modelo: s.get("modelo") || "llama-3.3-70b-versatile", nomeProvedor: s.get("nomeProvedor") || "", temChave: !!s.get("chave") };
+  const aut = await db.collection("tenants").where("config.ia.externa", "==", true).get().then((x) => x.size).catch(() => null);
+  return {
+    ativo: !!s.get("ativo"),
+    url: s.get("url") || "https://api.groq.com/openai/v1/chat/completions",
+    modelo: s.get("modelo") || "llama-3.3-70b-versatile",
+    nomeProvedor: s.get("nomeProvedor") || "",
+    temChave: !!s.get("chave"),
+    atualizadoEm: s.get("atualizadoEm") || null,
+    atualizadoPor: s.get("atualizadoPor") || null,
+    ultimoTeste: s.get("ultimoTeste") || null,
+    empresasAutorizadas: aut
+  };
 });
 var resumoDiario = onSchedule({ schedule: "40 7 * * *", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
   const ts = await db.collection("tenants").where("situacao", "==", "ATIVA").get(), t = agora(), p = periodoDe("ontem", t), a = anterior(p);
@@ -7005,6 +7059,25 @@ var painelIntelligence = chamada("painelIntelligence", async (req) => {
   }
   if (!avisos.length) avisos.push({ tipo: "ok", texto: "Nenhum ponto de aten\xE7\xE3o agora." });
   return { em: t, cards, avisos };
+});
+var testarProvedorIA = chamada("testarProvedorIA", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  const d = req.data || {}, salvo = await CFG2.get();
+  const url = String(d.url || salvo.get("url") || "").trim(), modelo2 = texto(d.modelo, 80) || salvo.get("modelo") || "";
+  const chave = String(d.chave || "") || (salvo.get("chave") ? decifrar(await chaveDaPlataforma(), salvo.get("chave")) : "");
+  if (!/^https:\/\//.test(url) || !modelo2 || !chave) throw erro("invalid-argument", "Informe o endere\xE7o, o modelo e a chave para testar.");
+  const ini = Date.now();
+  try {
+    const r = await chat({ url, modelo: modelo2, chave }, "Responda s\xF3 com a palavra OK.", "Teste de conex\xE3o do DATACON.");
+    const res = { ok: true, ms: Date.now() - ini, resposta: r.slice(0, 60), em: agora() };
+    await CFG2.set({ ultimoTeste: res }, { merge: true });
+    return res;
+  } catch (e) {
+    const m = String(e?.message || e), msg = /401|403/.test(m) ? "Chave de API recusada pelo provedor." : /404/.test(m) ? "Endere\xE7o ou modelo n\xE3o encontrado no provedor." : /429/.test(m) ? "Limite de uso do provedor atingido. Tente mais tarde." : e?.name === "TimeoutError" ? "O provedor n\xE3o respondeu em 20 segundos." : m;
+    const res = { ok: false, ms: Date.now() - ini, erro: msg, em: agora() };
+    await CFG2.set({ ultimoTeste: res }, { merge: true });
+    return res;
+  }
 });
 
 // ../functions/src/lib/fraude.ts

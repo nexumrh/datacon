@@ -214,21 +214,45 @@ export const salvarMembroPlataforma = chamada('salvarMembroPlataforma', async (r
 });
 
 /** Bloqueio de acesso à plataforma por CPF ou e-mail, sem expor dados de empresa (item 2). */
+const CAT_BLOQUEIO: Record<string, string> = { FRAUDE: 'Suspeita de fraude', ABUSO: 'Uso indevido', CONTRATO: 'Ordem contratual ou judicial', PEDIDO_EMPRESA: 'Pedido da empresa', SEGURANCA: 'Segurança da conta', OUTRO: 'Outro motivo' };
+const PAPEIS_EMP: Record<string, string> = { ADMIN: 'Administrador', GERENTE: 'Gerente', VENDEDOR: 'Vendedor', CAIXA: 'Caixa', FINANCEIRO: 'Financeiro', SUPORTE_INT: 'Suporte interno' };
+const mascarar = (login: string) => (login.includes('@') ? login.replace(/^(.{2}).*(@.*)$/, '$1•••$2') : `•••.${soDigitos(login).slice(3, 6)}.•••-${soDigitos(login).slice(9)}`);
+async function contaPorLogin(login: string) {
+  const email = login.includes('@') ? login.toLowerCase() : emailDoCpf(login);
+  try { return await auth.getUserByEmail(email); } catch { throw erro('not-found', 'Nenhuma conta com este CPF ou e-mail.'); }
+}
+
+/** Mostra de quem é a conta antes de bloquear (nome, perfil e empresa; nenhum dado de negócio). */
+export const consultarContaPlataforma = chamada('consultarContaPlataforma', async (req) => {
+  await exigirPlataforma(req, ['OWNER']);
+  const login = String(req.data?.login || '').trim(); if (login.length < 5) throw erro('invalid-argument', 'Informe o CPF ou o e-mail.');
+  const u = await contaPorLogin(login), cl: any = u.customClaims || {}, conta = await db.collection('contas').doc(u.uid).get();
+  const emp = cl.tid ? await db.collection('tenants').doc(cl.tid).get() : null;
+  return { uid: u.uid, nome: u.displayName || conta.get('nome') || '', login: mascarar(login), tipo: cl.plat ? (cl.plat === 'OWNER' ? 'Proprietário da plataforma' : 'Equipe de suporte DATACON') : PAPEIS_EMP[cl.papel] || 'Usuário de empresa',
+    empresa: emp?.exists ? `${emp.get('nome')} (código ${emp.get('codigo') || codigoEmpresa(emp.id)})` : null, protegida: cl.plat === 'OWNER', bloqueado: !!u.disabled,
+    criadoEm: Date.parse(u.metadata.creationTime) || null, ultimoAcesso: Date.parse(u.metadata.lastSignInTime || '') || null, bloqueio: conta.get('bloqueadoPlataforma') ? { motivo: conta.get('bloqueioMotivo'), categoria: conta.get('bloqueioCategoria') || null, em: conta.get('bloqueioEm'), por: conta.get('bloqueioPor') || null } : null };
+});
+
+export const listarBloqueiosPlataforma = chamada('listarBloqueiosPlataforma', async (req) => {
+  await exigirPlataforma(req, ['OWNER']);
+  const s = await db.collection('contas').where('bloqueadoPlataforma', '==', true).limit(300).get();
+  return { itens: s.docs.map((d) => ({ uid: d.id, nome: d.get('bloqueioNome') || d.get('nome') || '', login: d.get('bloqueioLogin') || '', motivo: d.get('bloqueioMotivo') || '', categoria: d.get('bloqueioCategoria') || null, em: d.get('bloqueioEm') || 0, por: d.get('bloqueioPor') || '' })).sort((a, b) => b.em - a.em), categorias: CAT_BLOQUEIO };
+});
+
 export const bloquearAcessoPlataforma = chamada('bloquearAcessoPlataforma', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']);
-  const d = req.data || {}, bloquear = d.bloquear === true, motivo = texto(d.motivo, 300);
+  const d = req.data || {}, bloquear = d.bloquear === true, motivo = texto(d.motivo, 300), categoria = d.categoria in CAT_BLOQUEIO ? d.categoria : 'OUTRO';
   const login = String(d.login || '').trim();
   if (motivo.length < 5) throw erro('invalid-argument', 'Informe o motivo.');
-  const email = login.includes('@') ? login.toLowerCase() : emailDoCpf(login);
-  let user;
-  try { user = await auth.getUserByEmail(email); } catch { throw erro('not-found', 'Nenhuma conta com este login.'); }
+  const user = d.uid ? await auth.getUser(String(d.uid)).catch(() => { throw erro('not-found', 'Conta não encontrada.'); }) : await contaPorLogin(login);
   if ((user.customClaims || {}).plat === 'OWNER') throw erro('failed-precondition', 'A conta do proprietário não pode ser bloqueada.');
   await auth.updateUser(user.uid, { disabled: bloquear });
   if (bloquear) await auth.revokeRefreshTokens(user.uid);
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, 'plataforma');
-    tx.set(db.collection('contas').doc(user!.uid), { bloqueadoPlataforma: bloquear, bloqueioMotivo: motivo, bloqueioEm: agora() }, { merge: true });
-    a.registrar({ operacao: bloquear ? 'Acesso à plataforma bloqueado' : 'Acesso à plataforma desbloqueado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: user!.uid, motivo });
+    tx.set(db.collection('contas').doc(user!.uid), { bloqueadoPlataforma: bloquear, bloqueioMotivo: motivo, bloqueioCategoria: categoria, bloqueioEm: agora(), bloqueioPor: p.nome, bloqueioNome: user!.displayName || '', ...(login ? { bloqueioLogin: mascarar(login) } : {}),
+      historicoBloqueio: FieldValue.arrayUnion({ acao: bloquear ? 'BLOQUEIO' : 'DESBLOQUEIO', motivo, categoria, em: agora(), por: p.nome }) }, { merge: true });
+    a.registrar({ operacao: bloquear ? 'Acesso à plataforma bloqueado' : 'Acesso à plataforma desbloqueado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: user!.uid, motivo: `${CAT_BLOQUEIO[categoria]}: ${motivo}` });
     a.fechar();
   });
   return { ok: true, nome: user.displayName || '' };

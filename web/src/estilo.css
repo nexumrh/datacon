@@ -180,3 +180,31 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .sup-ponto{display:inline-block;width:8px;height:8px;border-radius:50%;background:#EF4444;margin-right:6px;vertical-align:middle}
 
 .sup-abas{width:auto;display:inline-flex}.sup-abas button{white-space:nowrap;padding-left:14px;padding-right:14px}
+
+/* Admin Master */
+.am-kpi b{font-size:21px}
+.am-avatar{width:40px;height:40px;border-radius:50%;display:inline-grid;place-items:center;color:#fff;font-weight:700;font-size:14px;flex:none}
+.am-conta{display:flex;align-items:center;gap:12px;border:1px solid var(--linha);border-radius:12px;padding:12px;background:#F8FAFC}.am-conta.bloq{background:#FEF2F2;border-color:#FECACA}
+.am-chips{display:flex;flex-wrap:wrap;gap:6px}.am-chips button{border:1px solid var(--linha);background:#fff;border-radius:99px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;color:#334155}.am-chips button:hover{border-color:var(--pri)}.am-chips button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.am-equipe{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.am-membro{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--linha);border-radius:12px;padding:14px;background:#fff}.am-membro.off{opacity:.65;background:#F8FAFC}
+.am-abas{width:auto;display:inline-flex}.am-abas button{white-space:nowrap;padding-left:14px;padding-right:14px}
+.am-fila{display:flex;flex-direction:column;gap:8px}
+.am-cham{display:flex;gap:12px;align-items:center;border:1px solid var(--linha);border-radius:12px;padding:12px 14px;background:#fff;cursor:pointer;font:inherit;color:inherit;width:100%}.am-cham:hover{border-color:var(--pri);box-shadow:0 4px 14px rgba(15,23,42,.06)}
+.am-cham>i{width:10px;height:10px;border-radius:50%;flex:none}.am-cham.novo{border-left:4px solid #EF4444}.am-cham.novo b{font-weight:800}
+.am-st{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.am-ficha{display:flex;gap:12px;align-items:center;background:#F8FAFC;border:1px solid var(--linha);border-radius:12px;padding:12px}
+.am-conversa{display:flex;flex-direction:column;gap:8px;max-height:400px;overflow:auto;padding:12px;background:#F4F6FB;border-radius:12px}
+.am-msg{max-width:80%;padding:9px 12px;border-radius:14px;background:#fff;border:1px solid #E3E8F2}.am-msg.eu{align-self:flex-end;background:#0F766E;color:#fff;border-color:#0F766E;border-radius:14px 14px 4px 14px}
+.am-msg.ele{align-self:flex-start;border-radius:14px 14px 14px 4px}.am-msg.bot{align-self:flex-start;background:#F5F0FF;border-color:#E9E2FB}
+.am-passos{display:flex;gap:8px;flex-wrap:wrap}.am-passo{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:99px;background:#F1F5F9;color:#64748B;font-size:14px}
+.am-passo i{width:24px;height:24px;border-radius:50%;background:#CBD5E1;color:#fff;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:12px}
+.am-passo.on{background:#EEF3FF;color:var(--pri);font-weight:600}.am-passo.on i{background:var(--pri)}.am-passo.ok{color:#15803D}.am-passo.ok i{background:#16A34A}
+.am-lista{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto}.am-lista button{display:flex;align-items:center;gap:10px;border:1px solid var(--linha);border-radius:10px;padding:8px 10px;background:#fff;font:inherit;color:inherit;cursor:pointer}.am-lista button:hover{border-color:var(--pri)}
+.am-ordem{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;border:1px solid var(--linha);border-radius:12px;padding:12px;background:#F8FAFC}.am-ordem div{display:flex;flex-direction:column;gap:2px}
+.am-ok{width:56px;height:56px;border-radius:50%;background:#DCFCE7;color:#16A34A;display:grid;place-items:center;font-size:28px;font-weight:800}
+.am-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.am-presets button{display:flex;flex-direction:column;gap:2px;align-items:flex-start;border:1.5px solid var(--linha);border-radius:10px;padding:10px 12px;background:#fff;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.am-presets button:hover{border-color:var(--pri)}.am-presets button.on{border-color:var(--pri);background:#EEF3FF}
+.am-liga{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--linha);border-radius:10px;padding:12px;cursor:pointer}
+
+.am-membro{flex-direction:column;gap:10px}.am-acoes{display:flex;gap:6px;justify-content:flex-end;border-top:1px solid var(--linha2);padding-top:10px;margin-top:auto}

@@ -274,7 +274,9 @@ export const salvarProvedorIA = chamada('salvarProvedorIA', async (req) => {
 export const statusProvedorIA = chamada('statusProvedorIA', async (req) => {
   await exigirPlataforma(req, ['OWNER']);
   const s = await CFG.get();
-  return { ativo: !!s.get('ativo'), url: s.get('url') || 'https://api.groq.com/openai/v1/chat/completions', modelo: s.get('modelo') || 'llama-3.3-70b-versatile', nomeProvedor: s.get('nomeProvedor') || '', temChave: !!s.get('chave') };
+  const aut = await db.collection('tenants').where('config.ia.externa', '==', true).get().then((x) => x.size).catch(() => null);
+  return { ativo: !!s.get('ativo'), url: s.get('url') || 'https://api.groq.com/openai/v1/chat/completions', modelo: s.get('modelo') || 'llama-3.3-70b-versatile', nomeProvedor: s.get('nomeProvedor') || '', temChave: !!s.get('chave'),
+    atualizadoEm: s.get('atualizadoEm') || null, atualizadoPor: s.get('atualizadoPor') || null, ultimoTeste: s.get('ultimoTeste') || null, empresasAutorizadas: aut };
 });
 
 /** Relatório automático: resumo de ontem para o administrador de cada empresa, todo dia às 7h40. */
@@ -347,4 +349,23 @@ export const painelIntelligence = chamada('painelIntelligence', async (req) => {
   }
   if (!avisos.length) avisos.push({ tipo: 'ok', texto: 'Nenhum ponto de atenção agora.' });
   return { em: t, cards, avisos };
+});
+
+/** Teste do provedor: manda uma pergunta curta e mede o tempo. Usa a chave digitada ou a já salva. */
+export const testarProvedorIA = chamada('testarProvedorIA', async (req) => {
+  await exigirPlataforma(req, ['OWNER']);
+  const d = req.data || {}, salvo = await CFG.get();
+  const url = String(d.url || salvo.get('url') || '').trim(), modelo = texto(d.modelo, 80) || salvo.get('modelo') || '';
+  const chave = String(d.chave || '') || (salvo.get('chave') ? decifrar<string>(await chaveDaPlataforma(), salvo.get('chave')) : '');
+  if (!/^https:\/\//.test(url) || !modelo || !chave) throw erro('invalid-argument', 'Informe o endereço, o modelo e a chave para testar.');
+  const ini = Date.now();
+  try {
+    const r = await chat({ url, modelo, chave }, 'Responda só com a palavra OK.', 'Teste de conexão do DATACON.');
+    const res = { ok: true, ms: Date.now() - ini, resposta: r.slice(0, 60), em: agora() };
+    await CFG.set({ ultimoTeste: res }, { merge: true }); return res;
+  } catch (e: any) {
+    const m = String(e?.message || e), msg = /401|403/.test(m) ? 'Chave de API recusada pelo provedor.' : /404/.test(m) ? 'Endereço ou modelo não encontrado no provedor.' : /429/.test(m) ? 'Limite de uso do provedor atingido. Tente mais tarde.' : e?.name === 'TimeoutError' ? 'O provedor não respondeu em 20 segundos.' : m;
+    const res = { ok: false, ms: Date.now() - ini, erro: msg, em: agora() };
+    await CFG.set({ ultimoTeste: res }, { merge: true }); return res;
+  }
 });

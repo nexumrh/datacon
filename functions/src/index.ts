@@ -29,3 +29,5 @@ export { statusEmail, enviarEmailCliente } from './email';
 export { statusPremiacaoRanking, salvarPremiacaoRanking, fecharRankingAgora, marcarPremioPago, premiacaoRankingMensal } from './premiacao';
 export { relatorioRecebimentos } from './recebimentos';
 export { painelIntelligence } from './ia';
+export { consultarContaPlataforma, listarBloqueiosPlataforma } from './plataforma';
+export { testarProvedorIA } from './ia';

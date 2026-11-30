@@ -3,9 +3,9 @@ import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRo
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
-import { SuportePlataforma, ProvedorIA } from './suporte';
+import { SuportePlataforma, ProvedorIA, Bloqueios, Equipe, CancelamentoAdm } from './admin2';
 import { LinksDatacon } from './links';
-import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Equipe, Bloqueios, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma, CancelamentoAdm } from './paginas';
+import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma } from './paginas';
 
 /** Painel SaaS do proprietário (item 48: separado, sem acesso aos módulos privados das empresas). */
 export default function Painel() {

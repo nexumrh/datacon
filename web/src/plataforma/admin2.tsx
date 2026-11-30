@@ -1,0 +1,263 @@
+/** Admin Master: bloqueio de acesso, equipe de suporte, chamados, cancelamento administrativo e provedor de IA. */
+import { useEffect, useMemo, useState } from 'react';
+import { collection, query, orderBy, limit, doc } from 'firebase/firestore';
+import { db, api } from '../fb';
+import { useSessao } from '../sessao';
+import { useLista, useDoc } from '../dados';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, useToast, codigoEmpresa } from '../ui';
+import { IntegracaoCrm } from './suporte';
+
+const Carregando = () => <p className="mut">Carregando…</p>;
+const iniciais = (n: string) => String(n || '?').replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
+const Avatar = ({ nome, cor = '#1D4ED8' }: { nome: string; cor?: string }) => <span className="am-avatar" style={{ background: cor }}>{iniciais(nome)}</span>;
+const Kpi = ({ r, v, cor }: { r: string; v: any; cor?: string }) => <div className="card col am-kpi"><span className="peq mut">{r}</span><b style={{ color: cor }}>{v}</b></div>;
+const Passo = ({ n, t, on, ok }: { n: number; t: string; on: boolean; ok: boolean }) => <div className={'am-passo' + (on ? ' on' : '') + (ok ? ' ok' : '')}><i>{ok ? '✓' : n}</i><span>{t}</span></div>;
+
+// ====================================================================================================== Bloqueio de acesso
+const CAT_BLOQ: Record<string, string> = { FRAUDE: 'Suspeita de fraude', ABUSO: 'Uso indevido', CONTRATO: 'Ordem contratual ou judicial', PEDIDO_EMPRESA: 'Pedido da empresa', SEGURANCA: 'Segurança da conta', OUTRO: 'Outro motivo' };
+
+export function Bloqueios() {
+  const toast = useToast(), [login, setLogin] = useState(''), [conta, setConta] = useState<any>(null), [f, setF] = useState({ categoria: 'FRAUDE', motivo: '' });
+  const [lista, setLista] = useState<any>(null), [n, setN] = useState(0), [busca, setBusca] = useState(''), [lib, setLib] = useState<any>(null);
+  useEffect(() => { api('listarBloqueiosPlataforma').then(setLista).catch(() => setLista({ itens: [] })); }, [n]);
+  const executar = (bloquear: boolean, alvo = login, motivo = f.motivo, categoria = f.categoria) => async () => {
+    const r = await api('bloquearAcessoPlataforma', { login: alvo, motivo, categoria, bloquear });
+    toast(`${bloquear ? 'Acesso bloqueado' : 'Acesso liberado'}: ${r.nome || alvo}`); setF({ ...f, motivo: '' }); setConta(null); setLogin(''); setN(n + 1);
+  };
+  const b = busca.trim().toLowerCase(), itens = (lista?.itens || []).filter((x: any) => !b || `${x.nome} ${x.login} ${x.motivo}`.toLowerCase().includes(b));
+  return <div className="col">
+    <Topo titulo="Bloqueio de acesso à plataforma" sub="Bloqueia ou libera uma conta em todo o DATACON, em todas as empresas. A pessoa sai na hora de todos os aparelhos. Use em caso de fraude, uso indevido ou ordem contratual." />
+    <div className="grade g3"><Kpi r="Contas bloqueadas" v={lista ? lista.itens.length : '…'} cor={lista?.itens.length ? 'var(--erro)' : undefined} /><Kpi r="Bloqueadas nos últimos 30 dias" v={lista ? lista.itens.filter((x: any) => Date.now() - x.em < 30 * 864e5).length : '…'} /><Kpi r="Por suspeita de fraude" v={lista ? lista.itens.filter((x: any) => x.categoria === 'FRAUDE').length : '…'} /></div>
+    <div className="grade g2" style={{ alignItems: 'start' }}>
+      <div className="card col">
+        <b>1. Localizar a conta</b>
+        <div className="linha" style={{ flexWrap: 'nowrap' }}><input className="inp" placeholder="CPF ou e-mail da conta" value={login} onChange={(e) => { setLogin(e.target.value); setConta(null); }} onKeyDown={(e) => { if (e.key === 'Enter' && login.trim().length >= 5) api('consultarContaPlataforma', { login }).then(setConta).catch((x) => toast(x.message, true)); }} />
+          <BotaoAcao classe="btn sec" desabilitado={login.trim().length < 5} acao={async () => setConta(await api('consultarContaPlataforma', { login }))}>Localizar</BotaoAcao></div>
+        {conta && <div className={'am-conta' + (conta.bloqueado ? ' bloq' : '')}>
+          <Avatar nome={conta.nome} cor={conta.bloqueado ? '#DC2626' : '#1D4ED8'} />
+          <div className="col" style={{ gap: 2, flex: 1 }}><b>{conta.nome || 'Sem nome'}</b><span className="peq mut">{conta.login} · {conta.tipo}</span>{conta.empresa && <span className="peq">{conta.empresa}</span>}
+            <span className="peq mut">Criada em {conta.criadoEm ? fmtData(conta.criadoEm).slice(0, 10) : '—'} · último acesso {conta.ultimoAcesso ? fmtData(conta.ultimoAcesso) : 'nunca'}</span></div>
+          <span className={'selo ' + (conta.bloqueado ? 'erro' : 'ok')}>{conta.bloqueado ? 'Bloqueada' : 'Liberada'}</span>
+        </div>}
+        {conta?.bloqueio && <Aviso tipo="alerta">Bloqueada em {fmtData(conta.bloqueio.em)}{conta.bloqueio.por ? ` por ${conta.bloqueio.por}` : ''}: {CAT_BLOQ[conta.bloqueio.categoria] || ''}{conta.bloqueio.categoria ? ' · ' : ''}{conta.bloqueio.motivo}</Aviso>}
+        {conta?.protegida && <Aviso tipo="info">A conta do proprietário da plataforma não pode ser bloqueada.</Aviso>}
+        {conta && !conta.protegida && <>
+          <b style={{ marginTop: 6 }}>2. {conta.bloqueado ? 'Liberar o acesso' : 'Motivo do bloqueio'}</b>
+          {!conta.bloqueado && <div className="am-chips">{Object.entries(CAT_BLOQ).map(([k, t]) => <button key={k} className={f.categoria === k ? 'on' : ''} onClick={() => setF({ ...f, categoria: k })}>{t}</button>)}</div>}
+          <Campo rotulo={conta.bloqueado ? 'Por que o acesso está sendo liberado' : 'Descreva o que aconteceu (fica na auditoria)'}><textarea className="inp" rows={3} value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} /></Campo>
+          <div className="linha fim">{conta.bloqueado
+            ? <BotaoAcao classe="btn" desabilitado={f.motivo.trim().length < 5} confirmar={`Liberar o acesso de ${conta.nome}?`} acao={executar(false)}>Liberar o acesso</BotaoAcao>
+            : <BotaoAcao classe="btn perigo" desabilitado={f.motivo.trim().length < 5} confirmar={`Bloquear ${conta.nome} em toda a plataforma? A pessoa sai na hora de todos os aparelhos.`} acao={executar(true)}>Bloquear o acesso</BotaoAcao>}</div>
+        </>}
+      </div>
+      <div className="card col peq" style={{ gap: 6 }}><b>Como funciona</b>
+        <span>• O bloqueio vale para todas as empresas em que a pessoa trabalha e para todos os portais.</span>
+        <span>• A pessoa é desconectada na hora e não consegue entrar de novo até ser liberada.</span>
+        <span>• Para tirar alguém só de uma empresa, quem resolve é o administrador da empresa, em Gerentes e vendedores.</span>
+        <span>• Bloqueios e liberações ficam na auditoria da plataforma, com o motivo.</span></div>
+    </div>
+    <div className="card col">
+      <div className="linha entre"><b>Contas bloqueadas</b><input className="inp" style={{ maxWidth: 280 }} placeholder="Nome, login ou motivo" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+      <div className="rolagem">{!lista ? <Carregando /> : !itens.length ? <div className="vazio">Nenhuma conta bloqueada.</div> : <table className="tab"><thead><tr><th>Conta</th><th>Motivo</th><th>Bloqueada em</th><th></th></tr></thead><tbody>
+        {itens.map((x: any) => <tr key={x.uid}><td><div className="linha" style={{ gap: 10 }}><Avatar nome={x.nome} cor="#DC2626" /><div><b>{x.nome || '—'}</b><div className="peq mut">{x.login}</div></div></div></td>
+          <td><span className="selo erro">{CAT_BLOQ[x.categoria] || 'Bloqueio'}</span><div className="peq">{x.motivo}</div></td><td className="peq">{fmtData(x.em)}{x.por ? <div className="mut">por {x.por}</div> : null}</td>
+          <td style={{ textAlign: 'right' }}><button className="btn sec sm" onClick={() => setLib({ ...x, motivoBloq: x.motivo, motivo: '' })}>Liberar</button></td></tr>)}
+      </tbody></table>}</div>
+    </div>
+    {lib && <Modal titulo={`Liberar o acesso de ${lib.nome || lib.login}`} aoFechar={() => setLib(null)} rodape={<BotaoAcao desabilitado={lib.motivo.trim().length < 5} acao={async () => { await api('bloquearAcessoPlataforma', { uid: lib.uid, motivo: lib.motivo, bloquear: false }); toast('Acesso liberado'); setLib(null); setN(n + 1); }}>Liberar o acesso</BotaoAcao>}>
+      <div className="col"><Aviso tipo="alerta">Bloqueada em {fmtData(lib.em)}: {CAT_BLOQ[lib.categoria] || ''} · {lib.motivoBloq}</Aviso>
+        <Campo rotulo="Por que o acesso está sendo liberado"><textarea className="inp" rows={3} value={lib.motivo} onChange={(e) => setLib({ ...lib, motivo: e.target.value })} /></Campo></div></Modal>}
+  </div>;
+}
+
+// ====================================================================================================== Equipe de suporte
+export function Equipe() {
+  const { itens } = useLista(query(collection(db, 'plataforma', 'equipe', 'usuarios')));
+  const [f, setF] = useState<any>(null), [link, setLink] = useState(''), toast = useToast(), s = useSessao(), [busca, setBusca] = useState('');
+  const ativo = (u: any) => u.papel === 'OWNER' || u.ativo === true || (u.ativo === undefined && u.status === 'ATIVO');
+  const todos = itens || [], b = busca.trim().toLowerCase(), lista = todos.filter((u: any) => !b || `${u.nome} ${u.email}`.toLowerCase().includes(b)).sort((a: any, c: any) => (a.papel === 'OWNER' ? -1 : c.papel === 'OWNER' ? 1 : Number(ativo(c)) - Number(ativo(a)) || String(a.nome).localeCompare(c.nome)));
+  return <div className="col">
+    <Topo titulo="Equipe de suporte" sub="Pessoas que atendem pelo Suporte DATACON. Elas respondem os chamados e só veem dados de uma empresa quando a própria empresa autoriza, por prazo." acoes={<button className="btn" onClick={() => { setF({ nome: '', email: '' }); setLink(''); }}>Novo membro</button>} />
+    <div className="grade g3"><Kpi r="Na equipe" v={todos.length} /><Kpi r="Ativos" v={todos.filter(ativo).length} cor="#16A34A" /><Kpi r="Desativados" v={todos.filter((u: any) => !ativo(u)).length} /></div>
+    <div className="card col">
+      <div className="linha entre"><b>Membros</b><input className="inp" style={{ maxWidth: 280 }} placeholder="Nome ou e-mail" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+      {!itens ? <Carregando /> : <div className="am-equipe">{lista.map((u: any) => <div key={u.id} className={'am-membro' + (ativo(u) ? '' : ' off')}>
+        <div className="linha" style={{ gap: 12, alignItems: 'flex-start', flexWrap: 'nowrap' }}><Avatar nome={u.nome} cor={u.papel === 'OWNER' ? '#7C3AED' : ativo(u) ? '#1D4ED8' : '#94A3B8'} />
+        <div className="col" style={{ gap: 2, flex: 1, minWidth: 0 }}><b>{u.nome}{u.id === s.user?.uid ? ' (você)' : ''}</b><span className="peq mut" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.email}</span>
+          <div className="linha" style={{ gap: 6, marginTop: 4 }}><span className={'selo ' + (u.papel === 'OWNER' ? 'azul' : '')}>{u.papel === 'OWNER' ? 'Proprietária' : 'Suporte'}</span><span className={'selo ' + (ativo(u) ? 'ok' : 'erro')}>{ativo(u) ? 'Ativo' : 'Desativado'}</span></div>
+          {u.criadoEm && <span className="peq mut">Na equipe desde {fmtData(u.criadoEm).slice(0, 10)}</span>}</div></div>
+        {u.papel !== 'OWNER' && u.id !== s.user?.uid && <div className="am-acoes">
+          <BotaoAcao classe={'btn sm ' + (ativo(u) ? 'perigo' : 'sec')} confirmar={ativo(u) ? `Desativar ${u.nome}? A pessoa sai na hora.` : undefined} acao={() => api('salvarMembroPlataforma', { uid: u.id, ativo: !ativo(u) })}>{ativo(u) ? 'Desativar' : 'Reativar'}</BotaoAcao>
+          {ativo(u) && <BotaoAcao classe="btn sec sm" acao={async () => { const r = await api('salvarMembroPlataforma', { nome: u.nome, email: u.email }); setF({ nome: u.nome, email: u.email }); setLink(r.link); }}>Novo link de acesso</BotaoAcao>}</div>}
+      </div>)}</div>}
+    </div>
+    <div className="card col peq" style={{ gap: 4 }}><b>O que a equipe de suporte pode fazer</b><span className="mut">Responder os chamados do Suporte DATACON e acessar uma empresa só quando ela autoriza (em Acesso do suporte, com prazo). Não aprova empresas, não bloqueia contas e não mexe nas configurações da plataforma: isso é só da proprietária.</span></div>
+    {f && <Modal titulo={link ? 'Link de acesso' : 'Novo membro do suporte'} aoFechar={() => setF(null)} rodape={!link && <BotaoAcao desabilitado={f.nome.trim().length < 3 || !/^\S+@\S+\.\S+$/.test(f.email)} acao={async () => { const r = await api('salvarMembroPlataforma', f); setLink(r.link); toast('Membro cadastrado'); }}>Cadastrar</BotaoAcao>}>
+      {!link ? <div className="col"><div className="grade g2"><Campo rotulo="Nome completo"><input className="inp" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo><Campo rotulo="E-mail"><input className="inp" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Campo></div>
+        <span className="peq mut">Use um e-mail que não seja de usuário de empresa. A pessoa recebe um link para criar a senha e depois ativa a verificação em duas etapas.</span></div>
+        : <div className="col"><Aviso tipo="ok">Envie este link para {f.nome}. Com ele a pessoa cria a senha; depois precisa ativar a verificação em duas etapas.</Aviso><textarea className="inp mono" rows={3} readOnly value={link} />
+          <div className="linha"><button className="btn sec" onClick={() => navigator.clipboard.writeText(link).then(() => toast('Link copiado'))}>Copiar link</button><a className="btn sec" target="_blank" rel="noopener" href={`https://wa.me/?text=${encodeURIComponent(`Olá, ${f.nome.split(' ')[0]}! Este é o seu acesso à equipe do Suporte DATACON: ${link}`)}`}>Enviar pelo WhatsApp</a></div></div>}
+    </Modal>}
+  </div>;
+}
+
+// ====================================================================================================== Chamados do suporte
+const CAT: Record<string, string> = { LOGIN: 'Login e acesso', CADASTRO: 'Cadastro', FUNCIONALIDADE: 'Dúvida sobre o sistema', PROBLEMA: 'Problema técnico', CANCELAMENTO: 'Solicitação de cancelamento', OUTRO: 'Outro assunto' };
+const ST: Record<string, [string, string]> = { BOT: ['Com o assistente', '#7C3AED'], HUMANO: ['Aguardando a equipe', '#D97706'], CONCLUIDO: ['Concluído', '#16A34A'] };
+const PAPEL: Record<string, string> = { ADMIN: 'Administrador', GERENTE: 'Gerente', VENDEDOR: 'Vendedor', CAIXA: 'Caixa', FINANCEIRO: 'Financeiro', SUPORTE_INT: 'Suporte interno' };
+const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p);
+const espera = (t: number) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`; };
+const PRONTAS = ['Olá! Sou do Suporte DATACON e já estou com o seu chamado. Pode me contar um pouco mais?', 'Pode mandar um print da tela com a mensagem que apareceu? (Sem dados de clientes.)', 'Tente sair e entrar de novo no sistema e me diga se o problema continua.', 'Resolvido por aqui. Se precisar, é só responder neste mesmo protocolo.'];
+
+export function SuportePlataforma() {
+  const s = useSessao(), [st, setSt] = useState('HUMANO'), [sel, setSel] = useState<string | null>(null), [q, setQ] = useState(''), [crm, setCrm] = useState(false);
+  const cons = useMemo(() => query(collection(db, 'suporteChamados'), orderBy('atualizadoEm', 'desc'), limit(400)), []);
+  const { itens } = useLista(cons, [cons]);
+  const todos = itens || [], cont = (k: string) => todos.filter((c: any) => c.status === k).length;
+  const notas = todos.filter((c: any) => c.avaliacao).map((c: any) => c.avaliacao.nota);
+  const l = todos.filter((c: any) => (!st || c.status === st) && (!q || `${c.protocolo} ${c.empresaNome} ${c.nome} ${c.assunto}`.toLowerCase().includes(q.toLowerCase())));
+  return <div className="col">
+    <Topo titulo="Chamados do Suporte DATACON" sub="Atendimentos de todas as empresas. Você vê só o que a pessoa escreveu, o nome, o perfil, a empresa e a loja — nenhum dado de negócio." acoes={s.plat === 'OWNER' && <button className="btn sec" onClick={() => setCrm(!crm)}>{crm ? 'Fechar integração' : 'Integração com o CRM'}</button>} />
+    <div className="grade g4"><Kpi r="Aguardando a equipe" v={cont('HUMANO')} cor={cont('HUMANO') ? '#D97706' : undefined} /><Kpi r="Com o assistente" v={cont('BOT')} /><Kpi r="Concluídos" v={cont('CONCLUIDO')} cor="#16A34A" /><Kpi r="Avaliação média" v={notas.length ? `${(notas.reduce((a: number, x: number) => a + x, 0) / notas.length).toFixed(1).replace('.', ',')} / 5` : '—'} /></div>
+    {crm && <IntegracaoCrm />}
+    <div className="card col">
+      <div className="linha entre" style={{ flexWrap: 'wrap' }}><div className="abas am-abas">{[['HUMANO', `Aguardando (${cont('HUMANO')})`], ['BOT', 'Com o assistente'], ['CONCLUIDO', 'Concluídos'], ['', 'Todos']].map(([k, t]) => <button key={k} className={st === k ? 'on' : ''} onClick={() => setSt(k)}>{t}</button>)}</div>
+        <input className="inp" style={{ maxWidth: 280 }} placeholder="Protocolo, empresa ou nome" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      {!itens ? <Carregando /> : !l.length ? <div className="vazio">{st === 'HUMANO' ? 'Ninguém esperando atendimento agora.' : 'Nenhum chamado.'}</div> : <div className="am-fila">{l.map((c: any) => <button key={c.id} className={'am-cham' + (c.naoLidoEquipe ? ' novo' : '')} onClick={() => setSel(c.id)}>
+        <i style={{ background: ST[c.status][1] }} />
+        <div className="col" style={{ gap: 2, flex: 1, minWidth: 0, textAlign: 'left' }}><div className="linha entre"><b>{c.assunto}</b><span className="peq mut">{c.status === 'HUMANO' ? `esperando há ${espera(c.encaminhadoEm || c.atualizadoEm)}` : fmtData(c.atualizadoEm)}</span></div>
+          <span className="peq mut">{protFmt(c.protocolo)} · {c.empresaNome}{c.lojaNome ? ` · ${c.lojaNome}` : ''} · {c.nome} ({PAPEL[c.papel] || c.papel})</span>
+          <span className="peq" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(c.msgs || []).filter((m: any) => m.de === 'user').slice(-1)[0]?.t || ''}</span></div>
+        <div className="col" style={{ gap: 4, alignItems: 'flex-end' }}><span className="am-st" style={{ color: ST[c.status][1], background: ST[c.status][1] + '18' }}>{ST[c.status][0]}</span>{c.categoria === 'CANCELAMENTO' && <span className="selo erro">Cancelamento</span>}{c.crm?.ativo && <span className="peq mut">no CRM</span>}{c.avaliacao && <span className="peq" style={{ color: '#F59E0B' }}>{'★'.repeat(c.avaliacao.nota)}</span>}</div>
+      </button>)}</div>}
+    </div>
+    {sel && <ChatPlataforma id={sel} aoFechar={() => setSel(null)} />}
+  </div>;
+}
+
+function ChatPlataforma({ id, aoFechar }: { id: string; aoFechar: () => void }) {
+  const toast = useToast(), c = useDoc(doc(db, 'suporteChamados', id), [id]), [t, setT] = useState('');
+  useEffect(() => { api('marcarChamadoLidoPlataforma', { id }).catch(() => null); }, [id]);
+  if (!c) return null;
+  const responder = (concluir = false) => async () => { await api('responderChamadoPlataforma', { id, texto: t, concluir }); setT(''); if (concluir) toast('Chamado concluído'); };
+  return <Modal larga titulo={`Protocolo ${protFmt(c.protocolo)} · ${c.assunto}`} aoFechar={aoFechar}>
+    <div className="col">
+      <div className="am-ficha"><Avatar nome={c.nome} /><div className="col" style={{ gap: 2, flex: 1 }}><b>{c.nome} <span className="peq mut">· {PAPEL[c.papel] || c.papel}</span></b><span className="peq">{c.empresaNome}{c.empresaCodigo ? ` (código ${c.empresaCodigo})` : c.tid ? ` (código ${codigoEmpresa(c.tid)})` : ''}{c.lojaNome ? ` · ${c.lojaNome}` : ''}</span><span className="peq mut">{CAT[c.categoria]}{c.referencia ? ` · ref. ${c.referencia}` : ''} · aberto em {fmtData(c.criadoEm)}</span></div>
+        <span className="am-st" style={{ color: ST[c.status][1], background: ST[c.status][1] + '18' }}>{ST[c.status][0]}</span></div>
+      {c.crm?.ativo && <Aviso>Este chamado também está no CRM da NexumCell. A resposta dada aqui vai para lá.</Aviso>}
+      <div className="am-conversa">{(c.msgs || []).map((m: any, n: number) => { const lado = m.de === 'atendente' ? 'eu' : m.de === 'user' ? 'ele' : 'bot';
+        return <div key={n} className={'am-msg ' + lado}><div className="peq" style={{ fontWeight: 700 }}>{lado === 'eu' ? m.por || 'Suporte DATACON' : lado === 'bot' ? 'Assistente DATACON' : m.por || c.nome}</div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div><div className="peq" style={{ opacity: .7, textAlign: 'right' }}>{fmtData(m.em)}</div></div>; })}</div>
+      {c.avaliacao && <Aviso tipo="ok">Avaliação: {'★'.repeat(c.avaliacao.nota)}{'☆'.repeat(5 - c.avaliacao.nota)}{c.avaliacao.comentario ? ` · "${c.avaliacao.comentario}"` : ''}</Aviso>}
+      {c.status !== 'CONCLUIDO' && <>
+        <div className="am-chips">{PRONTAS.map((x) => <button key={x} title={x} onClick={() => setT(x)}>{x.length > 48 ? x.slice(0, 46) + '…' : x}</button>)}</div>
+        <textarea className="inp" rows={3} value={t} onChange={(e) => setT(e.target.value)} placeholder="Escreva a resposta para o usuário (ele recebe no chat, com aviso)" />
+        <div className="linha fim"><BotaoAcao classe="btn sec" confirmar="Concluir o chamado?" acao={responder(true)}>{t.trim() ? 'Responder e concluir' : 'Concluir'}</BotaoAcao><BotaoAcao desabilitado={!t.trim()} acao={responder(false)}>Responder</BotaoAcao></div>
+      </>}
+    </div></Modal>;
+}
+
+// ====================================================================================================== Cancelamento administrativo
+const R = (c: string) => collection(db, 'plataforma', 'registro', c);
+
+export function CancelamentoAdm() {
+  const { itens: empresas } = useLista(query(R('empresas'), orderBy('nomeFantasia'), limit(500)));
+  const { itens: aud } = useLista(query(collection(db, 'plataforma', 'auditoria', 'registros'), orderBy('seq', 'desc'), limit(500)));
+  const [f, setF] = useState({ tenantId: '', protocolo: '', motivo: '', referencia: '', acao: 'CANCELAR' }), [o, setO] = useState<any>(null), [feito, setFeito] = useState<any>(null), [buscaEmp, setBuscaEmp] = useState(''), toast = useToast();
+  const hist = (aud || []).filter((r: any) => /administrativ/i.test(r.operacao || ''));
+  const passo = feito ? 4 : o && !o.motivoInelegivel ? 3 : f.tenantId ? 2 : 1;
+  const emp = (empresas || []).find((e: any) => e.tenantId === f.tenantId);
+  const emps = (empresas || []).filter((e: any) => !buscaEmp || `${e.nomeFantasia} ${e.razaoSocial} ${codigoEmpresa(e.tenantId, e.codigo)}`.toLowerCase().includes(buscaEmp.toLowerCase()));
+  const recomecar = () => { setF({ tenantId: '', protocolo: '', motivo: '', referencia: '', acao: 'CANCELAR' }); setO(null); setFeito(null); };
+  return <div className="col">
+    <Topo titulo="Cancelamento administrativo de ordens" sub="Só para ordens abertas (sem pagamento confirmado e sem nota fiscal), a pedido da empresa. Você vê o mínimo necessário; tudo fica na auditoria da plataforma e da empresa, que é avisada na hora." />
+    <div className="am-passos"><Passo n={1} t="Empresa" on={passo === 1} ok={passo > 1} /><Passo n={2} t="Ordem" on={passo === 2} ok={passo > 2} /><Passo n={3} t="Motivo e confirmação" on={passo === 3} ok={passo > 3} /><Passo n={4} t="Concluído" on={passo === 4} ok={false} /></div>
+    <div className="grade g2" style={{ alignItems: 'start' }}>
+      <div className="card col">
+        {feito ? <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: 10 }}>
+          <span className="am-ok">✓</span><b style={{ fontSize: 18 }}>{f.acao === 'EXCLUIR' ? 'Ordem excluída' : 'Ordem cancelada'}</b>
+          <span className="mut">Protocolo {feito.protocolo} · {emp?.nomeFantasia || emp?.razaoSocial}. A empresa foi notificada e o registro está na auditoria.</span>
+          <button className="btn" onClick={recomecar}>Novo cancelamento</button></div> : <>
+          <b>1. Empresa</b>
+          {!f.tenantId ? <><input className="inp" placeholder="Nome ou código da empresa" value={buscaEmp} onChange={(e) => setBuscaEmp(e.target.value)} />
+            <div className="am-lista">{!empresas ? <Carregando /> : !emps.length ? <span className="peq mut">Nenhuma empresa.</span> : emps.slice(0, 30).map((e: any) => <button key={e.id} onClick={() => { setF({ ...f, tenantId: e.tenantId }); setO(null); }}>
+              <Avatar nome={e.nomeFantasia || e.razaoSocial} cor="#0F766E" /><span style={{ flex: 1, textAlign: 'left' }}><b>{e.nomeFantasia || e.razaoSocial}</b><span className="peq mut" style={{ display: 'block' }}>{e.razaoSocial}</span></span><span className="mono peq">código {codigoEmpresa(e.tenantId, e.codigo)}</span></button>)}</div></>
+            : <div className="am-conta"><Avatar nome={emp?.nomeFantasia || ''} cor="#0F766E" /><div className="col" style={{ gap: 2, flex: 1 }}><b>{emp?.nomeFantasia || emp?.razaoSocial}</b><span className="peq mut">código {codigoEmpresa(f.tenantId, emp?.codigo)}</span></div><button className="btn sec sm" onClick={recomecar}>Trocar</button></div>}
+          {f.tenantId && <>
+            <b style={{ marginTop: 6 }}>2. Ordem</b>
+            <div className="linha" style={{ flexWrap: 'nowrap' }}><input className="inp mono" placeholder="Protocolo, ex.: VEN-000123" value={f.protocolo} onChange={(e) => { setF({ ...f, protocolo: e.target.value.toUpperCase() }); setO(null); }} />
+              <BotaoAcao classe="btn sec" desabilitado={!f.protocolo} acao={async () => setO(await api('consultarOrdemAdministrativa', { tenantId: f.tenantId, protocolo: f.protocolo }))}>Verificar</BotaoAcao></div>
+            {o && <div className="am-ordem">
+              {[['Protocolo', o.protocolo], ['Tipo', o.tipo], ['Situação', o.situacao], ['Criada em', fmtData(o.criadaEm)], ['Loja', o.loja], ['A empresa pediu no sistema?', o.cancelamentoSolicitadoPelaEmpresa ? 'Sim' : 'Não']].map(([r, v]) => <div key={r}><span className="peq mut">{r}</span><b>{v}</b></div>)}</div>}
+            {o?.motivoInelegivel && <Aviso tipo="alerta">Esta ordem não pode ser cancelada pela plataforma: {o.motivoInelegivel} Oriente a empresa a seguir as regras de estorno dela.</Aviso>}
+          </>}
+          {o && !o.motivoInelegivel && <>
+            <b style={{ marginTop: 6 }}>3. Motivo e confirmação</b>
+            <div className="am-chips">{[['CANCELAR', 'Cancelar a ordem'], ['EXCLUIR', 'Excluir a ordem aberta']].map(([k, t]) => <button key={k} className={f.acao === k ? 'on' : ''} onClick={() => setF({ ...f, acao: k })}>{t}</button>)}</div>
+            <span className="peq mut">{f.acao === 'EXCLUIR' ? 'A ordem some das listas da empresa, mas o histórico fica guardado.' : 'A ordem fica como cancelada e a reserva do estoque é liberada.'}</span>
+            <Campo rotulo="Referência do pedido da empresa (protocolo do chamado ou documento)"><input className="inp" value={f.referencia} onChange={(e) => setF({ ...f, referencia: e.target.value })} /></Campo>
+            <Campo rotulo="Motivo (mínimo 10 letras)"><textarea className="inp" rows={3} value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} /></Campo>
+            <div className="linha fim"><BotaoAcao classe="btn perigo" desabilitado={f.motivo.trim().length < 10 || !f.referencia.trim()} confirmar={`${f.acao === 'EXCLUIR' ? 'Excluir' : 'Cancelar'} a ordem ${o.protocolo} e avisar a empresa?`} acao={async () => { const r = await api('cancelamentoAdministrativo', f); setFeito(r); toast('Feito. A empresa foi notificada.'); }}>{f.acao === 'EXCLUIR' ? 'Excluir a ordem' : 'Cancelar a ordem'}</BotaoAcao></div>
+          </>}
+        </>}
+      </div>
+      <div className="card col peq" style={{ gap: 6 }}><b>Quando usar</b>
+        <span>• A empresa pediu (pelo chamado de cancelamento ou por documento) e a ordem ainda está aberta.</span>
+        <span>• Ordem com pagamento confirmado ou com nota fiscal não pode ser cancelada aqui: a empresa segue as regras de estorno dela.</span>
+        <span>• Você não vê cliente, produtos nem valores: só o protocolo, a situação e a loja.</span>
+        <span>• A empresa recebe uma notificação e o registro entra na auditoria das duas partes.</span></div>
+    </div>
+    <div className="card col"><b>Últimos cancelamentos administrativos</b>
+      <div className="rolagem">{!aud ? <Carregando /> : !hist.length ? <div className="vazio">Nenhum cancelamento administrativo ainda.</div> : <table className="tab"><thead><tr><th>Data</th><th>Operação</th><th>Ordem</th><th>Motivo</th><th>Quem</th></tr></thead><tbody>
+        {hist.slice(0, 50).map((r: any) => <tr key={r.id}><td className="peq">{fmtData(r.em)}</td><td>{r.operacao}</td><td className="mono peq">{String(r.alvo || '').replace(/^(TENANT-\d+)\//, (_: string, t: string) => `${codigoEmpresa(t)} · `)}</td><td className="peq">{r.motivo || '—'}{r.autorizacao ? <div className="mut">ref. {r.autorizacao}</div> : null}</td><td className="peq">{r.nome}</td></tr>)}
+      </tbody></table>}</div></div>
+  </div>;
+}
+
+// ====================================================================================================== Provedor de IA
+const PRESETS: { nome: string; url: string; modelos: string[]; site: string }[] = [
+  { nome: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', modelos: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'], site: 'console.groq.com' },
+  { nome: 'OpenAI', url: 'https://api.openai.com/v1/chat/completions', modelos: ['gpt-4o-mini', 'gpt-4o'], site: 'platform.openai.com' },
+  { nome: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', modelos: ['meta-llama/llama-3.3-70b-instruct'], site: 'openrouter.ai' },
+  { nome: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', modelos: ['gemini-2.0-flash'], site: 'aistudio.google.com' },
+];
+
+export function ProvedorIA() {
+  const toast = useToast(), [f, setF] = useState<any>(null), [n, setN] = useState(0), [teste, setTeste] = useState<any>(null);
+  useEffect(() => { api('statusProvedorIA').then((x) => { setF({ ...x, chave: '' }); setTeste(x.ultimoTeste || null); }); }, [n]);
+  if (!f) return <Carregando />;
+  const preset = PRESETS.find((p) => p.url === f.url);
+  return <div className="col">
+    <Topo titulo="Provedor de IA" sub="Modelo de linguagem opcional do DATACON Intelligence. Ele só entende a pergunta e escreve a resposta com os números que o DATACON já calculou: nunca acessa o banco, não recebe dados de clientes e só é usado nas empresas que autorizarem." />
+    <div className="grade g4">
+      <Kpi r="Situação" v={f.ativo ? 'Oferecido às empresas' : 'Desligado'} cor={f.ativo ? '#16A34A' : '#64748B'} />
+      <Kpi r="Provedor" v={f.nomeProvedor || preset?.nome || '—'} />
+      <Kpi r="Empresas que autorizaram" v={f.empresasAutorizadas ?? '—'} />
+      <Kpi r="Último teste" v={teste ? (teste.ok ? `OK · ${(teste.ms / 1000).toFixed(1).replace('.', ',')} s` : 'Falhou') : 'Nunca'} cor={teste ? (teste.ok ? '#16A34A' : 'var(--erro)') : undefined} />
+    </div>
+    <div className="grade g2" style={{ alignItems: 'start' }}>
+      <div className="card col">
+        <b>Escolha o provedor</b>
+        <div className="am-presets">{PRESETS.map((p) => <button key={p.nome} className={preset?.nome === p.nome ? 'on' : ''} onClick={() => setF({ ...f, nomeProvedor: p.nome, url: p.url, modelo: p.modelos[0] })}><b>{p.nome}</b><span className="peq mut">{p.site}</span></button>)}
+          <button className={!preset ? 'on' : ''} onClick={() => setF({ ...f, nomeProvedor: '', url: '', modelo: '' })}><b>Outro</b><span className="peq mut">compatível com chat/completions</span></button></div>
+        <div className="grade g2">
+          <Campo rotulo="Nome do provedor"><input className="inp" value={f.nomeProvedor} onChange={(e) => setF({ ...f, nomeProvedor: e.target.value })} placeholder="Groq" /></Campo>
+          <Campo rotulo="Modelo">{preset ? <select className="inp" value={f.modelo} onChange={(e) => setF({ ...f, modelo: e.target.value })}>{[...new Set([f.modelo, ...preset.modelos].filter(Boolean))].map((m) => <option key={m}>{m}</option>)}</select> : <input className="inp" value={f.modelo} onChange={(e) => setF({ ...f, modelo: e.target.value })} />}</Campo>
+        </div>
+        <Campo rotulo="Endereço (chat/completions)"><input className="inp mono" style={{ fontSize: 13 }} value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></Campo>
+        <Campo rotulo={f.temChave ? 'Chave de API (já salva — deixe vazio para manter)' : 'Chave de API'}><input className="inp" type="password" autoComplete="new-password" placeholder={f.temChave ? '••••••••••••••••' : ''} value={f.chave} onChange={(e) => setF({ ...f, chave: e.target.value })} /></Campo>
+        <label className="am-liga"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /><span><b>Oferecer às empresas</b><br /><span className="peq mut">Cada empresa ainda precisa autorizar no DATACON Intelligence antes de usar.</span></span></label>
+        {teste && <Aviso tipo={teste.ok ? 'ok' : 'erro'}>{teste.ok ? `Conexão funcionando: respondeu em ${(teste.ms / 1000).toFixed(1).replace('.', ',')} s.` : `O teste falhou: ${teste.erro}`} <span className="peq mut">({fmtData(teste.em)})</span></Aviso>}
+        <div className="linha fim"><BotaoAcao classe="btn sec" desabilitado={!f.url || !f.modelo || (!f.chave && !f.temChave)} acao={async () => setTeste(await api('testarProvedorIA', { url: f.url, modelo: f.modelo, chave: f.chave }))}>Testar conexão</BotaoAcao>
+          <BotaoAcao acao={async () => { await api('salvarProvedorIA', f); toast('Provedor salvo'); setN(n + 1); }}>Salvar</BotaoAcao></div>
+        {f.atualizadoEm && <span className="peq mut">Última alteração em {fmtData(f.atualizadoEm)}{f.atualizadoPor ? ` por ${f.atualizadoPor}` : ''}.</span>}
+      </div>
+      <div className="card col peq" style={{ gap: 6 }}><b>Privacidade</b>
+        <span>• O provedor recebe só a pergunta e os números já calculados (totais, quantidades, nomes de lojas e vendedores).</span>
+        <span>• CPF, telefone, endereço e dados de clientes nunca saem do DATACON.</span>
+        <span>• Você não tem acesso às perguntas nem às respostas das empresas.</span>
+        <span>• Sem provedor, o DATACON Intelligence continua funcionando com as respostas prontas do próprio sistema.</span>
+        <b style={{ marginTop: 8 }}>Como conseguir a chave</b>
+        <span>Crie uma conta no site do provedor ({preset?.site || 'do provedor'}), gere uma chave de API e cole aqui. Depois toque em “Testar conexão”.</span></div>
+    </div>
+  </div>;
+}
