@@ -10,7 +10,7 @@ export function pdfOrdem(v: any, empresa: string) {
   let y = 18;
   const linha = () => { pdf.setDrawColor(220); pdf.line(m, y, W - m, y); y += 5; };
   pdf.setFont('helvetica', 'bold'); pdf.setFontSize(15); pdf.text(empresa, m, y);
-  pdf.setFontSize(11); pdf.text(v.tipo === 'ORCAMENTO' ? 'ORÇAMENTO' : 'PEDIDO DE VENDA', W - m, y, { align: 'right' }); y += 6;
+  pdf.setFontSize(11); pdf.text(v.tipo === 'ORCAMENTO' ? 'ORÇAMENTO' : v.status === 'PAGA' ? 'COMPROVANTE DE VENDA' : 'PEDIDO DE VENDA', W - m, y, { align: 'right' }); y += 6;
   pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9);
   pdf.text(`${v.lojaNome}`, m, y); pdf.text(`Protocolo ${v.protocolo}`, W - m, y, { align: 'right' }); y += 4.5;
   pdf.text(`Emitido em ${dt(v.criadoEm)} · Vendedor: ${v.vendedorNome}`, m, y); if (v.validadeEm && v.tipo === 'ORCAMENTO') pdf.text(`Válido até ${dt(v.validadeEm).slice(0, 10)}`, W - m, y, { align: 'right' }); y += 6; linha();

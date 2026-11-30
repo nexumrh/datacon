@@ -238,9 +238,8 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
   if (!(forma in FORMAS) || forma === 'CREDITO_TROCA') throw erro('invalid-argument', 'Forma de pagamento inválida.');
   const valorInformado = r2(Number(d.valor) || 0), parcelas = Math.floor(Number(d.parcelas) || 1);
   const comprovante = { nsu: texto(d.nsu, 40) || null, autorizacao: texto(d.autorizacao, 40) || null, txid: texto(d.txid, 60) || null, bandeira: texto(d.bandeira, 20) || null, parceiro: texto(d.parceiro, 60) || null, contrato: texto(d.contrato, 40) || null };
-  if (['DEBITO', 'CREDITO'].includes(forma) && !comprovante.nsu && !comprovante.autorizacao) throw erro('invalid-argument', 'Informe o NSU ou o código de autorização do comprovante do cartão.');
-  if (forma === 'PIX' && !comprovante.txid) throw erro('invalid-argument', 'Informe o identificador da transação PIX (do comprovante).');
-  if (forma === 'FINANCIAMENTO' && (!comprovante.parceiro || !comprovante.contrato)) throw erro('invalid-argument', 'Informe o parceiro e o número do contrato aprovado.');
+  // cartão e PIX passam na maquininha: não pedem NSU nem ID da transação
+  if (forma === 'FINANCIAMENTO' && !comprovante.parceiro) throw erro('invalid-argument', 'Informe o nome da financeira.');
   if (!(valorInformado > 0)) throw erro('invalid-argument', 'Valor inválido.');
   const ref = c.tenantRef.collection('vendas').doc(String(d.vendaId || '')), cfg = (await c.tenantRef.get()).get('config') || {};
   if (forma === 'CREDITO' && parcelas > (Number(cfg.parcelasMax) || 12)) throw erro('invalid-argument', `Parcelamento até ${cfg.parcelasMax || 12}x.`);

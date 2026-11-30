@@ -1,10 +1,11 @@
 import { novaChave } from '../contingencia';
 import { useEffect, useMemo, useState } from 'react';
-import { collection, query, orderBy, limit, where } from 'firebase/firestore';
+import { collection, query, orderBy, limit, where, doc, getDoc } from 'firebase/firestore';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista } from '../dados';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, brl, useToast } from '../ui';
+import { pdfOrdem, entregarPdf } from '../documentos';
 import { useLojaSel } from './estoque';
 import { SeloVenda } from './vendas';
 
@@ -28,7 +29,12 @@ export function ReceberVenda({ v, caixaId, aoFechar }: { v: any; caixaId: string
     const r = await api('confirmarPagamento', { vendaId: v.id, caixaId, ...m, valor: Number(m.valor), parcelas: Number(m.parcelas), _idem: idem });
     if (!r.quitada) { toast(`Recebido. Falta ${brl(r.restante)}`); aoFechar(); return; }
     toast(`Venda ${v.protocolo} paga${r.troco ? `. Troco: ${brl(r.troco)}` : ''}`);
-    if (cfg.fiscal?.habilitado) { try { setNota(await api('emitirNfce', { vendaId: v.id })); } catch (e: any) { setNota({ status: 'ERRO', mensagem: e.message }); } } else aoFechar();
+    // recebeu e deu baixa: imprime na hora a nota fiscal (DANFE) ou, sem emissão ligada, o comprovante de venda
+    let n: any = null;
+    if (cfg.fiscal?.habilitado) { try { n = await api('emitirNfce', { vendaId: v.id }); } catch (e: any) { n = { status: 'ERRO', mensagem: e.message }; } }
+    if (n?.danfeUrl) window.open(n.danfeUrl, '_blank');
+    else { const d = await getDoc(doc(db, 'tenants', s.tid!, 'vendas', v.id)); entregarPdf(pdfOrdem({ id: v.id, ...d.data() }, s.empresa!.nome), `comprovante-${v.protocolo}`, 'imprimir'); }
+    if (n) setNota(n); else aoFechar();
   }
   if (nota) return <Modal titulo={`NFC-e · ${v.protocolo}`} aoFechar={aoFechar}><NotaInfo n={nota} /></Modal>;
   return <Modal titulo={`Receber ${v.protocolo} · ${brl(restante)}`} aoFechar={aoFechar} rodape={<BotaoAcao acao={receber}>Confirmar recebimento</BotaoAcao>}>
@@ -39,9 +45,9 @@ export function ReceberVenda({ v, caixaId, aoFechar }: { v: any; caixaId: string
         <Campo rotulo="Forma"><select className="inp" value={m.forma} onChange={(e) => setM({ ...m, forma: e.target.value })}>{FORMAS_REC.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Campo>
         <Campo rotulo={m.forma === 'DINHEIRO' ? 'Valor recebido do cliente' : 'Valor'}><input className="inp" type="number" step="0.01" value={m.valor} onChange={(e) => setM({ ...m, valor: e.target.value })} /></Campo>
         {m.forma === 'CREDITO' && <Campo rotulo="Parcelas"><select className="inp" value={m.parcelas} onChange={(e) => setM({ ...m, parcelas: e.target.value })}>{Array.from({ length: Number(cfg.parcelasMax) || 12 }, (_, i) => i + 1).map((i) => <option key={i}>{i}</option>)}</select></Campo>}
-        {['DEBITO', 'CREDITO'].includes(m.forma) && <><Campo rotulo="NSU"><input className="inp" value={m.nsu || ''} onChange={(e) => setM({ ...m, nsu: e.target.value })} /></Campo><Campo rotulo="Autorização"><input className="inp" value={m.autorizacao || ''} onChange={(e) => setM({ ...m, autorizacao: e.target.value })} /></Campo><Campo rotulo="Bandeira"><input className="inp" value={m.bandeira || ''} onChange={(e) => setM({ ...m, bandeira: e.target.value })} /></Campo></>}
-        {m.forma === 'PIX' && <Campo rotulo="ID da transação PIX"><input className="inp" value={m.txid || ''} onChange={(e) => setM({ ...m, txid: e.target.value })} /></Campo>}
-        {m.forma === 'FINANCIAMENTO' && <><Campo rotulo="Nome da financeira"><input className="inp" value={m.parceiro || ''} onChange={(e) => setM({ ...m, parceiro: e.target.value })} /></Campo><Campo rotulo="Contrato aprovado"><input className="inp" value={m.contrato || ''} onChange={(e) => setM({ ...m, contrato: e.target.value })} /></Campo><Campo rotulo="Parcelas"><input className="inp" type="number" value={m.parcelas} onChange={(e) => setM({ ...m, parcelas: e.target.value })} /></Campo></>}
+        {['DEBITO', 'CREDITO', 'PIX'].includes(m.forma) && <span className="peq mut">Passe na maquininha. Não precisa digitar NSU nem comprovante.</span>}
+
+        {m.forma === 'FINANCIAMENTO' && <Campo rotulo="Nome da financeira"><input className="inp" list="lista-fin-caixa" placeholder="Escolha ou digite" value={m.parceiro || ''} onChange={(e) => setM({ ...m, parceiro: e.target.value })} /><datalist id="lista-fin-caixa">{['NexumCell', 'PayJoy', 'Odres Cred', 'Dimo', 'BMP', 'Banqi', 'Koin', 'Boleto Flex', 'Crediário próprio'].map((f) => <option key={f} value={f} />)}</datalist></Campo>}
       </div>
       {m.forma === 'DINHEIRO' && Number(m.valor) > restante && <Aviso tipo="ok">Troco: {brl(Number(m.valor) - restante)}</Aviso>}
       <p className="peq mut" style={{ margin: 0 }}>Confirme só depois de conferir o dinheiro, o comprovante do cartão ou o PIX na conta.</p>
