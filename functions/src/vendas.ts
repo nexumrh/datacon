@@ -268,7 +268,7 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
       notificar(tx, c.tid, v.vendedorUid, 'PAGAMENTO_CONFIRMADO', `Venda ${v.protocolo} paga: R$ ${Number(v.total).toFixed(2)}.`, ref.id);
     }
     tx.update(ref, upd);
-    tx.create(c.tenantRef.collection('lancamentosCaixa').doc(), { caixaId: cx.id, lojaId: v.lojaId, tipo: 'RECEBIMENTO', forma, valor, troco, vendaId: ref.id, protocolo: v.protocolo, pagamentoId: pg.id, uid: c.uid, nome: c.nome, em: agora() });
+    tx.create(c.tenantRef.collection('lancamentosCaixa').doc(), { caixaId: cx.id, lojaId: v.lojaId, lojaNome: v.lojaNome || null, tipo: 'RECEBIMENTO', forma, valor, troco, parcelas: pg.parcelas, parceiro: comprovante.parceiro, bandeira: comprovante.bandeira, vendaId: ref.id, protocolo: v.protocolo, vendedorNome: v.vendedorNome || null, clienteNome: v.clienteNome || null, pagamentoId: pg.id, uid: c.uid, nome: c.nome, em: agora() });
     // contas a receber da adquirente ou do parceiro (item 28: taxas de cartão e parcelamentos)
     recebiveis(forma, valor, pg.parcelas, agora(), cfg.taxas || {}).forEach((r) => tx.create(c.tenantRef.collection('titulos').doc(), {
       tipo: 'RECEBER', origem: forma === 'FINANCIAMENTO' ? 'FINANCIAMENTO' : 'ADQUIRENTE', descricao: `${FORMAS[forma as keyof typeof FORMAS]} ${v.protocolo} (${r.parcela}/${r.de})${comprovante.bandeira ? ' ' + comprovante.bandeira : ''}${comprovante.parceiro ? ' ' + comprovante.parceiro : ''}`,

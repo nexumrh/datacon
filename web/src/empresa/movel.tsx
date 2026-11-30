@@ -12,7 +12,7 @@ export function Atalhos() {
   const l = [
     p('vendas.cadastrar') && ['/app/vendas', 'Vender', <ShoppingCart key="i" />], p('estoque.ver') && ['/app/leitor', 'Ler QR Code', <ScanLine key="i" />],
     p('estoque.ver') && ['/app/aparelhos', 'Estoque', <Boxes key="i" />], p('protocolos.ver') && ['/app/protocolos', 'Protocolos', <ClipboardList key="i" />],
-    p('metas.ver') && ['/app/metas', 'Minhas Metas', <Target key="i" />], p('comissoes.ver') && ['/app/comissoes', 'Comissões', <BadgeDollarSign key="i" />],
+    p('caixa.relatorios') && ['/app/recebimentos', 'Recebimentos', <BadgeDollarSign key="i" />],
     ['/app/notificacoes', 'Notificações', <Bell key="i" />], p('suporte.ver') && ['/app/suporte', 'Chamados', <LifeBuoy key="i" />],
     p('relatorios.ver') && p('estoque.ver') && ['/app/relatorios-estoque', 'Relatórios', <BarChart3 key="i" />], ['/app/atividades', 'Minhas atividades', <History key="i" />],
   ].filter(Boolean) as [string, string, JSX.Element][];

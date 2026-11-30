@@ -3,7 +3,8 @@ import { collection, query, orderBy, limit, where } from 'firebase/firestore';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista } from '../dados';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, brl, useToast } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, brl, useToast, BotoesRelatorio } from '../ui';
+import { pdfRelatorio, entregarPdf } from '../documentos';
 import { useLojas } from './paginas';
 import { Ranking } from '../graficos';
 
@@ -189,7 +190,7 @@ export function MinhasMetas() {
   </div>;
 }
 
-function IntegracaoMinhasMetas() {
+export function IntegracaoMinhasMetas() {
   const toast = useToast(); const [st, setSt] = useState<any>(null); const [f, setF] = useState<any>(null); const [n, setN] = useState(0);
   useEffect(() => { api('statusIntegracaoMetas').then((x) => { setSt(x); setF({ ativo: x.ativo, url: x.url, segredo: '' }); }).catch(() => setSt(false)); }, [n]);
   if (!st || !f) return null;
@@ -210,23 +211,56 @@ function IntegracaoMinhasMetas() {
 
 // ====================================================================================================== Campanhas
 
+const SITU = (k: any) => k.status === 'CANCELADA' ? ['Cancelada', 'erro'] : k.status === 'ENCERRADA' ? ['Encerrada', ''] : Date.now() < k.de ? ['Agendada', 'azul'] : Date.now() > k.ate ? ['Aguardando encerramento', 'alerta'] : ['Em andamento', 'ok'];
+const diasEntre = (a: number, b: number) => Math.max(0, Math.ceil((b - a) / 864e5));
+const dataBr = (d: string) => d.split('-').reverse().join('/');
+const fmtCrit = (k: any, v: number) => (k.criterio === 'faturamento' ? brl(v) : String(v));
+const descCrit = (k: any) => `${CRIT[k.criterio] || k.criterio}${k.filtro?.categoria && !(k.criterio === 'aparelhos' && k.filtro.categoria === 'APARELHO') ? ` de ${CAT[k.filtro.categoria].toLowerCase()}` : ''}${k.filtro?.marca ? ` ${k.filtro.marca.charAt(0)}${k.filtro.marca.slice(1).toLowerCase()}` : ''}`;
+
+function CartaoCampanha({ k, lojas, onClick }: { k: any; lojas: any[]; onClick: () => void }) {
+  const s = useSessao(), [r, setR] = useState<any>(null), [tx, cls] = SITU(k), ativa = k.status === 'ATIVA' && Date.now() >= k.de;
+  useEffect(() => { if (k.status !== 'CANCELADA') api('resultadoCampanha', { id: k.id }).then(setR).catch(() => null); }, [k.id]);
+  const total = Math.max(1, k.ate - k.de), passou = Math.min(100, Math.max(0, ((Date.now() - k.de) / total) * 100)), faltam = diasEntre(Date.now(), k.ate);
+  const lider = r?.classificacao?.[0], eu = r?.classificacao?.find((x: any) => x.id === s.user?.uid);
+  return <div className={'camp-card ' + cls} onClick={onClick}>
+    <div className="camp-topo"><div><b className="camp-nome">{k.nome}</b>{k.descricao && <div className="peq mut">{k.descricao}</div>}</div><span className={'selo ' + cls}>{tx}</span></div>
+    <div className="camp-chips"><span>{descCrit(k)}</span><span>{k.participantes === 'LOJA' ? 'Lojas' : k.participantes === 'GERENTE' ? 'Gerentes' : 'Vendedores'}</span><span>{k.lojaIds?.length ? k.lojaIds.map((l: string) => lojas.find((x) => x.id === l)?.nome || l).join(', ') : 'Todas as lojas'}</span>{k.metaMinima > 0 && <span>Mínimo {fmtCrit(k, k.metaMinima)}</span>}</div>
+    <div className="col" style={{ gap: 4 }}>
+      <div className="linha entre peq"><span>{dataBr(k.dataDe)} a {dataBr(k.dataAte)}</span><b>{k.status !== 'ATIVA' ? '' : Date.now() < k.de ? `Começa em ${diasEntre(Date.now(), k.de)} dia(s)` : faltam ? `Faltam ${faltam} dia(s)` : 'Terminou'}</b></div>
+      <div className="camp-tempo"><div style={{ width: `${k.status === 'ATIVA' ? passou : 100}%` }} /></div>
+    </div>
+    {k.premios?.length > 0 && <div className="camp-premios">{k.premios.slice(0, 3).map((p: any) => <div key={p.posicao}><span className="podio-medalha peq-m" style={{ background: MEDALHA[p.posicao - 1] || '#94A3B8' }}>{p.posicao}º</span><span>{p.descricao || brl(p.valor)}</span></div>)}</div>}
+    {(ativa || k.status === 'ENCERRADA') && <div className="camp-lider">{!r ? <span className="peq mut">Apurando…</span> : !lider ? <span className="peq mut">Ninguém pontuou ainda.</span> : <>
+      <span className="peq mut">{k.status === 'ENCERRADA' ? 'Campeão' : 'Liderando'}</span><b>{lider.nome}</b><span className="peq">{fmtCrit(k, lider.valor)}</span>
+      {eu && <span className="selo azul" style={{ marginLeft: 'auto' }}>Você: {eu.posicao}º · {fmtCrit(k, eu.valor)}</span>}</>}</div>}
+    {k.comissaoExtra && <span className="peq mut">Extra por venda: {k.comissaoExtra.calculo === 'PCT' ? `${k.comissaoExtra.valor}%` : `${brl(k.comissaoExtra.valor)}/un.`} em {CAT[k.comissaoExtra.categoria].toLowerCase()}{k.comissaoExtra.marca ? ` ${k.comissaoExtra.marca}` : ''}</span>}
+  </div>;
+}
+
 export function Campanhas() {
   const s = useSessao(), toast = useToast(), lojas = useLojas() || [];
   const { itens } = useLista(query(T(s.tid!, 'campanhas'), orderBy('de', 'desc'), limit(100)), [s.tid]);
-  const [f, setF] = useState<any>(null); const [ver, setVer] = useState<any>(null);
+  const [f, setF] = useState<any>(null); const [ver, setVer] = useState<any>(null); const [aba, setAba] = useState('ATIVAS');
   const minhas = (itens || []).filter((k: any) => s.escopo === 'todas' || !k.lojaIds?.length || k.lojaIds.some((l: string) => (s.membro?.lojas || []).includes(l)));
-  const adm = s.pode('campanhas.cadastrar');
+  const adm = s.pode('campanhas.cadastrar'), agora = Date.now();
+  const grupos: Record<string, any[]> = { ATIVAS: minhas.filter((k: any) => k.status === 'ATIVA' && agora >= k.de), PROXIMAS: minhas.filter((k: any) => k.status === 'ATIVA' && agora < k.de), ENCERRADAS: minhas.filter((k: any) => k.status !== 'ATIVA') };
+  const premiosAtivos = grupos.ATIVAS.reduce((t, k) => t + (k.premios || []).reduce((a: number, p: any) => a + (Number(p.valor) || 0), 0), 0);
+  const acabando = grupos.ATIVAS.filter((k) => k.ate - agora < 3 * 864e5 && k.ate > agora).length;
+  const lista = grupos[aba];
   return <div className="col">
-    <Topo titulo="Campanhas" sub="Período, regras, premiação e resultado ao vivo. Só contam vendas válidas e pagas dentro do período." acoes={adm && <button className="btn" onClick={() => setF({ nome: '', descricao: '', regras: '', de: hojeIso(), ate: hojeIso(), lojaIds: [], participantes: 'VENDEDOR', criterio: 'aparelhos', filtro: { categoria: '', marca: '' }, metaMinima: '', premios: [{ posicao: 1, descricao: '', valor: '' }], extra: false, comissaoExtra: { beneficiario: 'VENDEDOR', categoria: 'APARELHO', marca: '', calculo: 'FIXO', valor: '' } })}>Nova campanha</button>} />
-    {!itens ? <Carregando /> : !minhas.length ? <div className="card vazio">Nenhuma campanha.</div> : <div className="grade g2">{minhas.map((k: any) => <div key={k.id} className="card col" style={{ cursor: 'pointer' }} onClick={() => setVer(k)}>
-      <div className="linha entre"><b>{k.nome}</b><span className={'selo ' + (k.status === 'ATIVA' ? 'ok' : '')}>{k.status === 'ATIVA' ? (Date.now() > k.ate ? 'Aguardando encerramento' : 'Ativa') : k.status === 'ENCERRADA' ? 'Encerrada' : 'Cancelada'}</span></div>
-      <span className="peq mut">{k.dataDe.split('-').reverse().join('/')} a {k.dataAte.split('-').reverse().join('/')} · {CRIT[k.criterio] || k.criterio}{k.filtro?.categoria ? ` de ${CAT[k.filtro.categoria].toLowerCase()}` : ''}{k.filtro?.marca ? ` ${k.filtro.marca}` : ''} · {k.lojaIds?.length ? k.lojaIds.map((l: string) => lojas.find((x) => x.id === l)?.nome || l).join(', ') : 'todas as lojas'}</span>
-      {k.premios?.length > 0 && <span className="peq">{k.premios.map((p: any) => `${p.posicao}º: ${p.descricao || brl(p.valor)}`).join(' · ')}</span>}
-      {k.comissaoExtra && <span className="peq">Comissão extra: {k.comissaoExtra.calculo === 'PCT' ? `${k.comissaoExtra.valor}%` : `${brl(k.comissaoExtra.valor)}/un.`} em {CAT[k.comissaoExtra.categoria].toLowerCase()}{k.comissaoExtra.marca ? ` ${k.comissaoExtra.marca}` : ''}</span>}
-    </div>)}</div>}
-    {ver && <DetalheCampanha k={ver} aoFechar={() => setVer(null)} aoEditar={() => { setF({ ...ver, de: ver.dataDe, ate: ver.dataAte, filtro: { categoria: ver.filtro?.categoria || '', marca: ver.filtro?.marca || '' }, extra: !!ver.comissaoExtra, comissaoExtra: ver.comissaoExtra || { beneficiario: 'VENDEDOR', categoria: 'APARELHO', marca: '', calculo: 'FIXO', valor: '' } }); setVer(null); }} />}
+    <Topo titulo="Campanhas" sub="Desafios de vendas com período, regras e premiação. A classificação é apurada ao vivo e só contam vendas válidas e pagas dentro do período." acoes={adm && <button className="btn" onClick={() => setF({ nome: '', descricao: '', regras: '', de: hojeIso(), ate: hojeIso(), lojaIds: [], participantes: 'VENDEDOR', criterio: 'aparelhos', filtro: { categoria: '', marca: '' }, metaMinima: '', premios: [{ posicao: 1, descricao: '', valor: '' }, { posicao: 2, descricao: '', valor: '' }, { posicao: 3, descricao: '', valor: '' }], extra: false, comissaoExtra: { beneficiario: 'VENDEDOR', categoria: 'APARELHO', marca: '', calculo: 'FIXO', valor: '' } })}>Nova campanha</button>} />
+    <div className="grade g4">
+      <div className="card col camp-kpi"><span className="peq mut">Em andamento</span><b>{grupos.ATIVAS.length}</b></div>
+      <div className="card col camp-kpi"><span className="peq mut">Terminam em até 3 dias</span><b>{acabando}</b></div>
+      <div className="card col camp-kpi"><span className="peq mut">Agendadas</span><b>{grupos.PROXIMAS.length}</b></div>
+      <div className="card col camp-kpi"><span className="peq mut">Prêmios em jogo</span><b>{brl(premiosAtivos)}</b></div>
+    </div>
+    <div className="abas" style={{ maxWidth: 480 }}>{[['ATIVAS', `Em andamento (${grupos.ATIVAS.length})`], ['PROXIMAS', `Agendadas (${grupos.PROXIMAS.length})`], ['ENCERRADAS', `Encerradas (${grupos.ENCERRADAS.length})`]].map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{t}</button>)}</div>
+    {!itens ? <Carregando /> : !lista.length ? <div className="card vazio">{aba === 'ATIVAS' ? 'Nenhuma campanha em andamento.' : aba === 'PROXIMAS' ? 'Nenhuma campanha agendada.' : 'Nenhuma campanha encerrada.'}{adm && aba !== 'ENCERRADAS' && <div style={{ marginTop: 8 }}><span className="peq">Crie uma em “Nova campanha”.</span></div>}</div>
+      : <div className="grade g2">{lista.map((k: any) => <CartaoCampanha key={k.id} k={k} lojas={lojas} onClick={() => setVer(k)} />)}</div>}
+    {ver && <DetalheCampanha k={ver} lojas={lojas} aoFechar={() => setVer(null)} aoEditar={() => { setF({ ...ver, de: ver.dataDe, ate: ver.dataAte, filtro: { categoria: ver.filtro?.categoria || '', marca: ver.filtro?.marca || '' }, extra: !!ver.comissaoExtra, comissaoExtra: ver.comissaoExtra || { beneficiario: 'VENDEDOR', categoria: 'APARELHO', marca: '', calculo: 'FIXO', valor: '' } }); setVer(null); }} />}
     {f && <Modal larga titulo={f.id ? 'Editar campanha' : 'Nova campanha'} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => { await api('salvarCampanha', { ...f, metaMinima: Number(f.metaMinima) || 0, premios: f.premios.map((p: any) => ({ ...p, valor: Number(p.valor) || 0 })), comissaoExtra: f.extra ? { ...f.comissaoExtra, valor: Number(f.comissaoExtra.valor) } : null }); toast('Campanha salva'); setF(null); }}>Salvar</BotaoAcao>}>
-      <div className="col"><div className="grade g3">
+      <div className="col"><div className="sec-form">Identificação e período</div><div className="grade g3">
         <Campo rotulo="Nome"><input className="inp" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo>
         <Campo rotulo="De"><input className="inp" type="date" value={f.de} onChange={(e) => setF({ ...f, de: e.target.value })} /></Campo>
         <Campo rotulo="Até"><input className="inp" type="date" value={f.ate} onChange={(e) => setF({ ...f, ate: e.target.value })} /></Campo>
@@ -237,16 +271,17 @@ export function Campanhas() {
         <Campo rotulo="Só esta marca"><input className="inp" value={f.filtro.marca} onChange={(e) => setF({ ...f, filtro: { ...f.filtro, marca: e.target.value } })} placeholder="Ex.: Motorola" /></Campo>
         <Campo rotulo="Lojas"><select className="inp" multiple style={{ height: 70 }} value={f.lojaIds} onChange={(e) => setF({ ...f, lojaIds: [...e.target.selectedOptions].map((o) => o.value) })}>{lojas.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo>
       </div>
-      <span className="peq mut">Sem loja marcada, vale para todas.</span>
+      <span className="peq mut">Sem loja marcada, vale para todas. Segure Ctrl para marcar mais de uma.</span>
+      <div className="sec-form">Comunicação</div>
       <Campo rotulo="Descrição"><input className="inp" value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></Campo>
       <Campo rotulo="Regras (texto que a equipe vê)"><textarea className="inp" rows={3} value={f.regras} onChange={(e) => setF({ ...f, regras: e.target.value })} /></Campo>
-      <b>Premiação</b>{f.premios.map((p: any, i: number) => <div key={i} className="linha"><input className="inp" type="number" style={{ width: 80 }} value={p.posicao} onChange={(e) => setF({ ...f, premios: f.premios.map((x: any, k: number) => (k === i ? { ...x, posicao: e.target.value } : x)) })} />º lugar
+      <div className="sec-form">Premiação</div>{f.premios.map((p: any, i: number) => <div key={i} className="linha"><input className="inp" type="number" style={{ width: 80 }} value={p.posicao} onChange={(e) => setF({ ...f, premios: f.premios.map((x: any, k: number) => (k === i ? { ...x, posicao: e.target.value } : x)) })} />º lugar
         <input className="inp" style={{ flex: 1 }} placeholder="Descrição do prêmio" value={p.descricao} onChange={(e) => setF({ ...f, premios: f.premios.map((x: any, k: number) => (k === i ? { ...x, descricao: e.target.value } : x)) })} />
         <input className="inp" type="number" style={{ width: 120 }} placeholder="Valor (R$)" value={p.valor} onChange={(e) => setF({ ...f, premios: f.premios.map((x: any, k: number) => (k === i ? { ...x, valor: e.target.value } : x)) })} />
         <button className="btn sec sm" onClick={() => setF({ ...f, premios: f.premios.filter((_: any, k: number) => k !== i) })}>Tirar</button></div>)}
       <div><button className="btn sec sm" onClick={() => setF({ ...f, premios: [...f.premios, { posicao: f.premios.length + 1, descricao: '', valor: '' }] })}>Adicionar posição</button></div>
-      <span className="peq mut">Prêmio em dinheiro entra nas comissões (confirmado) quando a campanha é encerrada.</span>
-      <label className="linha"><input type="checkbox" checked={f.extra} onChange={(e) => setF({ ...f, extra: e.target.checked })} /> Pagar comissão extra durante a campanha</label>
+      <span className="peq mut">Os premiados recebem os parabéns pelo sistema quando a campanha é encerrada.</span>
+      <div className="sec-form">Bônus durante a campanha (opcional)</div><label className="linha"><input type="checkbox" checked={f.extra} onChange={(e) => setF({ ...f, extra: e.target.checked })} /> Pagar um valor extra por venda durante a campanha</label>
       {f.extra && <div className="grade g4">
         <select className="inp" value={f.comissaoExtra.beneficiario} onChange={(e) => setF({ ...f, comissaoExtra: { ...f.comissaoExtra, beneficiario: e.target.value } })}><option value="VENDEDOR">Vendedor</option><option value="GERENTE">Gerente</option></select>
         <select className="inp" value={f.comissaoExtra.categoria} onChange={(e) => setF({ ...f, comissaoExtra: { ...f.comissaoExtra, categoria: e.target.value } })}>{Object.entries(CAT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
@@ -257,39 +292,106 @@ export function Campanhas() {
   </div>;
 }
 
-function DetalheCampanha({ k, aoFechar, aoEditar }: { k: any; aoFechar: () => void; aoEditar: () => void }) {
+function DetalheCampanha({ k, lojas, aoFechar, aoEditar }: { k: any; lojas: any[]; aoFechar: () => void; aoEditar: () => void }) {
   const s = useSessao(), toast = useToast(); const [r, setR] = useState<any>(null);
   useEffect(() => { api('resultadoCampanha', { id: k.id }).then(setR).catch((e) => toast(e.message, true)); }, [k.id]);
-  const adm = s.pode('campanhas.cadastrar'), fmt = (v: number) => (k.criterio === 'faturamento' ? brl(v) : String(v));
-  return <Modal larga titulo={k.nome} aoFechar={aoFechar} rodape={adm && k.status === 'ATIVA' && <>
-    <BotaoAcao classe="btn perigo" acao={async () => { const m = prompt('Motivo do cancelamento:'); if (m) { await api('encerrarCampanha', { id: k.id, cancelar: true, motivo: m }); aoFechar(); } }}>Cancelar</BotaoAcao>
-    <button className="btn sec" onClick={aoEditar}>Editar</button>
-    {Date.now() > k.ate && <BotaoAcao confirmar="Encerrar e premiar? O resultado fica congelado e os prêmios em dinheiro entram nas comissões." acao={async () => { await api('encerrarCampanha', { id: k.id }); toast('Campanha encerrada'); aoFechar(); }}>Encerrar e premiar</BotaoAcao>}</>}>
+  const adm = s.pode('campanhas.cadastrar'), fmt = (v: number) => fmtCrit(k, v), [tx, cls] = SITU(k);
+  const lider = r?.classificacao?.[0]?.valor || 1;
+  const relatorio = (modo: 'imprimir' | 'baixar') => entregarPdf(pdfRelatorio({ empresa: s.empresa!.nome, titulo: `Campanha ${k.nome}`, emitidoPor: s.membro?.nome, sub: `${dataBr(k.dataDe)} a ${dataBr(k.dataAte)} · ${descCrit(k)} · ${tx}`,
+    colunas: [{ t: 'Posição', w: 10 }, { t: 'Participante', w: 40 }, { t: CRIT[k.criterio] || 'Resultado', w: 20, dir: true }, { t: 'Prêmio', w: 26 }],
+    linhas: (r?.classificacao || []).map((x: any) => [`${x.posicao}º`, x.nome, fmt(x.valor), x.premio ? x.premio.descricao || brl(x.premio.valor) : '']) }), `campanha-${k.nome}`, modo);
+  return <Modal larga titulo={k.nome} aoFechar={aoFechar} rodape={<>
+    <BotoesRelatorio gerar={relatorio} desabilitado={!r} />
+    {adm && k.status === 'ATIVA' && <>
+      <BotaoAcao classe="btn perigo" acao={async () => { const m = prompt('Motivo do cancelamento:'); if (m) { await api('encerrarCampanha', { id: k.id, cancelar: true, motivo: m }); aoFechar(); } }}>Cancelar</BotaoAcao>
+      <button className="btn sec" onClick={aoEditar}>Editar</button>
+      {Date.now() > k.ate && <BotaoAcao confirmar="Encerrar e premiar? O resultado fica congelado e os premiados recebem os parabéns." acao={async () => { await api('encerrarCampanha', { id: k.id }); toast('Campanha encerrada'); aoFechar(); }}>Encerrar e premiar</BotaoAcao>}</>}</>}>
     <div className="col">
-      {k.descricao && <p>{k.descricao}</p>}{k.regras && <div className="card peq" style={{ boxShadow: 'none', whiteSpace: 'pre-wrap' }}>{k.regras}</div>}
+      <div className="camp-hero"><div><span className={'selo ' + cls}>{tx}</span><div className="peq" style={{ marginTop: 6 }}>{dataBr(k.dataDe)} a {dataBr(k.dataAte)} · {descCrit(k)} · {k.lojaIds?.length ? k.lojaIds.map((l: string) => lojas.find((x) => x.id === l)?.nome || l).join(', ') : 'todas as lojas'}</div>{k.descricao && <p style={{ margin: '6px 0 0' }}>{k.descricao}</p>}</div>
+        {k.premios?.length > 0 && <div className="camp-premios">{k.premios.map((p: any) => <div key={p.posicao}><span className="podio-medalha peq-m" style={{ background: MEDALHA[p.posicao - 1] || '#94A3B8' }}>{p.posicao}º</span><span>{p.descricao || brl(p.valor)}</span></div>)}</div>}</div>
+      {k.regras && <div><div className="sec-form">Regras</div><div className="peq" style={{ whiteSpace: 'pre-wrap' }}>{k.regras}</div></div>}
+      <div className="sec-form">{r?.encerrada ? 'Resultado final' : 'Classificação ao vivo'}</div>
       {!r ? <Carregando /> : !r.classificacao.length ? <div className="vazio">Ninguém pontuou ainda.</div> : <>
-        <Ranking titulo={r.encerrada ? 'Resultado final' : 'Classificação ao vivo'} itens={r.classificacao.map((x: any) => ({ nome: `${x.posicao}º ${x.nome}${x.premio ? ` · ${x.premio.descricao || brl(x.premio.valor)}` : ''}`, total: x.valor }))} formato={fmt} />
-      </>}
+        <Podio itens={r.classificacao} fmt={fmt} premios={k.premios} eu={s.user?.uid} />
+        <table className="tab"><thead><tr><th>Posição</th><th>Participante</th><th style={{ width: '35%' }}>Desempenho</th><th style={{ textAlign: 'right' }}>Resultado</th><th>Prêmio</th></tr></thead><tbody>
+          {r.classificacao.map((x: any) => <tr key={x.id} style={x.id === s.user?.uid ? { background: '#EEF3FF' } : undefined}><td><b>{x.posicao}º</b></td><td>{x.nome}{x.id === s.user?.uid ? ' (você)' : ''}</td>
+            <td><div style={{ height: 8, borderRadius: 4, background: 'var(--linha2)' }}><div style={{ height: 8, borderRadius: 4, width: `${Math.max(2, (x.valor / lider) * 100)}%`, background: MEDALHA[x.posicao - 1] || '#257de0' }} /></div>{k.metaMinima > 0 && x.valor < k.metaMinima && <span className="peq mut">faltam {fmt(k.metaMinima - x.valor)} para o mínimo</span>}</td>
+            <td style={{ textAlign: 'right' }}><b>{fmt(x.valor)}</b></td><td>{x.premio ? <span className="podio-premio">{x.premio.descricao || brl(x.premio.valor)}</span> : '—'}</td></tr>)}
+        </tbody></table></>}
     </div></Modal>;
 }
 
 // ====================================================================================================== Ranking
 
+const MEDALHA = ['#D4A017', '#94A3B8', '#B86B2B'];
+const CRIT_PREMIO: Record<string, string> = { aparelhos: 'Quantidade de aparelhos', faturamento: 'Faturamento total (R$)', aparelhosValor: 'Faturamento de aparelhos (R$)', acessorios: 'Capas, películas e acessórios', capas: 'Capas', peliculas: 'Películas' };
+const premioTxt = (p: any) => (p ? [p.valor > 0 ? brl(p.valor) : '', p.descricao].filter(Boolean).join(' · ') : '');
+
+function Podio({ itens, fmt, premios, eu }: { itens: any[]; fmt: (v: number) => string; premios?: any[]; eu?: string }) {
+  const top = [itens[1], itens[0], itens[2]];
+  return <div className="podio">{top.map((x, k) => { if (!x) return <div key={k} />; const pos = x.posicao, alt = pos === 1 ? 150 : pos === 2 ? 118 : 96, pr = premios?.find((p) => p.posicao === pos);
+    return <div key={x.id} className="podio-col">
+      <div className="podio-medalha" style={{ background: MEDALHA[pos - 1] || '#CBD5E1' }}>{pos}º</div>
+      <b className="podio-nome">{x.nome}{x.id === eu ? ' (você)' : ''}</b>
+      <span className="podio-valor">{fmt(x.valor)}</span>
+      {pr && premioTxt(pr) && <span className="podio-premio">Prêmio: {premioTxt(pr)}</span>}
+      <div className="podio-base" style={{ height: alt, background: `linear-gradient(180deg, ${MEDALHA[pos - 1]}, ${MEDALHA[pos - 1]}CC)` }}>{pos}</div>
+    </div>; })}</div>;
+}
+
 export function RankingPag() {
   const s = useSessao(), toast = useToast(), lojas = useLojas() || [];
   const [p, setP] = useState({ periodo: 'MES', criterio: 'aparelhos', entidade: 'VENDEDOR', data: hojeIso(), lojaId: '' }); const [r, setR] = useState<any>(null);
+  const [pr, setPr] = useState<any>(null), [n, setN] = useState(0), [edit, setEdit] = useState<any>(null);
   useEffect(() => { setR(null); api('ranking', { ...p, lojaId: p.lojaId || null }).then(setR).catch((e) => toast(e.message, true)); }, [p]);
+  useEffect(() => { api('statusPremiacaoRanking').then(setPr).catch(() => setPr(false)); }, [n]);
   const fmt = (v: number) => (p.criterio === 'faturamento' ? brl(v) : p.criterio === 'desempenho' ? `${String(v).replace('.', ',')}%` : String(v));
+  const cfg = pr?.config, mostraPremio = cfg?.ativo && p.periodo === 'MES' && p.criterio === cfg.criterio && p.entidade === cfg.entidade && p.data.slice(0, 7) === hojeIso().slice(0, 7);
+  const titulo = r ? `${CRIT[r.criterio]} · ${fmtData(r.de).slice(0, 10)}${r.periodo !== 'DIA' ? ` a ${fmtData(r.ate).slice(0, 10)}` : ''}` : '';
+  const relatorio = (modo: 'imprimir' | 'baixar') => entregarPdf(pdfRelatorio({ empresa: s.empresa!.nome, titulo: 'Ranking', emitidoPor: s.membro?.nome, sub: `${titulo} · ${p.entidade === 'VENDEDOR' ? 'Vendedores' : p.entidade === 'GERENTE' ? 'Gerentes' : 'Lojas'} · ${p.lojaId ? lojas.find((l) => l.id === p.lojaId)?.nome : 'todas as lojas'}`,
+    colunas: [{ t: 'Posição', w: 10 }, { t: 'Nome', w: 50 }, { t: CRIT[p.criterio], w: 22, dir: true }], linhas: (r?.classificacao || []).map((x: any) => [`${x.posicao}º`, x.nome, fmt(x.valor)]) }), `ranking-${p.periodo.toLowerCase()}-${p.data}`, modo);
   return <div className="col">
-    <Topo titulo="Ranking" sub="Diário, semanal e mensal. Só vendas válidas e pagas." />
-    <div className="abas" style={{ maxWidth: 360 }}>{[['DIA', 'Hoje'], ['SEMANA', 'Semana'], ['MES', 'Mês']].map(([k, t]) => <button key={k} className={p.periodo === k ? 'on' : ''} onClick={() => setP({ ...p, periodo: k, criterio: k !== 'MES' && ['metas', 'desempenho'].includes(p.criterio) ? 'aparelhos' : p.criterio })}>{t}</button>)}</div>
-    <div className="linha">
-      <select className="inp" style={{ width: 'auto' }} value={p.criterio} onChange={(e) => setP({ ...p, criterio: e.target.value })}>{Object.entries(CRIT).filter(([k]) => p.periodo === 'MES' || !['metas', 'desempenho'].includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-      <select className="inp" style={{ width: 'auto' }} value={p.entidade} onChange={(e) => setP({ ...p, entidade: e.target.value })}><option value="VENDEDOR">Vendedores</option><option value="GERENTE">Gerentes</option><option value="LOJA">Lojas</option></select>
-      <select className="inp" style={{ width: 'auto' }} value={p.lojaId} onChange={(e) => setP({ ...p, lojaId: e.target.value })}><option value="">{s.escopo === 'todas' ? 'Todas as lojas' : 'Minhas lojas'}</option>{lojas.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select>
-      <input className="inp" type="date" style={{ width: 'auto' }} value={p.data} onChange={(e) => setP({ ...p, data: e.target.value })} />
+    <Topo titulo="Ranking" sub="Diário, semanal e mensal. Só vendas válidas e pagas. Visível só para o administrador e os gerentes." acoes={<BotoesRelatorio gerar={relatorio} desabilitado={!r?.classificacao?.length} />} />
+    <div className="card col" style={{ gap: 10 }}>
+      <div className="abas" style={{ maxWidth: 360 }}>{[['DIA', 'Hoje'], ['SEMANA', 'Semana'], ['MES', 'Mês']].map(([k, t]) => <button key={k} className={p.periodo === k ? 'on' : ''} onClick={() => setP({ ...p, periodo: k, criterio: k !== 'MES' && ['metas', 'desempenho'].includes(p.criterio) ? 'aparelhos' : p.criterio })}>{t}</button>)}</div>
+      <div className="linha" style={{ flexWrap: 'wrap' }}>
+        <select className="inp" style={{ width: 'auto' }} value={p.criterio} onChange={(e) => setP({ ...p, criterio: e.target.value })}>{Object.entries(CRIT).filter(([k]) => !['metas', 'desempenho'].includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <select className="inp" style={{ width: 'auto' }} value={p.entidade} onChange={(e) => setP({ ...p, entidade: e.target.value })}><option value="VENDEDOR">Vendedores</option><option value="GERENTE">Gerentes</option><option value="LOJA">Lojas</option></select>
+        <select className="inp" style={{ width: 'auto' }} value={p.lojaId} onChange={(e) => setP({ ...p, lojaId: e.target.value })}><option value="">{s.escopo === 'todas' ? 'Todas as lojas' : 'Minhas lojas'}</option>{lojas.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select>
+        <input className="inp" type="date" style={{ width: 'auto' }} value={p.data} onChange={(e) => setP({ ...p, data: e.target.value })} />
+      </div>
     </div>
-    {!r ? <Carregando /> : !r.classificacao.length ? <div className="card vazio">Sem vendas no período.</div> :
-      <Ranking titulo={`${CRIT[r.criterio]} · ${fmtData(r.de).slice(0, 10)}${r.periodo !== 'DIA' ? ` a ${fmtData(r.ate).slice(0, 10)}` : ''}`} itens={r.classificacao.map((x: any) => ({ nome: `${x.posicao}º ${x.nome}${x.id === s.user!.uid ? ' (você)' : ''}`, total: x.valor }))} formato={fmt} />}
+    {!r ? <Carregando /> : !r.classificacao.length ? <div className="card vazio">Sem vendas no período.</div> : <div className="card col">
+      <b>{titulo}</b>
+      <Podio itens={r.classificacao} fmt={fmt} premios={mostraPremio ? cfg.premios : undefined} eu={s.user?.uid} />
+      {r.classificacao.length > 3 && <Ranking titulo="Demais posições" itens={r.classificacao.slice(3).map((x: any) => ({ nome: `${x.posicao}º ${x.nome}${x.id === s.user!.uid ? ' (você)' : ''}`, total: x.valor }))} formato={fmt} />}
+    </div>}
+    {pr && <div className="card col">
+      <div className="linha entre"><div><b>Premiação do mês</b><div className="peq mut">{cfg.ativo ? `Ligada: no dia 1º o DATACON fecha o ranking do mês anterior (${(CRIT_PREMIO[cfg.criterio] || cfg.criterio).toLowerCase()}, ${cfg.entidade === 'GERENTE' ? 'gerentes' : 'vendedores'}) e manda os parabéns e o prêmio extra para o 1º, o 2º e o 3º colocados, por notificação e e-mail.` : 'Desligada. Ligue para premiar automaticamente o 1º, o 2º e o 3º colocados de cada mês.'}</div></div>
+        {pr.podeEditar && <button className="btn sec" onClick={() => setEdit({ ...cfg, premios: [0, 1, 2].map((i) => cfg.premios[i] || { posicao: i + 1, descricao: '', valor: '' }) })}>Configurar</button>}</div>
+      {cfg.ativo && <div className="grade g3">{cfg.premios.map((x: any) => <div key={x.posicao} className="premio-card"><span className="podio-medalha peq-m" style={{ background: MEDALHA[x.posicao - 1] }}>{x.posicao}º</span><div><b>{premioTxt(x) || '—'}</b><div className="peq mut">{x.posicao}º lugar</div></div></div>)}</div>}
+      {pr.podeEditar && !pr.historico.some((h: any) => h.mes === pr.mesAnterior) && <div><BotaoAcao classe="btn sec" confirmar={`Fechar o ranking de ${mesNome(pr.mesAnterior)} agora e mandar os parabéns aos 3 primeiros?`} acao={async () => { const x = await api('fecharRankingAgora', { mes: pr.mesAnterior }); toast(x.vencedores?.length ? 'Ranking fechado e parabéns enviados.' : 'Ranking fechado: ninguém pontuou.'); setN(n + 1); }}>Fechar {mesNome(pr.mesAnterior)} agora</BotaoAcao></div>}
+      {pr.historico.length > 0 && <><b style={{ marginTop: 6 }}>Premiados</b>
+        <div className="rolagem"><table className="tab"><thead><tr><th>Mês</th><th>Colocação</th><th>Prêmio</th><th>Situação</th></tr></thead><tbody>
+          {pr.historico.map((h: any) => !h.vencedores.length ? <tr key={h.mes}><td>{mesNome(h.mes)}</td><td colSpan={3} className="mut">Ninguém pontuou.</td></tr> : h.vencedores.map((v: any, k: number) => <tr key={h.mes + v.posicao}>
+            {k === 0 && <td rowSpan={h.vencedores.length}><b>{mesNome(h.mes)}</b><div className="peq mut">{h.criterioNome}</div></td>}
+            <td><span className="podio-medalha peq-m" style={{ background: MEDALHA[v.posicao - 1] }}>{v.posicao}º</span> {v.nome} <span className="peq mut">· {v.valorTxt}</span></td>
+            <td>{premioTxt(v.premio) || '—'}</td>
+            <td>{!v.premio ? '—' : v.pago ? <span className="selo ok">Pago</span> : pr.podeEditar ? <BotaoAcao classe="btn sec sm" confirmar={`Confirmar que o prêmio de ${v.nome} foi pago?`} acao={async () => { await api('marcarPremioPago', { mes: h.mes, posicao: v.posicao }); setN(n + 1); }}>Marcar como pago</BotaoAcao> : <span className="selo alerta">A pagar</span>}</td></tr>))}
+        </tbody></table></div></>}
+    </div>}
+    {edit && <Modal titulo="Premiação do mês" aoFechar={() => setEdit(null)} rodape={<BotaoAcao acao={async () => { await api('salvarPremiacaoRanking', { ...edit, premios: edit.premios.map((x: any) => ({ ...x, valor: Number(x.valor) || 0 })) }); toast('Premiação salva'); setEdit(null); setN(n + 1); }}>Salvar</BotaoAcao>}>
+      <div className="col">
+        <label className="linha"><input type="checkbox" checked={edit.ativo} onChange={(e) => setEdit({ ...edit, ativo: e.target.checked })} /> <b>Premiar automaticamente o 1º, o 2º e o 3º de cada mês</b></label>
+        <div className="grade g2">
+          <Campo rotulo="Critério"><select className="inp" value={edit.criterio} onChange={(e) => setEdit({ ...edit, criterio: e.target.value })}>{Object.entries(CRIT_PREMIO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Campo>
+          <Campo rotulo="Quem disputa"><select className="inp" value={edit.entidade} onChange={(e) => setEdit({ ...edit, entidade: e.target.value })}><option value="VENDEDOR">Vendedores</option><option value="GERENTE">Gerentes</option></select></Campo>
+          <Campo rotulo="Mínimo para ser premiado (opcional)"><input className="inp" type="number" value={edit.minimo || ''} onChange={(e) => setEdit({ ...edit, minimo: e.target.value })} /></Campo>
+        </div>
+        {edit.premios.map((x: any, i: number) => <div key={i} className="linha"><span className="podio-medalha peq-m" style={{ background: MEDALHA[i] }}>{i + 1}º</span>
+          <input className="inp" type="number" style={{ width: 130 }} placeholder="Valor (R$)" value={x.valor} onChange={(e) => setEdit({ ...edit, premios: edit.premios.map((y: any, k: number) => (k === i ? { ...y, valor: e.target.value } : y)) })} />
+          <input className="inp" style={{ flex: 1 }} placeholder="Ou descreva o prêmio (ex.: folga, fone de ouvido)" value={x.descricao} onChange={(e) => setEdit({ ...edit, premios: edit.premios.map((y: any, k: number) => (k === i ? { ...y, descricao: e.target.value } : y)) })} /></div>)}
+        <Campo rotulo="Mensagem junto dos parabéns (opcional)"><textarea className="inp" rows={2} maxLength={300} value={edit.mensagem} onChange={(e) => setEdit({ ...edit, mensagem: e.target.value })} placeholder="Ex.: O prêmio é pago junto com o salário." /></Campo>
+      </div></Modal>}
   </div>;
 }

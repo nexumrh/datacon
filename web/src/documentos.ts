@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 
 const brl = (v: number) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dt = (ms?: number | null) => (ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
-const FORMA: Record<string, string> = { DINHEIRO: 'Dinheiro', PIX: 'PIX', DEBITO: 'Débito', CREDITO: 'Crédito', FINANCIAMENTO: 'Financiamento', CREDITO_TROCA: 'Crédito de troca' };
+const FORMA: Record<string, string> = { DINHEIRO: 'Dinheiro', PIX: 'PIX', DEBITO: 'Débito', CREDITO: 'Crédito', FINANCIAMENTO: 'Financeira', CREDITO_TROCA: 'Crédito de troca' };
 
 /** Orçamento ou pedido de venda em PDF (A4), com protocolo, itens, IMEIs, descontos e pagamento. */
 export function pdfOrdem(v: any, empresa: string) {
@@ -61,4 +61,47 @@ export function pdfAssistencia(a: any, empresa: string, tipo: 'ENTRADA' | 'ENTRE
   pdf.text('Assinatura do cliente', m, y); pdf.text('Assinatura da loja', W - m - 75, y);
   pdf.setFontSize(8); pdf.setTextColor(90); pdf.text(`DATACON · ${a.codigo}`, W / 2, 290, { align: 'center' });
   return pdf;
+}
+
+// ------------------------------------------------------------------ relatórios em PDF (imprimir ou salvar)
+export type ColunaRel = { t: string; w: number; dir?: boolean };
+/** Relatório em tabela (A4), com cabeçalho da empresa, filtros, linhas zebradas, resumo e numeração de páginas. */
+export function pdfRelatorio(o: { empresa: string; titulo: string; sub?: string; colunas: ColunaRel[]; linhas: string[][]; resumo?: [string, string][]; deitado?: boolean; emitidoPor?: string }) {
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: o.deitado ? 'landscape' : 'portrait' });
+  const W = o.deitado ? 297 : 210, H = o.deitado ? 210 : 297, m = 12, larg = W - 2 * m;
+  const soma = o.colunas.reduce((s, c) => s + c.w, 0), xs: number[] = []; let acc = m;
+  const ws = o.colunas.map((c) => (c.w / soma) * larg); ws.forEach((w) => { xs.push(acc); acc += w; });
+  let y = 0;
+  const cabecalho = (primeira: boolean) => {
+    pdf.setFillColor(12, 27, 58); pdf.rect(0, 0, W, primeira ? 26 : 14, 'F'); pdf.setTextColor(255);
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(primeira ? 14 : 10); pdf.text(o.titulo, m, primeira ? 11 : 9);
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8.5); pdf.text(o.empresa, W - m, primeira ? 11 : 9, { align: 'right' });
+    if (primeira) { if (o.sub) pdf.text(pdf.splitTextToSize(o.sub, larg - 60), m, 18); pdf.text(`Emitido em ${dt(Date.now())}${o.emitidoPor ? ' por ' + o.emitidoPor : ''}`, W - m, 18, { align: 'right' }); }
+    pdf.setTextColor(0); y = primeira ? 33 : 21;
+    if (primeira && o.resumo?.length) {
+      const n = Math.min(o.resumo.length, o.deitado ? 6 : 4), bw = (larg - (n - 1) * 3) / n;
+      o.resumo.forEach(([r, v], i) => { const bx = m + (i % n) * (bw + 3), by = y + Math.floor(i / n) * 17; pdf.setFillColor(240, 244, 250); pdf.roundedRect(bx, by, bw, 14, 2, 2, 'F'); pdf.setFontSize(7.5); pdf.setTextColor(90); pdf.text(r, bx + 3, by + 5); pdf.setTextColor(0); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10.5); pdf.text(v, bx + 3, by + 11); pdf.setFont('helvetica', 'normal'); });
+      y += Math.ceil(o.resumo.length / n) * 17 + 3;
+    }
+    pdf.setFillColor(226, 232, 242); pdf.rect(m, y - 4.5, larg, 7, 'F'); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(8);
+    o.colunas.forEach((c, i) => pdf.text(c.t, c.dir ? xs[i] + ws[i] - 1.5 : xs[i] + 1.5, y, { align: c.dir ? 'right' : 'left' }));
+    pdf.setFont('helvetica', 'normal'); y += 6;
+  };
+  cabecalho(true);
+  if (!o.linhas.length) { pdf.setTextColor(120); pdf.text('Nenhum registro para os filtros escolhidos.', m, y + 2); pdf.setTextColor(0); }
+  o.linhas.forEach((l, k) => {
+    const partes = l.map((v, i) => pdf.splitTextToSize(String(v ?? ''), ws[i] - 3)), alt = Math.max(...partes.map((p) => p.length)) * 3.6 + 1.6;
+    if (y + alt > H - 14) { pdf.addPage(); cabecalho(false); }
+    if (k % 2) { pdf.setFillColor(248, 250, 253); pdf.rect(m, y - 3.6, larg, alt, 'F'); }
+    partes.forEach((p, i) => pdf.text(p, o.colunas[i].dir ? xs[i] + ws[i] - 1.5 : xs[i] + 1.5, y, { align: o.colunas[i].dir ? 'right' : 'left' }));
+    y += alt;
+  });
+  const n = pdf.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { pdf.setPage(i); pdf.setFontSize(7.5); pdf.setTextColor(120); pdf.text(`DATACON · ${o.titulo} · ${o.linhas.length} registro(s)`, m, H - 6); pdf.text(`Página ${i} de ${n}`, W - m, H - 6, { align: 'right' }); }
+  return pdf;
+}
+/** Abre para imprimir ou baixa o PDF. */
+export function entregarPdf(pdf: jsPDF, nome: string, modo: 'imprimir' | 'baixar') {
+  if (modo === 'baixar') return pdf.save(`${nome.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '-').toLowerCase()}.pdf`);
+  pdf.autoPrint(); window.open(URL.createObjectURL(pdf.output('blob')), '_blank');
 }

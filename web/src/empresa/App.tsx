@@ -10,10 +10,10 @@ import { Leitor } from './leitor';
 import { Inventario, Transferencias, RelatoriosEstoque } from './etapa3';
 import { Vendas, Protocolos, Clientes } from './vendas';
 import { Caixa } from './caixa';
-import { Financeiro, Conciliacao } from './financeiro';
+import { Recebimentos } from './recebimentos';
 import { Compras } from './compras';
 import { Administracao } from './administracao';
-import { Comissoes, MinhasMetas, Campanhas, RankingPag } from './metas';
+import { Campanhas, RankingPag } from './metas';
 import { Garantias, Documentos, Suporte, CentralNotificacoes } from './etapa8';
 import ChatSuporte from './chat';
 import { Intelligence, Fraudes } from './intel';
@@ -34,7 +34,7 @@ export default function AppEmpresa() {
     ...(p('protocolos.ver') ? [{ para: '/app/protocolos', rotulo: 'Ordens e protocolos', icone: <FileText />, grupo: p('vendas.cadastrar') ? undefined : 'Vendas' }] : []),
     ...(p('clientes.ver') ? [{ para: '/app/clientes', rotulo: 'Clientes', icone: <Contact /> }] : []),
     ...(p('caixa.ver') ? [{ para: '/app/caixa', rotulo: 'DATACON CAIXA', icone: <Wallet />, grupo: 'Caixa e financeiro' }] : []),
-    ...(p('financeiro.ver') ? [{ para: '/app/financeiro', rotulo: 'Financeiro', icone: <Landmark />, grupo: p('caixa.ver') ? undefined : 'Caixa e financeiro' }, { para: '/app/conciliacao', rotulo: 'Conciliação', icone: <GitCompare /> }] : []),
+    ...(p('caixa.relatorios') ? [{ para: '/app/recebimentos', rotulo: 'Recebimentos', icone: <Landmark />, grupo: p('caixa.ver') ? undefined : 'Caixa e financeiro' }] : []),
     ...(p('estoque.ver') ? [
       { para: '/app/aparelhos', rotulo: 'Estoque de aparelhos', icone: <Smartphone />, grupo: 'Estoque' },
       { para: '/app/capas', rotulo: 'Estoque de capas', icone: <Shield /> },
@@ -52,8 +52,6 @@ export default function AppEmpresa() {
     ...(p('compras.ver') ? [{ para: '/app/compras', rotulo: 'Compras', icone: <PackageCheck /> }] : []),
     ...(p('garantias.ver') ? [{ para: '/app/garantias', rotulo: 'Garantias e assistência', icone: <ShieldCheck /> }] : []),
     ...(p('documentos.ver') ? [{ para: '/app/documentos', rotulo: 'Documentos', icone: <FolderOpen /> }] : []),
-    ...(p('metas.ver') ? [{ para: '/app/metas', rotulo: 'Minhas Metas', icone: <Target /> }] : []),
-    ...(p('comissoes.ver') ? [{ para: '/app/comissoes', rotulo: 'Comissões', icone: <BadgeDollarSign /> }] : []),
     ...(p('campanhas.ver') ? [{ para: '/app/campanhas', rotulo: 'Campanhas', icone: <Medal /> }] : []),
     ...(p('ranking.ver') ? [{ para: '/app/ranking', rotulo: 'Ranking', icone: <Trophy /> }] : []),
     ...(p('intelligence.ver') ? [{ para: '/app/intelligence', rotulo: 'DATACON Intelligence', icone: <Sparkles /> }] : []),
@@ -63,7 +61,7 @@ export default function AppEmpresa() {
     ...(p('auditoria.ver') ? [{ para: '/app/auditoria', rotulo: 'Auditoria', icone: <ScrollText />, grupo: 'Segurança' }] : []),
     ...(p('acessoSuporte.cadastrar') ? [{ para: '/app/acesso-suporte', rotulo: 'Acesso do suporte', icone: <KeyRound /> }] : []),
     ...(p('configuracoes.ver') ? [{ para: '/app/configuracoes', rotulo: 'Configurações', icone: <Settings /> }] : []),
-    ...(p('suporte.alterar') ? [{ para: '/app/suporte', rotulo: 'Chamados de suporte', icone: <LifeBuoy />, grupo: 'Conta' }] : []),
+    ...(p('suporte.ver') ? [{ para: '/app/suporte', rotulo: 'Suporte DATACON', icone: <LifeBuoy />, grupo: 'Conta' }] : []),
     { para: '/app/atividades', rotulo: 'Minhas atividades', icone: <History />, grupo: 'Conta' },
     { para: '/app/notificacoes', rotulo: 'Notificações', icone: <Bell />, grupo: 'Conta' },
     { para: '/app/conta', rotulo: 'Minha conta', icone: <ShieldCheck /> },
@@ -75,7 +73,7 @@ export default function AppEmpresa() {
       {p('vendas.cadastrar') && <><Route path="vendas" element={<Vendas />} /><Route path="minhas-vendas" element={<Protocolos key="m" minhas />} /></>}
       {p('protocolos.ver') && <Route path="protocolos" element={<Protocolos key="p" />} />}
       {p('caixa.ver') && <Route path="caixa" element={<Caixa />} />}
-      {p('financeiro.ver') && <><Route path="financeiro" element={<Financeiro />} /><Route path="conciliacao" element={<Conciliacao />} /></>}
+      {p('caixa.relatorios') && <Route path="recebimentos" element={<Recebimentos />} />}
       {p('clientes.ver') && <Route path="clientes" element={<Clientes />} />}
       {p('estoque.ver') && <><Route path="aparelhos" element={<Aparelhos />} /><Route path="capas" element={<Acessorios key="c" tipo="CAPA" />} /><Route path="peliculas" element={<Acessorios key="p" tipo="PELICULA" />} /><Route path="acessorios" element={<Acessorios key="o" tipo="OUTRO" />} /><Route path="leitor" element={<Leitor />} /></>}
       {(p('etiquetas.ver') || p('etiquetas.cadastrar')) && <Route path="etiquetas" element={<Etiquetas />} />}
@@ -87,8 +85,6 @@ export default function AppEmpresa() {
       {p('garantias.ver') && <Route path="garantias" element={<Garantias />} />}
       {p('documentos.ver') && <Route path="documentos" element={<Documentos />} />}
       {p('suporte.ver') && <Route path="suporte" element={<Suporte />} />}
-      {p('metas.ver') && <Route path="metas" element={<MinhasMetas />} />}
-      {p('comissoes.ver') && <Route path="comissoes" element={<Comissoes />} />}
       {p('campanhas.ver') && <Route path="campanhas" element={<Campanhas />} />}
       {p('ranking.ver') && <Route path="ranking" element={<RankingPag />} />}
       {p('intelligence.ver') && <Route path="intelligence" element={<Intelligence />} />}

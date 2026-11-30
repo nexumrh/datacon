@@ -26,7 +26,7 @@ const REGRAS: [Intencao, RegExp][] = [
   ['REPOSICAO', /\b(reposicao|repor|reabastec|comprar mais|precis\w* (de )?(comprar|repor)|acaband|estoque baixo|estoque minimo|esgotad)/],
   ['PARADOS', /\b(parad|encalhad|sem giro|nao vend\w* ha|mais antig|idade do estoque)/],
   ['PENDENTES', /\b(pendente|pendencia|aguardando pagamento|em aberto|protocolos? abert|ordens? abert|nao pag|faltam? pagar|sem pagamento)/],
-  ['RECEBIDO', /\b(recebid|recebemos|recebi|entrou no caixa|entrada de caixa|recebimento|quanto entrou)/],
+  ['RECEBIDO', /\b(recebid|recebemos|recebi|entrou no caixa|entrada de caixa|recebimento|quanto entrou|financeira|forma de pagamento|formas de pagamento|cartao|pix|dinheiro)/],
   ['LUCRO', /\b(lucro|margem|resultado|lucrativ|ganhamos|custo das mercadorias|cmv)/],
   ['PREVISAO', /\b(previs|projec|vai vender|vamos vender|tendencia|fechar o mes|estimativa de venda)/],
   ['METAS', /\b(meta|metas|bateu|bateram|atingiu|atingiram)/],
@@ -72,7 +72,7 @@ export function periodoDe(pergunta: string, agora: number, padrao: 'HOJE' | 'MES
 export const anterior = (p: Periodo): Periodo => ({ de: p.de - (p.ate - p.de) - 1, ate: p.de - 1, rotulo: 'período anterior', chave: 'ANTERIOR' });
 
 export const SUGESTOES = [
-  'Qual loja vendeu mais hoje?', 'Qual vendedor atingiu a meta?', 'Quais aparelhos estão parados?', 'Quanto foi recebido hoje?',
+  'Qual loja vendeu mais hoje?', 'Qual vendedor vendeu mais no mês?', 'Quais aparelhos estão parados?', 'Quanto foi recebido hoje por forma de pagamento?',
   'Qual o lucro estimado do mês?', 'Quais produtos precisam de reposição?', 'Existem divergências no estoque?', 'Quais protocolos estão pendentes?',
   'Compare esta semana com a semana passada', 'Qual a previsão de vendas do mês?', 'Quais os produtos mais vendidos nos últimos 30 dias?', 'Existe alguma atividade suspeita?',
 ];

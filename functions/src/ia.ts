@@ -20,12 +20,12 @@ import { pode, Chave } from './lib/perms';
 import { cifrar, decifrar } from './lib/cifra';
 import { chaveDaPlataforma } from './chaves';
 import { interpretar, periodoDe, anterior, Intencao, INTENCOES, SUGESTOES, fmt, Periodo } from './lib/intel';
-import { itensValidos, VALIDAS, ABERTAS, progressoMeta, diasDoMes, limitesMes, Indicadores, zerados, somarVenda } from './lib/comissoes';
+import { itensValidos, VALIDAS, ABERTAS, diasDoMes, limitesMes, Indicadores, zerados, somarVenda } from './lib/comissoes';
 import { variacao, previsaoLinear } from './lib/gestao';
 import { calcularPainel } from './gestao';
-import { realizados, doAlvo, vejoMeta, Alvo } from './comissoes';
 
 const DIA = 864e5;
+const NOME_FORMA: Record<string, string> = { DINHEIRO: 'Dinheiro', PIX: 'PIX', DEBITO: 'Cartão de débito', CREDITO: 'Cartão de crédito', FINANCIAMENTO: 'Financeiras' };
 const r2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
 type Resp = { texto: string; tabela?: { colunas: string[]; linhas: (string | number)[][] }; fatos?: any };
 
@@ -97,17 +97,7 @@ async function responder(c: CtxEmpresa, i: Intencao, pergunta: string): Promise<
       return { texto: `No ritmo atual${escopoTxt(c)}, o mês deve fechar em cerca de ${fmt.brl(ritmo)} (${fmt.brl(f)} em ${dm.passados} de ${dm.total} dias).${prev ? ` Pela tendência, o próximo mês fica perto de ${fmt.brl(prev.proximo)}.` : ''} É uma estimativa, não uma garantia.`, fatos: { ritmoMes: ritmo, previsao: prev?.proximo ?? null } };
     }
 
-    case 'METAS': {
-      const mes = new Date(t - 3 * 3600e3).toISOString().slice(0, 7), { de, ate } = limitesMes(mes), dm = diasDoMes(mes, t);
-      const ms = (await c.tenantRef.collection('metas').where('mes', '==', mes).get()).docs.map((d) => d.data() as any).filter((m) => vejoMeta(c, m.alvo));
-      if (!ms.length) return { texto: 'Não há metas cadastradas para este mês que você possa ver.' };
-      const por = await realizados(c.tid, de, ate);
-      const l = ms.map((m) => ({ alvo: m.alvo as Alvo, p: progressoMeta(m.itens, doAlvo(por, m.alvo), dm.passados, dm.total, m.bonusExtra) })).sort((a, b) => b.p.desempenho - a.p.desempenho);
-      const bateram = l.filter((x) => x.p.atingidas > 0);
-      return { texto: bateram.length ? `Atingiram meta este mês: ${bateram.map((x) => `${x.alvo.nome} (${x.p.atingidas} de ${x.p.total})`).join(', ')}.${l.length > bateram.length ? ` Ainda sem meta batida: ${l.filter((x) => !x.p.atingidas).map((x) => `${x.alvo.nome} (${fmt.pct(x.p.desempenho)} de desempenho)`).join(', ')}.` : ''}` : `Ninguém bateu meta ainda este mês. O melhor desempenho é de ${l[0].alvo.nome}, com ${fmt.pct(l[0].p.desempenho)}.`,
-        tabela: { colunas: ['Meta de', 'Batidas', 'Desempenho', 'Bônus atual'], linhas: l.map((x) => [x.alvo.nome, `${x.p.atingidas} de ${x.p.total}`, fmt.pct(x.p.desempenho), x.alvo.tipo === 'LOJA' ? '—' : fmt.brl(x.p.bonus)]) }, fatos: l.map((x) => ({ nome: x.alvo.nome, batidas: x.p.atingidas, total: x.p.total, desempenho: x.p.desempenho })) };
-    }
-
+    case 'METAS': return { texto: 'As metas e o bônus ficam no app Minhas Metas da NexumCell: o gerente define as metas de cada loja e as vendas pagas do DATACON entram lá sozinhas de hora em hora. Para ver quem está na frente agora, pergunte “Qual vendedor vendeu mais no mês?”.' };
     case 'PARADOS': {
       const dias = Number(pergunta.match(/(\d{2,3}) dias/)?.[1]) || 60, lim = t - dias * DIA;
       const s = await c.tenantRef.collection('aparelhos').where('status', '==', 'DISPONIVEL').get();
@@ -161,7 +151,9 @@ async function responder(c: CtxEmpresa, i: Intencao, pergunta: string): Promise<
         const s = await c.tenantRef.collection('lancamentosCaixa').where('em', '>=', p.de).where('em', '<=', p.ate).get();
         const porForma: Record<string, number> = {};
         s.docs.map((d) => d.data() as any).filter((x) => x.tipo === 'RECEBIMENTO' && (c.escopo === 'todas' || c.lojas.includes(x.lojaId))).forEach((x) => { porForma[x.forma] = r2((porForma[x.forma] || 0) + (Number(x.valor) || 0) - (Number(x.troco) || 0)); });
-        caixa = r2(Object.values(porForma).reduce((a, b) => a + b, 0)); Object.entries(porForma).forEach(([f, v]) => linhas.push([`Caixa · ${f}`, fmt.brl(v)]));
+        caixa = r2(Object.values(porForma).reduce((a, b) => a + b, 0)); Object.entries(porForma).sort((x, y) => y[1] - x[1]).forEach(([f, v]) => linhas.push([NOME_FORMA[f] || f, fmt.brl(v)]));
+        const fin: Record<string, number> = {}; s.docs.map((d) => d.data() as any).filter((x) => x.tipo === 'RECEBIMENTO' && x.forma === 'FINANCIAMENTO' && (c.escopo === 'todas' || c.lojas.includes(x.lojaId))).forEach((x) => { const k = x.parceiro || 'Financeira não informada'; fin[k] = r2((fin[k] || 0) + (Number(x.valor) || 0)); });
+        Object.entries(fin).sort((x, y) => y[1] - x[1]).forEach(([f, v]) => linhas.push([`   Financeira ${f}`, fmt.brl(v)]));
       }
       if (pode(c.papel, 'financeiro.ver', c.overrides)) {
         const s = await c.tenantRef.collection('titulos').where('pagoEm', '>=', p.de).where('pagoEm', '<=', p.ate).get();
@@ -304,3 +296,55 @@ export const resumoDiario = onSchedule({ schedule: '40 7 * * *', region: REGIAO,
 });
 
 export type { Periodo };
+
+// ------------------------------------------------------------------ painel do DATACON Intelligence: números do dia e avisos
+export const painelIntelligence = chamada('painelIntelligence', async (req) => {
+  const c = await exigirEmpresa(req); exigirPermissao(c, 'intelligence.ver');
+  const t = agora(), hoje = periodoDe('hoje', t, 'HOJE'), ontem = periodoDe('ontem', t, 'HOJE'), mes = periodoDe('mes', t, 'MES');
+  const minhaLoja = (l: string) => c.escopo === 'todas' || c.lojas.includes(l);
+  const pv = pode(c.papel, 'vendas.ver', c.overrides);
+  const [vh, vo, vm] = pv ? await Promise.all([vendas(c, hoje.de, hoje.ate), vendas(c, ontem.de, ontem.ate), vendas(c, mes.de, mes.ate)]) : [[], [], []];
+  const fatH = total(vh), fatO = total(vo), fatM = total(vm);
+  const dm = new Date(t - 3 * 3600e3), diasMes = new Date(Date.UTC(dm.getUTCFullYear(), dm.getUTCMonth() + 1, 0)).getUTCDate(), diaHoje = dm.getUTCDate();
+  const previsao = diaHoje > 0 ? r2((fatM / diaHoje) * diasMes) : 0;
+  const cards: any[] = [], avisos: { tipo: string; texto: string; pergunta?: string }[] = [];
+  if (pv) {
+    cards.push({ rotulo: 'Faturamento hoje', valor: fmt.brl(fatH), extra: fatO ? `${fatH >= fatO ? '+' : ''}${Math.round(((fatH - fatO) / fatO) * 100)}% vs. ontem` : `${vh.length} venda(s)`, pergunta: 'Como foram as vendas hoje?' });
+    cards.push({ rotulo: 'Aparelhos hoje', valor: String(qtdAparelhos(vh)), extra: `${qtdAparelhos(vo)} ontem`, pergunta: 'Quais os produtos mais vendidos hoje?' });
+    cards.push({ rotulo: 'Faturamento do mês', valor: fmt.brl(fatM), extra: `previsão ${fmt.brl(previsao)}`, pergunta: 'Qual a previsão de vendas do mês?' });
+    const lojasH = agrupa(vh, (v) => [v.lojaId, v.lojaNome]);
+    if (lojasH[0]) avisos.push({ tipo: 'ok', texto: `${lojasH[0].nome} lidera hoje com ${fmt.brl(lojasH[0].total)}.`, pergunta: 'Qual loja vendeu mais hoje?' });
+    const vend = agrupa(vm, (v) => [v.vendedorUid, v.vendedorNome]);
+    if (vend[0]) avisos.push({ tipo: 'info', texto: `${vend[0].nome} é o destaque do mês: ${vend[0].aparelhos} aparelho(s) e ${fmt.brl(vend[0].total)}.`, pergunta: 'Qual vendedor vendeu mais no mês?' });
+    if (fatO > 0 && fatH < fatO * 0.6 && dm.getUTCHours() >= 16) avisos.push({ tipo: 'alerta', texto: `O faturamento de hoje está ${Math.round((1 - fatH / fatO) * 100)}% abaixo do de ontem.`, pergunta: 'Compare hoje com ontem' });
+  }
+  if (pode(c.papel, 'caixa.ver', c.overrides)) {
+    const l = (await c.tenantRef.collection('lancamentosCaixa').where('em', '>=', hoje.de).where('em', '<=', hoje.ate).get()).docs.map((d) => d.data() as any).filter((x) => x.tipo === 'RECEBIMENTO' && minhaLoja(x.lojaId));
+    const rec = r2(l.reduce((a, x) => a + (Number(x.valor) || 0), 0)), fin = l.filter((x) => x.forma === 'FINANCIAMENTO');
+    cards.push({ rotulo: 'Recebido hoje', valor: fmt.brl(rec), extra: fin.length ? `${fin.length} por financeira` : `${l.length} recebimento(s)`, pergunta: 'Quanto foi recebido hoje por forma de pagamento?' });
+  }
+  if (pode(c.papel, 'protocolos.ver', c.overrides)) {
+    const pend = (await c.tenantRef.collection('vendas').where('status', 'in', ['AGUARDANDO_PAGAMENTO', 'DESCONTO_PENDENTE']).get()).docs.map((d) => d.data() as any).filter((v) => minhaLoja(v.lojaId) && (c.escopo !== 'proprio' || v.vendedorUid === c.uid));
+    cards.push({ rotulo: 'Aguardando o caixa', valor: String(pend.length), extra: fmt.brl(pend.reduce((a, v) => a + (Number(v.total) || 0), 0)), pergunta: 'Quais protocolos estão pendentes?' });
+    const desc = pend.filter((v) => v.status === 'DESCONTO_PENDENTE').length;
+    if (desc) avisos.push({ tipo: 'alerta', texto: `${desc} venda(s) esperando autorização de desconto.`, pergunta: 'Quais protocolos estão pendentes?' });
+    const velhas = pend.filter((v) => t - (v.criadoEm || t) > 2 * 3600e3).length;
+    if (velhas) avisos.push({ tipo: 'alerta', texto: `${velhas} venda(s) esperando o caixa há mais de 2 horas.`, pergunta: 'Quais protocolos estão pendentes?' });
+  }
+  if (pode(c.papel, 'estoque.ver', c.overrides)) {
+    const ap = (await c.tenantRef.collection('aparelhos').where('status', '==', 'DISPONIVEL').limit(5000).get()).docs.map((d) => d.data() as any).filter((a) => minhaLoja(a.lojaId));
+    const parados = ap.filter((a) => t - (a.entradaEm || t) > 60 * DIA);
+    cards.push({ rotulo: 'Aparelhos em estoque', valor: String(ap.length), extra: `${parados.length} parado(s) há +60 dias`, pergunta: 'Quais aparelhos estão parados?' });
+    if (parados.length) avisos.push({ tipo: 'alerta', texto: `${parados.length} aparelho(s) parados há mais de 60 dias (${fmt.brl(parados.reduce((a, x) => a + (Number(x.preco) || 0), 0))} em preço de venda).`, pergunta: 'Quais aparelhos estão parados?' });
+    const [acs, sds] = await Promise.all([c.tenantRef.collection('acessorios').where('ativo', '==', true).get(), c.tenantRef.collection('saldos').get()]);
+    const saldo: Record<string, number> = {}; sds.docs.forEach((d) => { if (minhaLoja(d.get('lojaId'))) saldo[d.get('acessorioId')] = (saldo[d.get('acessorioId')] || 0) + (Number(d.get('qtd')) || 0); });
+    const baixos = acs.docs.filter((a) => (saldo[a.id] || 0) <= (Number(a.get('estoqueMinimo')) || 0)).length;
+    if (baixos) avisos.push({ tipo: 'alerta', texto: `${baixos} capa(s), película(s) ou acessório(s) com estoque baixo ou esgotado.`, pergunta: 'Quais produtos precisam de reposição?' });
+  }
+  if (pode(c.papel, 'auditoria.ver', c.overrides)) {
+    const al = (await c.tenantRef.collection('alertasFraude').where('status', 'in', ['ABERTO', 'EM_ANALISE']).get()).size;
+    if (al) avisos.push({ tipo: 'alerta', texto: `${al} alerta(s) de prevenção de fraudes para analisar.`, pergunta: 'Existe alguma atividade suspeita?' });
+  }
+  if (!avisos.length) avisos.push({ tipo: 'ok', texto: 'Nenhum ponto de atenção agora.' });
+  return { em: t, cards, avisos };
+});

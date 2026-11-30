@@ -1,3 +1,4 @@
+import { IntegracaoMinhasMetas } from './metas';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, query, orderBy, limit, where, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db, api } from '../fb';
@@ -233,6 +234,7 @@ export function Configuracoes() {
       <div className="col" style={{ gap: 2 }}><span className="peq mut">Empresa</span><b style={{ fontSize: 18 }}>{s.empresa?.nome}</b></div>
       <div className="col" style={{ gap: 2, textAlign: 'right' }}><span className="peq mut">Código da empresa</span><b className="mono" style={{ fontSize: 26, letterSpacing: 2 }}>{codigoEmpresa(s.tid, s.empresa?.codigo)}</b><span className="peq mut">Informe este código ao Suporte DATACON.</span></div>
     </div>
+    <IntegracaoMinhasMetas />
     <div className="card col">
       <h2>Fluxo de cadastro</h2>
       <label className="linha"><input type="checkbox" disabled={!podeAlterar} checked={c.vendedorExigeAprovacaoAdmin} onChange={(e) => setC({ ...c, vendedorExigeAprovacaoAdmin: e.target.checked })} /> Vendedores cadastrados por gerentes precisam da aprovação do administrador</label>

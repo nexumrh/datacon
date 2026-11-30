@@ -26,3 +26,6 @@ export { analiseFraudes, analisarFraudesAgora, analisarAlerta } from './fraude';
 export { exportacaoSemanal, exportarAgora, verificacaoIntegridade, limparIdempotencia, verificarIntegridadeAgora, minhasAtividades } from './manutencao';
 export { iniciar2fa, confirmar2fa, verificar2fa, status2fa, desativar2fa } from './doisfatores';
 export { statusEmail, enviarEmailCliente } from './email';
+export { statusPremiacaoRanking, salvarPremiacaoRanking, fecharRankingAgora, marcarPremioPago, premiacaoRankingMensal } from './premiacao';
+export { relatorioRecebimentos } from './recebimentos';
+export { painelIntelligence } from './ia';

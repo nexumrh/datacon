@@ -71,3 +71,11 @@ export function SeloStatus({ s }: { s: string }) {
 
 /** Código da empresa mostrado às pessoas (o identificador TENANT-0001 é interno): TENANT-0001 → 1001. */
 export const codigoEmpresa = (tid?: string | null, codigo?: string | null): string => { if (codigo) return String(codigo); const n = Number(String(tid || '').split('-')[1]); return Number.isFinite(n) && n > 0 ? String(1000 + n) : String(tid || ''); };
+
+/** Botões "Imprimir" e "Salvar PDF" de um relatório. */
+export function BotoesRelatorio({ gerar, desabilitado }: { gerar: (modo: 'imprimir' | 'baixar') => void; desabilitado?: boolean }) {
+  return <div className="linha" style={{ gap: 6 }}>
+    <button className="btn sec" disabled={desabilitado} onClick={() => gerar('imprimir')}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6, verticalAlign: -3 }}><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><path d="M6 14h12v8H6z" /></svg>Imprimir</button>
+    <button className="btn sec" disabled={desabilitado} onClick={() => gerar('baixar')}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6, verticalAlign: -3 }}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>Salvar PDF</button>
+  </div>;
+}

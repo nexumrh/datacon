@@ -27,6 +27,8 @@ export default function ChatSuporte() {
   useEffect(() => { if (corpo.current) corpo.current.scrollTop = corpo.current.scrollHeight; }, [ch?.msgs?.length, ocupado, tela]);
   // respostas do atendente chegam pelo Firestore; a cada 30 s confere também o canal externo (CRM)
   useEffect(() => { if (!aberto || !id) return; const f = () => api('atualizarChamado', { id }).catch(() => null); f(); const i = setInterval(f, 30000); return () => clearInterval(i); }, [aberto, id]);
+  // a página do Suporte DATACON abre o chat pelo botão "Conversar agora"
+  useEffect(() => { const f = () => setAberto(true); window.addEventListener('dc-abrir-chat', f); return () => window.removeEventListener('dc-abrir-chat', f); }, []);
   // ao abrir o painel, retoma o atendimento em andamento
   useEffect(() => { if (aberto && !id) { const a: any = lista.find((c: any) => c.status !== 'CONCLUIDO' && c.origemChat) || lista.find((c: any) => c.naoLidoUsuario); if (a) { setId(a.id); setTela('chat'); } } }, [aberto]);
 

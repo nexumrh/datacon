@@ -5,40 +5,77 @@ import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista } from '../dados';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, useToast } from '../ui';
+import { pdfRelatorio, entregarPdf } from '../documentos';
 
-type Troca = { pergunta: string; r?: any; erro?: string };
+type Troca = { pergunta: string; r?: any; erro?: string; em: number };
+const GRUPOS_SUG: [string, string, string[]][] = [
+  ['Vendas', 'M3 3v18h18M7 15l4-4 3 3 6-6', ['Qual loja vendeu mais hoje?', 'Qual vendedor vendeu mais no mês?', 'Quais os produtos mais vendidos nos últimos 30 dias?', 'Compare esta semana com a semana passada']],
+  ['Caixa e recebimentos', 'M2 7h20v10H2zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z', ['Quanto foi recebido hoje por forma de pagamento?', 'Quais protocolos estão pendentes?', 'Qual o lucro estimado do mês?']],
+  ['Estoque', 'M21 8 12 3 3 8l9 5zM3 8v8l9 5 9-5V8', ['Quais aparelhos estão parados?', 'Quais produtos precisam de reposição?', 'Existem divergências no estoque?']],
+  ['Planejamento', 'M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4', ['Qual a previsão de vendas do mês?', 'Existe alguma atividade suspeita?', 'Resumo do mês passado']],
+];
+const ICONE_AVISO: Record<string, string> = { ok: '#16A34A', info: '#2563EB', alerta: '#D97706' };
+const hora = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
 export function Intelligence() {
   const s = useSessao(), toast = useToast(), [st, setSt] = useState<any>(null), [hist, setHist] = useState<Troca[]>([]), [q, setQ] = useState(''), [ocupado, setOcupado] = useState(false), fim = useRef<HTMLDivElement>(null);
+  const [painel, setPainel] = useState<any>(null), [n, setN] = useState(0);
   useEffect(() => { api('statusIA').then(setSt).catch(() => setSt({ sugestoes: [] })); }, []);
-  useEffect(() => { fim.current?.scrollIntoView({ behavior: 'smooth' }); }, [hist]);
+  useEffect(() => { setPainel(null); api('painelIntelligence').then(setPainel).catch(() => setPainel(false)); }, [n]);
+  useEffect(() => { if (hist.length) fim.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [hist]);
   async function perguntar(p: string) {
     if (!p.trim() || ocupado) return;
-    setQ(''); setOcupado(true); setHist((h) => [...h, { pergunta: p }]);
+    setQ(''); setOcupado(true); setHist((h) => [...h, { pergunta: p, em: Date.now() }]);
     try { const r = await api('perguntarIA', { pergunta: p }); setHist((h) => h.map((x, i) => (i === h.length - 1 ? { ...x, r } : x))); }
     catch (e: any) { setHist((h) => h.map((x, i) => (i === h.length - 1 ? { ...x, erro: e.message } : x))); }
     finally { setOcupado(false); }
   }
+  const pdf = (h: Troca, modo: 'imprimir' | 'baixar') => entregarPdf(pdfRelatorio({ empresa: s.empresa!.nome, titulo: `DATACON Intelligence · ${h.r.titulo || 'Consulta'}`, emitidoPor: s.membro?.nome, sub: `Pergunta: ${h.pergunta}\n${String(h.r.texto || '').slice(0, 300)}`,
+    colunas: (h.r.tabela?.colunas || ['Resposta']).map((t: string, k: number) => ({ t, w: k === 0 ? 40 : 20, dir: k > 0 })), linhas: h.r.tabela?.linhas?.map((l: any[]) => l.map(String)) || [[String(h.r.texto)]] }), `intelligence-${(h.r.titulo || 'consulta').toLowerCase()}`, modo);
   return <div className="col">
-    <Topo titulo="DATACON Intelligence" sub={`Perguntas em linguagem natural sobre a ${s.empresa?.nome || 'empresa'}, respondidas só com o que o seu perfil já pode ver. A IA consulta; não cancela, não exclui, não bloqueia e não mexe no financeiro.`} />
+    <Topo titulo="DATACON Intelligence" sub={`Pergunte sobre a ${s.empresa?.nome || 'empresa'} como você falaria com uma pessoa. As respostas usam só o que o seu perfil já pode ver. A IA consulta: não cancela, não exclui, não bloqueia e não mexe no financeiro.`}
+      acoes={<button className="btn sec" onClick={() => setN(n + 1)}>Atualizar painel</button>} />
     {st && s.pode('configuracoes.alterar') && <ConfigIA st={st} aoMudar={(x) => setSt({ ...st, externaAutorizada: x })} />}
-    <div className="card col" style={{ minHeight: 320 }}>
-      {!hist.length && <div className="col"><span className="peq mut">Experimente:</span><div className="linha" style={{ flexWrap: 'wrap', gap: 6 }}>{(st?.sugestoes || []).map((x: string) => <button key={x} className="btn sec sm" onClick={() => perguntar(x)}>{x}</button>)}</div></div>}
+    {painel === null ? <p className="mut">Montando o painel…</p> : painel && <>
+      <div className="ia-cards">{painel.cards.map((c: any) => <button key={c.rotulo} className="ia-card" onClick={() => c.pergunta && perguntar(c.pergunta)} title={c.pergunta ? `Perguntar: ${c.pergunta}` : undefined}>
+        <span className="peq mut">{c.rotulo}</span><b>{c.valor}</b><span className="peq">{c.extra}</span></button>)}</div>
+      <div className="card col ia-avisos"><div className="linha" style={{ gap: 6 }}><Sparkles size={16} color="#7C3AED" /><b>O que merece atenção agora</b><span className="peq mut" style={{ marginLeft: 'auto' }}>atualizado às {hora(painel.em)}</span></div>
+        {painel.avisos.map((a: any, k: number) => <div key={k} className="ia-aviso"><i style={{ background: ICONE_AVISO[a.tipo] || '#64748B' }} /><span style={{ flex: 1 }}>{a.texto}</span>{a.pergunta && <button className="btn sec sm" onClick={() => perguntar(a.pergunta)}>Ver detalhes</button>}</div>)}</div>
+    </>}
+    <div className="card col ia-chat">
+      <div className="linha entre"><b className="linha" style={{ gap: 6 }}><Sparkles size={16} color="#7C3AED" /> Conversa</b>{hist.length > 0 && <button className="btn sec sm" onClick={() => setHist([])}>Nova conversa</button>}</div>
+      {!hist.length && <div className="ia-sugs">{GRUPOS_SUG.map(([g, d, l]) => <div key={g} className="ia-grupo">
+        <div className="linha" style={{ gap: 6 }}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg><b className="peq">{g}</b></div>
+        {l.map((x) => <button key={x} onClick={() => perguntar(x)}>{x}</button>)}</div>)}</div>}
       {hist.map((h, i) => <div key={i} className="col" style={{ gap: 6 }}>
-        <div style={{ alignSelf: 'flex-end', background: 'var(--fundo)', borderRadius: 8, padding: '8px 12px', maxWidth: '80%' }}>{h.pergunta}</div>
-        {!h.r && !h.erro && <span className="peq mut">Consultando…</span>}
+        <div className="ia-eu">{h.pergunta}<span>{hora(h.em)}</span></div>
+        {!h.r && !h.erro && <div className="ia-resp"><span className="ia-dig"><i /><i /><i /></span> <span className="peq mut">Consultando os dados…</span></div>}
         {h.erro && <Aviso tipo="erro">{h.erro}</Aviso>}
-        {h.r && <div style={{ border: '1px solid var(--linha2)', borderLeft: '3px solid #257de0', borderRadius: 8, padding: '10px 12px' }}>
-          <div className="linha entre peq mut"><span className="linha" style={{ gap: 4 }}><Sparkles size={13} /> {h.r.titulo || 'DATACON Intelligence'}</span>{h.r.fonte && <span>{h.r.fonte}</span>}</div>
-          <div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{h.r.texto}</div>
-          {h.r.tabela?.linhas?.length > 0 && <div className="rolagem" style={{ marginTop: 8, maxHeight: 280 }}><table className="tab"><thead><tr>{h.r.tabela.colunas.map((c: string) => <th key={c}>{c}</th>)}</tr></thead><tbody>{h.r.tabela.linhas.map((l: any[], k: number) => <tr key={k}>{l.map((v, j) => <td key={j} className={typeof v === 'number' ? 'mono' : ''}>{v}</td>)}</tr>)}</tbody></table></div>}
+        {h.r && <div className="ia-resp">
+          <div className="linha entre peq mut"><span className="linha" style={{ gap: 4 }}><Sparkles size={13} color="#7C3AED" /> <b style={{ color: '#4C1D95' }}>{h.r.titulo || 'DATACON Intelligence'}</b></span><span>{h.r.fonte ? `Fonte: ${h.r.fonte}` : ''}</span></div>
+          <div style={{ whiteSpace: 'pre-wrap', marginTop: 6, lineHeight: 1.55 }}>{h.r.texto}</div>
+          {h.r.tabela?.linhas?.length > 0 && <TabelaIA t={h.r.tabela} />}
+          {h.r.sugestoes?.length > 0 && <div className="linha" style={{ flexWrap: 'wrap', gap: 6, marginTop: 8 }}>{h.r.sugestoes.slice(0, 6).map((x: string) => <button key={x} className="btn sec sm" onClick={() => perguntar(x)}>{x}</button>)}</div>}
+          <div className="linha" style={{ gap: 6, marginTop: 10 }}>
+            <button className="btn sec sm" onClick={() => { navigator.clipboard?.writeText(`${h.pergunta}\n\n${h.r.texto}`); toast('Resposta copiada'); }}>Copiar</button>
+            {h.r.tabela?.linhas?.length > 0 && <><button className="btn sec sm" onClick={() => pdf(h, 'imprimir')}>Imprimir</button><button className="btn sec sm" onClick={() => pdf(h, 'baixar')}>Salvar PDF</button></>}
+          </div>
         </div>}
       </div>)}
       <div ref={fim} />
+      <div className="ia-entrada"><input className="inp" placeholder="Pergunte, por exemplo: qual loja vendeu mais hoje?" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') perguntar(q); }} disabled={ocupado} />
+        <button className="btn" disabled={!q.trim() || ocupado} onClick={() => perguntar(q)}>Perguntar</button></div>
     </div>
-    <div className="linha"><input className="inp" style={{ flex: 1 }} placeholder="Pergunte, por exemplo: qual loja vendeu mais hoje?" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') perguntar(q); }} disabled={ocupado} />
-      <button className="btn" disabled={!q.trim() || ocupado} onClick={() => perguntar(q)}>Perguntar</button></div>
   </div>;
+}
+
+/** Tabela da resposta, com barra proporcional na primeira coluna de números. */
+function TabelaIA({ t }: { t: { colunas: string[]; linhas: any[][] } }) {
+  const numero = (v: any) => { const x = typeof v === 'number' ? v : Number(String(v).replace(/[R$\s.%]/g, '').replace(',', '.')); return Number.isFinite(x) ? x : null; };
+  const col = t.colunas.findIndex((_, k) => k > 0 && t.linhas.every((l) => numero(l[k]) !== null)), max = col > 0 ? Math.max(1, ...t.linhas.map((l) => Math.abs(numero(l[col]) || 0))) : 1;
+  return <div className="rolagem" style={{ marginTop: 10, maxHeight: 340 }}><table className="tab"><thead><tr>{t.colunas.map((c) => <th key={c}>{c}</th>)}</tr></thead><tbody>
+    {t.linhas.map((l, k) => <tr key={k}>{l.map((v, j) => <td key={j}>{j === col ? <div className="col" style={{ gap: 3 }}><b>{v}</b><div style={{ height: 5, borderRadius: 3, background: 'var(--linha2)', width: 140 }}><div style={{ height: 5, borderRadius: 3, background: '#7C3AED', width: `${(Math.abs(numero(v) || 0) / max) * 100}%` }} /></div></div> : String(v)}</td>)}</tr>)}
+  </tbody></table></div>;
 }
 
 function ConfigIA({ st, aoMudar }: { st: any; aoMudar: (x: boolean) => void }) {

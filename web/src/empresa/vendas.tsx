@@ -21,18 +21,28 @@ export const SeloVenda = ({ s }: { s: string }) => <span className={'selo ' + (C
 const abrirPdf = (v: any, empresa: string) => window.open(URL.createObjectURL(pdfOrdem(v, empresa).output('blob')), '_blank');
 
 /** Pagamentos (vários meios na mesma venda). */
+/** Financeiras mais usadas (dá para digitar outra). */
+export const FINANCEIRAS = ['NexumCell', 'PayJoy', 'Odres Cred', 'Dimo', 'BMP', 'Banqi', 'Koin', 'Boleto Flex', 'Crediário próprio'];
+const FORMAS_REC: [string, string, string][] = [['CREDITO', 'Cartão de crédito', 'M2 7h20v10H2zM2 10h20'], ['DEBITO', 'Cartão de débito', 'M2 7h20v10H2zM6 14h4'], ['DINHEIRO', 'Dinheiro', 'M2 7h20v10H2zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z'], ['PIX', 'PIX', 'M12 3l9 9-9 9-9-9zM8 12h8'], ['FINANCIAMENTO', 'Financeira', 'M3 21h18M5 21V10M19 21V10M12 3l9 5H3zM9 21v-7h6v7']];
+
 function EditorPagamentos({ total, pag, setPag, parcelasMax }: { total: number; pag: any[]; setPag: (p: any[]) => void; parcelasMax: number }) {
   const soma = pag.reduce((s, p) => s + (Number(p.valor) || 0), 0), falta = Math.round((total - soma) * 100) / 100;
+  const up = (n: number, x: any) => setPag(pag.map((p, k) => (k === n ? { ...p, ...x } : p)));
   return <div className="col">
-    {pag.map((p, n) => <div key={n} className="linha">
-      <select className="inp" style={{ width: 'auto' }} value={p.forma} onChange={(e) => setPag(pag.map((x, k) => k === n ? { ...x, forma: e.target.value, parcelas: 1 } : x))}>{FORMAS_VENDA.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
-      <input className="inp" type="number" step="0.01" style={{ width: 130 }} value={p.valor} onChange={(e) => setPag(pag.map((x, k) => k === n ? { ...x, valor: e.target.value } : x))} />
-      {p.forma === 'CREDITO' && <select className="inp" style={{ width: 'auto' }} value={p.parcelas} onChange={(e) => setPag(pag.map((x, k) => k === n ? { ...x, parcelas: Number(e.target.value) } : x))}>{Array.from({ length: parcelasMax }, (_, i) => i + 1).map((i) => <option key={i} value={i}>{i}x {p.valor ? `de ${brl(Number(p.valor) / i)}` : ''}</option>)}</select>}
-      {p.forma === 'FINANCIAMENTO' && <><input className="inp" style={{ width: 160 }} placeholder="Parceiro" value={p.parceiro || ''} onChange={(e) => setPag(pag.map((x, k) => k === n ? { ...x, parceiro: e.target.value } : x))} /><input className="inp" type="number" style={{ width: 90 }} title="Parcelas" value={p.parcelas} onChange={(e) => setPag(pag.map((x, k) => k === n ? { ...x, parcelas: Number(e.target.value) } : x))} /></>}
-      {pag.length > 1 && <button className="btn sec sm" onClick={() => setPag(pag.filter((_, k) => k !== n))}>Tirar</button>}
+    {pag.map((p, n) => <div key={n} className="rec-bloco">
+      <div className="linha entre"><b className="peq">{pag.length > 1 ? `Forma ${n + 1}` : 'Forma de recebimento'}</b>{pag.length > 1 && <button className="btn sec sm" onClick={() => setPag(pag.filter((_, k) => k !== n))}>Tirar</button>}</div>
+      <div className="rec-formas">{FORMAS_REC.map(([k, t, d]) => <button key={k} type="button" className={p.forma === k ? 'on' : ''} onClick={() => up(n, { forma: k, parcelas: 1, ...(k !== 'FINANCIAMENTO' ? { parceiro: '' } : {}) })}>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg><span>{t}</span></button>)}</div>
+      <div className="grade g3">
+        <Campo rotulo="Valor (R$)"><input className="inp" type="number" step="0.01" value={p.valor} onChange={(e) => up(n, { valor: e.target.value })} /></Campo>
+        {p.forma === 'CREDITO' && <Campo rotulo="Parcelas"><select className="inp" value={p.parcelas} onChange={(e) => up(n, { parcelas: Number(e.target.value) })}>{Array.from({ length: parcelasMax }, (_, i) => i + 1).map((i) => <option key={i} value={i}>{i}x {p.valor ? `de ${brl(Number(p.valor) / i)}` : ''}</option>)}</select></Campo>}
+        {p.forma === 'FINANCIAMENTO' && <><Campo rotulo="* Nome da financeira"><input className="inp" list="lista-financeiras" placeholder="Escolha ou digite" value={p.parceiro || ''} onChange={(e) => up(n, { parceiro: e.target.value })} /></Campo>
+          <Campo rotulo="Parcelas"><input className="inp" type="number" min={1} max={48} value={p.parcelas} onChange={(e) => up(n, { parcelas: Number(e.target.value) })} /></Campo></>}
+      </div>
     </div>)}
-    <div className="linha entre"><button className="btn sec sm" onClick={() => setPag([...pag, { forma: 'PIX', valor: falta > 0 ? falta.toFixed(2) : '', parcelas: 1 }])}>Outra forma de pagamento</button>
-      <span className={'peq ' + (Math.abs(falta) > 0.009 ? '' : 'mut')} style={{ color: Math.abs(falta) > 0.009 ? 'var(--erro)' : undefined }}>{Math.abs(falta) > 0.009 ? (falta > 0 ? `Faltam ${brl(falta)}` : `Passou ${brl(-falta)}`) : 'Pagamento fecha com o total'}</span></div>
+    <datalist id="lista-financeiras">{FINANCEIRAS.map((f) => <option key={f} value={f} />)}</datalist>
+    <div className="linha entre"><button className="btn sec sm" onClick={() => setPag([...pag, { forma: 'PIX', valor: falta > 0 ? falta.toFixed(2) : '', parcelas: 1 }])}>+ Outra forma de recebimento</button>
+      <span className={'peq ' + (Math.abs(falta) > 0.009 ? '' : 'mut')} style={{ color: Math.abs(falta) > 0.009 ? 'var(--erro)' : undefined }}>{Math.abs(falta) > 0.009 ? (falta > 0 ? `Faltam ${brl(falta)}` : `Passou ${brl(-falta)}`) : 'Recebimento fecha com o total'}</span></div>
   </div>;
 }
 
@@ -67,7 +77,7 @@ export function FormCliente({ f, setF }: { f: any; setF: (x: any) => void }) {
 }
 
 // ======================= LANÇAMENTO DA VENDA (em etapas, como no DataSys) =======================
-const ETAPAS = ['Nova venda', 'Itens da venda', 'Dados do cliente', 'Conferência do pedido', 'Pagamento', 'Envio ao caixa'];
+const ETAPAS = ['Nova venda', 'Itens da venda', 'Dados do cliente', 'Conferência do pedido', 'Recebimento', 'Envio ao caixa'];
 const TIPOS_VENDA = [
   { k: 'APARELHO', t: 'Venda de aparelho', tipos: ['APARELHO'] },
   { k: 'ACESSORIO', t: 'Venda de acessório', tipos: ['ACESSORIO'] },
@@ -136,7 +146,7 @@ export function Vendas() {
   const aPagar = Math.max(0, Math.round((tot.total - Math.min(credito, tot.total)) * 100) / 100);
   useEffect(() => { if (pag.length === 1) setPag([{ ...pag[0], valor: aPagar ? aPagar.toFixed(2) : '' }]); }, [aPagar]);
   const pagamentos = pag.map((p) => ({ ...p, valor: Number(p.valor) || 0 }));
-  const erroPag = !orc && aPagar > 0 ? validarPagamentos(pagamentos, aPagar, parcelasMax) : null;
+  const erroPag = !orc && aPagar > 0 ? (validarPagamentos(pagamentos, aPagar, parcelasMax) || (pag.some((p) => p.forma === 'FINANCIAMENTO' && !String(p.parceiro || '').trim()) ? 'Informe o nome da financeira.' : null)) : null;
   const ir = (n: number) => { setEtapa(n); setFeitas(Math.max(feitas, n)); window.scrollTo({ top: 0 }); };
   const reiniciar = () => { setEtapa(0); setFeitas(0); setTipoVenda(''); setCarrinho([]); setDescGeral(''); setObs(''); setItem(null); setRef(''); setCliente(null); setNovoCli(null); setCpf(''); setNomeOrc(''); setPag([{ forma: 'PIX', valor: '', parcelas: 1 }]); setReservarOrc(false); };
 
@@ -315,8 +325,8 @@ export function Vendas() {
         </div>}
 
         {etapa === 4 && <div className="col">
-          <h2 className="ds-titulo">Pagamento combinado com o cliente</h2>
-          <p className="mut" style={{ margin: 0 }}>Informe como o cliente vai pagar. O caixa confere e confirma cada forma na hora da cobrança.</p>
+          <h2 className="ds-titulo">Recebimento</h2>
+          <p className="mut" style={{ margin: 0 }}>Como o cliente vai pagar: cartão de crédito, cartão de débito, dinheiro, PIX ou financeira (com o nome dela). Dá para dividir em mais de uma forma. O caixa confere e confirma na hora da cobrança.</p>
           {aPagar > 0 ? <EditorPagamentos total={aPagar} pag={pag} setPag={setPag} parcelasMax={parcelasMax} /> : <Aviso tipo="ok">Venda quitada pelo crédito de troca.</Aviso>}
           {erroPag && <span className="peq" style={{ color: 'var(--erro)' }}>{erroPag}</span>}
           <div className="linha entre" style={{ fontSize: 18 }}><span>Total a pagar</span><b>{brl(aPagar)}</b></div>

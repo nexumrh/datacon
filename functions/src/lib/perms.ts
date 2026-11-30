@@ -53,7 +53,7 @@ export const PADRAO: Matriz = {
     // o vendedor também abre, cobra e fecha o DATACON CAIXA (o administrador pode desligar em Configurações)
     ...P('caixa', 'ver', 'cadastrar', 'receber'),
     ...P('clientes', 'ver', 'cadastrar'), ...P('garantias', 'ver'), ...P('metas', 'ver'), ...P('comissoes', 'ver'),
-    ...P('ranking', 'ver'), ...P('campanhas', 'ver'), ...P('suporte', 'ver', 'cadastrar'),
+    ...P('campanhas', 'ver'), ...P('suporte', 'ver', 'cadastrar'),
   ],
   CAIXA: [
     ...P('lojas', 'ver'), ...P('caixa', 'ver', 'cadastrar', 'receber'), ...P('estoque', 'ver'), ...P('vendas', 'ver'), ...P('protocolos', 'ver'), ...P('clientes', 'ver'),
@@ -79,7 +79,7 @@ export const ESCOPO: Record<PapelEmpresa, Escopo> = {
  * (override explícito "protocolos.cancelar"/"protocolos.excluir" gravado pelo administrador).
  */
 export const NUNCA: Partial<Record<PapelEmpresa, Chave[]>> = {
-  VENDEDOR: ['custos.ver', 'protocolos.cancelar', 'protocolos.excluir', 'vendas.excluir', 'auditoria.ver', 'financeiro.ver', 'administracao.ver', 'acessoSuporte.ver', 'configuracoes.ver'],
+  VENDEDOR: ['custos.ver', 'protocolos.cancelar', 'protocolos.excluir', 'vendas.excluir', 'auditoria.ver', 'financeiro.ver', 'administracao.ver', 'acessoSuporte.ver', 'configuracoes.ver', 'ranking.ver'],
 };
 
 /** Ações que nenhum papel faz: a auditoria é imutável. */

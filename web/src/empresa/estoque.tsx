@@ -4,7 +4,8 @@ import { collection, doc, getDoc, query, orderBy, limit, where } from 'firebase/
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista } from '../dados';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, brl, fmtCnpj, fmtTel, mascaraCnpj, mascaraTel, useToast } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, brl, fmtCnpj, fmtTel, mascaraCnpj, mascaraTel, useToast, BotoesRelatorio } from '../ui';
+import { pdfRelatorio, entregarPdf } from '../documentos';
 import { useLojas } from './paginas';
 import { imeiValido, MOV_APARELHO, MOV_ACESSORIO, TipoAcessorio } from '@nucleo/estoque';
 import { UFS } from '@nucleo/valida';
@@ -60,8 +61,21 @@ export function Aparelhos() {
   const b = busca.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const filtrados = (itens || []).filter((a: any) => !b || a.busca?.includes(b));
   const grupos = useMemo(() => { const g: Record<string, { chave: string; n: number; preco: number; maisAntigo: number }> = {}; for (const a of filtrados as any[]) { const k = `${a.marca} ${a.modelo} ${a.capacidade || ''} ${a.cor || ''}`.trim(); g[k] ??= { chave: k, n: 0, preco: a.preco, maisAntigo: a.entradaEm }; g[k].n++; g[k].maisAntigo = Math.min(g[k].maisAntigo, a.entradaEm); } return Object.values(g).sort((x, y) => y.n - x.n); }, [filtrados]);
+  const relatorio = (modo: 'imprimir' | 'baixar') => {
+    const lojaTxt = L.loja ? L.nomeLoja(L.loja) : 'Todas as lojas', total = (filtrados as any[]).reduce((t, a) => t + (Number(a.preco) || 0), 0);
+    const pdf = porModelo
+      ? pdfRelatorio({ empresa: s.empresa!.nome, titulo: 'Estoque de aparelhos por modelo', emitidoPor: s.membro?.nome, sub: `${lojaTxt} · ${NOME_STATUS[status]}${busca ? ` · pesquisa "${busca}"` : ''}`,
+        colunas: [{ t: 'Modelo', w: 60 }, { t: 'Quantidade', w: 14, dir: true }, { t: 'Preço', w: 18, dir: true }, { t: 'Valor total', w: 20, dir: true }, { t: 'Mais antigo', w: 16, dir: true }],
+        linhas: grupos.map((g) => [g.chave, String(g.n), brl(g.preco), brl(g.preco * g.n), `${dias(g.maisAntigo)} dias`]),
+        resumo: [['Aparelhos', String(filtrados.length)], ['Modelos', String(grupos.length)], ['Valor em preço de venda', brl(total)], ['Situação', NOME_STATUS[status]]] })
+      : pdfRelatorio({ empresa: s.empresa!.nome, titulo: 'Estoque de aparelhos', deitado: true, emitidoPor: s.membro?.nome, sub: `${lojaTxt} · ${NOME_STATUS[status]}${busca ? ` · pesquisa "${busca}"` : ''}`,
+        colunas: [{ t: 'Código', w: 14 }, { t: 'Aparelho', w: 40 }, { t: 'IMEI / serial', w: 30 }, { t: 'Loja', w: 24 }, { t: 'Preço', w: 15, dir: true }, { t: 'Situação', w: 15 }, { t: 'Em estoque', w: 13, dir: true }],
+        linhas: (filtrados as any[]).map((a) => [a.codigo, `${a.marca} ${a.modelo}${[a.capacidade, a.cor].filter(Boolean).length ? ' · ' + [a.capacidade, a.cor].filter(Boolean).join(' · ') : ''}`, `${a.imei || ''}${a.serial ? ' / ' + a.serial : ''}`, a.lojaNome || L.nomeLoja(a.lojaId), brl(a.preco), NOME_STATUS[a.status] || a.status, `${dias(a.entradaEm)} dias`]),
+        resumo: [['Aparelhos', String(filtrados.length)], ['Modelos', String(grupos.length)], ['Valor em preço de venda', brl(total)], ['Loja', lojaTxt]] });
+    entregarPdf(pdf, `estoque-aparelhos-${new Date().toISOString().slice(0, 10)}`, modo);
+  };
   return <div className="col">
-    <Topo titulo="Estoque de aparelhos" sub="Cada aparelho tem código APA, IMEI e serial, e histórico desde a entrada." acoes={s.pode('estoque.cadastrar') && <button className="btn" onClick={() => setEntrada(true)}>Entrada de aparelhos</button>} />
+    <Topo titulo="Estoque de aparelhos" sub="Cada aparelho tem código APA, IMEI e serial, e histórico desde a entrada." acoes={<div className="linha"><BotoesRelatorio gerar={relatorio} desabilitado={!itens} />{s.pode('estoque.cadastrar') && <button className="btn" onClick={() => setEntrada(true)}>Entrada de aparelhos</button>}</div>} />
     <div className="linha">{L.seletor}
       <select className="inp" style={{ width: 'auto' }} value={status} onChange={(e) => setStatus(e.target.value)}>{Object.entries(NOME_STATUS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
       <input className="inp" style={{ flex: 1, minWidth: 220 }} placeholder="Pesquisar por nome, modelo, código, IMEI ou serial" value={busca} onChange={(e) => setBusca(e.target.value)} />
@@ -171,9 +185,17 @@ export function Acessorios({ tipo }: { tipo: TipoAcessorio }) {
   const [busca, setBusca] = useState(''); const [soBaixo, setSoBaixo] = useState(false); const [f, setF] = useState<any>(null); const [movi, setMovi] = useState<any>(null); const [det, setDet] = useState<any>(null);
   const b = busca.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const lista = (cat || []).filter((a: any) => (!b || a.busca?.includes(b)) && (!soBaixo || (saldo[a.id] || 0) <= (a.estoqueMinimo || 0))).sort((x: any, y: any) => x.codigo.localeCompare(y.codigo));
+  const relatorio = (modo: 'imprimir' | 'baixar') => {
+    const lojaTxt = L.loja ? L.nomeLoja(L.loja) : 'Todas as lojas', un = lista.reduce((t: number, a: any) => t + (saldo[a.id] || 0), 0), val = lista.reduce((t: number, a: any) => t + (saldo[a.id] || 0) * (Number(a.preco) || 0), 0);
+    const esg = lista.filter((a: any) => !(saldo[a.id] > 0)).length, baixo = lista.filter((a: any) => saldo[a.id] > 0 && saldo[a.id] <= (a.estoqueMinimo || 0)).length;
+    entregarPdf(pdfRelatorio({ empresa: s.empresa!.nome, titulo: TITULO_TIPO[tipo], emitidoPor: s.membro?.nome, deitado: true, sub: `${lojaTxt}${soBaixo ? ' · só estoque baixo ou esgotado' : ''}${busca ? ` · pesquisa "${busca}"` : ''}`,
+      colunas: [{ t: 'Código', w: 12 }, { t: 'Produto', w: 38 }, { t: 'Compatível com', w: 26 }, { t: 'Cód. de barras', w: 18 }, { t: 'Preço', w: 12, dir: true }, { t: 'Mínimo', w: 9, dir: true }, { t: 'Saldo', w: 9, dir: true }, { t: 'Situação', w: 11 }],
+      linhas: lista.map((a: any) => { const q = saldo[a.id] || 0; return [a.codigo, a.descricao || [a.tipoProduto, a.marca].filter(Boolean).join(' ') || NOME_TIPO[tipo], a.modeloCompativel || '—', a.codigoBarras || '—', brl(a.preco), String(a.estoqueMinimo || 0), String(q), q === 0 ? 'Esgotado' : q <= (a.estoqueMinimo || 0) ? 'Baixo' : 'Normal']; }),
+      resumo: [['Produtos', String(lista.length)], ['Unidades em estoque', String(un)], ['Valor em preço de venda', brl(val)], ['Estoque baixo', String(baixo)], ['Esgotados', String(esg)], ['Loja', lojaTxt]] }), `${TITULO_TIPO[tipo]}-${new Date().toISOString().slice(0, 10)}`, modo);
+  };
   const vazio = { tipo, marca: '', modeloCompativel: '', cor: '', tipoProduto: '', tamanho: '', categoria: '', descricao: '', preco: '', custo: '', codigoBarras: '', estoqueMinimo: '', fornecedorId: '', qtdInicial: '', lojaId: L.loja || L.lojas[0]?.id || '', documento: '' };
   return <div className="col">
-    <Topo titulo={TITULO_TIPO[tipo]} sub={`Códigos ${tipo === 'CAPA' ? 'CAP' : tipo === 'PELICULA' ? 'PEL' : 'ACE'} gerados automaticamente. Quantidade por loja, com histórico de cada entrada e saída.`} acoes={s.pode('estoque.cadastrar') && <button className="btn" onClick={() => setF(vazio)}>Novo produto</button>} />
+    <Topo titulo={TITULO_TIPO[tipo]} sub={`Códigos ${tipo === 'CAPA' ? 'CAP' : tipo === 'PELICULA' ? 'PEL' : 'ACE'} gerados automaticamente. Quantidade por loja, com histórico de cada entrada e saída.`} acoes={<div className="linha"><BotoesRelatorio gerar={relatorio} desabilitado={!cat} />{s.pode('estoque.cadastrar') && <button className="btn" onClick={() => setF(vazio)}>Novo produto</button>}</div>} />
     <div className="linha">{L.seletor}<input className="inp" style={{ flex: 1, minWidth: 220 }} placeholder="Pesquisar por nome, modelo compatível, código ou código de barras" value={busca} onChange={(e) => setBusca(e.target.value)} />
       <label className="linha peq"><input type="checkbox" checked={soBaixo} onChange={(e) => setSoBaixo(e.target.checked)} /> Só estoque baixo ou esgotado</label></div>
     {erro && <Aviso tipo="erro">{erro}</Aviso>}

@@ -9,6 +9,7 @@ import { useLojas, useNotificacoes } from './paginas';
 import { useLojaSel } from './estoque';
 import { pdfAssistencia } from '../documentos';
 import { enfileirar, novaChave } from '../contingencia';
+import { ARTIGOS } from '@nucleo/ajuda';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
 const Carregando = () => <p className="mut">Carregando…</p>;
@@ -184,19 +185,67 @@ function DetalheAssistencia({ id, aoFechar }: { id: string; aoFechar: () => void
 // ====================================================================================================== Suporte DATACON
 
 const CAT_SUP: Record<string, string> = { LOGIN: 'Login e acesso', CADASTRO: 'Cadastro', FUNCIONALIDADE: 'Dúvida sobre o sistema', PROBLEMA: 'Problema técnico', CANCELAMENTO: 'Solicitação de cancelamento', OUTRO: 'Outro assunto' };
-const ST_SUP: Record<string, [string, string]> = { BOT: ['Com a assistente', ''], HUMANO: ['Com a equipe', 'azul'], CONCLUIDO: ['Concluído', 'ok'] };
+const ST_SUP: Record<string, [string, string]> = { BOT: ['Com o assistente', ''], HUMANO: ['Com o atendente', 'azul'], CONCLUIDO: ['Concluído', 'ok'] };
+
+const ST_COR: Record<string, string> = { BOT: '#7C3AED', HUMANO: '#D97706', CONCLUIDO: '#16A34A' };
+const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p);
+const abrirChat = () => window.dispatchEvent(new Event('dc-abrir-chat'));
 
 export function Suporte() {
   const s = useSessao(), toast = useToast(), interno = s.pode('suporte.alterar'), [ver, setVer] = useState<'meus' | 'empresa'>('meus'), [novo, setNovo] = useState<any>(null), [sel, setSel] = useState<string | null>(null);
-  const q = useMemo(() => (ver === 'empresa' && interno ? query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), orderBy('atualizadoEm', 'desc'), limit(200)) : query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(100))), [s.tid, ver, interno]);
+  const [aba, setAba] = useState('ABERTOS'), [busca, setBusca] = useState(''), [ajuda, setAjuda] = useState(''), [art, setArt] = useState<string | null>(null);
+  const q = useMemo(() => (ver === 'empresa' && interno ? query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), orderBy('atualizadoEm', 'desc'), limit(200)) : query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(100))), [s.tid, ver]);
   const { itens } = useLista(q, [q]);
   const L = useLojas() || [];
+  const todos = itens || [], abertos = todos.filter((c: any) => c.status !== 'CONCLUIDO'), notas = todos.filter((c: any) => c.avaliacao).map((c: any) => c.avaliacao.nota);
+  const inicioMes = (() => { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return d.getTime(); })();
+  const b = busca.trim().toLowerCase(), lista = todos.filter((c: any) => (aba === 'TODOS' || (aba === 'ABERTOS' ? c.status !== 'CONCLUIDO' : c.status === 'CONCLUIDO')) && (!b || `${c.protocolo} ${c.assunto} ${c.nome}`.toLowerCase().includes(b)));
+  const nb = ajuda.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const artigos = ARTIGOS.filter((a) => !nb || `${a.titulo} ${a.texto} ${(a.palavras || []).join(' ')}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(nb)).slice(0, nb ? 8 : 6);
   return <div className="col">
-    <Topo titulo="Suporte DATACON" sub="Tire dúvidas sobre o sistema, relate problemas técnicos e faça solicitações. A assistente responde na hora; se não resolver, a equipe do Suporte DATACON assume." acoes={s.pode('suporte.cadastrar') && <button className="btn" onClick={() => setNovo({ categoria: 'FUNCIONALIDADE', assunto: '', mensagem: '', lojaId: (s.membro?.lojas || [])[0] || '', referencia: '' })}>Novo chamado</button>} />
-    {interno && <div className="abas" style={{ maxWidth: 360 }}>{[['meus', 'Meus chamados'], ['empresa', 'Chamados da empresa']].map(([k, t]) => <button key={k} className={ver === k ? 'on' : ''} onClick={() => setVer(k as any)}>{t}</button>)}</div>}
-    <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhum chamado.</div> : <table className="tab"><thead><tr><th>Protocolo</th><th>Assunto</th>{ver === 'empresa' && <th>Aberto por</th>}<th>Atualizado</th><th>Situação</th></tr></thead><tbody>
-      {itens.map((c: any) => <tr key={c.id} style={{ cursor: 'pointer', fontWeight: c.naoLidoUsuario && c.uid === s.user!.uid ? 600 : 400 }} onClick={() => setSel(c.id)}><td className="mono">{c.protocolo}</td><td>{c.assunto}<div className="peq mut">{CAT_SUP[c.categoria]}</div></td>{ver === 'empresa' && <td className="peq">{c.nome}</td>}<td className="peq">{fmtData(c.atualizadoEm)}</td><td><span className={'selo ' + ST_SUP[c.status][1]}>{ST_SUP[c.status][0]}</span>{c.naoLidoUsuario && c.uid === s.user!.uid && <div className="peq" style={{ color: 'var(--pri)' }}>resposta nova</div>}</td></tr>)}
-    </tbody></table>}</div>
+    <Topo titulo="Suporte DATACON" sub="Ajuda na hora com o assistente, atendimento humano quando precisar e o histórico de todos os seus atendimentos." />
+    <div className="sup-hero">
+      <div className="col" style={{ gap: 6, flex: 1, minWidth: 260 }}>
+        <b style={{ fontSize: 20 }}>Como podemos ajudar, {(s.membro?.nome || '').split(' ')[0]}?</b>
+        <span style={{ opacity: .85 }}>O assistente responde na hora sobre vendas, caixa, estoque, acesso e Minhas Metas. Se não resolver, um atendente do Suporte DATACON assume a conversa com o mesmo protocolo.</span>
+        <div className="linha" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+          {s.pode('suporte.cadastrar') && <button className="btn sup-btn" onClick={abrirChat}>Conversar agora</button>}
+          {s.pode('suporte.cadastrar') && <button className="btn sup-btn sec" onClick={() => setNovo({ categoria: 'FUNCIONALIDADE', assunto: '', mensagem: '', lojaId: '', referencia: '', atendente: false })}>Abrir chamado detalhado</button>}
+        </div>
+      </div>
+      <div className="sup-busca"><span className="peq" style={{ opacity: .85 }}>Buscar na ajuda</span><input className="inp" placeholder="Ex.: abrir o caixa, trocar senha, IMEI" value={ajuda} onChange={(e) => setAjuda(e.target.value)} /></div>
+    </div>
+    <div className="grade g2" style={{ alignItems: 'start' }}>
+      <div className="card col"><b>{nb ? 'Resultados da ajuda' : 'Perguntas frequentes'}</b>
+        {!artigos.length ? <span className="peq mut">Nada encontrado. Converse com o assistente: ele procura por você.</span> : artigos.map((a) => <div key={a.id} className="sup-art">
+          <button onClick={() => setArt(art === a.id ? null : a.id)}><span>{a.titulo}</span><span>{art === a.id ? '−' : '+'}</span></button>
+          {art === a.id && <div className="peq" style={{ whiteSpace: 'pre-wrap', padding: '4px 2px 8px', lineHeight: 1.6 }}>{a.texto}</div>}</div>)}</div>
+      <div className="col" style={{ gap: 12 }}>
+        <div className="grade g2">
+          <div className="card col" style={{ gap: 2 }}><span className="peq mut">Em aberto</span><b style={{ fontSize: 22 }}>{abertos.length}</b></div>
+          <div className="card col" style={{ gap: 2 }}><span className="peq mut">Com atendente</span><b style={{ fontSize: 22 }}>{todos.filter((c: any) => c.status === 'HUMANO').length}</b></div>
+          <div className="card col" style={{ gap: 2 }}><span className="peq mut">Concluídos no mês</span><b style={{ fontSize: 22 }}>{todos.filter((c: any) => c.status === 'CONCLUIDO' && c.atualizadoEm >= inicioMes).length}</b></div>
+          <div className="card col" style={{ gap: 2 }}><span className="peq mut">Avaliação média</span><b style={{ fontSize: 22 }}>{notas.length ? (notas.reduce((a: number, x: number) => a + x, 0) / notas.length).toFixed(1).replace('.', ',') : '—'}<span className="peq mut"> / 5</span></b></div>
+        </div>
+        <div className="card col peq" style={{ gap: 4 }}><b>Como funciona</b><span className="mut">O assistente atende a qualquer hora. Quando passa para um atendente, a resposta chega no mesmo protocolo e o chat mostra um aviso.</span><span className="mut">Nunca escreva CPF, telefone ou dados de clientes: o suporte não precisa deles.</span></div>
+      </div>
+    </div>
+    <div className="card col">
+      <div className="linha entre" style={{ flexWrap: 'wrap' }}>
+        <div className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
+          {interno && <div className="abas sup-abas">{[['meus', 'Meus'], ['empresa', 'Da empresa']].map(([k, t]) => <button key={k} className={ver === k ? 'on' : ''} onClick={() => setVer(k as any)}>{t}</button>)}</div>}
+          <div className="abas sup-abas">{[['ABERTOS', `Em aberto (${abertos.length})`], ['CONCLUIDOS', 'Concluídos'], ['TODOS', 'Todos']].map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{t}</button>)}</div>
+        </div>
+        <input className="inp" style={{ maxWidth: 280 }} placeholder="Protocolo, assunto ou pessoa" value={busca} onChange={(e) => setBusca(e.target.value)} />
+      </div>
+      <div className="rolagem">{!itens ? <Carregando /> : !lista.length ? <div className="vazio">{aba === 'ABERTOS' ? 'Nenhum atendimento em aberto.' : 'Nenhum atendimento.'}</div> : <table className="tab"><thead><tr><th>Protocolo</th><th>Assunto</th>{ver === 'empresa' && <th>Aberto por</th>}<th>Canal</th><th>Atualizado</th><th>Situação</th><th>Nota</th></tr></thead><tbody>
+        {lista.map((c: any) => { const novoMsg = c.naoLidoUsuario && c.uid === s.user!.uid; return <tr key={c.id} className="clic" style={{ fontWeight: novoMsg ? 600 : 400 }} onClick={() => setSel(c.id)}>
+          <td className="mono">{novoMsg && <i className="sup-ponto" title="Resposta nova" />}{protFmt(c.protocolo)}</td><td>{c.assunto}<div className="peq mut">{CAT_SUP[c.categoria]}</div></td>{ver === 'empresa' && <td className="peq">{c.nome}</td>}
+          <td className="peq">{c.origemChat ? 'Chat' : 'Chamado'}</td><td className="peq">{fmtData(c.atualizadoEm)}</td>
+          <td><span className="sup-st" style={{ color: ST_COR[c.status], background: ST_COR[c.status] + '18' }}>{ST_SUP[c.status][0]}</span></td>
+          <td className="peq" style={{ color: '#F59E0B', whiteSpace: 'nowrap' }}>{c.avaliacao ? '★'.repeat(c.avaliacao.nota) : '—'}</td></tr>; })}
+      </tbody></table>}</div>
+    </div>
     {novo && <Modal larga titulo="Novo chamado" aoFechar={() => setNovo(null)} rodape={<BotaoAcao desabilitado={!novo.assunto.trim() || !novo.mensagem.trim()} acao={async () => { if (!navigator.onLine) { await enfileirar('abrirChamado', novo, `Chamado: ${novo.assunto}`, s.tid!); setNovo(null); toast('Sem internet: o chamado será enviado quando a conexão voltar.'); return; } const r = await api('abrirChamado', { ...novo, _idem: novaChave() }); setNovo(null); setSel(r.id); }}>Abrir chamado</BotaoAcao>}>
       <div className="col">
         <Aviso>Não escreva CPF, telefone ou outros dados de clientes no chamado: a equipe do Suporte DATACON não precisa deles e não tem acesso aos dados da sua empresa.</Aviso>
@@ -217,7 +266,7 @@ function ChatChamado({ id, aoFechar }: { id: string; aoFechar: () => void }) {
   useEffect(() => { const f = () => api('atualizarChamado', { id }).catch(() => null); f(); const i = setInterval(f, 30000); return () => clearInterval(i); }, [id]);
   if (!c) return null;
   const cor: Record<string, string> = { user: 'var(--pri)', interno: '#6b7280', bot: '#475569', atendente: '#0f766e' };
-  return <Modal larga titulo={`${c.protocolo} · ${c.assunto}`} aoFechar={aoFechar} rodape={c.status !== 'CONCLUIDO' ? <>
+  return <Modal larga titulo={`Protocolo ${protFmt(c.protocolo)} · ${c.assunto}`} aoFechar={aoFechar} rodape={c.status !== 'CONCLUIDO' ? <>
     {c.status === 'BOT' && meu && <><BotaoAcao classe="btn sec" acao={() => api('concluirChamado', { id })}>Isso resolveu</BotaoAcao><BotaoAcao classe="btn sec" acao={() => api('pedirAtendente', { id })}>Falar com um atendente</BotaoAcao></>}
     {c.status === 'HUMANO' && meu && <BotaoAcao classe="btn sec" confirmar="Concluir o chamado?" acao={() => api('concluirChamado', { id })}>Concluir</BotaoAcao>}</> : null}>
     <div className="col">
@@ -245,7 +294,7 @@ const TIPOS: Record<string, { nome: string; critico?: boolean }> = {
   CANCELAMENTO_SOLICITADO: { nome: 'Cancelamento solicitado', critico: true }, CANCELAMENTO_ADMINISTRATIVO: { nome: 'Cancelamento pela plataforma', critico: true }, ESTORNO: { nome: 'Estorno' }, ESTOQUE_BAIXO: { nome: 'Estoque baixo' }, ESTOQUE_ESGOTADO: { nome: 'Estoque esgotado' },
   PRODUTO_PARADO: { nome: 'Produto parado' }, IDADE_ESTOQUE: { nome: 'Idade do estoque' }, DIVERGENCIA_ESTOQUE: { nome: 'Divergência de estoque', critico: true }, DIVERGENCIA_CAIXA: { nome: 'Divergência de caixa', critico: true },
   TRANSFERENCIA: { nome: 'Transferência' }, COMPRA: { nome: 'Compras' }, APROVACAO_USUARIO: { nome: 'Aprovação de cadastro' }, APROVACAO_CADASTRO: { nome: 'Cadastro da empresa' }, USUARIO_ATIVO: { nome: 'Acesso ativado' },
-  CHAMADO_RESPONDIDO: { nome: 'Chamado respondido' }, META: { nome: 'Metas' }, META_ATINGIDA: { nome: 'Meta atingida' }, COMISSAO: { nome: 'Comissões' }, CAMPANHA: { nome: 'Campanhas' }, ASSISTENCIA: { nome: 'Assistência técnica' },
+  CHAMADO_RESPONDIDO: { nome: 'Chamado respondido' }, PREMIO_RANKING: { nome: 'Premiação do ranking' }, META: { nome: 'Metas' }, META_ATINGIDA: { nome: 'Meta atingida' }, COMISSAO: { nome: 'Comissões' }, CAMPANHA: { nome: 'Campanhas' }, ASSISTENCIA: { nome: 'Assistência técnica' },
   ASSISTENCIA_PRAZO: { nome: 'Prazo da assistência', critico: true }, GARANTIA_VENCENDO: { nome: 'Garantia vencendo' }, RESUMO_DIARIO: { nome: 'Resumo diário' }, SITUACAO_EMPRESA: { nome: 'Situação da empresa', critico: true }, ATIVIDADE_SUSPEITA: { nome: 'Atividade suspeita', critico: true },
 };
 export function usePreferenciasAvisos() { const s = useSessao(); return useDoc(doc(db, 'tenants', s.tid!, 'preferencias', s.user!.uid), [s.tid]) as any; }

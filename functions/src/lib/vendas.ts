@@ -1,6 +1,6 @@
 /** Regras puras de vendas (itens 11 a 13): totais, descontos, pagamento e situações da ordem. */
 
-export const FORMAS = { DINHEIRO: 'Dinheiro', PIX: 'PIX', DEBITO: 'Cartão de débito', CREDITO: 'Cartão de crédito', FINANCIAMENTO: 'Financiamento (parceiro)', CREDITO_TROCA: 'Crédito de troca' } as const;
+export const FORMAS = { DINHEIRO: 'Dinheiro', PIX: 'PIX', DEBITO: 'Cartão de débito', CREDITO: 'Cartão de crédito', FINANCIAMENTO: 'Financeira', CREDITO_TROCA: 'Crédito de troca' } as const;
 export type Forma = keyof typeof FORMAS;
 
 export const STATUS_VENDA: Record<string, { rotulo: string; aberta: boolean }> = {
