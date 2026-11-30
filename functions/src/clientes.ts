@@ -17,10 +17,17 @@ const col = (c: CtxEmpresa, n: string) => c.tenantRef.collection(n);
 function dadosPessoais(d: any) {
   const p = {
     cpf: soDigitos(d.cpf), telefone: soDigitos(d.telefone), email: String(d.email || '').trim().toLowerCase(), nascimento: texto(d.nascimento, 10),
-    endereco: { logradouro: texto(d.logradouro, 150), numero: texto(d.numero, 20), bairro: texto(d.bairro, 80), cidade: texto(d.cidade, 80), uf: texto(d.uf, 2).toUpperCase(), cep: soDigitos(d.cep) },
+    endereco: { logradouro: texto(d.logradouro, 150), numero: texto(d.numero, 20), complemento: texto(d.complemento, 80), bairro: texto(d.bairro, 80), cidade: texto(d.cidade, 80), uf: texto(d.uf, 2).toUpperCase(), cep: soDigitos(d.cep) },
+    // contato e dados para contrato (como no DataSys); tudo cifrado junto com os demais dados pessoais
+    celular: soDigitos(d.celular), telComercial: soDigitos(d.telComercial), contato: texto(d.contato, 80),
+    rg: texto(d.rg, 20), rgExpedicao: texto(d.rgExpedicao, 10), rgUf: texto(d.rgUf, 2).toUpperCase(), rgOrgao: texto(d.rgOrgao, 20),
+    sexo: ['MASCULINO', 'FEMININO', 'OUTRO', ''].includes(String(d.sexo || '')) ? String(d.sexo || '') : '',
+    estadoCivil: ['SOLTEIRO', 'CASADO', 'DIVORCIADO', 'VIUVO', 'UNIAO_ESTAVEL', ''].includes(String(d.estadoCivil || '')) ? String(d.estadoCivil || '') : '',
   };
   if (!cpfValido(p.cpf)) throw erro('invalid-argument', 'CPF inválido.');
   if (p.telefone && p.telefone.length < 10) throw erro('invalid-argument', 'Telefone inválido (com DDD).');
+  if (p.celular && p.celular.length < 10) throw erro('invalid-argument', 'Celular inválido (com DDD).');
+  if (p.rgExpedicao && !/^\d{4}-\d{2}-\d{2}$/.test(p.rgExpedicao)) throw erro('invalid-argument', 'Data de expedição do RG inválida.');
   if (p.email && !emailValido(p.email)) throw erro('invalid-argument', 'E-mail inválido.');
   if (p.nascimento && !/^\d{4}-\d{2}-\d{2}$/.test(p.nascimento)) throw erro('invalid-argument', 'Data de nascimento inválida.');
   if (p.endereco.uf && !UFS.includes(p.endereco.uf)) throw erro('invalid-argument', 'UF inválida.');
@@ -34,7 +41,7 @@ export const salvarCliente = chamada('salvarCliente', async (req) => {
   if (nome.split(' ').length < 2) throw erro('invalid-argument', 'Informe o nome completo do cliente.');
   const p = dadosPessoais(d), k = await chaveDaEmpresa(c.tid), h = hashBusca(k, p.cpf);
   const publico = {
-    nome, busca: termosBusca(nome), cpfHash: h, cpfMasc: cpfMascarado(p.cpf), telefoneFinal: p.telefone.slice(-4), dados: cifrar(k, p),
+    nome, busca: termosBusca(nome), cpfHash: h, cpfMasc: cpfMascarado(p.cpf), telefoneFinal: (p.telefone || p.celular).slice(-4), dados: cifrar(k, p),
     preferencias: texto(d.preferencias, 300), consentimento: { marketing: d.consentimentoMarketing === true, em: agora(), por: c.uid }, atualizadoEm: agora(),
   };
   const ref = novo ? col(c, 'clientes').doc() : col(c, 'clientes').doc(String(d.id));

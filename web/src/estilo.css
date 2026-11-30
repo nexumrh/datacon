@@ -88,3 +88,22 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 }
 @media (min-width:600px) and (max-width:900px){.en-painel{align-self:center;width:460px}}
 }
+
+/* Lançamento da venda em etapas (padrão DataSys) */
+.ds-wiz{padding:0;overflow:hidden}
+.ds-passos{display:flex;border-bottom:1px solid var(--linha);overflow-x:auto;background:#fff}
+.ds-passos button{position:relative;flex:none;border:0;background:#fff;color:#94A3B8;font:500 15px inherit;font-family:inherit;padding:16px 26px 16px 34px;cursor:pointer;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 50%,calc(100% - 14px) 100%,0 100%,14px 50%);margin-right:-10px}
+.ds-passos button:first-child{padding-left:22px;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 50%,calc(100% - 14px) 100%,0 100%)}
+.ds-passos button.feita{color:var(--texto)}.ds-passos button.atual{background:var(--azul);color:#fff}
+.ds-passos button:disabled{cursor:default}
+.ds-corpo{padding:22px clamp(14px,4vw,56px) 26px}
+.ds-titulo{font-size:22px;font-weight:500;color:var(--azul);margin:0;padding-bottom:10px;border-bottom:1px dashed var(--linha)}
+.ds-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.ds-tile{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:62px;padding:0 20px;border:0;border-radius:4px;background:#C6CBD2;color:#fff;font:500 19px inherit;font-family:inherit;cursor:pointer;text-align:left}
+.ds-tile i{width:24px;height:24px;border-radius:5px;background:#fff;color:var(--azul);font-style:normal;font-weight:800;display:grid;place-items:center;flex:none}
+.ds-tile:hover{background:#B4BAC3}.ds-tile.on{background:var(--azul)}
+.ds-faixa{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#EEF1F5;color:#475569;padding:8px 10px;font-size:15px;border-radius:2px}
+.ds-faixa.forte{background:#AFC3DE;color:#fff;font-weight:500}.ds-faixa .inp{max-width:380px;background:#fff}
+.ds-itemlinha{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,2.2fr) minmax(0,.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}
+.ds-grade{display:grid;gap:12px}
+@media(max-width:900px){.ds-itemlinha,.ds-grade{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}}

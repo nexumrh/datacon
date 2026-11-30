@@ -66,7 +66,52 @@ export function FormCliente({ f, setF }: { f: any; setF: (x: any) => void }) {
     <p className="peq mut" style={{ margin: 0 }}>CPF, telefone, e-mail, nascimento e endereço são guardados com criptografia e usados só para a venda, a garantia e o atendimento (LGPD).</p></div>;
 }
 
-// ======================= PDV =======================
+// ======================= LANÇAMENTO DA VENDA (em etapas, como no DataSys) =======================
+const ETAPAS = ['Nova venda', 'Itens da venda', 'Dados do cliente', 'Conferência do pedido', 'Pagamento', 'Envio ao caixa'];
+const TIPOS_VENDA = [
+  { k: 'APARELHO', t: 'Venda de aparelho', tipos: ['APARELHO'] },
+  { k: 'ACESSORIO', t: 'Venda de acessório', tipos: ['ACESSORIO'] },
+  { k: 'COMBO', t: 'Aparelho | acessórios', tipos: ['APARELHO', 'ACESSORIO'] },
+  { k: 'ORCAMENTO', t: 'Orçamento', tipos: ['APARELHO', 'ACESSORIO'] },
+];
+const GRUPOS: Record<string, string> = { APARELHO: 'Aparelhos', CAPA: 'Capas', PELICULA: 'Películas', OUTRO: 'Outros acessórios' };
+const grupoDe = (p: any) => (p.itemTipo === 'APARELHO' ? 'APARELHO' : p.tipo || 'OUTRO');
+const descricaoDe = (p: any) => (p.itemTipo === 'APARELHO' ? `${p.marca} ${p.modelo} ${p.capacidade || ''} ${p.cor || ''}`.replace(/\s+/g, ' ').trim() : p.descricao || `${p.tipoProduto || ''} ${p.modeloCompativel || ''}`.trim());
+const fabricanteDe = (p: any) => String(p.marca || p.fabricante || '').toUpperCase();
+const CLIENTE_VAZIO = { cpf: '', nome: '', nascimento: '', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: 'PR', email: '', telefone: '', telComercial: '', celular: '', contato: '', rg: '', rgExpedicao: '', rgUf: '', rgOrgao: '', sexo: '', estadoCivil: '', consentimentoMarketing: false };
+const so = (v: string) => v.replace(/\D/g, '');
+
+/** Pesquisa de produtos (referência, descrição, grupo, fabricante), como no DataSys. */
+function PesquisaProdutos({ produtos, tipos, saldos, aoEscolher, aoFechar }: { produtos: any[]; tipos: string[]; saldos: Record<string, number>; aoEscolher: (p: any) => void; aoFechar: () => void }) {
+  const [f, setF] = useState({ ref: '', desc: '', grupo: '', fab: '' }); const [busca, setBusca] = useState(f); const [tab, setTab] = useState(''); const [pp, setPp] = useState(10); const [pag, setPag] = useState(0);
+  const base = produtos.filter((p) => tipos.includes(p.itemTipo));
+  const grupos = [...new Set(base.map(grupoDe))], fabs = [...new Set(base.map(fabricanteDe).filter(Boolean))].sort();
+  const n = (v: string) => v.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const lista = base.filter((p) => (!busca.ref || [p.codigo, p.imei, p.codigoBarras].some((x) => String(x || '').toUpperCase().includes(busca.ref.toUpperCase())))
+    && (!busca.desc || n(descricaoDe(p)).includes(n(busca.desc))) && (!busca.grupo || grupoDe(p) === busca.grupo) && (!busca.fab || fabricanteDe(p) === busca.fab)
+    && (!tab || n(`${p.codigo} ${descricaoDe(p)} ${fabricanteDe(p)}`).includes(n(tab))));
+  const pagina = lista.slice(pag * pp, pag * pp + pp), paginas = Math.max(1, Math.ceil(lista.length / pp));
+  return <Modal titulo="Pesquisa de produtos" larga aoFechar={aoFechar}>
+    <div className="col">
+      <div className="grade g2">
+        <Campo rotulo="Referência (código, IMEI ou código de barras)"><input className="inp" autoFocus value={f.ref} onChange={(e) => setF({ ...f, ref: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && (setBusca(f), setPag(0))} /></Campo>
+        <Campo rotulo="Descrição"><input className="inp" value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && (setBusca(f), setPag(0))} /></Campo>
+        <Campo rotulo="Grupo"><select className="inp" value={f.grupo} onChange={(e) => setF({ ...f, grupo: e.target.value })}><option value="">TODOS</option>{grupos.map((g) => <option key={g} value={g}>{GRUPOS[g] || g}</option>)}</select></Campo>
+        <Campo rotulo="Fabricante"><select className="inp" value={f.fab} onChange={(e) => setF({ ...f, fab: e.target.value })}><option value="">TODOS</option>{fabs.map((x) => <option key={x}>{x}</option>)}</select></Campo>
+      </div>
+      <div><button className="btn" onClick={() => { setBusca(f); setPag(0); }}>Pesquisar</button></div>
+      <div className="ds-faixa"><span>Resultado da pesquisa</span><input className="inp" placeholder="Pesquisar na tabela" value={tab} onChange={(e) => { setTab(e.target.value); setPag(0); }} /></div>
+      <p className="peq mut" style={{ margin: 0 }}>Visualizando {lista.length ? pag * pp + 1 : 0} até {Math.min(lista.length, pag * pp + pp)} de {lista.length} registro(s).</p>
+      <div className="rolagem"><table className="tab"><thead><tr><th>Ações</th><th>Referência</th><th>Descrição</th><th>Grupo</th><th>Fabricante</th><th>Saldo</th><th style={{ textAlign: 'right' }}>Valor</th></tr></thead><tbody>
+        {!pagina.length ? <tr><td colSpan={7} className="mut">Nenhum produto encontrado.</td></tr> : pagina.map((p) => <tr key={p.id} className="clic" onClick={() => aoEscolher(p)}>
+          <td><button className="btn sec sm" title="Escolher">Escolher</button></td><td className="mono">{p.codigo}{p.imei && <div className="peq mut">{p.imei}</div>}</td><td>{descricaoDe(p)}</td><td>{GRUPOS[grupoDe(p)]}</td><td>{fabricanteDe(p) || '—'}</td><td>{p.itemTipo === 'APARELHO' ? 1 : saldos[p.id] || 0}</td><td style={{ textAlign: 'right' }}><b>{brl(p.preco)}</b></td></tr>)}
+      </tbody></table></div>
+      <div className="linha entre"><select className="inp" style={{ width: 'auto' }} value={pp} onChange={(e) => { setPp(Number(e.target.value)); setPag(0); }}>{[10, 25, 50].map((x) => <option key={x}>{x}</option>)}</select>
+        <div className="linha"><button className="btn sec sm" disabled={!pag} onClick={() => setPag(pag - 1)}>‹ Anterior</button><span className="peq">{pag + 1} de {paginas}</span><button className="btn sec sm" disabled={pag + 1 >= paginas} onClick={() => setPag(pag + 1)}>Próximo ›</button></div></div>
+    </div>
+  </Modal>;
+}
+
 export function Vendas() {
   const s = useSessao(), L = useLojaSel(), toast = useToast(), nav = useNavigate(), [params] = useSearchParams(), trocaDe = params.get('troca');
   const cfg = s.empresa?.config || {}, parcelasMax = Number(cfg.parcelasMax) || 12, limite = limiteDesconto(s.membro!.papel, cfg);
@@ -74,80 +119,234 @@ export function Vendas() {
   const aparelhos = useLista(qAp, [qAp]).itens || [];
   const acess = useLista(query(T(s.tid!, 'acessorios'), where('ativo', '==', true)), [s.tid]).itens || [];
   const qSd = useMemo(() => (L.loja ? query(T(s.tid!, 'saldos'), where('lojaId', '==', L.loja)) : null), [s.tid, L.loja]);
-  const saldos = Object.fromEntries((useLista(qSd, [qSd]).itens || []).map((x: any) => [x.acessorioId, Math.max(0, (x.qtd || 0) - (x.reservado || 0))]));
+  const saldos: Record<string, number> = Object.fromEntries((useLista(qSd, [qSd]).itens || []).map((x: any) => [x.acessorioId, Math.max(0, (x.qtd || 0) - (x.reservado || 0))]));
+  const campanhas = (useLista(query(T(s.tid!, 'campanhas'), where('status', '==', 'ATIVA')), [s.tid]).itens || []).filter((c: any) => (!c.ate || c.ate >= Date.now()) && (!c.lojaIds?.length || c.lojaIds.includes(L.loja)));
   const troca = useDoc(trocaDe ? doc(db, 'tenants', s.tid!, 'vendas', trocaDe) : null, [trocaDe]);
   const credito = troca ? Math.max(0, (troca.creditoTroca || 0) - (troca.creditoTrocaUsado || 0)) : 0;
-  const [busca, setBusca] = useState(''); const [carrinho, setCarrinho] = useState<any[]>([]); const [descGeral, setDescGeral] = useState(''); const [cliente, setCliente] = useState<any>(null);
-  const [pag, setPag] = useState<any[]>([{ forma: 'PIX', valor: '', parcelas: 1 }]); const [reservarOrc, setReservarOrc] = useState(false); const [nomeOrc, setNomeOrc] = useState(''); const [res, setRes] = useState<any>(null);
+  const produtos = useMemo(() => [...aparelhos.map((a: any) => ({ ...a, itemTipo: 'APARELHO' })), ...acess.filter((a: any) => (saldos[a.id] || 0) > 0).map((a: any) => ({ ...a, itemTipo: 'ACESSORIO' }))], [aparelhos, acess, JSON.stringify(saldos)]);
+
+  const [etapa, setEtapa] = useState(0); const [feitas, setFeitas] = useState(0); const [tipoVenda, setTipoVenda] = useState(trocaDe ? 'COMBO' : '');
+  const [carrinho, setCarrinho] = useState<any[]>([]); const [descGeral, setDescGeral] = useState(''); const [obs, setObs] = useState('');
+  const [item, setItem] = useState<any>(null); const [ref, setRef] = useState(''); const [qtd, setQtd] = useState('1'); const [desc, setDesc] = useState('0'); const [pesquisa, setPesquisa] = useState(false);
+  const [cpf, setCpf] = useState(''); const [cliente, setCliente] = useState<any>(null); const [novoCli, setNovoCli] = useState<any>(null); const [nomeOrc, setNomeOrc] = useState('');
+  const [pag, setPag] = useState<any[]>([{ forma: 'PIX', valor: '', parcelas: 1 }]); const [reservarOrc, setReservarOrc] = useState(false); const [res, setRes] = useState<any>(null);
   useEffect(() => { if (troca?.clienteId && !cliente) setCliente({ id: troca.clienteId, nome: troca.clienteNome, cpfMasc: troca.clienteCpfMasc }); }, [troca]);
-  const b = busca.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const achados = b.length < 2 ? [] : [...aparelhos.filter((a: any) => a.busca?.includes(b)).slice(0, 8).map((a: any) => ({ ...a, itemTipo: 'APARELHO' })), ...acess.filter((a: any) => a.busca?.includes(b) && (saldos[a.id] || 0) > 0).slice(0, 8).map((a: any) => ({ ...a, itemTipo: 'ACESSORIO' }))];
-  const add = (p: any) => { if (carrinho.some((c) => c.itemId === p.id)) { if (p.itemTipo === 'ACESSORIO') setCarrinho(carrinho.map((c) => c.itemId === p.id ? { ...c, qtd: Math.min(c.qtd + 1, saldos[p.id] || 1) } : c)); return; }
-    setCarrinho([...carrinho, { itemTipo: p.itemTipo, itemId: p.id, codigo: p.codigo, descricao: p.itemTipo === 'APARELHO' ? `${p.marca} ${p.modelo} ${p.capacidade || ''} ${p.cor || ''}`.trim() : p.descricao || `${p.tipoProduto || ''} ${p.modeloCompativel || ''}`.trim(), imei: p.imei, precoUnit: p.preco, qtd: 1, desconto: '' }]); setBusca(''); };
-  async function lerCodigo() {
-    const r = await api<{ itens: any[] }>('localizarItem', { termo: busca.trim() }), i = r.itens[0];
-    if (!i) throw new Error('Produto não encontrado.');
-    if (i.itemTipo === 'APARELHO' && (i.lojaId !== L.loja || i.status !== 'DISPONIVEL')) throw new Error(`Aparelho ${i.foraDasSuasLojas || i.lojaId !== L.loja ? 'de outra loja' : 'não disponível'}.`);
-    add(i);
-  }
+  const tv = TIPOS_VENDA.find((t) => t.k === tipoVenda), orc = tipoVenda === 'ORCAMENTO', tiposOk = tv?.tipos || [];
   const tot = totais(carrinho.map((c) => ({ precoUnit: c.precoUnit, qtd: c.qtd, desconto: Number(c.desconto) || 0 })), Number(descGeral) || 0);
   const aPagar = Math.max(0, Math.round((tot.total - Math.min(credito, tot.total)) * 100) / 100);
   useEffect(() => { if (pag.length === 1) setPag([{ ...pag[0], valor: aPagar ? aPagar.toFixed(2) : '' }]); }, [aPagar]);
   const pagamentos = pag.map((p) => ({ ...p, valor: Number(p.valor) || 0 }));
-  const erroPag = aPagar > 0 ? validarPagamentos(pagamentos, aPagar, parcelasMax) : null;
-  async function salvar(tipo: 'ORCAMENTO' | 'VENDA') {
-    const dados = { tipo, lojaId: L.loja, clienteId: cliente?.id || null, clienteNomeOrcamento: nomeOrc, itens: carrinho.map((c) => ({ itemTipo: c.itemTipo, itemId: c.itemId, qtd: c.qtd, desconto: Number(c.desconto) || 0 })), descontoGeral: Number(descGeral) || 0, pagamentos: aPagar > 0 ? pagamentos : [], reservar: reservarOrc, trocaDe: trocaDe || null };
+  const erroPag = !orc && aPagar > 0 ? validarPagamentos(pagamentos, aPagar, parcelasMax) : null;
+  const ir = (n: number) => { setEtapa(n); setFeitas(Math.max(feitas, n)); window.scrollTo({ top: 0 }); };
+  const reiniciar = () => { setEtapa(0); setFeitas(0); setTipoVenda(''); setCarrinho([]); setDescGeral(''); setObs(''); setItem(null); setRef(''); setCliente(null); setNovoCli(null); setCpf(''); setNomeOrc(''); setPag([{ forma: 'PIX', valor: '', parcelas: 1 }]); setReservarOrc(false); };
+
+  // ---- itens
+  const escolher = (p: any) => { if (!tiposOk.includes(p.itemTipo)) return toast(`Este tipo de venda não aceita ${p.itemTipo === 'APARELHO' ? 'aparelho' : 'acessório'}.`, true); setItem(p); setRef(p.itemTipo === 'APARELHO' ? p.imei || p.codigo : p.codigo); setQtd('1'); setDesc('0'); setPesquisa(false); };
+  async function lerReferencia() {
+    const t = ref.trim(); if (!t) return;
+    const T2 = t.toUpperCase(), local = produtos.find((p) => [p.codigo, p.imei, p.codigoBarras].some((x) => String(x || '').toUpperCase() === T2));
+    if (local) return escolher(local);
+    const r = await api<{ itens: any[] }>('localizarItem', { termo: t }), i = r.itens[0];
+    if (!i) throw new Error('Produto não encontrado. Use a lupa para pesquisar.');
+    if (i.itemTipo === 'APARELHO' && (i.lojaId !== L.loja || i.status !== 'DISPONIVEL')) throw new Error(`Aparelho ${i.foraDasSuasLojas || i.lojaId !== L.loja ? 'de outra loja' : 'não disponível'}.`);
+    if (i.itemTipo === 'ACESSORIO' && !((saldos[i.id] || 0) > 0)) throw new Error('Acessório sem saldo nesta loja.');
+    escolher(i);
+  }
+  const q = Math.max(1, Math.floor(Number(qtd) || 1)), d = Math.max(0, Number(String(desc).replace(',', '.')) || 0), totalItem = item ? Math.max(0, Math.round((item.preco * q - d) * 100) / 100) : 0;
+  function adicionar() {
+    if (!item) return toast('Informe a referência do produto.', true);
+    if (item.itemTipo === 'ACESSORIO' && q > (saldos[item.id] || 0)) return toast(`Saldo disponível: ${saldos[item.id] || 0}.`, true);
+    if (d > item.preco * q) return toast('Desconto maior que o valor do item.', true);
+    const ja = carrinho.find((c) => c.itemId === item.id);
+    if (ja && item.itemTipo === 'APARELHO') return toast('Este aparelho já está no pedido.', true);
+    if (ja) setCarrinho(carrinho.map((c) => c.itemId === item.id ? { ...c, qtd: Math.min(c.qtd + q, saldos[item.id] || c.qtd + q), desconto: String((Number(c.desconto) || 0) + d) } : c));
+    else setCarrinho([...carrinho, { itemTipo: item.itemTipo, itemId: item.id, codigo: item.codigo, descricao: descricaoDe(item), imei: item.imei, grupo: grupoDe(item), precoUnit: item.preco, qtd: item.itemTipo === 'APARELHO' ? 1 : q, desconto: d ? String(d) : '' }]);
+    setItem(null); setRef(''); setQtd('1'); setDesc('0');
+  }
+
+  // ---- cliente
+  async function buscarCpf() {
+    if (!cpfValido(cpf)) throw new Error('CPF inválido.');
+    const r = await api('buscarClientePorCpf', { cpf });
+    if (r.cliente) { setCliente(r.cliente); setNovoCli(null); return; }
+    if (!s.pode('clientes.cadastrar')) throw new Error('Cliente não cadastrado e o seu perfil não cadastra clientes.');
+    setNovoCli({ ...CLIENTE_VAZIO, cpf });
+  }
+  const upC = (k: string, fn = (v: string) => v) => (e: any) => setNovoCli({ ...novoCli, [k]: e.target.type === 'checkbox' ? e.target.checked : fn(e.target.value) });
+  async function cep(v: string) {
+    const c = so(v).slice(0, 8); setNovoCli((x: any) => ({ ...x, cep: c.replace(/(\d{5})(\d)/, '$1-$2') }));
+    if (c.length === 8) try { const j = await (await fetch(`https://viacep.com.br/ws/${c}/json/`)).json(); if (!j.erro) setNovoCli((x: any) => ({ ...x, logradouro: j.logradouro || x.logradouro, bairro: j.bairro || x.bairro, cidade: j.localidade || x.cidade, uf: j.uf || x.uf })); } catch { /* sem consulta de CEP */ }
+  }
+  async function avancarCliente() {
+    if (cliente) return ir(3);
+    if (orc && !novoCli) return ir(3);
+    if (!novoCli) throw new Error('Informe o CPF do cliente e clique em Buscar.');
+    const f = novoCli, falta = [['nome', 'Nome'], ['cep', 'CEP'], ['logradouro', 'Endereço'], ['numero', 'Nº'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'UF'], ['email', 'E-mail'], ['telefone', 'Telefone'], ['celular', 'Celular']].filter(([k]) => !String(f[k] || '').trim()).map(([, t]) => t);
+    if (falta.length) throw new Error(`Preencha: ${falta.join(', ')}.`);
+    if (String(f.nome).trim().split(/\s+/).length < 2) throw new Error('Informe o nome completo do cliente.');
+    const r = await api('salvarCliente', { ...f, lojaId: L.loja });
+    setCliente({ id: r.id, nome: f.nome.trim(), cpfMasc: r.cpfMasc, novo: true }); setNovoCli(null); toast('Cliente cadastrado.'); ir(3);
+  }
+
+  // ---- envio
+  async function enviar() {
+    const tipo = orc ? 'ORCAMENTO' : 'VENDA';
+    const dados = { tipo, lojaId: L.loja, clienteId: cliente?.id || null, clienteNomeOrcamento: nomeOrc, itens: carrinho.map((c) => ({ itemTipo: c.itemTipo, itemId: c.itemId, qtd: c.qtd, desconto: Number(c.desconto) || 0 })), descontoGeral: Number(descGeral) || 0, pagamentos: !orc && aPagar > 0 ? pagamentos : [], reservar: reservarOrc, trocaDe: trocaDe || null, obs: obs.trim() || undefined };
     if (!navigator.onLine) {
-      if (tipo === 'VENDA' && !cliente) throw new Error('Sem internet só dá para vender a cliente já escolhido neste aparelho. Sem cliente, registre como orçamento.');
-      await enfileirar('criarVenda', dados, `${tipo === 'ORCAMENTO' ? 'Orçamento' : 'Venda'} · ${carrinho.length} item(ns) · ${brl(tot.total)}`, s.tid!);
-      setCarrinho([]); setDescGeral(''); setCliente(null); setNomeOrc('');
-      toast('Sem internet: registrado neste aparelho. O protocolo sai quando a conexão voltar; o pagamento só pode ser confirmado depois, no caixa.'); return;
+      if (tipo === 'VENDA' && !cliente) throw new Error('Sem internet só dá para vender a cliente já escolhido neste aparelho.');
+      await enfileirar('criarVenda', dados, `${orc ? 'Orçamento' : 'Venda'} · ${carrinho.length} item(ns) · ${brl(tot.total)}`, s.tid!);
+      toast('Sem internet: registrado neste aparelho. O protocolo sai quando a conexão voltar.'); reiniciar(); return;
     }
     const r = await api('criarVenda', { ...dados, _idem: novaChave() });
-    setRes(r); setCarrinho([]); setDescGeral(''); setCliente(null); setNomeOrc(''); toast(`${tipo === 'ORCAMENTO' ? 'Orçamento' : 'Venda'} ${r.protocolo} registrado`);
+    setRes(r); toast(`${orc ? 'Orçamento' : 'Venda'} ${r.protocolo} registrado`);
   }
-  if (!L.loja) return <div className="col"><Topo titulo="Vendas" /><div className="linha">{L.seletor}</div><Aviso>Escolha a loja da venda.</Aviso></div>;
+
+  if (!L.loja) return <div className="col"><Topo titulo="Vendas e ativações" /><div className="linha">{L.seletor}</div><Aviso>Escolha a loja da venda.</Aviso></div>;
+  const podeIr = [true, Boolean(tipoVenda), carrinho.length > 0, Boolean(cliente) || orc, carrinho.length > 0, carrinho.length > 0 && !erroPag];
+  const Rodape = ({ proximo, rotulo = 'Próximo' }: { proximo?: () => Promise<unknown> | void; rotulo?: string }) => <div className="linha fim" style={{ marginTop: 8 }}>
+    {etapa > 0 && <button className="btn sec" onClick={() => ir(etapa - 1)}>Anterior</button>}
+    {proximo && <BotaoAcao classe="btn" acao={async () => { await proximo(); }}>{rotulo}</BotaoAcao>}
+  </div>;
   return <div className="col">
-    <Topo titulo="Vendas" sub="Aparelhos e acessórios. O estoque fica reservado até a confirmação do pagamento no caixa." acoes={L.seletor} />
+    <Topo titulo="Vendas e ativações" sub="O estoque fica reservado quando a venda é enviada ao caixa e baixa quando o caixa confirma o pagamento." acoes={L.seletor} />
     {trocaDe && troca && <Aviso tipo="info">Troca da venda {troca.protocolo}: crédito disponível de <b>{brl(credito)}</b>, usado automaticamente nesta venda.</Aviso>}
-    <div className="grade" style={{ gridTemplateColumns: 'minmax(0,1.4fr) minmax(0,1fr)', alignItems: 'start' }}>
-      <div className="col">
-        <div className="card col">
-          <div className="linha"><input className="inp" autoFocus style={{ flex: 1 }} placeholder="Pesquisar por nome, modelo, código ou IMEI (ou leia o código e tecle Enter)" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && busca.trim()) lerCodigo().catch((er) => toast(er.message, true)); }} /></div>
-          {achados.map((p: any) => <div key={p.id} className="linha entre" style={{ cursor: 'pointer', borderBottom: '1px solid var(--linha2)', paddingBottom: 6 }} onClick={() => add(p)}>
-            <div><span className="mono">{p.codigo}</span> <b>{p.itemTipo === 'APARELHO' ? `${p.marca} ${p.modelo}` : p.descricao || p.tipoProduto}</b><div className="peq mut">{p.itemTipo === 'APARELHO' ? `${[p.capacidade, p.cor].filter(Boolean).join(' · ')} · IMEI ${p.imei}` : `${p.modeloCompativel || ''} · ${saldos[p.id]} disponível(is)`}</div></div><b>{brl(p.preco)}</b></div>)}
-        </div>
-        <div className="card rolagem">{!carrinho.length ? <div className="vazio">Nenhum item na venda.</div> : <table className="tab"><thead><tr><th>Item</th><th>Qtd</th><th>Unitário</th><th>Desconto (R$)</th><th>Total</th><th></th></tr></thead><tbody>
-          {carrinho.map((c, n) => <tr key={c.itemId}><td><span className="mono">{c.codigo}</span><div>{c.descricao}</div>{c.imei && <div className="peq mut mono">{c.imei}</div>}</td>
-            <td>{c.itemTipo === 'ACESSORIO' ? <input className="inp" type="number" min={1} max={saldos[c.itemId]} style={{ width: 70, height: 32 }} value={c.qtd} onChange={(e) => setCarrinho(carrinho.map((x, k) => k === n ? { ...x, qtd: Math.max(1, Math.min(Number(e.target.value) || 1, saldos[c.itemId] || 1)) } : x))} /> : 1}</td>
-            <td>{brl(c.precoUnit)}</td><td><input className="inp" type="number" step="0.01" min={0} style={{ width: 100, height: 32 }} value={c.desconto} onChange={(e) => setCarrinho(carrinho.map((x, k) => k === n ? { ...x, desconto: e.target.value } : x))} /></td>
-            <td>{brl(c.precoUnit * c.qtd - (Number(c.desconto) || 0))}</td><td><button className="btn sec sm" onClick={() => setCarrinho(carrinho.filter((_, k) => k !== n))}>Tirar</button></td></tr>)}
-        </tbody></table>}</div>
-      </div>
-      <div className="col">
-        <div className="card col"><h3>Cliente</h3><SeletorCliente cliente={cliente} setCliente={setCliente} lojaId={L.loja} />{!cliente && <input className="inp" placeholder="Nome para o orçamento (opcional)" value={nomeOrc} onChange={(e) => setNomeOrc(e.target.value)} />}</div>
-        <div className="card col">
-          <div className="linha entre"><span>Subtotal</span><b>{brl(tot.subtotal)}</b></div>
-          <div className="linha entre"><span>Desconto geral (R$)</span><input className="inp" type="number" step="0.01" style={{ width: 120 }} value={descGeral} onChange={(e) => setDescGeral(e.target.value)} /></div>
-          {tot.descontoTotal > 0 && <div className="linha entre"><span>Descontos ({tot.descontoPct}%)</span><span style={{ color: tot.descontoPct > limite ? 'var(--erro)' : undefined }}>- {brl(tot.descontoTotal)}</span></div>}
-          {tot.descontoPct > limite && <Aviso tipo="alerta">Desconto acima do seu limite ({limite}%): a venda fica aguardando a autorização do gerente ou do administrador.</Aviso>}
-          {credito > 0 && <div className="linha entre"><span>Crédito de troca</span><span>- {brl(Math.min(credito, tot.total))}</span></div>}
+    <div className="card ds-wiz">
+      <nav className="ds-passos">{ETAPAS.map((t, n) => <button key={t} className={(n === etapa ? 'atual ' : '') + (n <= feitas ? 'feita' : '')} disabled={n > feitas || Boolean(res)} onClick={() => setEtapa(n)}>{t}</button>)}</nav>
+      <div className="ds-corpo">
+        {etapa === 0 && <div className="col">
+          <h2 className="ds-titulo">Tipo de venda</h2>
+          <div className="ds-tiles">{TIPOS_VENDA.filter((t) => !trocaDe || t.k !== 'ORCAMENTO').map((t) => <button key={t.k} className={'ds-tile' + (tipoVenda === t.k ? ' on' : '')} onClick={() => { setTipoVenda(t.k); setCarrinho(carrinho.filter((c) => t.tipos.includes(c.itemTipo))); }}><span>{t.t}</span><i>{tipoVenda === t.k ? '✓' : ''}</i></button>)}</div>
+          <Rodape proximo={() => { if (!tipoVenda) throw new Error('Escolha o tipo de venda.'); ir(1); }} />
+        </div>}
+
+        {etapa === 1 && <div className="col">
+          <h2 className="ds-titulo">Itens do pedido</h2>
+          <div className="ds-faixa forte">{tv?.t.toUpperCase()}</div>
+          <div className="ds-faixa">{tiposOk.map((x) => (x === 'APARELHO' ? 'Aparelhos' : 'Capas / películas / acessórios')).join(' / ')}</div>
+          <div className="ds-itemlinha">
+            <Campo rotulo="* Referência / IMEI"><div className="linha" style={{ gap: 0, flexWrap: 'nowrap' }}><input className="inp" style={{ borderRadius: '6px 0 0 6px' }} autoFocus value={ref} onChange={(e) => { setRef(e.target.value); setItem(null); }} onKeyDown={(e) => { if (e.key === 'Enter') lerReferencia().catch((er) => toast(er.message, true)); }} onBlur={() => { if (ref.trim() && !item) lerReferencia().catch((er) => toast(er.message, true)); }} /><button className="btn" style={{ borderRadius: '0 6px 6px 0' }} title="Pesquisar produtos" aria-label="Pesquisar produtos" onClick={() => setPesquisa(true)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg></button></div></Campo>
+            <Campo rotulo="Descrição"><input className="inp" readOnly value={item ? descricaoDe(item) : ''} /></Campo>
+            <Campo rotulo="* Qtde"><input className="inp" type="number" min={1} disabled={item?.itemTipo === 'APARELHO'} value={item?.itemTipo === 'APARELHO' ? 1 : qtd} onChange={(e) => setQtd(e.target.value)} /></Campo>
+            <Campo rotulo="Desconto (R$)"><input className="inp" inputMode="decimal" value={desc} onChange={(e) => setDesc(e.target.value)} /></Campo>
+            <Campo rotulo="* Valor"><input className="inp" readOnly value={item ? brl(item.preco) : ''} /></Campo>
+            <Campo rotulo="Total"><input className="inp" readOnly value={item ? brl(totalItem) : ''} /></Campo>
+          </div>
+          <div><button className="btn" onClick={adicionar}>+ Adicionar item</button></div>
+          {carrinho.length > 0 && <div className="rolagem"><table className="tab"><thead><tr><th>Referência</th><th>Descrição</th><th>Grupo</th><th>Qtde</th><th style={{ textAlign: 'right' }}>Valor</th><th style={{ textAlign: 'right' }}>Desconto</th><th style={{ textAlign: 'right' }}>Total</th><th></th></tr></thead><tbody>
+            {carrinho.map((c, n) => <tr key={c.itemId}><td className="mono">{c.codigo}{c.imei && <div className="peq mut">{c.imei}</div>}</td><td>{c.descricao}</td><td>{GRUPOS[c.grupo] || ''}</td><td>{c.qtd}</td><td style={{ textAlign: 'right' }}>{brl(c.precoUnit)}</td><td style={{ textAlign: 'right' }}>{brl(Number(c.desconto) || 0)}</td><td style={{ textAlign: 'right' }}><b>{brl(c.precoUnit * c.qtd - (Number(c.desconto) || 0))}</b></td><td><button className="btn sec sm" onClick={() => setCarrinho(carrinho.filter((_, k) => k !== n))}>Remover</button></td></tr>)}
+            <tr><td colSpan={6} style={{ textAlign: 'right' }}><b>Total dos itens</b></td><td style={{ textAlign: 'right' }}><b>{brl(tot.total + (Number(descGeral) || 0))}</b></td><td></td></tr>
+          </tbody></table></div>}
+          <Rodape proximo={() => { if (!carrinho.length) throw new Error('Adicione ao menos um item.'); ir(2); }} />
+          {pesquisa && <PesquisaProdutos produtos={produtos} tipos={tiposOk} saldos={saldos} aoEscolher={escolher} aoFechar={() => setPesquisa(false)} />}
+        </div>}
+
+        {etapa === 2 && <div className="col">
+          <h2 className="ds-titulo">Dados do cliente</h2>
+          {cliente ? <div className="card col" style={{ background: 'var(--fundo)' }}><div className="linha entre"><div><b>{cliente.nome}</b><div className="peq mut">CPF {cliente.cpfMasc}{cliente.compras ? ` · ${cliente.compras} compra(s)` : ''}{cliente.novo ? ' · cadastrado agora' : ' · já cadastrado'}</div></div>{!trocaDe && <button className="btn sec sm" onClick={() => { setCliente(null); setCpf(''); }}>Trocar cliente</button>}</div></div> : <>
+            <div className="ds-faixa">Dados pessoais</div>
+            <div className="ds-grade" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,2fr) minmax(0,.9fr)' }}>
+              <Campo rotulo="* CPF"><div className="linha" style={{ flexWrap: 'nowrap' }}><input className="inp" inputMode="numeric" placeholder="INFORME O CPF" value={novoCli ? novoCli.cpf : cpf} disabled={Boolean(novoCli)} onChange={(e) => setCpf(mascaraCpf(e.target.value))} onKeyDown={(e) => { if (e.key === 'Enter') buscarCpf().catch((er) => toast(er.message, true)); }} />{!novoCli && <BotaoAcao classe="btn sec" desabilitado={!cpfValido(cpf)} acao={buscarCpf}>Buscar</BotaoAcao>}</div></Campo>
+              <Campo rotulo="* Nome"><input className="inp" placeholder="INFORME O NOME DO CLIENTE" disabled={!novoCli} value={novoCli?.nome || ''} onChange={upC('nome')} /></Campo>
+              <Campo rotulo="Data nasc."><input className="inp" type="date" disabled={!novoCli} value={novoCli?.nascimento || ''} onChange={upC('nascimento')} /></Campo>
+            </div>
+            {!novoCli && <p className="peq mut" style={{ margin: 0 }}>Digite o CPF e clique em Buscar. Se o cliente já tiver cadastro, ele é usado na hora; se não, preencha os dados abaixo.{orc ? ' No orçamento o cliente é opcional.' : ''}</p>}
+            {orc && !novoCli && <Campo rotulo="Nome para o orçamento (opcional)"><input className="inp" value={nomeOrc} onChange={(e) => setNomeOrc(e.target.value)} /></Campo>}
+            {novoCli && <>
+              <div className="ds-faixa">Dados de endereço</div>
+              <div className="ds-grade" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,3fr) minmax(0,.7fr) minmax(0,1.3fr)' }}>
+                <Campo rotulo="* CEP"><input className="inp" inputMode="numeric" value={novoCli.cep} onChange={(e) => cep(e.target.value)} /></Campo>
+                <Campo rotulo="* Endereço"><input className="inp" value={novoCli.logradouro} onChange={upC('logradouro')} /></Campo>
+                <Campo rotulo="* Nº"><input className="inp" value={novoCli.numero} onChange={upC('numero')} /></Campo>
+                <Campo rotulo="Compl."><input className="inp" value={novoCli.complemento} onChange={upC('complemento')} /></Campo>
+              </div>
+              <div className="ds-grade" style={{ gridTemplateColumns: 'minmax(0,2fr) minmax(0,2fr) minmax(0,.7fr)' }}>
+                <Campo rotulo="* Bairro"><input className="inp" value={novoCli.bairro} onChange={upC('bairro')} /></Campo>
+                <Campo rotulo="* Cidade"><input className="inp" value={novoCli.cidade} onChange={upC('cidade')} /></Campo>
+                <Campo rotulo="* UF"><select className="inp" value={novoCli.uf} onChange={upC('uf')}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></Campo>
+              </div>
+              <div className="ds-faixa">Dados para contato</div>
+              <div className="ds-grade" style={{ gridTemplateColumns: 'minmax(0,2fr) repeat(4,minmax(0,1fr))' }}>
+                <Campo rotulo="* E-mail"><input className="inp" type="email" placeholder="informe um e-mail válido" value={novoCli.email} onChange={upC('email')} /></Campo>
+                <Campo rotulo="* Telefone"><input className="inp" inputMode="tel" value={novoCli.telefone} onChange={upC('telefone', mascaraTel)} /></Campo>
+                <Campo rotulo="Tel. comercial"><input className="inp" inputMode="tel" value={novoCli.telComercial} onChange={upC('telComercial', mascaraTel)} /></Campo>
+                <Campo rotulo="* Celular"><input className="inp" inputMode="tel" value={novoCli.celular} onChange={upC('celular', mascaraTel)} /></Campo>
+                <Campo rotulo="Contato"><input className="inp" value={novoCli.contato} onChange={upC('contato')} /></Campo>
+              </div>
+              <div className="ds-faixa">Dados para contrato</div>
+              <div className="ds-grade" style={{ gridTemplateColumns: 'minmax(0,1.4fr) minmax(0,1fr) minmax(0,.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)' }}>
+                <Campo rotulo="RG"><input className="inp" value={novoCli.rg} onChange={upC('rg')} /></Campo>
+                <Campo rotulo="Data expedição"><input className="inp" type="date" value={novoCli.rgExpedicao} onChange={upC('rgExpedicao')} /></Campo>
+                <Campo rotulo="Exp. UF"><select className="inp" value={novoCli.rgUf} onChange={upC('rgUf')}><option value=""></option>{UFS.map((u) => <option key={u}>{u}</option>)}</select></Campo>
+                <Campo rotulo="Órgão expedidor"><input className="inp" value={novoCli.rgOrgao} onChange={upC('rgOrgao', (v) => v.toUpperCase())} /></Campo>
+                <Campo rotulo="Sexo"><select className="inp" value={novoCli.sexo} onChange={upC('sexo')}><option value=""></option><option value="MASCULINO">Masculino</option><option value="FEMININO">Feminino</option><option value="OUTRO">Outro</option></select></Campo>
+                <Campo rotulo="Estado civil"><select className="inp" value={novoCli.estadoCivil} onChange={upC('estadoCivil')}><option value=""></option><option value="SOLTEIRO">Solteiro(a)</option><option value="CASADO">Casado(a)</option><option value="DIVORCIADO">Divorciado(a)</option><option value="VIUVO">Viúvo(a)</option><option value="UNIAO_ESTAVEL">União estável</option></select></Campo>
+              </div>
+              <label className="linha peq"><input type="checkbox" checked={Boolean(novoCli.consentimentoMarketing)} onChange={upC('consentimentoMarketing')} /> O cliente autoriza receber ofertas por WhatsApp e e-mail</label>
+              <div className="linha"><button className="btn sec sm" onClick={() => setNovoCli(null)}>Corrigir o CPF</button><span className="peq mut">Dados pessoais guardados com criptografia (LGPD).</span></div>
+            </>}
+          </>}
+          <div className="ds-faixa">Campanhas</div>
+          {campanhas.length ? <div className="col" style={{ gap: 6 }}>{campanhas.map((c: any) => <div key={c.id} className="peq"><b>{c.nome}</b>{c.descricao ? ` — ${c.descricao}` : ''}{c.ate ? <span className="mut"> · até {fmtData(c.ate).slice(0, 10)}</span> : null}</div>)}</div> : <p className="peq mut" style={{ margin: 0 }}>Não foi localizada nenhuma campanha elegível para esta venda.</p>}
+          <Rodape proximo={avancarCliente} rotulo={novoCli ? 'Cadastrar cliente e continuar' : 'Próximo'} />
+        </div>}
+
+        {etapa === 3 && <div className="col">
+          <h2 className="ds-titulo">Conferência do pedido</h2>
+          <div className="grade g3">
+            <div className="card col" style={{ background: 'var(--fundo)', gap: 4 }}><span className="peq mut">Tipo de venda</span><b>{tv?.t}</b></div>
+            <div className="card col" style={{ background: 'var(--fundo)', gap: 4 }}><span className="peq mut">Cliente</span><b>{cliente ? cliente.nome : nomeOrc || 'Sem cliente (orçamento)'}</b>{cliente && <span className="peq mut">CPF {cliente.cpfMasc}</span>}</div>
+            <div className="card col" style={{ background: 'var(--fundo)', gap: 4 }}><span className="peq mut">Loja · vendedor</span><b>{L.nomeLoja(L.loja)}</b><span className="peq mut">{s.membro?.nome}</span></div>
+          </div>
+          <div className="rolagem"><table className="tab"><thead><tr><th>Referência</th><th>Descrição</th><th>Qtde</th><th style={{ textAlign: 'right' }}>Valor</th><th style={{ textAlign: 'right' }}>Desconto</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead><tbody>
+            {carrinho.map((c) => <tr key={c.itemId}><td className="mono">{c.codigo}{c.imei && <div className="peq mut">{c.imei}</div>}</td><td>{c.descricao}</td><td>{c.qtd}</td><td style={{ textAlign: 'right' }}>{brl(c.precoUnit)}</td><td style={{ textAlign: 'right' }}>{brl(Number(c.desconto) || 0)}</td><td style={{ textAlign: 'right' }}>{brl(c.precoUnit * c.qtd - (Number(c.desconto) || 0))}</td></tr>)}
+          </tbody></table></div>
+          <div className="grade g2" style={{ alignItems: 'start' }}>
+            <Campo rotulo="Observação do pedido (opcional)"><textarea className="inp" maxLength={300} value={obs} onChange={(e) => setObs(e.target.value)} /></Campo>
+            <div className="card col" style={{ gap: 6 }}>
+              <div className="linha entre"><span>Subtotal</span><b>{brl(tot.subtotal)}</b></div>
+              <div className="linha entre"><span>Desconto no pedido (R$)</span><input className="inp" inputMode="decimal" style={{ width: 120 }} value={descGeral} onChange={(e) => setDescGeral(e.target.value)} /></div>
+              {tot.descontoTotal > 0 && <div className="linha entre"><span>Descontos ({tot.descontoPct}%)</span><span style={{ color: tot.descontoPct > limite ? 'var(--erro)' : undefined }}>- {brl(tot.descontoTotal)}</span></div>}
+              {credito > 0 && <div className="linha entre"><span>Crédito de troca</span><span>- {brl(Math.min(credito, tot.total))}</span></div>}
+              <div className="linha entre" style={{ fontSize: 19 }}><span>Total</span><b>{brl(aPagar)}</b></div>
+              {tot.descontoPct > limite && <Aviso tipo="alerta">Desconto acima do seu limite ({limite}%): a venda vai para a autorização do gerente antes de chegar ao caixa.</Aviso>}
+            </div>
+          </div>
+          <Rodape proximo={() => ir(orc ? 5 : 4)} />
+        </div>}
+
+        {etapa === 4 && <div className="col">
+          <h2 className="ds-titulo">Pagamento combinado com o cliente</h2>
+          <p className="mut" style={{ margin: 0 }}>Informe como o cliente vai pagar. O caixa confere e confirma cada forma na hora da cobrança.</p>
+          {aPagar > 0 ? <EditorPagamentos total={aPagar} pag={pag} setPag={setPag} parcelasMax={parcelasMax} /> : <Aviso tipo="ok">Venda quitada pelo crédito de troca.</Aviso>}
+          {erroPag && <span className="peq" style={{ color: 'var(--erro)' }}>{erroPag}</span>}
           <div className="linha entre" style={{ fontSize: 18 }}><span>Total a pagar</span><b>{brl(aPagar)}</b></div>
-        </div>
-        {aPagar > 0 && <div className="card col"><h3>Pagamento</h3><EditorPagamentos total={aPagar} pag={pag} setPag={setPag} parcelasMax={parcelasMax} />{erroPag && carrinho.length > 0 && <span className="peq" style={{ color: 'var(--erro)' }}>{erroPag}</span>}</div>}
-        <div className="card col">
-          <BotaoAcao classe="btn larg" desabilitado={!carrinho.length || !cliente || Boolean(erroPag)} acao={() => salvar('VENDA')}>Registrar venda e reservar</BotaoAcao>
-          <label className="linha peq"><input type="checkbox" checked={reservarOrc} onChange={(e) => setReservarOrc(e.target.checked)} /> Reservar os produtos do orçamento por {cfg.reservaMinutos || 60} minutos</label>
-          <BotaoAcao classe="btn sec larg" desabilitado={!carrinho.length || Boolean(trocaDe)} acao={() => salvar('ORCAMENTO')}>Salvar orçamento (válido por {cfg.validadeOrcamentoDias || 7} dias)</BotaoAcao>
-        </div>
+          <Rodape proximo={() => { if (erroPag) throw new Error(erroPag); ir(5); }} />
+        </div>}
+
+        {etapa === 5 && <div className="col">
+          <h2 className="ds-titulo">{orc ? 'Salvar orçamento' : 'Envio ao caixa'}</h2>
+          {!res ? <>
+            <div className="grade g3">
+              <div className="card col" style={{ gap: 4 }}><span className="peq mut">Cliente</span><b>{cliente?.nome || nomeOrc || '—'}</b></div>
+              <div className="card col" style={{ gap: 4 }}><span className="peq mut">Itens</span><b>{carrinho.reduce((a, c) => a + c.qtd, 0)} unidade(s)</b></div>
+              <div className="card col" style={{ gap: 4 }}><span className="peq mut">Total</span><b style={{ fontSize: 20 }}>{brl(aPagar)}</b></div>
+            </div>
+            {!orc && <p className="mut" style={{ margin: 0 }}>Ao enviar, os produtos ficam reservados e a venda aparece na fila do <b>DATACON CAIXA</b> desta loja. O caixa cobra o cliente, confirma o pagamento e o estoque é baixado.</p>}
+            {orc && <label className="linha peq"><input type="checkbox" checked={reservarOrc} onChange={(e) => setReservarOrc(e.target.checked)} /> Reservar os produtos por {cfg.reservaMinutos || 60} minutos</label>}
+            <div className="linha fim"><button className="btn sec" onClick={() => ir(orc ? 3 : 4)}>Anterior</button><BotaoAcao classe="btn verde" desabilitado={!carrinho.length || (!orc && !cliente) || Boolean(erroPag)} acao={enviar}>{orc ? `Salvar orçamento (válido por ${cfg.validadeOrcamentoDias || 7} dias)` : 'Enviar para o caixa'}</BotaoAcao></div>
+          </> : <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: '10px 0' }}>
+            <SeloVenda s={res.status} />
+            <div><span className="mut">Protocolo</span><div className="mono" style={{ fontSize: 28, fontWeight: 800 }}>{res.protocolo}</div></div>
+            <p style={{ margin: 0 }}>Total {brl(res.total)}</p>
+            {res.status === 'AGUARDANDO_PAGAMENTO' && <Aviso tipo="ok">Venda enviada ao caixa. Oriente o cliente a ir ao caixa e informar o protocolo <b>{res.protocolo}</b>.</Aviso>}
+            {res.status === 'DESCONTO_PENDENTE' && <Aviso tipo="alerta">Aguardando a autorização do desconto. Depois de autorizada, a venda vai sozinha para o caixa.</Aviso>}
+            {res.status === 'ORCAMENTO' && <Aviso tipo="info">Orçamento salvo. Ele aparece em Ordens e protocolos para virar venda.</Aviso>}
+            {res.status === 'PAGA' && <Aviso tipo="ok">Venda quitada com o crédito de troca.</Aviso>}
+            <div className="linha"><button className="btn sec" onClick={() => nav(`/app/protocolos?p=${res.id}`)}>Ver a ordem</button><button className="btn" onClick={() => { setRes(null); reiniciar(); }}>Nova venda</button></div>
+          </div>}
+        </div>}
       </div>
     </div>
-    {res && <Modal titulo={`Protocolo ${res.protocolo}`} aoFechar={() => setRes(null)} rodape={<><button className="btn sec" onClick={() => nav(`/app/protocolos?p=${res.id}`)}>Ver a ordem</button></>}>
-      <div className="col"><SeloVenda s={res.status} /><p style={{ margin: 0 }}>Total {brl(res.total)}.</p>
-        {res.status === 'AGUARDANDO_PAGAMENTO' && <Aviso>Os produtos estão reservados. O caixa confirma o pagamento pelo protocolo {res.protocolo}; só então o estoque é baixado.</Aviso>}
-        {res.status === 'DESCONTO_PENDENTE' && <Aviso tipo="alerta">Aguardando a autorização do desconto. A equipe responsável foi avisada.</Aviso>}
-        {res.status === 'PAGA' && <Aviso tipo="ok">Venda quitada com o crédito de troca.</Aviso>}</div>
-    </Modal>}
   </div>;
 }
 
