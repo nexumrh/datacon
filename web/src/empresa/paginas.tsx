@@ -118,11 +118,18 @@ function NovoUsuario({ aoFechar, lojas }: { aoFechar: () => void; lojas: any[] }
     </div> : <div className="col">
       {res.status === 'PENDENTE_ADMIN' && <Aviso>Cadastro enviado para a aprovação do administrador da empresa. Quando for aprovado, o link de ativação fica disponível aqui em Gerentes e vendedores.</Aviso>}
       {res.status === 'PENDENTE_PLATAFORMA' && <Aviso>Cadastro aguardando a liberação da plataforma DATACON.</Aviso>}
-      {res.link && <><Aviso tipo="ok">Envie este link para a pessoa (vale por 72 horas). Ela confirma o CPF e cria a senha.</Aviso><textarea className="inp mono" readOnly value={res.link} />
+      {res.link && <><AvisoEmail r={res} email={f.email} /><Aviso tipo="ok">Link para a pessoa (vale por 72 horas). Ela confirma o CPF e cria a senha.</Aviso><textarea className="inp mono" readOnly value={res.link} />
         <div className="linha"><button className="btn sec" onClick={() => navigator.clipboard.writeText(res.link).then(() => toast('Link copiado'))}>Copiar link</button>
           {f.telefone && <a className="btn sec" target="_blank" rel="noreferrer" href={`https://wa.me/55${f.telefone.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá, ${f.nome.split(' ')[0]}! Este é o seu link de acesso ao DATACON da ${s.empresa!.nome}: ${res.link}`)}`}>Enviar pelo WhatsApp</a>}</div></>}
     </div>}
   </Modal>;
+}
+
+/** Resultado do envio automático do acesso por e-mail (Brevo), devolvido pelo servidor. */
+function AvisoEmail({ r, email }: { r: any; email?: string | null }) {
+  if (!r || (r.emailEnviado === undefined && r.emailErro === undefined)) return null;
+  if (r.emailEnviado) return <Aviso tipo="ok">E-mail enviado{email ? <> para <b>{email}</b></> : ''} pelo Brevo, com o link para criar a senha. Peça para a pessoa olhar também o spam.</Aviso>;
+  return <Aviso tipo="alerta">O e-mail não foi enviado{r.emailErro ? `: ${r.emailErro}` : ''}. Envie o link abaixo pelo WhatsApp.</Aviso>;
 }
 
 export function Usuarios() {
@@ -134,7 +141,7 @@ export function Usuarios() {
   const membros = todas ? membrosAdm : membrosGer;
   const convites = useLista(s.membro!.papel === 'ADMIN' ? query(T(s.tid!, 'convites'), orderBy('criadoEm', 'desc'), limit(200)) : query(T(s.tid!, 'convites'), where('criadoPor', '==', s.user!.uid), orderBy('criadoEm', 'desc'), limit(200)), [s.tid]).itens;
   const nomeLoja = useMemo(() => Object.fromEntries(lojas.map((l) => [l.id, l.nome])), [lojas]);
-  const [novo, setNovo] = useState(false); const [link, setLink] = useState<{ nome: string; link: string; tel?: string } | null>(null);
+  const [novo, setNovo] = useState(false); const [link, setLink] = useState<{ nome: string; link: string; tel?: string; r?: any; email?: string } | null>(null);
   const [alt, setAlt] = useState<any>(null); const [bloq, setBloq] = useState<any>(null); const [motivo, setMotivo] = useState(''); const [aprov, setAprov] = useState<any>(null);
   const abertos = (convites || []).filter((c: any) => c.status !== 'ATIVADO');
   return <div className="col">
@@ -155,15 +162,15 @@ export function Usuarios() {
           <td><SeloStatus s={c.status} />{c.status === 'AGUARDANDO_ATIVACAO' && c.ativacaoExpira < Date.now() && <div className="peq" style={{ color: 'var(--erro)' }}>Link vencido</div>}{c.motivo && <div className="peq mut">{c.motivo}</div>}</td>
           <td><div className="linha fim">
             {c.status === 'PENDENTE_ADMIN' && s.pode('usuarios.aprovar') && <button className="btn sm" onClick={() => { setAprov(c); setMotivo(''); }}>Analisar</button>}
-            {c.status === 'AGUARDANDO_ATIVACAO' && <BotaoAcao classe="btn sec sm" acao={async () => { const r = await api('novoLinkAtivacao', { conviteId: c.id }); setLink({ nome: c.nome, link: r.link, tel: c.telefone }); }}>{c.linkPendente || c.ativacaoExpira < Date.now() ? 'Gerar link' : 'Novo link'}</BotaoAcao>}
+            {c.status === 'AGUARDANDO_ATIVACAO' && <BotaoAcao classe="btn sec sm" acao={async () => { const r = await api('novoLinkAtivacao', { conviteId: c.id }); setLink({ nome: c.nome, link: r.link, tel: c.telefone, r, email: c.email }); }}>{c.linkPendente || c.ativacaoExpira < Date.now() ? 'Gerar link' : 'Novo link'}</BotaoAcao>}
           </div></td></tr>)}
       </tbody></table>}</div>}
     {novo && <NovoUsuario lojas={lojas} aoFechar={() => setNovo(false)} />}
-    {link && <Modal titulo={`Link para ${link.nome.split(' ')[0]}`} aoFechar={() => setLink(null)}><div className="col"><Aviso tipo="ok">Entregue este link somente à própria pessoa.</Aviso><textarea className="inp mono" readOnly value={link.link} />
+    {link && <Modal titulo={`Link para ${link.nome.split(' ')[0]}`} aoFechar={() => setLink(null)}><div className="col"><AvisoEmail r={link.r} email={link.email} /><Aviso tipo="ok">Entregue este link somente à própria pessoa.</Aviso><textarea className="inp mono" readOnly value={link.link} />
       <div className="linha"><button className="btn sec" onClick={() => navigator.clipboard.writeText(link.link).then(() => toast('Link copiado'))}>Copiar</button>{link.tel && <a className="btn sec" target="_blank" rel="noreferrer" href={`https://wa.me/55${String(link.tel).replace(/\D/g, '')}?text=${encodeURIComponent(`Seu link do DATACON: ${link.link}`)}`}>Enviar pelo WhatsApp</a>}</div></div></Modal>}
     {aprov && <Modal titulo={`Cadastro de ${aprov.nome}`} aoFechar={() => setAprov(null)} rodape={<>
       <BotaoAcao classe="btn perigo" desabilitado={motivo.length < 3} acao={async () => { await api('aprovarConvite', { conviteId: aprov.id, aprovar: false, motivo }); toast('Reprovado'); setAprov(null); }}>Reprovar</BotaoAcao>
-      <BotaoAcao acao={async () => { const r = await api('aprovarConvite', { conviteId: aprov.id, aprovar: true }); setAprov(null); if (r.link) setLink({ nome: aprov.nome, link: r.link, tel: aprov.telefone }); else toast('Aprovado. Aguardando a liberação da plataforma.'); }}>Aprovar</BotaoAcao></>}>
+      <BotaoAcao acao={async () => { const r = await api('aprovarConvite', { conviteId: aprov.id, aprovar: true }); setAprov(null); if (r.link) setLink({ nome: aprov.nome, link: r.link, tel: aprov.telefone, r, email: aprov.email }); else toast('Aprovado. Aguardando a liberação da plataforma.'); }}>Aprovar</BotaoAcao></>}>
       <div className="grade g2"><div><span className="peq mut">Perfil</span><div>{NOME_PAPEL[aprov.papel as PapelEmpresa]}</div></div><div><span className="peq mut">CPF</span><div>{fmtCpf(aprov.cpf)}</div></div><div><span className="peq mut">Lojas</span><div>{aprov.lojas.map((l: string) => nomeLoja[l] || l).join(', ')}</div></div><div><span className="peq mut">Cadastrado por</span><div>{aprov.criadoPorNome}</div></div></div>
       <div style={{ marginTop: 12 }}><Campo rotulo="Motivo (obrigatório para reprovar)"><textarea className="inp" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Campo></div>
     </Modal>}
