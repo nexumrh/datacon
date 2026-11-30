@@ -47,7 +47,7 @@ export const ARTIGOS: Artigo[] = [
   { id: 'compras', titulo: 'Pedidos de compra', palavras: ['compra', 'pedido de compra', 'fornecedor', 'receber mercadoria', 'nota do fornecedor'],
     texto: '1. Em Compras, a loja faz o pedido e o administrador aprova.\n2. No recebimento, informe a nota e os IMEIs; o sistema compara pedido, nota e quantidade.\n3. O estoque e as contas a pagar entram sozinhos.' },
   { id: 'metas', titulo: 'Metas, comissões e ranking', palavras: ['meta', 'comissao', 'ranking', 'campanha', 'bonificacao', 'bonus'],
-    texto: '1. Metas e regras de comissão são definidas pelo administrador.\n2. A comissão é calculada sozinha a cada venda e fica confirmada quando a venda está paga e recebida.\n3. Em Ranking você acompanha o dia, a semana e o mês.' },
+    texto: '1. As metas e o bônus ficam no app Minhas Metas (menu Minhas Metas → Abrir o Minhas Metas). Entre com o seu CPF; no primeiro acesso a senha é 123456.\n2. O gerente da loja define as metas lá; as vendas pagas do DATACON entram sozinhas de hora em hora.\n3. A comissão é calculada sozinha a cada venda e fica confirmada quando a venda está paga e recebida.\n4. Em Ranking você acompanha o dia, a semana e o mês.' },
   { id: 'relatorios', titulo: 'Relatórios', palavras: ['relatorio', 'exportar', 'planilha', 'excel', 'pdf'],
     texto: '1. Em Relatórios de estoque, escolha o tipo e a loja; os números da empresa ficam em Administração empresarial (só administrador).\n2. As listas podem ser exportadas em planilha (CSV).\n3. Você só vê as lojas e os dados que o seu perfil permite.' },
   { id: 'documentos', titulo: 'Documentos e anexos', palavras: ['documento', 'anexo', 'anexar', 'comprovante', 'arquivo', 'upload'],

@@ -5,7 +5,7 @@ import { collection, onSnapshot, query, where, orderBy, limit } from 'firebase/f
 import { auth, db, api, msgAuth } from '../fb';
 import { cnpjValido, cpfValido, UFS } from '@nucleo/valida';
 import { useSessao } from '../sessao';
-import { Aviso, Campo, Marca, mascaraCnpj, mascaraCpf, mascaraTel, fmtData, SeloStatus } from '../ui';
+import { Aviso, Campo, Marca, mascaraCnpj, mascaraCpf, mascaraTel, fmtData, SeloStatus, codigoEmpresa } from '../ui';
 
 /** Item 5: a empresa solicita acesso; o cadastro fica pendente até a análise da plataforma. */
 export default function Cadastro() {
@@ -66,7 +66,7 @@ export default function Cadastro() {
     {u?.emailVerified && (pend || aprov) && <div className="col">
       {sol!.map((x) => <div key={x.id} className="linha entre"><div><b>{x.nomeFantasia || x.razaoSocial}</b><div className="peq mut">Enviada em {fmtData(x.criadoEm)}</div></div><SeloStatus s={x.status} /></div>)}
       {pend && <Aviso>A sua solicitação está em análise pela plataforma DATACON. Você receberá a liberação neste mesmo acesso.</Aviso>}
-      {aprov && <><Aviso tipo="ok">Empresa aprovada. O ambiente {aprov.tenantId} está pronto.</Aviso><Link className="btn" to="/empresas">Entrar na empresa</Link></>}
+      {aprov && <><Aviso tipo="ok">Empresa aprovada. Código da empresa: {codigoEmpresa(aprov.tenantId, aprov.codigo)}.</Aviso><Link className="btn" to="/empresas">Entrar na empresa</Link></>}
       <button className="btn sec" onClick={s.sair}>Sair</button>
     </div>}
     {u?.emailVerified && sol && !pend && !aprov && <form className="col" onSubmit={enviar}>

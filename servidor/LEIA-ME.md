@@ -27,6 +27,7 @@ Gerar de novo depois de mudar algo em `functions/src`: `cd servidor && npm ci &&
 | `BREVO_API_KEY` | Secret | (opcional) chave de API do Brevo: e-mails automáticos de cadastro, aprovação e reprovação |
 | `BREVO_REMETENTE` | Text | (opcional) e-mail remetente verificado no Brevo |
 | `BREVO_REMETENTE_NOME` | Text | (opcional) `DATACON` |
+| `MINHAS_METAS_SEGREDO` | Secret | (opcional) segredo compartilhado com o servidor da NexumCell (lá a variável se chama `DATACON_SEGREDO`). Com ele, as vendas pagas de todas as empresas vão de hora em hora para o app Minhas Metas |
 
 5. Teste: abra `https://datacon.SEU-USUARIO.workers.dev/saude` → `{"ok":true,"servidor":"DATACON",...}`.
 

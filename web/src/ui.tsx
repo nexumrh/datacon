@@ -68,3 +68,6 @@ export function SeloStatus({ s }: { s: string }) {
   const [t, c] = m[s] || [s, ''];
   return <span className={'selo ' + c}>{t}</span>;
 }
+
+/** Código da empresa mostrado às pessoas (o identificador TENANT-0001 é interno): TENANT-0001 → 1001. */
+export const codigoEmpresa = (tid?: string | null, codigo?: string | null): string => { if (codigo) return String(codigo); const n = Number(String(tid || '').split('-')[1]); return Number.isFinite(n) && n > 0 ? String(1000 + n) : String(tid || ''); };

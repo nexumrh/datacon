@@ -38,3 +38,6 @@ export const codigo = (prefixo: string, n: number, largura = 5): string => `${pr
 export const texto = (v: unknown, max = 200): string => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
 
 export const UFS = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+
+/** Código da empresa mostrado às pessoas (o TENANT-0001 é interno): TENANT-0001 → 1001, TENANT-0042 → 1042. */
+export const codigoEmpresa = (tid: string): string => { const n = Number(String(tid || '').split('-')[1]); return Number.isFinite(n) && n > 0 ? String(1000 + n) : String(tid || ''); };

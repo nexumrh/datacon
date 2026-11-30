@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../fb';
 import { useSessao } from '../sessao';
-import { Aviso, Marca, SeloStatus, BotaoAcao } from '../ui';
+import { Aviso, Marca, SeloStatus, BotaoAcao, codigoEmpresa } from '../ui';
 
 /** Escolha da empresa (quem trabalha em mais de uma). A empresa escolhida é gravada na identidade pelo servidor. */
 export default function Empresas() {
@@ -23,7 +23,7 @@ export default function Empresas() {
     {!l && !erro && <p className="mut">Carregando…</p>}
     {l && !l.length && <Aviso tipo="alerta">Seu acesso ainda não está ligado a nenhuma empresa. Se você cadastrou a sua empresa, aguarde a aprovação; se é funcionário, peça o link de ativação a quem fez o seu cadastro.</Aviso>}
     {l?.map((e) => <div key={e.tenantId} className="card linha entre" style={{ padding: 14, boxShadow: 'none' }}>
-      <div><b>{e.nome}</b><div className="peq mut">{e.papelNome} · {e.tenantId}</div></div>
+      <div><b>{e.nome}</b><div className="peq mut">{e.papelNome} · código {codigoEmpresa(e.tenantId, e.codigo)}</div></div>
       {e.situacao !== 'ATIVA' ? <SeloStatus s={e.situacao} /> : e.status !== 'ATIVO' ? <SeloStatus s={e.status} /> : <BotaoAcao classe="btn sm" acao={() => escolher(e.tenantId)}>Entrar</BotaoAcao>}
     </div>)}
     <button className="btn sec" onClick={s.sair}>Sair</button>

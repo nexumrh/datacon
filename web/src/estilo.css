@@ -107,3 +107,24 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .ds-itemlinha{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,2.2fr) minmax(0,.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}
 .ds-grade{display:grid;gap:12px}
 @media(max-width:900px){.ds-itemlinha,.ds-grade{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}}
+
+/* Atendimento (bolinha de chat), igual ao da NexumCell e do NEXUM RH */
+.dc-chat-b{position:fixed;right:20px;bottom:20px;z-index:900;width:58px;height:58px;border-radius:50%;border:0;background:var(--azul);color:#fff;box-shadow:0 8px 24px rgba(10,23,51,.35);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.dc-chat-b i{position:absolute;top:4px;right:4px;width:13px;height:13px;border-radius:50%;background:#EF4444;border:2px solid #fff;display:none}.dc-chat-b.novo i{display:block}
+.dc-chat{position:fixed;right:20px;bottom:90px;z-index:901;width:min(390px,calc(100vw - 24px));height:min(620px,calc(100vh - 120px));background:#fff;border-radius:16px;box-shadow:0 18px 50px rgba(10,23,51,.3);display:flex;flex-direction:column;overflow:hidden;font-size:14px;color:#14203D}
+.dc-chat .h{background:var(--azul);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:6px}.dc-chat .h b{flex:1;line-height:1.2}.dc-chat .h small{display:block;font-weight:400;opacity:.8;font-size:12px}
+.dc-chat .h button{background:none;border:0;color:#fff;cursor:pointer;padding:4px 6px;display:flex}
+.dc-chat .c{flex:1;overflow:auto;padding:12px;background:#F4F6FB}.dc-chat .m{display:flex;margin:6px 0}.dc-chat .m .bb{max-width:84%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word;background:#fff;border:1px solid #E3E8F2}
+.dc-chat .m.user{justify-content:flex-end}.dc-chat .m.user .bb{background:var(--pri);color:#fff;border-color:var(--pri)}.dc-chat .m.atendente .bb{border-color:#F2B34A;background:#FFF8EA}
+.dc-chat .quem{display:block;font-size:12px;color:#9A5F0C}
+.dc-chat .hr{font-size:11px;color:#8A93A8;margin:-2px 4px 4px}.dc-chat .hr.user{text-align:right}.dc-chat .dia{text-align:center;font-size:12px;color:#8A93A8;margin:10px 0}
+.dc-chat .ops{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.dc-chat .ops button{border:1px solid var(--pri);color:var(--pri);background:#fff;border-radius:99px;padding:7px 12px;cursor:pointer;font:600 13px inherit;font-family:inherit}
+.dc-chat .ops button:hover{background:#EEF3FF}.dc-chat .ini{display:block;width:100%;margin:10px 0 0;padding:11px;border-radius:10px;border:1px solid var(--pri);background:var(--pri);color:#fff;font:700 14px inherit;font-family:inherit;cursor:pointer}
+.dc-chat .ini.sec{background:#fff;color:var(--pri)}.dc-chat .in{display:flex;gap:8px;padding:10px;border-top:1px solid #E3E8F2;background:#fff}.dc-chat .in textarea{flex:1;resize:none;border:1px solid #D5DCEA;border-radius:10px;padding:9px;font:inherit;min-height:40px;max-height:110px}
+.dc-chat .in button{border:0;background:var(--pri);color:#fff;border-radius:10px;width:44px;cursor:pointer;display:grid;place-items:center}.dc-chat .in.off{opacity:.5;pointer-events:none}
+.dc-chat .lst button:not(.ini){display:flex;gap:8px;width:100%;text-align:left;background:#fff;border:1px solid #E3E8F2;border-radius:10px;padding:10px;margin:6px 0;cursor:pointer;font:inherit;color:inherit}.dc-chat .lst span span{display:block;font-size:12px;color:#6B7590}
+.dc-chat .st{font-size:11px;font-weight:700;padding:3px 8px;border-radius:99px;background:#E6EEFF;color:var(--pri);white-space:nowrap;align-self:center}.dc-chat .st.HUMANO{background:#FFF1D6;color:#9A5F0C}.dc-chat .st.CONCLUIDO{background:#E9ECF2;color:#6B7590}
+.dc-chat .vz{text-align:center;color:#8A93A8;margin-top:30px}
+.dc-chat .dig i{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:#8A93A8;animation:dcd 1s infinite}.dc-chat .dig i:nth-child(2){animation-delay:.2s}.dc-chat .dig i:nth-child(3){animation-delay:.4s}
+@keyframes dcd{0%,80%,100%{opacity:.3}40%{opacity:1}}.dc-chat .pw{text-align:center;font-size:11px;color:#8A93A8;padding:4px 0 8px;background:#fff}
+@media(max-width:600px){.dc-chat{right:12px;bottom:84px}.dc-chat-b{right:12px;bottom:14px}}

@@ -16,14 +16,36 @@ import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { texto } from './lib/valida';
 import { pode } from './lib/perms';
-import { respostaAutomatica, CATEGORIAS_SUPORTE } from './lib/ajuda';
+import { respostaAutomatica, CATEGORIAS_SUPORTE, ARTIGOS } from './lib/ajuda';
+import { codigoEmpresa } from './lib/valida';
 import { cifrar, decifrar } from './lib/cifra';
 import { chaveDaPlataforma } from './chaves';
 
 const CH = db.collection('suporteChamados');
 const CFG = db.collection('plataforma').doc('integracaoCrm');
 const MAX_MSGS = 300;
-type Msg = { de: 'user' | 'bot' | 'atendente' | 'interno'; t: string; em: number; por: string; crm?: boolean };
+type Botao = { id: string; t: string };
+type Msg = { de: 'user' | 'bot' | 'atendente' | 'interno'; t: string; em: number; por: string; crm?: boolean; botoes?: Botao[] };
+
+// ---------------------------------------------------------------------------- chat (igual ao da NexumCell e do NEXUM RH)
+// O assistente responde primeiro, pelos assuntos do menu e pela base de ajuda; o atendente humano entra só em último caso.
+const MENU_CHAT: Botao[] = [
+  { id: 'venda', t: 'Fazer uma venda' }, { id: 'caixa', t: 'Caixa e pagamento' }, { id: 'estoque', t: 'Estoque e IMEI' }, { id: 'cliente', t: 'Cadastro de cliente' },
+  { id: 'acesso', t: 'Acesso e senha' }, { id: 'metas', t: 'Minhas Metas e comissões' }, { id: 'troca', t: 'Troca e devolução' }, { id: 'cancelar', t: 'Cancelar uma venda' },
+  { id: 'erro', t: 'Erro no sistema' }, { id: 'outro', t: 'Outro assunto' }, { id: 'atendente', t: 'Falar com um atendente' },
+];
+const OPCOES: Record<string, { categoria: string; artigo?: string; pede?: string }> = {
+  venda: { categoria: 'FUNCIONALIDADE', artigo: 'venda' }, caixa: { categoria: 'FUNCIONALIDADE', artigo: 'caixa' }, estoque: { categoria: 'FUNCIONALIDADE', artigo: 'estoque' },
+  cliente: { categoria: 'CADASTRO', pede: 'Qual é a dúvida sobre o cadastro do cliente? (Não escreva CPF nem telefone do cliente aqui.)' }, acesso: { categoria: 'LOGIN', artigo: 'login' },
+  metas: { categoria: 'FUNCIONALIDADE', artigo: 'metas' }, troca: { categoria: 'FUNCIONALIDADE', artigo: 'devolucao' }, cancelar: { categoria: 'CANCELAMENTO', artigo: 'cancelamento' },
+  erro: { categoria: 'PROBLEMA', pede: 'Descreva o erro: em qual tela aconteceu, o que você tocou e a mensagem que apareceu.' },
+  outro: { categoria: 'OUTRO', pede: 'Pode escrever a sua dúvida (ex.: “como faço uma venda?”, “como abro o caixa?”).' },
+};
+const BOTOES_AJUDA: Botao[] = [{ id: 'resolvido', t: 'Resolveu' }, { id: 'atendente', t: 'Não resolveu, falar com um atendente' }, { id: 'menu', t: 'Outro assunto' }];
+const FRASE_HUMANO = 'Sua solicitação precisa de detalhamentos mais precisos, então vou chamar um atendente.';
+const ASSISTENTE = 'Assistente DATACON';
+const msgHumano = (protocolo: string): Msg => ({ de: 'bot', t: `${FRASE_HUMANO}\n\nSeu protocolo é ${protocolo}. Um atendente responde por aqui, mesmo se você fechar e abrir o chat.`, em: agora() + 1, por: ASSISTENTE });
+const pedeHumano = (t: string) => /(falar|chamar|quero|preciso).{0,15}(atendente|humano|pessoa|suporte)/.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
 
 const ehDono = (c: CtxEmpresa, ch: FirebaseFirestore.DocumentSnapshot) => ch.get('uid') === c.uid;
 /** Quem pode mexer no chamado dentro da empresa: quem abriu, ou o suporte interno/administrador (suporte.alterar). */
@@ -108,33 +130,62 @@ export const suporteSincronizarCrm = onSchedule({ schedule: 'every 2 minutes', r
 export const abrirChamado = chamada('abrirChamado', async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {};
   exigirPermissao(c, 'suporte.cadastrar');
-  const categoria = d.categoria in CATEGORIAS_SUPORTE ? d.categoria : 'OUTRO', assunto = texto(d.assunto, 120), msg = texto(d.mensagem, 4000);
-  if (!assunto || !msg) throw erro('invalid-argument', 'Escreva o assunto e a mensagem.');
+  const inicio = d.inicio === true;
+  const categoria = d.categoria in CATEGORIAS_SUPORTE ? d.categoria : 'OUTRO', assunto = inicio ? 'Atendimento pelo chat' : texto(d.assunto, 120), msg = inicio ? '' : texto(d.mensagem, 4000);
+  if (!assunto || (!msg && !inicio)) throw erro('invalid-argument', 'Escreva o assunto e a mensagem.');
   if ((await CH.where('uid', '==', c.uid).where('criadoEm', '>=', agora() - 3600e3).get()).size >= 10) throw erro('resource-exhausted', 'Você já abriu muitos chamados na última hora. Continue nos que estão abertos.');
   let lojaId: string | null = null, lojaNome: string | null = null;
   if (d.lojaId) { if (c.escopo !== 'todas' && !c.lojas.includes(String(d.lojaId))) throw erro('permission-denied', 'Loja não autorizada.'); const l = await c.tenantRef.collection('lojas').doc(String(d.lojaId)).get(); if (l.exists) { lojaId = l.id; lojaNome = l.get('nome'); } }
   // respostas automáticas primeiro; cancelamento e problema técnico vão direto para a equipe
-  const direto = categoria === 'CANCELAMENTO' || d.atendente === true;
-  const auto = direto ? null : respostaAutomatica(`${assunto} ${msg}`);
+  const direto = !inicio && (categoria === 'CANCELAMENTO' || d.atendente === true);
+  const auto = direto || inicio ? null : respostaAutomatica(`${assunto} ${msg}`);
   const ano = new Date(agora() - 3 * 3600e3).getUTCFullYear(), ref = CH.doc(), cont = db.collection('plataforma').doc('contadores');
-  const msgs: Msg[] = [{ de: 'user', t: msg, em: agora(), por: c.nome }];
-  if (auto) msgs.push({ de: 'bot', t: auto.texto, em: agora() + 1, por: 'Assistente DATACON' });
-  else if (!direto) msgs.push({ de: 'bot', t: 'Não encontrei uma resposta pronta para isso. Estou passando para a equipe do Suporte DATACON.', em: agora() + 1, por: 'Assistente DATACON' });
-  const humano = !auto;
+  const msgs: Msg[] = inicio ? [] : [{ de: 'user', t: msg, em: agora(), por: c.nome }];
+  if (auto) msgs.push({ de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA });
+  else if (!direto && !inicio) msgs.push({ de: 'bot', t: 'Não encontrei uma resposta pronta para isso. Estou passando para a equipe do Suporte DATACON.', em: agora() + 1, por: ASSISTENTE });
+  const humano = !auto && !inicio;
   const protocolo = await db.runTransaction(async (tx) => {
-    const k = await tx.get(cont), n = (Number(k.get(`suporte_${ano}`)) || 0) + 1, p = `SUP-${ano}-${String(n).padStart(6, '0')}`;
+    const k = await tx.get(cont), n = (Number(k.get(`suporte_${ano}`)) || 0) + 1, p = `${ano}${String(n).padStart(6, '0')}`;
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     tx.set(cont, { [`suporte_${ano}`]: n }, { merge: true });
-    tx.create(ref, { protocolo: p, tid: c.tid, empresaNome: c.empresaNome, lojaId, lojaNome, uid: c.uid, nome: c.nome, papel: c.papel, categoria, assunto,
+    if (inicio) msgs.push({ de: 'bot', t: `Olá, ${c.nome.split(' ')[0]}! Seja bem-vindo(a) ao atendimento do DATACON.\nSeu protocolo é ${p}.\n\nComo posso ajudar?`, em: agora(), por: ASSISTENTE, botoes: MENU_CHAT });
+    tx.create(ref, { protocolo: p, tid: c.tid, empresaCodigo: codigoEmpresa(c.tid), empresaNome: c.empresaNome, origemChat: inicio, lojaId, lojaNome, uid: c.uid, nome: c.nome, papel: c.papel, categoria, assunto,
       referencia: texto(d.referencia, 40) || null, status: humano ? 'HUMANO' : 'BOT', msgs, artigos: auto?.artigos || [], criadoEm: agora(), atualizadoEm: agora(),
       ...(humano ? { encaminhadoEm: agora(), naoLidoEquipe: true } : {}), naoLidoUsuario: false, crm: { ativo: false, idx: 0 } });
     if (categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} abriu a solicitação de cancelamento ${p} no Suporte DATACON${d.referencia ? ` (ref. ${texto(d.referencia, 40)})` : ''}.`, ref.id);
-    a.registrar({ operacao: 'Chamado aberto no Suporte DATACON', uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: p, depois: { categoria, assunto } });
+    if (!inicio) a.registrar({ operacao: 'Chamado aberto no Suporte DATACON', uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: p, depois: { categoria, assunto } });
     a.fechar();
     return p;
   });
   if (humano) await encaminhar(ref.id, 'abrir');
   return { id: ref.id, protocolo, status: humano ? 'HUMANO' : 'BOT' };
+});
+
+/** Botões do chat: assunto do menu, "outro assunto" e "falar com um atendente". */
+export const opcaoChamado = chamada('opcaoChamado', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, opcao = String(d.opcao || ''), ref = CH.doc(String(d.id || ''));
+  exigirPermissao(c, 'suporte.cadastrar');
+  const rotulo = MENU_CHAT.find((b) => b.id === opcao)?.t || (opcao === 'menu' ? 'Outro assunto' : '');
+  if (!rotulo) throw erro('invalid-argument', 'Opção inválida.');
+  const r = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref); exigirChamado(c, s);
+    if (!ehDono(c, s)) throw erro('permission-denied', 'Este chamado é de outra pessoa.');
+    if (s.get('status') !== 'BOT') throw erro('failed-precondition', 'O chamado já está com um atendente ou foi concluído.');
+    const msgs: Msg[] = [{ de: 'user', t: rotulo, em: agora(), por: c.nome }], up: any = { atualizadoEm: agora() };
+    if (opcao === 'atendente') { msgs.push(msgHumano(s.get('protocolo'))); Object.assign(up, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true }); }
+    else if (opcao === 'menu') msgs.push({ de: 'bot', t: 'Certo! Sobre o que você quer falar?', em: agora() + 1, por: ASSISTENTE, botoes: MENU_CHAT });
+    else {
+      const o = OPCOES[opcao], art = o.artigo ? ARTIGOS.find((x) => x.id === o.artigo) : null;
+      Object.assign(up, { categoria: o.categoria, ...(s.get('assunto') === 'Atendimento pelo chat' ? { assunto: rotulo } : {}) });
+      msgs.push(art ? { de: 'bot', t: `${art.titulo}\n${art.texto}\n\nIsso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA }
+        : { de: 'bot', t: o.pede || 'Pode escrever.', em: agora() + 1, por: ASSISTENTE, botoes: [{ id: 'menu', t: 'Outro assunto' }] });
+      if (o.categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} pediu ajuda para cancelar uma venda pelo chat (protocolo ${s.get('protocolo')}).`, ref.id);
+    }
+    tx.update(ref, { ...up, msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS) });
+    return up.status === 'HUMANO';
+  });
+  if (r) await encaminhar(ref.id, 'abrir');
+  return { ok: true };
 });
 
 export const mensagemChamado = chamada('mensagemChamado', async (req) => {
@@ -149,8 +200,8 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
     const msgs: Msg[] = [{ de: interno ? 'interno' : 'user', t, em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome }];
     let status = s.get('status') === 'CONCLUIDO' ? 'HUMANO' : s.get('status');
     if (status === 'BOT' && !interno) {
-      const auto = respostaAutomatica(t);
-      msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: 'Assistente DATACON' } : { de: 'bot', t: 'Não encontrei uma resposta pronta. Estou passando para a equipe do Suporte DATACON.', em: agora() + 1, por: 'Assistente DATACON' });
+      const auto = pedeHumano(t) ? null : respostaAutomatica(t);
+      msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA } : msgHumano(s.get('protocolo')));
       if (!auto) status = 'HUMANO';
     }
     tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(status === 'HUMANO' ? { naoLidoEquipe: !interno || s.get('naoLidoEquipe') } : {}),

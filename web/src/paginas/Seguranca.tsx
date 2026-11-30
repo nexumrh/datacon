@@ -3,7 +3,7 @@ import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 
 import QRCode from 'qrcode';
 import { auth, msgAuth, api } from '../fb';
 import { useSessao } from '../sessao';
-import { Aviso, Campo, Topo, BotaoAcao, useToast } from '../ui';
+import { Aviso, Campo, Topo, BotaoAcao, useToast, codigoEmpresa } from '../ui';
 
 /** Minha conta: verificação em duas etapas (aplicativo autenticador, conferida pelo servidor DATACON) e troca de senha. */
 export default function Seguranca({ obrigatorio }: { obrigatorio?: boolean }) {
@@ -37,6 +37,7 @@ export default function Seguranca({ obrigatorio }: { obrigatorio?: boolean }) {
   }
   return <div className="col">
     <Topo titulo="Minha conta e segurança" sub={s.user?.email?.endsWith('@cpf.datacon.app') ? 'Acesso por CPF' : s.user?.email || ''} />
+    {s.empresa && <div className="card linha entre" style={{ flexWrap: 'wrap' }}><div className="col" style={{ gap: 2 }}><span className="peq mut">Empresa</span><b>{s.empresa.nome}</b></div><div className="col" style={{ gap: 2, textAlign: 'right' }}><span className="peq mut">Código da empresa</span><b className="mono" style={{ fontSize: 20, letterSpacing: 2 }}>{codigoEmpresa(s.tid, s.empresa.codigo)}</b></div></div>}
     {obrigatorio && <Aviso tipo="alerta">A administração da plataforma só funciona com a verificação em duas etapas. Cadastre o aplicativo autenticador para continuar.</Aviso>}
     <div className="card col">
       <h2>Verificação em duas etapas</h2>

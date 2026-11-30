@@ -8,7 +8,7 @@ var __export = (target, all) => {
 // rotinas.js
 import { readFileSync, writeFileSync } from "node:fs";
 import { gzipSync, gunzipSync } from "node:zlib";
-import { createCipheriv as createCipheriv3, createDecipheriv as createDecipheriv3, randomBytes as randomBytes6, createHash as createHash4 } from "node:crypto";
+import { createCipheriv as createCipheriv3, createDecipheriv as createDecipheriv3, randomBytes as randomBytes7, createHash as createHash4 } from "node:crypto";
 
 // compat/env.js
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -565,6 +565,7 @@ __export(src_exports, {
   movimentarAparelho: () => movimentarAparelho,
   movimentoCaixa: () => movimentoCaixa,
   novoLinkAtivacao: () => novoLinkAtivacao,
+  opcaoChamado: () => opcaoChamado,
   pagarComissoes: () => pagarComissoes,
   pagarEstorno: () => pagarEstorno,
   painelEmpresarial: () => painelEmpresarial,
@@ -600,6 +601,7 @@ __export(src_exports, {
   salvarLoja: () => salvarLoja,
   salvarMembroPlataforma: () => salvarMembroPlataforma,
   salvarMeta: () => salvarMeta,
+  salvarMetasPlataforma: () => salvarMetasPlataforma,
   salvarPlano: () => salvarPlano,
   salvarPreferenciasAvisos: () => salvarPreferenciasAvisos,
   salvarProvedorIA: () => salvarProvedorIA,
@@ -617,6 +619,7 @@ __export(src_exports, {
   statusIA: () => statusIA,
   statusIntegracaoCrm: () => statusIntegracaoCrm,
   statusIntegracaoMetas: () => statusIntegracaoMetas,
+  statusMetasPlataforma: () => statusMetasPlataforma,
   statusProvedorIA: () => statusProvedorIA,
   statusWebhookAvisos: () => statusWebhookAvisos,
   suporteSincronizarCrm: () => suporteSincronizarCrm,
@@ -1049,6 +1052,10 @@ var emailDoCpf = (cpf) => `${soDigitos(cpf)}@${DOMINIO_CPF}`;
 var codigo = (prefixo, n, largura = 5) => `${prefixo}-${String(n).padStart(largura, "0")}`;
 var texto = (v, max = 200) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 var UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
+var codigoEmpresa = (tid) => {
+  const n = Number(String(tid || "").split("-")[1]);
+  return Number.isFinite(n) && n > 0 ? String(1e3 + n) : String(tid || "");
+};
 
 // ../functions/src/lib/mensagens.ts
 function linksDe(sistema, caixa) {
@@ -1298,6 +1305,7 @@ var aprovarEmpresa = chamada("aprovarEmpresa", async (req) => {
     tx.set(cnt, { tenant: n }, { merge: true });
     tx.create(T5, {
       nome,
+      codigo: codigoEmpresa(tid),
       situacao: "ATIVA",
       criadoEm: agora(),
       permissoes: {},
@@ -1307,6 +1315,7 @@ var aprovarEmpresa = chamada("aprovarEmpresa", async (req) => {
     tx.create(T5.collection("cpfs").doc(resp.cpf), { uid: adminUid });
     tx.create(EMPRESAS.doc(tid), {
       tenantId: tid,
+      codigo: codigoEmpresa(tid),
       razaoSocial: sol.razaoSocial,
       nomeFantasia: sol.nomeFantasia,
       cnpj: sol.cnpj,
@@ -1331,7 +1340,7 @@ var aprovarEmpresa = chamada("aprovarEmpresa", async (req) => {
     tx.set(db.collection("contas").doc(adminUid), { tenants: FieldValue.arrayUnion(tid) }, { merge: true });
     aP.registrar({ operacao: "Empresa aprovada e ambiente criado", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: tid, depois: { solicitacaoId: id2, razaoSocial: sol.razaoSocial } });
     aT.registrar({ operacao: "Ambiente da empresa criado", uid: p.uid, nome: "Plataforma DATACON", papel: "PLATAFORMA", alvo: tid, depois: { administrador: resp.nome } });
-    notificar(tx, tid, adminUid, "APROVACAO_CADASTRO", `Cadastro aprovado. O ambiente ${tid} da ${nome} est\xE1 pronto: configure a empresa e cadastre as lojas.`);
+    notificar(tx, tid, adminUid, "APROVACAO_CADASTRO", `Cadastro aprovado. A empresa ${nome} (c\xF3digo ${codigoEmpresa(tid)}) est\xE1 pronto: configure a empresa e cadastre as lojas.`);
     aP.fechar();
     aT.fechar();
     return { tid, resp, nome };
@@ -1870,7 +1879,7 @@ var minhasEmpresas = chamada("minhasEmpresas", async (req) => {
   for (const tid of tids.slice(0, 30)) {
     const [t, m] = await Promise.all([db.collection("tenants").doc(tid).get(), db.collection("tenants").doc(tid).collection("membros").doc(uid).get()]);
     if (!t.exists || !m.exists) continue;
-    empresas.push({ tenantId: tid, nome: t.get("nome"), situacao: t.get("situacao"), papel: m.get("papel"), papelNome: NOME_PAPEL[m.get("papel")], status: m.get("status") });
+    empresas.push({ tenantId: tid, nome: t.get("nome"), codigo: t.get("codigo") || null, situacao: t.get("situacao"), papel: m.get("papel"), papelNome: NOME_PAPEL[m.get("papel")], status: m.get("status") });
   }
   return { empresas, ativa: req.auth.token.tid || null };
 });
@@ -3157,10 +3166,22 @@ function dadosPessoais(d) {
     telefone: soDigitos(d.telefone),
     email: String(d.email || "").trim().toLowerCase(),
     nascimento: texto(d.nascimento, 10),
-    endereco: { logradouro: texto(d.logradouro, 150), numero: texto(d.numero, 20), bairro: texto(d.bairro, 80), cidade: texto(d.cidade, 80), uf: texto(d.uf, 2).toUpperCase(), cep: soDigitos(d.cep) }
+    endereco: { logradouro: texto(d.logradouro, 150), numero: texto(d.numero, 20), complemento: texto(d.complemento, 80), bairro: texto(d.bairro, 80), cidade: texto(d.cidade, 80), uf: texto(d.uf, 2).toUpperCase(), cep: soDigitos(d.cep) },
+    // contato e dados para contrato (como no DataSys); tudo cifrado junto com os demais dados pessoais
+    celular: soDigitos(d.celular),
+    telComercial: soDigitos(d.telComercial),
+    contato: texto(d.contato, 80),
+    rg: texto(d.rg, 20),
+    rgExpedicao: texto(d.rgExpedicao, 10),
+    rgUf: texto(d.rgUf, 2).toUpperCase(),
+    rgOrgao: texto(d.rgOrgao, 20),
+    sexo: ["MASCULINO", "FEMININO", "OUTRO", ""].includes(String(d.sexo || "")) ? String(d.sexo || "") : "",
+    estadoCivil: ["SOLTEIRO", "CASADO", "DIVORCIADO", "VIUVO", "UNIAO_ESTAVEL", ""].includes(String(d.estadoCivil || "")) ? String(d.estadoCivil || "") : ""
   };
   if (!cpfValido(p.cpf)) throw erro("invalid-argument", "CPF inv\xE1lido.");
   if (p.telefone && p.telefone.length < 10) throw erro("invalid-argument", "Telefone inv\xE1lido (com DDD).");
+  if (p.celular && p.celular.length < 10) throw erro("invalid-argument", "Celular inv\xE1lido (com DDD).");
+  if (p.rgExpedicao && !/^\d{4}-\d{2}-\d{2}$/.test(p.rgExpedicao)) throw erro("invalid-argument", "Data de expedi\xE7\xE3o do RG inv\xE1lida.");
   if (p.email && !emailValido(p.email)) throw erro("invalid-argument", "E-mail inv\xE1lido.");
   if (p.nascimento && !/^\d{4}-\d{2}-\d{2}$/.test(p.nascimento)) throw erro("invalid-argument", "Data de nascimento inv\xE1lida.");
   if (p.endereco.uf && !UFS.includes(p.endereco.uf)) throw erro("invalid-argument", "UF inv\xE1lida.");
@@ -3177,7 +3198,7 @@ var salvarCliente = chamada("salvarCliente", async (req) => {
     busca: termosBusca(nome),
     cpfHash: h,
     cpfMasc: cpfMascarado(p.cpf),
-    telefoneFinal: p.telefone.slice(-4),
+    telefoneFinal: (p.telefone || p.celular).slice(-4),
     dados: cifrar(k, p),
     preferencias: texto(d.preferencias, 300),
     consentimento: { marketing: d.consentimentoMarketing === true, em: agora(), por: c.uid },
@@ -4786,7 +4807,7 @@ async function calcularPainel(c, dados) {
 }
 
 // ../functions/src/comissoes.ts
-import { createHmac as createHmac2 } from "node:crypto";
+import { createHmac as createHmac2, randomBytes as randomBytes5 } from "node:crypto";
 
 // ../functions/src/lib/comissoes.ts
 var CATEGORIAS = { APARELHO: "Aparelhos", CAPA: "Capas", PELICULA: "Pel\xEDculas", ACESSORIO: "Acess\xF3rios" };
@@ -4969,6 +4990,16 @@ function premiar(l, premios, minimo2 = 0) {
 }
 
 // ../functions/src/comissoes.ts
+var env3 = (k) => String(process.env[k] || "");
+var urlMinhasMetas = () => env3("MINHAS_METAS_URL") || "https://nexumcell-servidor.wevellenerrera21.workers.dev/api/datacon-metas";
+var CFG_METAS = db.collection("plataforma").doc("integracaoMetas");
+async function metasPlataforma() {
+  if (env3("MINHAS_METAS_SEGREDO").length >= 32) return { url: urlMinhasMetas(), segredo: env3("MINHAS_METAS_SEGREDO") };
+  const c = await CFG_METAS.get();
+  if (!c.get("ativo") || !c.get("segredo")) return null;
+  return { url: String(c.get("url") || urlMinhasMetas()), segredo: decifrar(await chaveDaPlataforma(), c.get("segredo")) };
+}
+var metasNaPlataforma = async () => !!await metasPlataforma();
 var T2 = (tid) => db.collection("tenants").doc(tid);
 var col11 = (c, n) => c.tenantRef.collection(n);
 var MES2 = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -5436,35 +5467,43 @@ var salvarIntegracaoMetas = chamada("salvarIntegracaoMetas", async (req) => {
   });
   return { ok: true };
 });
-async function enviarMinhasMetas(tid, mes) {
+async function destinoMetas(tid) {
   const cfg = await metaInt(tid).get();
-  if (!cfg.get("ativo") || !cfg.get("url") || !cfg.get("segredo")) return { ok: false, erro: "Integra\xE7\xE3o desligada." };
-  const segredo = decifrar(await chaveDaEmpresa(tid), cfg.get("segredo"));
+  if (cfg.get("ativo") && cfg.get("url") && cfg.get("segredo")) return { url: String(cfg.get("url")), segredo: decifrar(await chaveDaEmpresa(tid), cfg.get("segredo")), origem: "EMPRESA" };
+  const p = cfg.get("desligadoPelaEmpresa") === true ? null : await metasPlataforma();
+  if (p) return { ...p, origem: "PLATAFORMA" };
+  return null;
+}
+async function enviarMinhasMetas(tid, mes) {
+  const dest = await destinoMetas(tid);
+  if (!dest) return { ok: false, mensagem: "Integra\xE7\xE3o com o Minhas Metas n\xE3o configurada no servidor.", pessoas: 0 };
   const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
-  const ms = (await T2(tid).collection("membros").where("status", "==", "ATIVO").get()).docs.filter((m) => ["VENDEDOR", "GERENTE"].includes(m.get("papel")) && m.get("cpf"));
+  const [emp, lojasSnap, membros] = await Promise.all([T2(tid).get(), T2(tid).collection("lojas").get(), T2(tid).collection("membros").where("status", "==", "ATIVO").get()]);
+  const lojas = lojasSnap.docs.filter((l) => l.get("ativa") !== false && l.get("situacao") !== "INATIVA").map((l) => ({ id: l.id, codigo: String(l.get("codigo") || l.id), nome: String(l.get("nome") || l.get("codigo") || "Loja") }));
+  const ms = membros.docs.filter((m) => ["VENDEDOR", "GERENTE"].includes(m.get("papel")) && m.get("cpf"));
   const pessoas = ms.map((m) => {
     const i = por.VENDEDOR[m.id] || zerados();
-    return { cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento };
+    return { cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), lojas: m.get("lojas") || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento };
   });
-  const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, mes, enviadoEm: agora(), pessoas }), ts = String(agora());
-  const assinatura = createHmac2("sha256", segredo).update(`${ts}.${corpo}`).digest("hex");
+  const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, empresaCodigo: emp.get("codigo") || codigoEmpresa(tid), empresaNome: emp.get("nome") || "", mes, enviadoEm: agora(), lojas, pessoas }), ts = String(agora());
+  const assinatura = createHmac2("sha256", dest.segredo).update(`${ts}.${corpo}`).digest("hex");
   let ok = false, msg = "";
   try {
-    const r = await fetch(cfg.get("url"), { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": assinatura }, body: corpo, signal: AbortSignal.timeout(15e3) });
+    const r = await fetch(dest.url, { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": assinatura }, body: corpo, signal: AbortSignal.timeout(2e4) });
     const j = await r.json().catch(() => ({}));
     ok = r.ok;
-    msg = ok ? `${j.gravados ?? 0} pessoa(s) atualizada(s) no Minhas Metas${j.semCadastro?.length ? `; ${j.semCadastro.length} CPF(s) n\xE3o cadastrado(s) l\xE1` : ""}` : j.erro || `HTTP ${r.status}`;
+    msg = ok ? `${j.gravados ?? 0} pessoa(s) de ${j.escopos ?? lojas.length} loja(s) atualizada(s) no Minhas Metas` : j.erro || `HTTP ${r.status}`;
   } catch (e) {
     msg = e?.name === "TimeoutError" ? "O servidor do Minhas Metas n\xE3o respondeu." : String(e?.message || e);
   }
-  await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length } }, { merge: true });
+  await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length, origem: dest.origem } }, { merge: true });
   return { ok, mensagem: msg, pessoas: pessoas.length };
 }
 var statusIntegracaoMetas = chamada("statusIntegracaoMetas", async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, "configuracoes.alterar");
   const m = await metaInt(c.tid).get();
-  return { ativo: !!m.get("ativo"), url: m.get("url") || "", temSegredo: !!m.get("segredo"), ultimoEnvio: m.get("ultimoEnvio") || null, atualizadoPor: m.get("atualizadoPor") || null };
+  return { plataforma: await metasNaPlataforma(), ativo: !!m.get("ativo"), url: m.get("url") || "", temSegredo: !!m.get("segredo"), ultimoEnvio: m.get("ultimoEnvio") || null, atualizadoPor: m.get("atualizadoPor") || null };
 });
 var enviarMinhasMetasAgora = chamada("enviarMinhasMetasAgora", async (req) => {
   const c = await exigirEmpresa(req);
@@ -5472,14 +5511,52 @@ var enviarMinhasMetasAgora = chamada("enviarMinhasMetasAgora", async (req) => {
   return enviarMinhasMetas(c.tid, mesAtual());
 });
 var integracaoMetasAgendada = onSchedule({ schedule: "every 60 minutes", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
-  const ts = await db.collection("integracoesAtivas").where("metas", "==", true).get();
+  const plataforma = await metasNaPlataforma();
+  const ids = plataforma ? (await db.collection("tenants").where("situacao", "==", "ATIVA").get()).docs.map((d) => d.id) : (await db.collection("integracoesAtivas").where("metas", "==", true).get()).docs.map((d) => d.id);
   const hoje2 = new Date(agora() - BR2), mes = mesAtual(), ant = mesDe(agora() - 6 * 864e5);
-  for (const t of ts.docs) {
-    const e = await T2(t.id).get();
+  for (const id2 of ids) {
+    const t = { id: id2 }, e = await T2(t.id).get();
     if (e.get("situacao") !== "ATIVA") continue;
     if (hoje2.getUTCDate() <= 5 && ant !== mes) await enviarMinhasMetas(t.id, ant).catch(() => null);
     await enviarMinhasMetas(t.id, mes).catch(() => null);
   }
+});
+var statusMetasPlataforma = chamada("statusMetasPlataforma", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  const c = await CFG_METAS.get(), porVariavel = env3("MINHAS_METAS_SEGREDO").length >= 32;
+  let teste = null;
+  if (req.data?.testar) {
+    const d = await metasPlataforma();
+    if (!d) teste = { ok: false, mensagem: "Integra\xE7\xE3o desligada." };
+    else try {
+      const corpo = JSON.stringify({ origem: "DATACON", acao: "ping" }), ts = String(agora());
+      const r = await fetch(d.url, { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": createHmac2("sha256", d.segredo).update(`${ts}.${corpo}`).digest("hex") }, body: corpo, signal: AbortSignal.timeout(15e3) });
+      const j = await r.json().catch(() => ({}));
+      teste = r.ok ? { ok: true, mensagem: "Conectado ao Minhas Metas da NexumCell." } : { ok: false, mensagem: j.erro || `HTTP ${r.status}` };
+    } catch (e) {
+      teste = { ok: false, mensagem: e?.name === "TimeoutError" ? "O servidor da NexumCell n\xE3o respondeu." : String(e?.message || e) };
+    }
+  }
+  return { ativo: porVariavel || !!c.get("ativo"), porVariavel, url: c.get("url") || urlMinhasMetas(), temSegredo: porVariavel || !!c.get("segredo"), atualizadoPor: c.get("atualizadoPor") || null, teste };
+});
+var salvarMetasPlataforma = chamada("salvarMetasPlataforma", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]), d = req.data || {};
+  const ativo = d.ativo === true, url = String(d.url || "").trim() || urlMinhasMetas();
+  if (!/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro("invalid-argument", "Informe o endere\xE7o https do servidor da NexumCell (\u2026/api/datacon-metas).");
+  let segredo = String(d.segredo || "");
+  if (d.gerar === true) segredo = randomBytes5(32).toString("hex");
+  if (segredo && segredo.length < 32) throw erro("invalid-argument", "O segredo precisa ter pelo menos 32 caracteres.");
+  const ant = await CFG_METAS.get();
+  if (ativo && !segredo && !ant.get("segredo")) throw erro("invalid-argument", "Gere ou informe o segredo compartilhado.");
+  const k = segredo ? await chaveDaPlataforma() : null;
+  await db.runTransaction(async (tx) => {
+    await tx.get(CFG_METAS);
+    const a2 = await prepararAuditoria(db, tx, "plataforma");
+    tx.set(CFG_METAS, { ativo, url, ...k ? { segredo: cifrar(k, segredo) } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
+    a2.registrar({ operacao: ativo ? "Envio ao Minhas Metas ligado" : "Envio ao Minhas Metas desligado", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: url, depois: { ativo, segredoTrocado: !!segredo } });
+    a2.fechar();
+  });
+  return { ok: true, segredoGerado: d.gerar === true ? segredo : null };
 });
 
 // ../functions/src/suporte.ts
@@ -5611,7 +5688,7 @@ var ARTIGOS = [
     id: "metas",
     titulo: "Metas, comiss\xF5es e ranking",
     palavras: ["meta", "comissao", "ranking", "campanha", "bonificacao", "bonus"],
-    texto: "1. Metas e regras de comiss\xE3o s\xE3o definidas pelo administrador.\n2. A comiss\xE3o \xE9 calculada sozinha a cada venda e fica confirmada quando a venda est\xE1 paga e recebida.\n3. Em Ranking voc\xEA acompanha o dia, a semana e o m\xEAs."
+    texto: "1. As metas e o b\xF4nus ficam no app Minhas Metas (menu Minhas Metas \u2192 Abrir o Minhas Metas). Entre com o seu CPF; no primeiro acesso a senha \xE9 123456.\n2. O gerente da loja define as metas l\xE1; as vendas pagas do DATACON entram sozinhas de hora em hora.\n3. A comiss\xE3o \xE9 calculada sozinha a cada venda e fica confirmada quando a venda est\xE1 paga e recebida.\n4. Em Ranking voc\xEA acompanha o dia, a semana e o m\xEAs."
   },
   {
     id: "relatorios",
@@ -5664,6 +5741,38 @@ var CATEGORIAS_SUPORTE = {
 var CH = db.collection("suporteChamados");
 var CFG = db.collection("plataforma").doc("integracaoCrm");
 var MAX_MSGS = 300;
+var MENU_CHAT = [
+  { id: "venda", t: "Fazer uma venda" },
+  { id: "caixa", t: "Caixa e pagamento" },
+  { id: "estoque", t: "Estoque e IMEI" },
+  { id: "cliente", t: "Cadastro de cliente" },
+  { id: "acesso", t: "Acesso e senha" },
+  { id: "metas", t: "Minhas Metas e comiss\xF5es" },
+  { id: "troca", t: "Troca e devolu\xE7\xE3o" },
+  { id: "cancelar", t: "Cancelar uma venda" },
+  { id: "erro", t: "Erro no sistema" },
+  { id: "outro", t: "Outro assunto" },
+  { id: "atendente", t: "Falar com um atendente" }
+];
+var OPCOES = {
+  venda: { categoria: "FUNCIONALIDADE", artigo: "venda" },
+  caixa: { categoria: "FUNCIONALIDADE", artigo: "caixa" },
+  estoque: { categoria: "FUNCIONALIDADE", artigo: "estoque" },
+  cliente: { categoria: "CADASTRO", pede: "Qual \xE9 a d\xFAvida sobre o cadastro do cliente? (N\xE3o escreva CPF nem telefone do cliente aqui.)" },
+  acesso: { categoria: "LOGIN", artigo: "login" },
+  metas: { categoria: "FUNCIONALIDADE", artigo: "metas" },
+  troca: { categoria: "FUNCIONALIDADE", artigo: "devolucao" },
+  cancelar: { categoria: "CANCELAMENTO", artigo: "cancelamento" },
+  erro: { categoria: "PROBLEMA", pede: "Descreva o erro: em qual tela aconteceu, o que voc\xEA tocou e a mensagem que apareceu." },
+  outro: { categoria: "OUTRO", pede: "Pode escrever a sua d\xFAvida (ex.: \u201Ccomo fa\xE7o uma venda?\u201D, \u201Ccomo abro o caixa?\u201D)." }
+};
+var BOTOES_AJUDA = [{ id: "resolvido", t: "Resolveu" }, { id: "atendente", t: "N\xE3o resolveu, falar com um atendente" }, { id: "menu", t: "Outro assunto" }];
+var FRASE_HUMANO = "Sua solicita\xE7\xE3o precisa de detalhamentos mais precisos, ent\xE3o vou chamar um atendente.";
+var ASSISTENTE = "Assistente DATACON";
+var msgHumano = (protocolo) => ({ de: "bot", t: `${FRASE_HUMANO}
+
+Seu protocolo \xE9 ${protocolo}. Um atendente responde por aqui, mesmo se voc\xEA fechar e abrir o chat.`, em: agora() + 1, por: ASSISTENTE });
+var pedeHumano = (t) => /(falar|chamar|quero|preciso).{0,15}(atendente|humano|pessoa|suporte)/.test(t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
 var ehDono = (c, ch) => ch.get("uid") === c.uid;
 function exigirChamado(c, ch) {
   if (!ch.exists || ch.get("tid") !== c.tid) throw erro("not-found", "Chamado n\xE3o encontrado.");
@@ -5735,8 +5844,9 @@ var suporteSincronizarCrm = onSchedule({ schedule: "every 2 minutes", region: RE
 var abrirChamado = chamada("abrirChamado", async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {};
   exigirPermissao(c, "suporte.cadastrar");
-  const categoria = d.categoria in CATEGORIAS_SUPORTE ? d.categoria : "OUTRO", assunto = texto(d.assunto, 120), msg = texto(d.mensagem, 4e3);
-  if (!assunto || !msg) throw erro("invalid-argument", "Escreva o assunto e a mensagem.");
+  const inicio = d.inicio === true;
+  const categoria = d.categoria in CATEGORIAS_SUPORTE ? d.categoria : "OUTRO", assunto = inicio ? "Atendimento pelo chat" : texto(d.assunto, 120), msg = inicio ? "" : texto(d.mensagem, 4e3);
+  if (!assunto || !msg && !inicio) throw erro("invalid-argument", "Escreva o assunto e a mensagem.");
   if ((await CH.where("uid", "==", c.uid).where("criadoEm", ">=", agora() - 36e5).get()).size >= 10) throw erro("resource-exhausted", "Voc\xEA j\xE1 abriu muitos chamados na \xFAltima hora. Continue nos que est\xE3o abertos.");
   let lojaId = null, lojaNome = null;
   if (d.lojaId) {
@@ -5747,21 +5857,27 @@ var abrirChamado = chamada("abrirChamado", async (req) => {
       lojaNome = l.get("nome");
     }
   }
-  const direto = categoria === "CANCELAMENTO" || d.atendente === true;
-  const auto = direto ? null : respostaAutomatica(`${assunto} ${msg}`);
+  const direto = !inicio && (categoria === "CANCELAMENTO" || d.atendente === true);
+  const auto = direto || inicio ? null : respostaAutomatica(`${assunto} ${msg}`);
   const ano = new Date(agora() - 3 * 36e5).getUTCFullYear(), ref = CH.doc(), cont = db.collection("plataforma").doc("contadores");
-  const msgs = [{ de: "user", t: msg, em: agora(), por: c.nome }];
-  if (auto) msgs.push({ de: "bot", t: auto.texto, em: agora() + 1, por: "Assistente DATACON" });
-  else if (!direto) msgs.push({ de: "bot", t: "N\xE3o encontrei uma resposta pronta para isso. Estou passando para a equipe do Suporte DATACON.", em: agora() + 1, por: "Assistente DATACON" });
-  const humano = !auto;
+  const msgs = inicio ? [] : [{ de: "user", t: msg, em: agora(), por: c.nome }];
+  if (auto) msgs.push({ de: "bot", t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA });
+  else if (!direto && !inicio) msgs.push({ de: "bot", t: "N\xE3o encontrei uma resposta pronta para isso. Estou passando para a equipe do Suporte DATACON.", em: agora() + 1, por: ASSISTENTE });
+  const humano = !auto && !inicio;
   const protocolo = await db.runTransaction(async (tx) => {
-    const k = await tx.get(cont), n = (Number(k.get(`suporte_${ano}`)) || 0) + 1, p = `SUP-${ano}-${String(n).padStart(6, "0")}`;
+    const k = await tx.get(cont), n = (Number(k.get(`suporte_${ano}`)) || 0) + 1, p = `${ano}${String(n).padStart(6, "0")}`;
     const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     tx.set(cont, { [`suporte_${ano}`]: n }, { merge: true });
+    if (inicio) msgs.push({ de: "bot", t: `Ol\xE1, ${c.nome.split(" ")[0]}! Seja bem-vindo(a) ao atendimento do DATACON.
+Seu protocolo \xE9 ${p}.
+
+Como posso ajudar?`, em: agora(), por: ASSISTENTE, botoes: MENU_CHAT });
     tx.create(ref, {
       protocolo: p,
       tid: c.tid,
+      empresaCodigo: codigoEmpresa(c.tid),
       empresaNome: c.empresaNome,
+      origemChat: inicio,
       lojaId,
       lojaNome,
       uid: c.uid,
@@ -5780,12 +5896,42 @@ var abrirChamado = chamada("abrirChamado", async (req) => {
       crm: { ativo: false, idx: 0 }
     });
     if (categoria === "CANCELAMENTO") notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} abriu a solicita\xE7\xE3o de cancelamento ${p} no Suporte DATACON${d.referencia ? ` (ref. ${texto(d.referencia, 40)})` : ""}.`, ref.id);
-    a2.registrar({ operacao: "Chamado aberto no Suporte DATACON", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: p, depois: { categoria, assunto } });
+    if (!inicio) a2.registrar({ operacao: "Chamado aberto no Suporte DATACON", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: p, depois: { categoria, assunto } });
     a2.fechar();
     return p;
   });
   if (humano) await encaminhar(ref.id, "abrir");
   return { id: ref.id, protocolo, status: humano ? "HUMANO" : "BOT" };
+});
+var opcaoChamado = chamada("opcaoChamado", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, opcao = String(d.opcao || ""), ref = CH.doc(String(d.id || ""));
+  exigirPermissao(c, "suporte.cadastrar");
+  const rotulo = MENU_CHAT.find((b) => b.id === opcao)?.t || (opcao === "menu" ? "Outro assunto" : "");
+  if (!rotulo) throw erro("invalid-argument", "Op\xE7\xE3o inv\xE1lida.");
+  const r = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    exigirChamado(c, s);
+    if (!ehDono(c, s)) throw erro("permission-denied", "Este chamado \xE9 de outra pessoa.");
+    if (s.get("status") !== "BOT") throw erro("failed-precondition", "O chamado j\xE1 est\xE1 com um atendente ou foi conclu\xEDdo.");
+    const msgs = [{ de: "user", t: rotulo, em: agora(), por: c.nome }], up = { atualizadoEm: agora() };
+    if (opcao === "atendente") {
+      msgs.push(msgHumano(s.get("protocolo")));
+      Object.assign(up, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true });
+    } else if (opcao === "menu") msgs.push({ de: "bot", t: "Certo! Sobre o que voc\xEA quer falar?", em: agora() + 1, por: ASSISTENTE, botoes: MENU_CHAT });
+    else {
+      const o = OPCOES[opcao], art = o.artigo ? ARTIGOS.find((x) => x.id === o.artigo) : null;
+      Object.assign(up, { categoria: o.categoria, ...s.get("assunto") === "Atendimento pelo chat" ? { assunto: rotulo } : {} });
+      msgs.push(art ? { de: "bot", t: `${art.titulo}
+${art.texto}
+
+Isso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA } : { de: "bot", t: o.pede || "Pode escrever.", em: agora() + 1, por: ASSISTENTE, botoes: [{ id: "menu", t: "Outro assunto" }] });
+      if (o.categoria === "CANCELAMENTO") notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} pediu ajuda para cancelar uma venda pelo chat (protocolo ${s.get("protocolo")}).`, ref.id);
+    }
+    tx.update(ref, { ...up, msgs: [...s.get("msgs") || [], ...msgs].slice(-MAX_MSGS) });
+    return up.status === "HUMANO";
+  });
+  if (r) await encaminhar(ref.id, "abrir");
+  return { ok: true };
 });
 var mensagemChamado = chamada("mensagemChamado", async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {}, t = texto(d.texto, 4e3);
@@ -5800,8 +5946,8 @@ var mensagemChamado = chamada("mensagemChamado", async (req) => {
     const msgs = [{ de: interno ? "interno" : "user", t, em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome }];
     let status = s.get("status") === "CONCLUIDO" ? "HUMANO" : s.get("status");
     if (status === "BOT" && !interno) {
-      const auto = respostaAutomatica(t);
-      msgs.push(auto ? { de: "bot", t: auto.texto, em: agora() + 1, por: "Assistente DATACON" } : { de: "bot", t: "N\xE3o encontrei uma resposta pronta. Estou passando para a equipe do Suporte DATACON.", em: agora() + 1, por: "Assistente DATACON" });
+      const auto = pedeHumano(t) ? null : respostaAutomatica(t);
+      msgs.push(auto ? { de: "bot", t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA } : msgHumano(s.get("protocolo")));
       if (!auto) status = "HUMANO";
     }
     tx.update(ref, {
@@ -7122,7 +7268,7 @@ var limparIdempotencia = onSchedule({ schedule: "50 4 * * *", region: REGIAO, ti
 });
 
 // ../functions/src/lib/totp.ts
-import { createHmac as createHmac5, randomBytes as randomBytes5 } from "node:crypto";
+import { createHmac as createHmac5, randomBytes as randomBytes6 } from "node:crypto";
 var ALF = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function base32(b) {
   let bits = 0, v = 0, s = "";
@@ -7152,7 +7298,7 @@ function deBase32(s) {
   }
   return Buffer.from(out);
 }
-var novoSegredo = () => base32(randomBytes5(20));
+var novoSegredo = () => base32(randomBytes6(20));
 function codigo2(segredo, passo) {
   const msg = Buffer.alloc(8);
   msg.writeUInt32BE(Math.floor(passo / 2 ** 32), 0);
@@ -7326,7 +7472,7 @@ async function backup(arquivo2) {
     docs.push([cam, campos2]);
   });
   const corpo = gzipSync(Buffer.from(JSON.stringify({ versao: 1, em: Date.now(), docs })));
-  const iv = randomBytes6(12), c = createCipheriv3("aes-256-gcm", chaveBackup(), iv), ct = Buffer.concat([c.update(corpo), c.final()]);
+  const iv = randomBytes7(12), c = createCipheriv3("aes-256-gcm", chaveBackup(), iv), ct = Buffer.concat([c.update(corpo), c.final()]);
   const saida = Buffer.concat([Buffer.from("DCBK1"), iv, c.getAuthTag(), ct]);
   writeFileSync(arquivo2, saida);
   const sha2562 = createHash4("sha256").update(saida).digest("hex");

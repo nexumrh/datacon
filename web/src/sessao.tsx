@@ -9,7 +9,7 @@ import { pode as podeMatriz, Chave, Overrides, ESCOPO, PapelEmpresa } from '@nuc
 export interface Sessao {
   carregando: boolean; user: User | null; plat: 'OWNER' | 'SUPORTE' | null; tid: string | null; doisFatores: boolean; precisaCodigo: boolean;
   membro: { nome: string; papel: PapelEmpresa; lojas: string[]; status: string; cpf?: string; email?: string } | null;
-  empresa: { nome: string; situacao: string; permissoes?: Overrides; config?: Record<string, any> } | null;
+  empresa: { nome: string; codigo?: string; situacao: string; permissoes?: Overrides; config?: Record<string, any> } | null;
   pode: (chave: Chave) => boolean; escopo: 'todas' | 'lojas' | 'proprio'; sair: () => Promise<void>; recarregar: () => Promise<void>;
 }
 const Ctx = createContext<Sessao | null>(null);

@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { collection, doc, query, orderBy, limit, where } from 'firebase/firestore';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
 import { LINKS, EnviarMensagem, Destino } from './links';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCnpj, fmtCpf, fmtTel, brl, useToast, mascaraTel } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCnpj, fmtCpf, fmtTel, brl, useToast, mascaraTel, codigoEmpresa } from '../ui';
 
 const R = (c: string) => collection(db, 'plataforma', 'registro', c);
 const Carregando = () => <p className="mut">Carregando…</p>;
@@ -36,12 +36,12 @@ export function Solicitacoes() {
     <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhuma solicitação.</div> :
       <table className="tab"><thead><tr><th>Empresa</th><th>CNPJ</th><th>Cidade</th><th>Responsável</th><th>Enviada</th><th></th></tr></thead><tbody>
         {itens.map((s: any) => <tr key={s.id}><td><b>{s.nomeFantasia || s.razaoSocial}</b><div className="peq mut">{s.razaoSocial}</div></td><td>{fmtCnpj(s.cnpj)}</td><td>{s.cidade}/{s.uf}</td><td>{s.responsavel?.nome}</td><td>{fmtData(s.criadoEm)}</td>
-          <td style={{ textAlign: 'right' }}>{s.status === 'PENDENTE' ? <button className="btn sm" onClick={() => { setSel(s); setMotivo(''); }}>Analisar</button> : s.tenantId ? <span className="mono">{s.tenantId}</span> : <span className="peq mut">{s.motivo}</span>}</td></tr>)}
+          <td style={{ textAlign: 'right' }}>{s.status === 'PENDENTE' ? <button className="btn sm" onClick={() => { setSel(s); setMotivo(''); }}>Analisar</button> : s.tenantId ? <span className="mono">{codigoEmpresa(s.tenantId)}</span> : <span className="peq mut">{s.motivo}</span>}</td></tr>)}
       </tbody></table>}</div>
     {boas && <EnviarMensagem modelo="aprovada" destino={boas} aoFechar={() => setBoas(null)} />}
     {sel && <Modal titulo="Analisar solicitação" aoFechar={() => setSel(null)} rodape={<>
       <BotaoAcao classe="btn perigo" acao={async () => { await api('reprovarEmpresa', { solicitacaoId: sel.id, motivo }); toast('Solicitação reprovada'); setSel(null); }} desabilitado={motivo.trim().length < 5}>Reprovar</BotaoAcao>
-      <BotaoAcao acao={async () => { const r = await api('aprovarEmpresa', { solicitacaoId: sel.id }); toast(`Aprovada. Ambiente ${r.tid} criado.${r.emailEnviado ? ' E-mail de boas-vindas enviado.' : ''}`); setBoas({ nome: sel.responsavel?.nome, empresa: sel.nomeFantasia || sel.razaoSocial, telefone: sel.responsavel?.telefone, email: sel.responsavel?.email }); setSel(null); }} confirmar="Aprovar e criar o ambiente independente desta empresa?">Aprovar e criar ambiente</BotaoAcao></>}>
+      <BotaoAcao acao={async () => { const r = await api('aprovarEmpresa', { solicitacaoId: sel.id }); toast(`Aprovada. Empresa código ${codigoEmpresa(r.tid)} criada.${r.emailEnviado ? ' E-mail de boas-vindas enviado.' : ''}`); setBoas({ nome: sel.responsavel?.nome, empresa: sel.nomeFantasia || sel.razaoSocial, telefone: sel.responsavel?.telefone, email: sel.responsavel?.email }); setSel(null); }} confirmar="Aprovar e criar o ambiente independente desta empresa?">Aprovar e criar ambiente</BotaoAcao></>}>
       <div className="grade g2">
         <div><span className="peq mut">Razão social</span><div><b>{sel.razaoSocial}</b></div></div><div><span className="peq mut">Nome fantasia</span><div>{sel.nomeFantasia || '—'}</div></div>
         <div><span className="peq mut">CNPJ</span><div>{fmtCnpj(sel.cnpj)}</div></div><div><span className="peq mut">Cidade</span><div>{sel.cidade}/{sel.uf}</div></div>
@@ -62,8 +62,8 @@ export function Empresas() {
     <Topo titulo="Empresas e assinaturas" sub="Somente identificação, situação de acesso e assinatura. A plataforma não vê vendas, estoque, clientes nem valores das empresas." />
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
     <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhuma empresa aprovada ainda.</div> :
-      <table className="tab"><thead><tr><th>Ambiente</th><th>Empresa</th><th>Situação</th><th>Plano e assinatura</th><th>Uso</th><th></th></tr></thead><tbody>
-        {itens.map((e: any) => <tr key={e.id}><td className="mono">{e.tenantId}</td><td><b>{e.nomeFantasia || e.razaoSocial}</b><div className="peq mut">{fmtCnpj(e.cnpj)} · {e.cidade}/{e.uf}</div></td>
+      <table className="tab"><thead><tr><th>Código</th><th>Empresa</th><th>Situação</th><th>Plano e assinatura</th><th>Uso</th><th></th></tr></thead><tbody>
+        {itens.map((e: any) => <tr key={e.id}><td className="mono">{codigoEmpresa(e.tenantId, e.codigo)}</td><td><b>{e.nomeFantasia || e.razaoSocial}</b><div className="peq mut">{fmtCnpj(e.cnpj)} · {e.cidade}/{e.uf}</div></td>
           <td><SeloStatus s={e.situacao} /></td><td>{e.plano || '—'}<div><SeloStatus s={e.assinatura?.situacao || 'SEM_PLANO'} /> {e.assinatura?.valor ? <span className="peq">{brl(e.assinatura.valor)}/mês</span> : null}</div></td>
           <td className="peq">{e.qtdLojas || 0}{e.limiteLojas ? '/' + e.limiteLojas : ''} lojas<br />{e.qtdUsuarios || 0}{e.limiteUsuarios ? '/' + e.limiteUsuarios : ''} usuários</td>
           <td style={{ textAlign: 'right' }}><div className="linha fim"><button className="btn sec sm" onClick={() => setEnv({ nome: e.responsavelNome, empresa: e.nomeFantasia || e.razaoSocial, email: e.responsavelEmail, telefone: e.responsavelTelefone })}>Enviar acesso</button><button className="btn sec sm" onClick={() => setAss({ ...e, planoId: e.assinatura?.planoId || '', sit: e.assinatura?.situacao === 'SEM_PLANO' ? 'EM_DIA' : e.assinatura?.situacao, valor: e.assinatura?.valor || '', dia: e.assinatura?.diaVencimento || 10 })}>Assinatura</button>
@@ -98,7 +98,7 @@ export function AprovacoesUsuarios() {
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
     <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhum usuário aguardando liberação.</div> :
       <table className="tab"><thead><tr><th>Nome</th><th>Perfil</th><th>Empresa</th><th>Pedido</th><th></th></tr></thead><tbody>
-        {itens.map((a: any) => <tr key={a.id}><td>{a.nome}</td><td>{a.papel}</td><td>{a.empresaNome} <span className="mono mut">{a.tenantId}</span></td><td>{fmtData(a.em)}</td>
+        {itens.map((a: any) => <tr key={a.id}><td>{a.nome}</td><td>{a.papel}</td><td>{a.empresaNome} <span className="mono mut">{codigoEmpresa(a.tenantId)}</span></td><td>{fmtData(a.em)}</td>
           <td><div className="linha fim"><input className="inp" style={{ height: 31, width: 180 }} placeholder="Motivo (se reprovar)" value={mot[a.id] || ''} onChange={(e) => setMot({ ...mot, [a.id]: e.target.value })} />
             <BotaoAcao classe="btn perigo sm" desabilitado={(mot[a.id] || '').length < 3} acao={async () => { await api('aprovarUsuarioPlataforma', { id: a.id, aprovar: false, motivo: mot[a.id] }); toast('Reprovado'); }}>Reprovar</BotaoAcao>
             <BotaoAcao classe="btn sm" acao={async () => { await api('aprovarUsuarioPlataforma', { id: a.id, aprovar: true }); toast('Liberado. A empresa gera o link de ativação.'); }}>Liberar</BotaoAcao></div></td></tr>)}
@@ -166,7 +166,7 @@ export function Delegacoes() {
     <Topo titulo="Acessos autorizados pelas empresas" sub="Assistência excepcional: só os módulos e o prazo que a empresa autorizou. Cada consulta fica registrada na auditoria da empresa e da plataforma." />
     <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhuma empresa autorizou acesso para você.</div> :
       <table className="tab"><thead><tr><th>Empresa</th><th>Motivo</th><th>Vence</th><th>Situação</th><th>Consultar</th></tr></thead><tbody>
-        {itens.map((d: any) => <tr key={d.id}><td>{d.empresaNome}<div className="mono mut">{d.tenantId}</div></td><td>{d.motivo}{d.chamado ? <div className="peq mut">Chamado {d.chamado}</div> : null}</td><td>{fmtData(d.expiraEm)}</td>
+        {itens.map((d: any) => <tr key={d.id}><td>{d.empresaNome}<div className="mono mut">{codigoEmpresa(d.tenantId)}</div></td><td>{d.motivo}{d.chamado ? <div className="peq mut">Chamado {d.chamado}</div> : null}</td><td>{fmtData(d.expiraEm)}</td>
           <td><SeloStatus s={ativo(d) ? 'ATIVO' : d.status === 'ATIVO' ? 'EXPIRADO' : d.status} /></td>
           <td><div className="linha">{ativo(d) && d.modulos.map((m: string) => <BotaoAcao key={m} classe="btn sec sm" acao={async () => setRes(await api('consultaDelegada', { tenantId: d.tenantId, delegacaoId: d.delegacaoId, modulo: m }))}>{m}</BotaoAcao>)}</div></td></tr>)}
       </tbody></table>}</div>
@@ -216,6 +216,27 @@ export function ConfigPlataforma() {
       <label className="linha" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={Boolean(cfg?.aprovarUsuariosEmpresas)} onChange={async (e) => { try { await api('salvarConfigPlataforma', { aprovarUsuariosEmpresas: e.target.checked }); toast('Configuração salva'); } catch (er: any) { toast(er.message, true); } }} style={{ marginTop: 4 }} />
         <span><b>Liberação de gerentes e vendedores pela plataforma</b><br /><span className="mut peq">Depois da aprovação da empresa, o novo usuário também precisa ser liberado aqui (a plataforma vê só nome, perfil e empresa).</span></span></label>
     </div>
+    <MetasPlataforma />
+  </div>;
+}
+
+/** Minhas Metas: ligado uma vez aqui, vale para todas as empresas. O segredo também vai no servidor da NexumCell (DATACON_SEGREDO). */
+function MetasPlataforma() {
+  const toast = useToast(), [st, setSt] = useState<any>(null), [f, setF] = useState<any>(null), [n, setN] = useState(0), [gerado, setGerado] = useState('');
+  useEffect(() => { api('statusMetasPlataforma').then((x) => { setSt(x); setF({ ativo: x.ativo, url: x.url, segredo: '' }); }).catch(() => setSt(false)); }, [n]);
+  if (!st || !f) return null;
+  return <div className="card col" style={{ maxWidth: 640 }}>
+    <b>Minhas Metas (NexumCell)</b>
+    <span className="mut peq">De hora em hora, as vendas pagas de cada vendedor e gerente de todas as empresas vão para o app Minhas Metas. Cada loja vira uma loja no app; o gerente define as metas entrando com o CPF.</span>
+    {st.porVariavel ? <Aviso tipo="ok">Ligado pela variável MINHAS_METAS_SEGREDO do servidor.</Aviso> : <>
+      <label className="linha"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Ligado</label>
+      <Campo rotulo="Endereço do servidor da NexumCell"><input className="inp" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></Campo>
+      <span className="peq mut">{st.temSegredo ? 'Segredo compartilhado já configurado.' : 'Falta o segredo compartilhado: toque em "Gerar segredo".'}</span>
+      {gerado && <Aviso tipo="alerta"><b>Copie agora (aparece uma vez só):</b><div className="mono" style={{ wordBreak: 'break-all', margin: '6px 0', fontSize: 13 }}>{gerado}</div>Cole no Cloudflare, no servidor da NexumCell: Settings → Variables and Secrets → Add → tipo Secret, nome <b>DATACON_SEGREDO</b>.</Aviso>}
+      <div className="linha"><BotaoAcao acao={async () => { await api('salvarMetasPlataforma', f); toast('Salvo'); setN(n + 1); }}>Salvar</BotaoAcao>
+        <BotaoAcao classe="btn sec" confirmar={st.temSegredo ? 'Gerar um segredo novo? O antigo deixa de valer e você terá de colar o novo na NexumCell.' : undefined} acao={async () => { const r = await api('salvarMetasPlataforma', { ...f, ativo: true, gerar: true }); setGerado(r.segredoGerado); setN(n + 1); }}>Gerar segredo</BotaoAcao>
+        {st.ativo && <BotaoAcao classe="btn sec" acao={async () => setSt({ ...(await api('statusMetasPlataforma', { testar: true })) })}>Testar conexão</BotaoAcao>}</div></>}
+    {st.teste && <Aviso tipo={st.teste.ok ? 'ok' : 'erro'}>{st.teste.mensagem}</Aviso>}
   </div>;
 }
 

@@ -160,18 +160,52 @@ function FormMeta({ f, setF, aoSalvar }: { f: any; setF: (x: any) => void; aoSal
     </div></Modal>;
 }
 
+/** Endereço do app Minhas Metas (o mesmo da NexumCell). */
+export const URL_MINHAS_METAS = (import.meta as any).env?.VITE_URL_MINHAS_METAS || 'https://nexumrh.github.io/metas/';
+
+/** As metas ficam no app Minhas Metas: o DATACON manda as vendas de cada vendedor e gerente para lá, de hora em hora. */
+export function MinhasMetas() {
+  const s = useSessao(), papel = s.membro?.papel, adm = s.pode('configuracoes.alterar');
+  return <div className="col">
+    <Topo titulo="Minhas Metas" sub="As metas e o bônus ficam no app Minhas Metas. As vendas pagas daqui entram lá sozinhas, de hora em hora." acoes={<a className="btn" href={URL_MINHAS_METAS} target="_blank" rel="noopener">Abrir o Minhas Metas</a>} />
+    <div className="grade g2" style={{ alignItems: 'start' }}>
+      <div className="card col">
+        <b>Como entrar</b>
+        <ol style={{ margin: 0, paddingLeft: 20, lineHeight: 1.8 }}>
+          <li>Abra o <a href={URL_MINHAS_METAS} target="_blank" rel="noopener">Minhas Metas</a> (dá para instalar no celular).</li>
+          <li>Digite o seu <b>CPF</b>{s.membro?.cpf ? <> ({String(s.membro.cpf).replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')})</> : null}.</li>
+          <li>No primeiro acesso a senha é <b>123456</b>; o app pede para você criar a sua.</li>
+        </ol>
+        <span className="peq mut">O seu cadastro lá é feito sozinho pelo DATACON, com o mesmo CPF e a mesma loja.</span>
+      </div>
+      <div className="card col">
+        <b>{papel === 'GERENTE' ? 'Você define as metas da sua loja' : papel === 'VENDEDOR' ? 'O que aparece para você' : 'Como funciona'}</b>
+        {papel === 'GERENTE' ? <span>Entrando com o seu CPF, você vê a equipe da loja e cria as metas do mês (aparelhos, capas, películas, acessórios e faturamento), o bônus de cada faixa e o bônus extra. Os vendedores veem só as metas deles.</span>
+          : papel === 'VENDEDOR' ? <span>As suas metas do mês, quanto já vendeu, a projeção até o fim do mês e o bônus que vai ganhar. Aparelhos, capas, películas e acessórios contam sozinhos quando o caixa confirma o pagamento.</span>
+            : <span>Cada loja da empresa vira uma loja no Minhas Metas. O gerente de cada loja define as metas e o bônus; vendedores e gerentes acompanham pelo celular. Só contam vendas válidas e pagas; devolução e cancelamento descontam.</span>}
+      </div>
+    </div>
+    {adm && <IntegracaoMinhasMetas />}
+  </div>;
+}
+
 function IntegracaoMinhasMetas() {
   const toast = useToast(); const [st, setSt] = useState<any>(null); const [f, setF] = useState<any>(null); const [n, setN] = useState(0);
   useEffect(() => { api('statusIntegracaoMetas').then((x) => { setSt(x); setF({ ativo: x.ativo, url: x.url, segredo: '' }); }).catch(() => setSt(false)); }, [n]);
   if (!st || !f) return null;
+  if (st.plataforma && !st.ativo) return <div className="card col"><b>Envio ao Minhas Metas</b>
+    <span className="peq mut">Automático, de hora em hora, para todas as lojas da empresa.</span>
+    {st.ultimoEnvio ? <Aviso tipo={st.ultimoEnvio.ok ? 'ok' : 'erro'}>Último envio {fmtData(st.ultimoEnvio.em)} ({st.ultimoEnvio.mes}): {st.ultimoEnvio.mensagem}</Aviso> : <span className="peq mut">Ainda não houve envio.</span>}
+    <div><BotaoAcao classe="btn sec" acao={async () => { const r = await api('enviarMinhasMetasAgora'); toast(r.mensagem, !r.ok); setN(n + 1); }}>Enviar agora</BotaoAcao></div></div>;
   return <div className="card col"><b>Integração com o app Minhas Metas</b>
+    {!st.plataforma && <Aviso tipo="alerta">O envio automático para todas as empresas ainda não foi ligado pela plataforma DATACON. Enquanto isso, dá para configurar aqui.</Aviso>}
     <span className="peq mut">Envia de hora em hora, assinado, o realizado do mês de cada vendedor e gerente (por CPF): aparelhos, capas, películas, acessórios e faturamento, só de vendas válidas e pagas. As pessoas precisam estar cadastradas no Minhas Metas com o mesmo CPF.</span>
     <div className="grade g3"><label className="linha"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Ligada</label>
       <Campo rotulo="Endereço do servidor"><input className="inp" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} placeholder="https://…/api/metas" /></Campo>
       <Campo rotulo={st.temSegredo ? 'Segredo (deixe vazio para manter)' : 'Segredo compartilhado'}><input className="inp" type="password" autoComplete="new-password" value={f.segredo} onChange={(e) => setF({ ...f, segredo: e.target.value })} /></Campo></div>
     {st.ultimoEnvio && <Aviso tipo={st.ultimoEnvio.ok ? 'ok' : 'erro'}>Último envio {fmtData(st.ultimoEnvio.em)} ({st.ultimoEnvio.mes}): {st.ultimoEnvio.mensagem}</Aviso>}
     <div className="linha"><BotaoAcao acao={async () => { await api('salvarIntegracaoMetas', f); toast('Integração salva'); setN(n + 1); }}>Salvar</BotaoAcao>
-      {st.ativo && <BotaoAcao classe="btn sec" acao={async () => { const r = await api('enviarMinhasMetasAgora'); toast(r.mensagem, !r.ok); setN(n + 1); }}>Enviar agora</BotaoAcao>}</div></div>;
+      {(st.ativo || st.plataforma) && <BotaoAcao classe="btn sec" acao={async () => { const r = await api('enviarMinhasMetasAgora'); toast(r.mensagem, !r.ok); setN(n + 1); }}>Enviar agora</BotaoAcao>}</div></div>;
 }
 
 // ====================================================================================================== Campanhas

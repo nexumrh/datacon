@@ -7,7 +7,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db, auth, erro, exigirLogin, exigirPlataforma, agora } from './contexto';
 import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
-import { cnpjValido, cpfValido, emailValido, soDigitos, texto, codigo, UFS, emailDoCpf } from './lib/valida';
+import { cnpjValido, cpfValido, emailValido, soDigitos, texto, codigo, codigoEmpresa, UFS, emailDoCpf } from './lib/valida';
 
 const P = db.collection('plataforma');
 const EMPRESAS = P.doc('registro').collection('empresas');
@@ -76,13 +76,13 @@ export const aprovarEmpresa = chamada('aprovarEmpresa', async (req) => {
     const nome = sol.nomeFantasia || sol.razaoSocial, T = db.collection('tenants').doc(tid);
     tx.set(cnt, { tenant: n }, { merge: true });
     tx.create(T, {
-      nome, situacao: 'ATIVA', criadoEm: agora(), permissoes: {},
+      nome, codigo: codigoEmpresa(tid), situacao: 'ATIVA', criadoEm: agora(), permissoes: {},
       config: { vendedorExigeAprovacaoAdmin: true, descontoMaxVendedorPct: 0, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60 },
     });
     tx.create(T.collection('membros').doc(adminUid), { nome: resp.nome, cpf: resp.cpf, email: resp.email, papel: 'ADMIN', lojas: [], status: 'ATIVO', criadoEm: agora(), origem: 'CADASTRO_EMPRESA' });
     tx.create(T.collection('cpfs').doc(resp.cpf), { uid: adminUid });
     tx.create(EMPRESAS.doc(tid), {
-      tenantId: tid, razaoSocial: sol.razaoSocial, nomeFantasia: sol.nomeFantasia, cnpj: sol.cnpj, cidade: sol.cidade, uf: sol.uf,
+      tenantId: tid, codigo: codigoEmpresa(tid), razaoSocial: sol.razaoSocial, nomeFantasia: sol.nomeFantasia, cnpj: sol.cnpj, cidade: sol.cidade, uf: sol.uf,
       situacao: 'ATIVA', plano: sol.planoDesejado || null, assinatura: { situacao: 'SEM_PLANO' }, limiteLojas: null, limiteUsuarios: null,
       qtdLojas: 0, qtdUsuarios: 1, adminUid, responsavelNome: resp.nome, responsavelEmail: resp.email, responsavelTelefone: resp.telefone || null, criadoEm: agora(), solicitacaoId: id,
     });
@@ -91,7 +91,7 @@ export const aprovarEmpresa = chamada('aprovarEmpresa', async (req) => {
     tx.set(db.collection('contas').doc(adminUid), { tenants: FieldValue.arrayUnion(tid) }, { merge: true });
     aP.registrar({ operacao: 'Empresa aprovada e ambiente criado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: tid, depois: { solicitacaoId: id, razaoSocial: sol.razaoSocial } });
     aT.registrar({ operacao: 'Ambiente da empresa criado', uid: p.uid, nome: 'Plataforma DATACON', papel: 'PLATAFORMA', alvo: tid, depois: { administrador: resp.nome } });
-    notificar(tx, tid, adminUid, 'APROVACAO_CADASTRO', `Cadastro aprovado. O ambiente ${tid} da ${nome} está pronto: configure a empresa e cadastre as lojas.`);
+    notificar(tx, tid, adminUid, 'APROVACAO_CADASTRO', `Cadastro aprovado. A empresa ${nome} (código ${codigoEmpresa(tid)}) está pronto: configure a empresa e cadastre as lojas.`);
     aP.fechar(); aT.fechar();
     return { tid, resp, nome };
   });

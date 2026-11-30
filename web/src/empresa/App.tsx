@@ -13,8 +13,9 @@ import { Caixa } from './caixa';
 import { Financeiro, Conciliacao } from './financeiro';
 import { Compras } from './compras';
 import { Administracao } from './administracao';
-import { Comissoes, Metas, Campanhas, RankingPag } from './metas';
+import { Comissoes, MinhasMetas, Campanhas, RankingPag } from './metas';
 import { Garantias, Documentos, Suporte, CentralNotificacoes } from './etapa8';
+import ChatSuporte from './chat';
 import { Intelligence, Fraudes } from './intel';
 import { MinhasAtividades, Contingencia } from './movel';
 
@@ -51,7 +52,7 @@ export default function AppEmpresa() {
     ...(p('compras.ver') ? [{ para: '/app/compras', rotulo: 'Compras', icone: <PackageCheck /> }] : []),
     ...(p('garantias.ver') ? [{ para: '/app/garantias', rotulo: 'Garantias e assistência', icone: <ShieldCheck /> }] : []),
     ...(p('documentos.ver') ? [{ para: '/app/documentos', rotulo: 'Documentos', icone: <FolderOpen /> }] : []),
-    ...(p('metas.ver') ? [{ para: '/app/metas', rotulo: 'Metas', icone: <Target /> }] : []),
+    ...(p('metas.ver') ? [{ para: '/app/metas', rotulo: 'Minhas Metas', icone: <Target /> }] : []),
     ...(p('comissoes.ver') ? [{ para: '/app/comissoes', rotulo: 'Comissões', icone: <BadgeDollarSign /> }] : []),
     ...(p('campanhas.ver') ? [{ para: '/app/campanhas', rotulo: 'Campanhas', icone: <Medal /> }] : []),
     ...(p('ranking.ver') ? [{ para: '/app/ranking', rotulo: 'Ranking', icone: <Trophy /> }] : []),
@@ -62,13 +63,13 @@ export default function AppEmpresa() {
     ...(p('auditoria.ver') ? [{ para: '/app/auditoria', rotulo: 'Auditoria', icone: <ScrollText />, grupo: 'Segurança' }] : []),
     ...(p('acessoSuporte.cadastrar') ? [{ para: '/app/acesso-suporte', rotulo: 'Acesso do suporte', icone: <KeyRound /> }] : []),
     ...(p('configuracoes.ver') ? [{ para: '/app/configuracoes', rotulo: 'Configurações', icone: <Settings /> }] : []),
-    ...(p('suporte.ver') ? [{ para: '/app/suporte', rotulo: 'Suporte DATACON', icone: <LifeBuoy />, grupo: 'Conta' }] : []),
+    ...(p('suporte.alterar') ? [{ para: '/app/suporte', rotulo: 'Chamados de suporte', icone: <LifeBuoy />, grupo: 'Conta' }] : []),
     { para: '/app/atividades', rotulo: 'Minhas atividades', icone: <History />, grupo: 'Conta' },
     { para: '/app/notificacoes', rotulo: 'Notificações', icone: <Bell />, grupo: 'Conta' },
     { para: '/app/conta', rotulo: 'Minha conta', icone: <ShieldCheck /> },
     { para: '/empresas', rotulo: 'Trocar de empresa', icone: <Repeat /> },
   ];
-  return <Casca itens={itens} sub={s.empresa.nome} rodape={<div className="mut">{s.tid}</div>}>
+  return <Casca itens={itens} sub={s.empresa.nome}>
     <Routes>
       <Route index element={<Inicio />} />
       {p('vendas.cadastrar') && <><Route path="vendas" element={<Vendas />} /><Route path="minhas-vendas" element={<Protocolos key="m" minhas />} /></>}
@@ -86,7 +87,7 @@ export default function AppEmpresa() {
       {p('garantias.ver') && <Route path="garantias" element={<Garantias />} />}
       {p('documentos.ver') && <Route path="documentos" element={<Documentos />} />}
       {p('suporte.ver') && <Route path="suporte" element={<Suporte />} />}
-      {p('metas.ver') && <Route path="metas" element={<Metas />} />}
+      {p('metas.ver') && <Route path="metas" element={<MinhasMetas />} />}
       {p('comissoes.ver') && <Route path="comissoes" element={<Comissoes />} />}
       {p('campanhas.ver') && <Route path="campanhas" element={<Campanhas />} />}
       {p('ranking.ver') && <Route path="ranking" element={<RankingPag />} />}
@@ -104,5 +105,6 @@ export default function AppEmpresa() {
       <Route path="conta" element={<Seguranca />} />
       <Route path="*" element={<Navigate to="/app" replace />} />
     </Routes>
+    <ChatSuporte />
   </Casca>;
 }

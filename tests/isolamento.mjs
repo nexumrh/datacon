@@ -680,7 +680,7 @@ const ate = async (f, oque, n = 25) => { for (let i = 0; i < n; i++) { const r =
 let chA = null;
 await teste('Suporte: assistente responde, chamado vai para a equipe, protocolo SUP e isolamento entre empresas', async () => {
   const r = await ven.fn('abrirChamado', { categoria: 'LOGIN', assunto: 'TESTE senha', mensagem: 'Esqueci a senha, como redefinir?' });
-  if (!/^SUP-\d{4}-\d{6}$/.test(r.protocolo) || r.status !== 'BOT') throw new Error('protocolo/assistente: ' + JSON.stringify(r));
+  if (!/^\d{10}$/.test(r.protocolo) || r.status !== 'BOT') throw new Error('protocolo/assistente: ' + JSON.stringify(r));
   const d = (await ADB.doc(`suporteChamados/${r.id}`).get()).data();
   if (!d.msgs.some((m) => m.de === 'bot' && /Esqueci a senha/.test(m.t))) throw new Error('assistente não respondeu com a ajuda de senha');
   if (d.tid !== EA.tid || d.uid !== ven.uid) throw new Error('chamado sem empresa/autor');

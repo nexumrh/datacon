@@ -6,17 +6,29 @@
  * são decisões do administrador ou do financeiro. Venda cancelada ou devolvida depois de paga gera ajuste negativo.
  * Metas, campanhas e ranking contam só vendas válidas (pagas, descontando devoluções).
  */
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { FieldValue } from 'firebase-admin/firestore';
-import { db, erro, exigirEmpresa, exigirPermissao, CtxEmpresa, agora, REGIAO } from './contexto';
+import { db, erro, exigirEmpresa, exigirPermissao, exigirPlataforma, CtxEmpresa, agora, REGIAO } from './contexto';
 import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
-import { texto } from './lib/valida';
+import { texto, codigoEmpresa } from './lib/valida';
+const env = (k: string) => String(process.env[k] || '');
+/** Servidor da NexumCell que recebe o realizado (rota /api/datacon-metas). Pode ser trocado pela variável MINHAS_METAS_URL. */
+const urlMinhasMetas = () => env('MINHAS_METAS_URL') || 'https://nexumcell-servidor.wevellenerrera21.workers.dev/api/datacon-metas';
+const CFG_METAS = db.collection('plataforma').doc('integracaoMetas');
+/** Envio de todas as empresas ao Minhas Metas, ligado pela plataforma (Admin Master) ou pela variável MINHAS_METAS_SEGREDO. */
+async function metasPlataforma(): Promise<{ url: string; segredo: string } | null> {
+  if (env('MINHAS_METAS_SEGREDO').length >= 32) return { url: urlMinhasMetas(), segredo: env('MINHAS_METAS_SEGREDO') };
+  const c = await CFG_METAS.get();
+  if (!c.get('ativo') || !c.get('segredo')) return null;
+  return { url: String(c.get('url') || urlMinhasMetas()), segredo: decifrar<string>(await chaveDaPlataforma(), c.get('segredo')) };
+}
+const metasNaPlataforma = async () => !!(await metasPlataforma());
 import { r2 } from './lib/vendas';
 import { cifrar, decifrar } from './lib/cifra';
-import { chaveDaEmpresa } from './chaves';
+import { chaveDaEmpresa, chaveDaPlataforma } from './chaves';
 import {
   calcularComissoes, situacaoCalculada, transicao, Regra, Campanha, CATEGORIAS, INDICADORES, zerados, somarVenda, Indicadores,
   progressoMeta, diasDoMes, limitesMes, CRITERIOS, valorCriterio, classificar, premiar, ABERTAS, VALIDAS, ItemMeta,
@@ -416,30 +428,40 @@ export const salvarIntegracaoMetas = chamada('salvarIntegracaoMetas', async (req
   return { ok: true };
 });
 
-/** Monta e envia o realizado do mês. Pessoas sem venda vão com zero (cancelamento e devolução também zeram). */
-export async function enviarMinhasMetas(tid: string, mes: string) {
+/** Destino do envio: o configurado na empresa (se houver) ou o da plataforma (variável MINHAS_METAS_SEGREDO do servidor). */
+async function destinoMetas(tid: string) {
   const cfg = await metaInt(tid).get();
-  if (!cfg.get('ativo') || !cfg.get('url') || !cfg.get('segredo')) return { ok: false, erro: 'Integração desligada.' };
-  const segredo = decifrar<string>(await chaveDaEmpresa(tid), cfg.get('segredo'));
+  if (cfg.get('ativo') && cfg.get('url') && cfg.get('segredo')) return { url: String(cfg.get('url')), segredo: decifrar<string>(await chaveDaEmpresa(tid), cfg.get('segredo')), origem: 'EMPRESA' };
+  const p = cfg.get('desligadoPelaEmpresa') === true ? null : await metasPlataforma();
+  if (p) return { ...p, origem: 'PLATAFORMA' };
+  return null;
+}
+
+/** Monta e envia ao Minhas Metas (NexumCell) o realizado do mês de cada vendedor e gerente, loja a loja. Pessoas sem venda vão com zero. */
+export async function enviarMinhasMetas(tid: string, mes: string) {
+  const dest = await destinoMetas(tid);
+  if (!dest) return { ok: false, mensagem: 'Integração com o Minhas Metas não configurada no servidor.', pessoas: 0 };
   const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
-  const ms = (await T(tid).collection('membros').where('status', '==', 'ATIVO').get()).docs.filter((m) => ['VENDEDOR', 'GERENTE'].includes(m.get('papel')) && m.get('cpf'));
-  const pessoas = ms.map((m) => { const i = (por.VENDEDOR[m.id] as Indicadores) || zerados(); return { cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento }; });
-  const corpo = JSON.stringify({ origem: 'DATACON', acao: 'datacon', empresa: tid, mes, enviadoEm: agora(), pessoas }), ts = String(agora());
-  const assinatura = createHmac('sha256', segredo).update(`${ts}.${corpo}`).digest('hex');
+  const [emp, lojasSnap, membros] = await Promise.all([T(tid).get(), T(tid).collection('lojas').get(), T(tid).collection('membros').where('status', '==', 'ATIVO').get()]);
+  const lojas = lojasSnap.docs.filter((l) => l.get('ativa') !== false && l.get('situacao') !== 'INATIVA').map((l) => ({ id: l.id, codigo: String(l.get('codigo') || l.id), nome: String(l.get('nome') || l.get('codigo') || 'Loja') }));
+  const ms = membros.docs.filter((m) => ['VENDEDOR', 'GERENTE'].includes(m.get('papel')) && m.get('cpf'));
+  const pessoas = ms.map((m) => { const i = (por.VENDEDOR[m.id] as Indicadores) || zerados(); return { cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), lojas: (m.get('lojas') as string[]) || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento }; });
+  const corpo = JSON.stringify({ origem: 'DATACON', acao: 'datacon', empresa: tid, empresaCodigo: emp.get('codigo') || codigoEmpresa(tid), empresaNome: emp.get('nome') || '', mes, enviadoEm: agora(), lojas, pessoas }), ts = String(agora());
+  const assinatura = createHmac('sha256', dest.segredo).update(`${ts}.${corpo}`).digest('hex');
   let ok = false, msg = '';
   try {
-    const r = await fetch(cfg.get('url'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': assinatura }, body: corpo, signal: AbortSignal.timeout(15000) });
+    const r = await fetch(dest.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': assinatura }, body: corpo, signal: AbortSignal.timeout(20000) });
     const j: any = await r.json().catch(() => ({}));
-    ok = r.ok; msg = ok ? `${j.gravados ?? 0} pessoa(s) atualizada(s) no Minhas Metas${j.semCadastro?.length ? `; ${j.semCadastro.length} CPF(s) não cadastrado(s) lá` : ''}` : (j.erro || `HTTP ${r.status}`);
+    ok = r.ok; msg = ok ? `${j.gravados ?? 0} pessoa(s) de ${j.escopos ?? lojas.length} loja(s) atualizada(s) no Minhas Metas` : (j.erro || `HTTP ${r.status}`);
   } catch (e: any) { msg = e?.name === 'TimeoutError' ? 'O servidor do Minhas Metas não respondeu.' : String(e?.message || e); }
-  await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length } }, { merge: true });
+  await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length, origem: dest.origem } }, { merge: true });
   return { ok, mensagem: msg, pessoas: pessoas.length };
 }
 
 export const statusIntegracaoMetas = chamada('statusIntegracaoMetas', async (req) => {
   const c = await exigirEmpresa(req); exigirPermissao(c, 'configuracoes.alterar');
   const m = await metaInt(c.tid).get();
-  return { ativo: !!m.get('ativo'), url: m.get('url') || '', temSegredo: !!m.get('segredo'), ultimoEnvio: m.get('ultimoEnvio') || null, atualizadoPor: m.get('atualizadoPor') || null };
+  return { plataforma: await metasNaPlataforma(), ativo: !!m.get('ativo'), url: m.get('url') || '', temSegredo: !!m.get('segredo'), ultimoEnvio: m.get('ultimoEnvio') || null, atualizadoPor: m.get('atualizadoPor') || null };
 });
 
 export const enviarMinhasMetasAgora = chamada('enviarMinhasMetasAgora', async (req) => {
@@ -448,12 +470,54 @@ export const enviarMinhasMetasAgora = chamada('enviarMinhasMetasAgora', async (r
 });
 
 export const integracaoMetasAgendada = onSchedule({ schedule: 'every 60 minutes', region: REGIAO, timeZone: 'America/Sao_Paulo' }, async () => {
-  const ts = await db.collection('integracoesAtivas').where('metas', '==', true).get();
+  // com o Minhas Metas configurado no servidor, todas as empresas ativas enviam; senão, só as que configuraram o próprio
+  const plataforma = await metasNaPlataforma();
+  const ids = plataforma ? (await db.collection('tenants').where('situacao', '==', 'ATIVA').get()).docs.map((d) => d.id) : (await db.collection('integracoesAtivas').where('metas', '==', true).get()).docs.map((d) => d.id);
   const hoje = new Date(agora() - BR), mes = mesAtual(), ant = mesDe(agora() - 6 * 864e5);
-  for (const t of ts.docs) {
-    const e = await T(t.id).get(); if (e.get('situacao') !== 'ATIVA') continue;
+  for (const id of ids) {
+    const t = { id }, e = await T(t.id).get(); if (e.get('situacao') !== 'ATIVA') continue;
     // nos primeiros dias do mês reenvia também o anterior (devoluções e recebimentos atrasados)
     if (hoje.getUTCDate() <= 5 && ant !== mes) await enviarMinhasMetas(t.id, ant).catch(() => null);
     await enviarMinhasMetas(t.id, mes).catch(() => null);
   }
+});
+
+// ------------------------------------------------------------------ Minhas Metas: ligado uma vez pela plataforma, vale para todas as empresas
+
+export const statusMetasPlataforma = chamada('statusMetasPlataforma', async (req) => {
+  await exigirPlataforma(req, ['OWNER']);
+  const c = await CFG_METAS.get(), porVariavel = env('MINHAS_METAS_SEGREDO').length >= 32;
+  let teste: { ok: boolean; mensagem: string } | null = null;
+  if (req.data?.testar) {
+    const d = await metasPlataforma();
+    if (!d) teste = { ok: false, mensagem: 'Integração desligada.' };
+    else try {
+      const corpo = JSON.stringify({ origem: 'DATACON', acao: 'ping' }), ts = String(agora());
+      const r = await fetch(d.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': createHmac('sha256', d.segredo).update(`${ts}.${corpo}`).digest('hex') }, body: corpo, signal: AbortSignal.timeout(15000) });
+      const j: any = await r.json().catch(() => ({}));
+      teste = r.ok ? { ok: true, mensagem: 'Conectado ao Minhas Metas da NexumCell.' } : { ok: false, mensagem: j.erro || `HTTP ${r.status}` };
+    } catch (e: any) { teste = { ok: false, mensagem: e?.name === 'TimeoutError' ? 'O servidor da NexumCell não respondeu.' : String(e?.message || e) }; }
+  }
+  return { ativo: porVariavel || !!c.get('ativo'), porVariavel, url: c.get('url') || urlMinhasMetas(), temSegredo: porVariavel || !!c.get('segredo'), atualizadoPor: c.get('atualizadoPor') || null, teste };
+});
+
+export const salvarMetasPlataforma = chamada('salvarMetasPlataforma', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']), d = req.data || {};
+  const ativo = d.ativo === true, url = String(d.url || '').trim() || urlMinhasMetas();
+  if (!/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro('invalid-argument', 'Informe o endereço https do servidor da NexumCell (…/api/datacon-metas).');
+  let segredo = String(d.segredo || '');
+  if (d.gerar === true) segredo = randomBytes(32).toString('hex');
+  if (segredo && segredo.length < 32) throw erro('invalid-argument', 'O segredo precisa ter pelo menos 32 caracteres.');
+  const ant = await CFG_METAS.get();
+  if (ativo && !segredo && !ant.get('segredo')) throw erro('invalid-argument', 'Gere ou informe o segredo compartilhado.');
+  const k = segredo ? await chaveDaPlataforma() : null;
+  await db.runTransaction(async (tx) => {
+    await tx.get(CFG_METAS);
+    const a = await prepararAuditoria(db, tx, 'plataforma');
+    tx.set(CFG_METAS, { ativo, url, ...(k ? { segredo: cifrar(k, segredo) } : {}), atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
+    a.registrar({ operacao: ativo ? 'Envio ao Minhas Metas ligado' : 'Envio ao Minhas Metas desligado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: url, depois: { ativo, segredoTrocado: !!segredo } });
+    a.fechar();
+  });
+  // o segredo gerado aparece uma única vez, para colar no servidor da NexumCell (variável DATACON_SEGREDO)
+  return { ok: true, segredoGerado: d.gerar === true ? segredo : null };
 });

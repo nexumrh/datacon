@@ -337,7 +337,7 @@ export const minhasEmpresas = chamada('minhasEmpresas', async (req) => {
   for (const tid of tids.slice(0, 30)) {
     const [t, m] = await Promise.all([db.collection('tenants').doc(tid).get(), db.collection('tenants').doc(tid).collection('membros').doc(uid).get()]);
     if (!t.exists || !m.exists) continue;
-    empresas.push({ tenantId: tid, nome: t.get('nome'), situacao: t.get('situacao'), papel: m.get('papel'), papelNome: NOME_PAPEL[m.get('papel') as PapelEmpresa], status: m.get('status') });
+    empresas.push({ tenantId: tid, nome: t.get('nome'), codigo: t.get('codigo') || null, situacao: t.get('situacao'), papel: m.get('papel'), papelNome: NOME_PAPEL[m.get('papel') as PapelEmpresa], status: m.get('status') });
   }
   return { empresas, ativa: req.auth!.token.tid || null };
 });
