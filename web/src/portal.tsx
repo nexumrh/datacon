@@ -11,10 +11,10 @@ import { Marca } from './ui';
 export type ChavePortal = 'master' | 'admin' | 'gerente' | 'vendedor' | 'caixa';
 const RAIZ = String(import.meta.env.VITE_URL_RAIZ || 'https://nexumrh.github.io/').replace(/\/?$/, '/');
 export const PORTAIS: Record<ChavePortal, { nome: string; url: string; papeis: string[] }> = {
-  master: { nome: 'ADMIN MASTER', url: RAIZ + 'datacon-master/', papeis: [] },
-  admin: { nome: 'ADMINISTRADOR', url: RAIZ + 'datacon-admin/', papeis: ['ADMIN', 'FINANCEIRO', 'SUPORTE_INT'] },
-  gerente: { nome: 'GERENTE', url: RAIZ + 'datacon-gerente/', papeis: ['GERENTE'] },
-  vendedor: { nome: 'VENDEDOR', url: RAIZ + 'datacon-vendedor/', papeis: ['VENDEDOR'] },
+  master: { nome: 'ADMIN MASTER', url: RAIZ + 'admin-master/', papeis: [] },
+  admin: { nome: 'ADMINISTRADOR', url: RAIZ + 'administrador/', papeis: ['ADMIN', 'FINANCEIRO', 'SUPORTE_INT'] },
+  gerente: { nome: 'GERENTE', url: RAIZ + 'gerente-datacon/', papeis: ['GERENTE'] },
+  vendedor: { nome: 'VENDEDOR', url: RAIZ + 'vendedor-datacon/', papeis: ['VENDEDOR'] },
   caixa: { nome: 'CAIXA', url: RAIZ + 'datacon-caixa/', papeis: ['CAIXA'] },
 };
 export const PORTAL = (String(import.meta.env.VITE_PORTAL || '') in PORTAIS ? String(import.meta.env.VITE_PORTAL) : '') as ChavePortal | '';

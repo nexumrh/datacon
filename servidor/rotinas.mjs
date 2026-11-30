@@ -1564,7 +1564,7 @@ async function emailAcesso(d) {
   if (!d.email) return { emailEnviado: false, emailErro: "Cadastro sem e-mail." };
   const L = links(), caixa = d.papel === "CAIXA";
   const raiz2 = /datacon\/$/.test(L.sistema) ? L.sistema.replace(/datacon\/$/, "") : "";
-  const portal = { ADMIN: "datacon-admin/", FINANCEIRO: "datacon-admin/", SUPORTE_INT: "datacon-admin/", GERENTE: "datacon-gerente/", VENDEDOR: "datacon-vendedor/" };
+  const portal = { ADMIN: "administrador/", FINANCEIRO: "administrador/", SUPORTE_INT: "administrador/", GERENTE: "gerente-datacon/", VENDEDOR: "vendedor-datacon/" };
   const entrar = caixa ? L.caixa : raiz2 && portal[d.papel] ? raiz2 + portal[d.papel] : L.sistema;
   const ate = new Date(d.expiraEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
   const login = loginPorEmail(d.papel) ? "o seu e-mail" : "o seu CPF (s\xF3 os n\xFAmeros)";

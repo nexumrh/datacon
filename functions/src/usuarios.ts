@@ -27,9 +27,9 @@ const loginPorEmail = (papel: string) => papel === 'ADMIN';
 async function emailAcesso(d: { email?: string | null; nome: string; papel: string; empresa: string; link: string; expiraEm: number }) {
   if (!d.email) return { emailEnviado: false, emailErro: 'Cadastro sem e-mail.' };
   const L = links(), caixa = d.papel === 'CAIXA';
-  // cada perfil tem o seu portal (como na NexumCell): datacon-admin, datacon-gerente, datacon-vendedor e datacon-caixa
+  // cada perfil tem o seu portal (como na NexumCell): administrador, gerente-datacon, vendedor-datacon e datacon-caixa
   const raiz = /datacon\/$/.test(L.sistema) ? L.sistema.replace(/datacon\/$/, '') : '';
-  const portal: Record<string, string> = { ADMIN: 'datacon-admin/', FINANCEIRO: 'datacon-admin/', SUPORTE_INT: 'datacon-admin/', GERENTE: 'datacon-gerente/', VENDEDOR: 'datacon-vendedor/' };
+  const portal: Record<string, string> = { ADMIN: 'administrador/', FINANCEIRO: 'administrador/', SUPORTE_INT: 'administrador/', GERENTE: 'gerente-datacon/', VENDEDOR: 'vendedor-datacon/' };
   const entrar = caixa ? L.caixa : raiz && portal[d.papel] ? raiz + portal[d.papel] : L.sistema;
   const ate = new Date(d.expiraEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
   const login = loginPorEmail(d.papel) ? 'o seu e-mail' : 'o seu CPF (só os números)';
