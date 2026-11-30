@@ -15,6 +15,8 @@ export default function Cadastro() {
   const [sol, setSol] = useState<any[] | null>(null);
   const u = s.user;
 
+  // conta da plataforma (proprietário/suporte) aberta neste navegador: sai, para a empresa usar o e-mail dela
+  useEffect(() => { if (!s.carregando && s.plat) auth.signOut().catch(() => null); }, [s.carregando, s.plat]);
   useEffect(() => {
     if (!u) return;
     return onSnapshot(query(collection(db, 'plataforma', 'registro', 'solicitacoes'), where('solicitanteUid', '==', u.uid), orderBy('criadoEm', 'desc'), limit(5)), (q) => setSol(q.docs.map((d) => ({ id: d.id, ...d.data() }))), () => setSol([]));
@@ -44,6 +46,7 @@ export default function Cadastro() {
   const pend = sol?.find((x) => x.status === 'PENDENTE'), aprov = sol?.find((x) => x.status === 'APROVADA');
   return <div className="acesso"><div className="card col" style={{ maxWidth: u?.emailVerified && !pend && !aprov ? 720 : 440 }}>
     <Marca sub="Cadastro de empresa" />
+    {u && !s.plat && <div className="linha entre peq" style={{ gap: 8, flexWrap: 'wrap' }}><span className="mut">Conectado como <b>{u.email}</b></span><button type="button" className="btn sec sm" onClick={() => auth.signOut()}>Usar outro e-mail</button></div>}
     {!u && <form className="col" onSubmit={criarConta}>
       <p className="mut" style={{ margin: 0 }}>Crie o acesso do administrador da empresa. Depois da aprovação, é com este e-mail que você entra.</p>
       <Campo rotulo="E-mail do administrador"><input className="inp" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Campo>
