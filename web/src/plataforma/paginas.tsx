@@ -3,10 +3,30 @@ import { collection, doc, query, orderBy, limit, where } from 'firebase/firestor
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCnpj, fmtCpf, fmtTel, brl, useToast } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCnpj, fmtCpf, fmtTel, brl, useToast, mascaraTel } from '../ui';
 
 const R = (c: string) => collection(db, 'plataforma', 'registro', c);
 const Carregando = () => <p className="mut">Carregando…</p>;
+
+/** Link que a plataforma manda para a empresa se cadastrar (a empresa preenche, a plataforma aprova aqui). */
+function LinkCadastro() {
+  const toast = useToast(), link = `${location.origin}${import.meta.env.BASE_URL}cadastro`;
+  const [tel, setTel] = useState('');
+  const msg = `Olá! Segue o link para cadastrar a sua empresa no DATACON:\n${link}\n\nPreencha os dados da empresa e do responsável (ele será o administrador). Assim que aprovarmos, você recebe o acesso.`;
+  const n = tel.replace(/\D/g, ''), wa = `https://wa.me/${n ? (n.length <= 11 ? '55' + n : n) : ''}?text=${encodeURIComponent(msg)}`;
+  return <div className="card col">
+    <b>Link de cadastro para empresas</b>
+    <p className="mut" style={{ margin: 0 }}>Envie este link para a empresa. Ela preenche os dados, o pedido aparece aqui embaixo e você aprova.</p>
+    <div className="linha" style={{ flexWrap: 'wrap', gap: 8 }}>
+      <input className="inp" readOnly value={link} onFocus={(e) => e.target.select()} style={{ flex: '1 1 260px' }} aria-label="Link de cadastro" />
+      <button className="btn sec" onClick={() => navigator.clipboard.writeText(link).then(() => toast('Link copiado'))}>Copiar link</button>
+    </div>
+    <div className="linha" style={{ flexWrap: 'wrap', gap: 8 }}>
+      <input className="inp" placeholder="WhatsApp da empresa (com DDD), opcional" value={tel} onChange={(e) => setTel(mascaraTel(e.target.value))} inputMode="tel" style={{ flex: '1 1 260px' }} aria-label="WhatsApp da empresa" />
+      <a className="btn" href={wa} target="_blank" rel="noreferrer">Enviar pelo WhatsApp</a>
+    </div>
+  </div>;
+}
 
 export function Solicitacoes() {
   const [filtro, setFiltro] = useState('PENDENTE');
@@ -14,6 +34,7 @@ export function Solicitacoes() {
   const [sel, setSel] = useState<any>(null); const [motivo, setMotivo] = useState(''); const toast = useToast();
   return <div className="col">
     <Topo titulo="Solicitações de empresas" sub="Análise dos dados de identificação. Dados comerciais e financeiros não fazem parte da análise." />
+    <LinkCadastro />
     <div className="abas" style={{ maxWidth: 420 }}>{[['PENDENTE', 'Pendentes'], ['APROVADA', 'Aprovadas'], ['REPROVADA', 'Reprovadas']].map(([k, t]) => <button key={k} className={filtro === k ? 'on' : ''} onClick={() => setFiltro(k)}>{t}</button>)}</div>
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
     <div className="card rolagem">{!itens ? <Carregando /> : !itens.length ? <div className="vazio">Nenhuma solicitação.</div> :
