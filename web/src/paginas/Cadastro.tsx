@@ -25,7 +25,7 @@ export default function Cadastro() {
   async function criarConta(e: React.FormEvent) {
     e.preventDefault(); setErro(''); setOcupado(true);
     try {
-      if (senha.length < 8 || !/[A-Za-z]/.test(senha) || !/\d/.test(senha)) throw new Error('A senha precisa ter ao menos 8 caracteres, com letras e números.');
+      if (!/^\d{6}$/.test(senha)) throw new Error('A senha precisa ter 6 números.');
       try { await createUserWithEmailAndPassword(auth, email.trim(), senha); }
       catch (er: any) { if (er?.code === 'auth/email-already-in-use') await signInWithEmailAndPassword(auth, email.trim(), senha); else throw er; }
       if (!auth.currentUser!.emailVerified) await sendEmailVerification(auth.currentUser!);
@@ -50,7 +50,7 @@ export default function Cadastro() {
     {!u && <form className="col" onSubmit={criarConta}>
       <p className="mut" style={{ margin: 0 }}>Crie o acesso do administrador da empresa. Depois da aprovação, é com este e-mail que você entra.</p>
       <Campo rotulo="E-mail do administrador"><input className="inp" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Campo>
-      <Campo rotulo="Senha" dica="Ao menos 8 caracteres, com letras e números."><input className="inp" type="password" value={senha} onChange={(e) => setSenha(e.target.value)} required /></Campo>
+      <Campo rotulo="Senha" dica="6 números."><input className="inp" type="password" inputMode="numeric" maxLength={6} value={senha} onChange={(e) => setSenha(e.target.value.replace(/\D/g, '').slice(0, 6))} required /></Campo>
       {erro && <Aviso tipo="erro">{erro}</Aviso>}
       <button className="btn larg" disabled={ocupado}>Continuar</button>
       <Link to="/entrar" className="peq">Já tenho acesso</Link>

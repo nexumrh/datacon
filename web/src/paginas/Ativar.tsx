@@ -17,6 +17,7 @@ export default function Ativar() {
     e.preventDefault(); setErro('');
     if (!info.jaTemConta) {
       if (!info.loginPorEmail && (!cpfValido(cpf) || cpf.replace(/\D/g, '').slice(-2) !== info.cpfFinal)) return setErro('Confira o seu CPF: ele precisa ser o mesmo do cadastro.');
+      if (!/^\d{6}$/.test(senha)) return setErro('A senha precisa ter 6 números.');
       if (senha !== senha2) return setErro('As senhas não conferem.');
     }
     setOcupado(true);
@@ -49,8 +50,8 @@ export default function Ativar() {
       {(!info.jaTemConta || s.user) && <form className="col" onSubmit={ativar}>
         {!info.jaTemConta && <>
           {!info.loginPorEmail && <Campo rotulo="Confirme o seu CPF" dica="Você vai entrar no DATACON com este CPF e a senha que criar agora."><input className="inp" inputMode="numeric" value={cpf} onChange={(e) => setCpf(mascaraCpf(e.target.value))} required /></Campo>}
-          <Campo rotulo="Crie a sua senha" dica="Ao menos 8 caracteres, com letras e números. Não compartilhe com ninguém."><input className="inp" type="password" autoComplete="new-password" value={senha} onChange={(e) => setSenha(e.target.value)} required /></Campo>
-          <Campo rotulo="Repita a senha"><input className="inp" type="password" autoComplete="new-password" value={senha2} onChange={(e) => setSenha2(e.target.value)} required /></Campo>
+          <Campo rotulo="Crie a sua senha" dica="6 números. Não compartilhe com ninguém."><input className="inp" type="password" inputMode="numeric" maxLength={6} autoComplete="new-password" value={senha} onChange={(e) => setSenha(e.target.value.replace(/\D/g, '').slice(0, 6))} required /></Campo>
+          <Campo rotulo="Repita a senha"><input className="inp" type="password" inputMode="numeric" maxLength={6} autoComplete="new-password" value={senha2} onChange={(e) => setSenha2(e.target.value.replace(/\D/g, '').slice(0, 6))} required /></Campo>
         </>}
         {erro && <Aviso tipo="erro">{erro}</Aviso>}
         <button className="btn" disabled={ocupado}>{ocupado ? 'Ativando…' : info.jaTemConta ? 'Incluir esta empresa no meu acesso' : 'Ativar meu acesso'}</button>

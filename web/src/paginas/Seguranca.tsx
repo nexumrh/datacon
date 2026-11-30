@@ -30,7 +30,7 @@ export default function Seguranca({ obrigatorio }: { obrigatorio?: boolean }) {
     setStatus({ ativo: false }); setCodDesl(''); toast('Verificação em duas etapas desligada.');
   }
   async function trocarSenha() {
-    if (nova.length < 8 || !/[A-Za-z]/.test(nova) || !/\d/.test(nova)) throw new Error('A nova senha precisa ter ao menos 8 caracteres, com letras e números.');
+    if (!/^\d{6}$/.test(nova)) throw new Error('A nova senha precisa ter 6 números.');
     const u = auth.currentUser!;
     await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email!, atual)).catch((e) => { throw new Error(msgAuth(e)); });
     await updatePassword(u, nova); setAtual(''); setNova(''); toast('Senha alterada.');
@@ -61,7 +61,7 @@ export default function Seguranca({ obrigatorio }: { obrigatorio?: boolean }) {
       <h2>Trocar senha</h2>
       <div className="grade g2">
         <Campo rotulo="Senha atual"><input className="inp" type="password" value={atual} onChange={(e) => setAtual(e.target.value)} /></Campo>
-        <Campo rotulo="Nova senha" dica="Ao menos 8 caracteres, com letras e números."><input className="inp" type="password" value={nova} onChange={(e) => setNova(e.target.value)} /></Campo>
+        <Campo rotulo="Nova senha" dica="6 números."><input className="inp" type="password" inputMode="numeric" maxLength={6} value={nova} onChange={(e) => setNova(e.target.value.replace(/\D/g, '').slice(0, 6))} /></Campo>
       </div>
       <div><BotaoAcao acao={trocarSenha} desabilitado={!atual || !nova}>Salvar nova senha</BotaoAcao></div>
     </div>

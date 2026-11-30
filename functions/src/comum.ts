@@ -59,4 +59,5 @@ export function notificar(tx: FirebaseFirestore.Transaction | FirebaseFirestore.
   (tx as any).create(db.collection('tenants').doc(tid).collection('notificacoes').doc(), { para, tipo, texto, ref: ref || null, lojaId: lojaId || null, lida: false, em: agora() });
 }
 
-export const senhaForte = (s: unknown): boolean => typeof s === 'string' && s.length >= 8 && s.length <= 128 && /[A-Za-z]/.test(s) && /\d/.test(s);
+/** Senha de acesso: 6 números (padrão dos portais, igual à NexumCell). O login do Firebase exige no mínimo 6 caracteres. */
+export const senhaForte = (s: unknown): boolean => typeof s === 'string' && /^\d{6}$/.test(s);

@@ -9,7 +9,7 @@ export const ARTIGOS: Artigo[] = [
   { id: 'login', titulo: 'Não consigo entrar', palavras: ['entrar', 'login', 'logar', 'acesso', 'acessar', 'senha incorreta', 'nao entra', 'bloqueado'],
     texto: '1. Confira se está usando o CPF (só números) ou o e-mail cadastrado.\n2. Use "Esqueci a senha" na tela de entrada para receber o link no e-mail.\n3. Se aparecer "acesso bloqueado" ou "aguardando aprovação", quem libera é o administrador da sua empresa.\n4. Depois de várias tentativas erradas o acesso fica bloqueado por alguns minutos.' },
   { id: 'senha', titulo: 'Esqueci ou quero trocar a senha', palavras: ['senha', 'esqueci', 'trocar senha', 'redefinir', 'nova senha'],
-    texto: '1. Na tela de entrada, toque em "Esqueci a senha" e informe o e-mail ou CPF.\n2. Abra o link enviado (vale por 1 hora) e crie a nova senha: pelo menos 8 caracteres, com letras e números.\n3. Já dentro do sistema, a troca fica em Segurança.' },
+    texto: '1. Na tela de entrada, toque em "Esqueci a senha" e informe o e-mail ou CPF.\n2. Abra o link enviado (vale por 1 hora) e crie a nova senha: 6 númerosnúmeros.\n3. Já dentro do sistema, a troca fica em Segurança.' },
   { id: 'doisfatores', titulo: 'Verificação em duas etapas', palavras: ['duas etapas', '2fa', 'autenticador', 'codigo', 'totp', 'google authenticator'],
     texto: '1. Em Segurança, toque em "Ativar agora" e leia o QR code com o app autenticador.\n2. Digite o código de 6 dígitos para confirmar.\n3. Se perdeu o celular com o autenticador, o administrador da empresa pede a redefinição pelo suporte.' },
   { id: 'cadastro-empresa', titulo: 'Cadastro da empresa', palavras: ['cadastro da empresa', 'cnpj', 'aprovacao da empresa', 'cadastrar empresa', 'empresa pendente'],

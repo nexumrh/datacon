@@ -36,7 +36,7 @@ export function msgAuth(e: any): string {
   if (c === 'auth/user-disabled') return 'Acesso bloqueado. Fale com o administrador da sua empresa ou com o suporte DATACON.';
   if (c === 'auth/too-many-requests') return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
   if (c === 'auth/email-already-in-use') return 'Este e-mail já tem conta. Entre com ele.';
-  if (c === 'auth/weak-password') return 'Senha fraca: use ao menos 8 caracteres, com letras e números.';
+  if (c === 'auth/weak-password') return 'Senha inválida: use 6 números.';
   if (c === 'auth/invalid-verification-code') return 'Código de verificação incorreto.';
   if (c === 'auth/requires-recent-login') return 'Por segurança, saia e entre de novo antes de fazer esta alteração.';
   if (c === 'auth/network-request-failed') return 'Sem conexão. Verifique a internet.';

@@ -1001,7 +1001,7 @@ function novoToken() {
 function notificar(tx, tid, para, tipo, texto2, ref, lojaId) {
   tx.create(db.collection("tenants").doc(tid).collection("notificacoes").doc(), { para, tipo, texto: texto2, ref: ref || null, lojaId: lojaId || null, lida: false, em: agora() });
 }
-var senhaForte = (s) => typeof s === "string" && s.length >= 8 && s.length <= 128 && /[A-Za-z]/.test(s) && /\d/.test(s);
+var senhaForte = (s) => typeof s === "string" && /^\d{6}$/.test(s);
 
 // ../functions/src/lib/valida.ts
 var soDigitos = (v) => String(v ?? "").replace(/\D/g, "");
@@ -1752,7 +1752,7 @@ var ativarConta = chamada("ativarConta", async (req) => {
     if ((existente.customClaims || {}).plat) throw erro("failed-precondition", "Contas da plataforma n\xE3o podem ser usu\xE1rias de empresas.");
     uid = existente.uid;
   } else {
-    if (!senhaForte(senha)) throw erro("invalid-argument", "A senha precisa ter ao menos 8 caracteres, com letras e n\xFAmeros.");
+    if (!senhaForte(senha)) throw erro("invalid-argument", "A senha precisa ter 6 n\xFAmeros.");
     const u = await auth2.createUser({ email: login, password: String(senha), displayName: nome, emailVerified: !loginPorEmail(papel) });
     uid = u.uid;
   }
@@ -5428,7 +5428,7 @@ var ARTIGOS = [
     id: "senha",
     titulo: "Esqueci ou quero trocar a senha",
     palavras: ["senha", "esqueci", "trocar senha", "redefinir", "nova senha"],
-    texto: '1. Na tela de entrada, toque em "Esqueci a senha" e informe o e-mail ou CPF.\n2. Abra o link enviado (vale por 1 hora) e crie a nova senha: pelo menos 8 caracteres, com letras e n\xFAmeros.\n3. J\xE1 dentro do sistema, a troca fica em Seguran\xE7a.'
+    texto: '1. Na tela de entrada, toque em "Esqueci a senha" e informe o e-mail ou CPF.\n2. Abra o link enviado (vale por 1 hora) e crie a nova senha: 6 n\xFAmerosn\xFAmeros.\n3. J\xE1 dentro do sistema, a troca fica em Seguran\xE7a.'
   },
   {
     id: "doisfatores",

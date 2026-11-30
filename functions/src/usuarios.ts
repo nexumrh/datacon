@@ -224,7 +224,7 @@ export const ativarConta = chamada('ativarConta', async (req: CallableRequest) =
     if ((existente.customClaims || {}).plat) throw erro('failed-precondition', 'Contas da plataforma não podem ser usuárias de empresas.');
     uid = existente.uid;
   } else {
-    if (!senhaForte(senha)) throw erro('invalid-argument', 'A senha precisa ter ao menos 8 caracteres, com letras e números.');
+    if (!senhaForte(senha)) throw erro('invalid-argument', 'A senha precisa ter 6 números.');
     const u = await auth.createUser({ email: login, password: String(senha), displayName: nome, emailVerified: !loginPorEmail(papel) });
     uid = u.uid;
   }
