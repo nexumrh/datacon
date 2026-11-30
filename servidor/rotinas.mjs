@@ -520,6 +520,7 @@ __export(src_exports, {
   encerrarCampanha: () => encerrarCampanha,
   entradaAparelhos: () => entradaAparelhos,
   enviarDocumento: () => enviarDocumento,
+  enviarEmailCliente: () => enviarEmailCliente,
   enviarMinhasMetasAgora: () => enviarMinhasMetasAgora,
   enviarPedidoCompra: () => enviarPedidoCompra,
   enviarTransferencia: () => enviarTransferencia,
@@ -604,6 +605,7 @@ __export(src_exports, {
   solicitarCancelamento: () => solicitarCancelamento,
   solicitarTransferencia: () => solicitarTransferencia,
   status2fa: () => status2fa,
+  statusEmail: () => statusEmail,
   statusIA: () => statusIA,
   statusIntegracaoCrm: () => statusIntegracaoCrm,
   statusIntegracaoMetas: () => statusIntegracaoMetas,
@@ -1001,6 +1003,164 @@ function notificar(tx, tid, para, tipo, texto2, ref, lojaId) {
 }
 var senhaForte = (s) => typeof s === "string" && s.length >= 8 && s.length <= 128 && /[A-Za-z]/.test(s) && /\d/.test(s);
 
+// ../functions/src/lib/valida.ts
+var soDigitos = (v) => String(v ?? "").replace(/\D/g, "");
+function cpfValido(v) {
+  const c = soDigitos(v);
+  if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
+  const dv = (base, peso) => {
+    let s = 0;
+    for (let i = 0; i < base.length; i++) s += Number(base[i]) * (peso - i);
+    const r = s * 10 % 11;
+    return r === 10 ? 0 : r;
+  };
+  return dv(c.slice(0, 9), 10) === Number(c[9]) && dv(c.slice(0, 10), 11) === Number(c[10]);
+}
+function cnpjValido(v) {
+  const c = soDigitos(v);
+  if (c.length !== 14 || /^(\d)\1{13}$/.test(c)) return false;
+  const dv = (base) => {
+    const pesos = base.length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const s = base.split("").reduce((a2, d, i) => a2 + Number(d) * pesos[i], 0);
+    const r = s % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return dv(c.slice(0, 12)) === Number(c[12]) && dv(c.slice(0, 13)) === Number(c[13]);
+}
+var emailValido = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v ?? "").trim());
+var DOMINIO_CPF = "cpf.datacon.app";
+var emailDoCpf = (cpf) => `${soDigitos(cpf)}@${DOMINIO_CPF}`;
+var codigo = (prefixo, n, largura = 5) => `${prefixo}-${String(n).padStart(largura, "0")}`;
+var texto = (v, max = 200) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
+var UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
+
+// ../functions/src/lib/mensagens.ts
+function linksDe(sistema, caixa) {
+  const s = sistema.replace(/\/?$/, "/");
+  return { sistema: s, cadastro: s + "cadastro", caixa: (caixa || s.replace(/datacon\/$/, "datacon-caixa/")).replace(/\/?$/, "/") };
+}
+function mensagem(m, L, d = {}) {
+  const ola = `Ol\xE1${d.nome ? ", " + d.nome.split(" ")[0] : ""}!`, emp = d.empresa ? " da " + d.empresa : " da sua empresa";
+  if (m === "cadastro") return { assunto: "Cadastro da sua empresa no DATACON", texto: `${ola}
+
+Segue o link para cadastrar a sua empresa no DATACON, o sistema de gest\xE3o da revenda (vendas, estoque, caixa, comiss\xF5es e metas):
+${L.cadastro}
+
+Como fazer:
+1. Abra o link e preencha os dados da empresa e do respons\xE1vel (ele ser\xE1 o administrador do sistema).
+2. Confirme o e-mail pelo link que chega na sua caixa de entrada.
+3. Assim que aprovarmos o cadastro, voc\xEA recebe a confirma\xE7\xE3o e j\xE1 pode entrar.
+
+Qualquer d\xFAvida, \xE9 s\xF3 responder esta mensagem.
+Equipe DATACON` };
+  if (m === "recebido") return { assunto: "Recebemos o cadastro da sua empresa no DATACON", texto: `${ola}
+
+Recebemos o pedido de cadastro${emp} no DATACON. A nossa equipe vai conferir os dados e voc\xEA recebe a resposta por e-mail.
+
+Assim que o cadastro for aprovado, voc\xEA entra em:
+${L.sistema}
+com este e-mail e a senha que voc\xEA criou.
+
+Equipe DATACON` };
+  if (m === "aprovada") return { assunto: `Cadastro aprovado${d.empresa ? " - " + d.empresa : ""}: acesso ao DATACON`, texto: `${ola}
+
+O cadastro${emp} no DATACON foi aprovado. Seja bem-vindo(a)!
+
+Sistema (administrador, gerentes e vendedores):
+${L.sistema}
+Entre com o seu e-mail${d.email ? " (" + d.email + ")" : ""} e a senha que voc\xEA criou no cadastro.
+
+Portal do caixa:
+${L.caixa}
+
+Primeiros passos:
+1. Cadastre as suas lojas (menu Lojas).
+2. Em "Gerentes e vendedores", cadastre a equipe: o sistema gera o link de acesso de cada pessoa para enviar pelo WhatsApp.
+3. Gerentes, vendedores e caixas entram com CPF e a senha criada pelo link.
+
+Dica: no celular, abra o link e toque em "Adicionar \xE0 tela inicial" para usar como aplicativo.
+
+Equipe DATACON` };
+  if (m === "reprovada") return { assunto: "Cadastro da sua empresa no DATACON", texto: `${ola}
+
+Analisamos o pedido de cadastro${emp} no DATACON e, por enquanto, ele n\xE3o p\xF4de ser aprovado.
+
+Motivo: ${d.motivo || "dados incompletos ou divergentes."}
+
+Voc\xEA pode corrigir os dados e enviar um novo cadastro pelo link:
+${L.cadastro}
+
+Se tiver d\xFAvidas, \xE9 s\xF3 responder esta mensagem.
+Equipe DATACON` };
+  if (m === "caixa") return { assunto: "Acesso ao portal do caixa DATACON", texto: `${ola}
+
+Este \xE9 o endere\xE7o do portal do caixa DATACON:
+${L.caixa}
+
+Entre com o seu CPF e a senha. No primeiro acesso, escolha a loja deste caixa: ela fica guardada no aparelho.
+
+Equipe DATACON` };
+  return { assunto: "Acesso ao DATACON", texto: `${ola}
+
+Este \xE9 o endere\xE7o do DATACON:
+${L.sistema}
+
+Administrador entra com o e-mail; gerente e vendedor, com o CPF. Use a senha criada pelo link de acesso.
+No celular, toque em "Adicionar \xE0 tela inicial" para usar como aplicativo.
+
+Equipe DATACON` };
+}
+
+// ../functions/src/email.ts
+var env2 = (k) => String(process.env[k] || "");
+var emailLigado = () => !!(env2("BREVO_API_KEY") && env2("BREVO_REMETENTE"));
+var links = () => linksDe(APP_URL.value(), env2("URL_CAIXA") || void 0);
+var esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function html(titulo, corpo) {
+  const ps = corpo.split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${esc(p).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#1D4ED8;font-weight:bold">$1</a>').replace(/\n/g, "<br>")}</p>`).join("");
+  return `<!doctype html><html><body style="margin:0;background:#EEF2F8;font-family:Arial,Helvetica,sans-serif;color:#13213D">
+<div style="max-width:580px;margin:0 auto;padding:24px 14px"><div style="background:linear-gradient(115deg,#0B3A86,#011D46);color:#fff;border-radius:14px 14px 0 0;padding:18px 22px;font-size:20px;font-weight:bold;letter-spacing:.04em">DATACON<div style="font-size:14px;font-weight:normal;color:#9CC3FF;margin-top:4px">${esc(titulo)}</div></div>
+<div style="background:#fff;border-radius:0 0 14px 14px;padding:22px;font-size:15px;line-height:1.55">${ps}</div>
+<p style="font-size:12px;color:#7A86A3;text-align:center;margin-top:14px">Mensagem enviada pelo DATACON \xB7 Solu\xE7\xF5es que impulsionam seu neg\xF3cio</p></div></body></html>`;
+}
+async function enviarEmail(para, assunto, corpo, origem) {
+  let res = { ok: false, erro: "Envio autom\xE1tico de e-mail n\xE3o configurado (Brevo)." };
+  if (emailLigado() && emailValido(para)) {
+    try {
+      const r = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: { "api-key": env2("BREVO_API_KEY"), "Content-Type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ sender: { email: env2("BREVO_REMETENTE"), name: env2("BREVO_REMETENTE_NOME") || "DATACON" }, to: [{ email: para }], subject: assunto, htmlContent: html(assunto, corpo), textContent: corpo })
+      });
+      const j = await r.json().catch(() => ({}));
+      res = r.ok ? { ok: true } : { ok: false, erro: `Brevo ${r.status}: ${j.message || j.code || "erro"}` };
+    } catch (e) {
+      res = { ok: false, erro: String(e?.message || e).slice(0, 200) };
+    }
+  } else if (emailLigado()) res = { ok: false, erro: "E-mail do destinat\xE1rio inv\xE1lido." };
+  await db.collection("plataforma").doc("tecnico").collection("emails").add({ para, assunto, origem, ok: res.ok, erro: res.erro || null, em: agora() }).catch(() => null);
+  return res;
+}
+var enviarModelo = (m, d, origem) => {
+  const x = mensagem(m, links(), d);
+  return d.email ? enviarEmail(d.email, x.assunto, x.texto, origem) : Promise.resolve({ ok: false, erro: "sem e-mail" });
+};
+var statusEmail = chamada("statusEmail", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  const ult = await db.collection("plataforma").doc("tecnico").collection("emails").orderBy("em", "desc").limit(20).get();
+  return { ligado: emailLigado(), remetente: env2("BREVO_REMETENTE") || null, ultimos: ult.docs.map((d) => d.data()) };
+});
+var enviarEmailCliente = chamada("enviarEmailCliente", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const para = String(req.data?.para || "").trim().toLowerCase(), assunto = texto(req.data?.assunto, 150), corpo = String(req.data?.texto || "").slice(0, 8e3);
+  if (!emailValido(para)) throw erro("invalid-argument", "Informe um e-mail v\xE1lido.");
+  if (assunto.length < 3 || corpo.trim().length < 10) throw erro("invalid-argument", "Escreva o assunto e a mensagem.");
+  if (!emailLigado()) throw erro("failed-precondition", "O envio autom\xE1tico de e-mail ainda n\xE3o foi configurado (Brevo).");
+  const r = await enviarEmail(para, assunto, corpo, "manual:" + p.uid);
+  if (!r.ok) throw erro("failed-precondition", "N\xE3o foi poss\xEDvel enviar: " + r.erro);
+  return { ok: true };
+});
+
 // ../functions/src/lib/auditoria.ts
 async function prepararAuditoria(db3, tx, escopo) {
   const base = escopo === "plataforma" ? db3.collection("plataforma").doc("auditoria") : db3.doc(escopo);
@@ -1046,37 +1206,6 @@ function colecaoAuditoria(db3, escopo) {
   return escopo === "plataforma" ? db3.collection("plataforma").doc("auditoria").collection("registros") : db3.doc(escopo).collection("auditoria");
 }
 
-// ../functions/src/lib/valida.ts
-var soDigitos = (v) => String(v ?? "").replace(/\D/g, "");
-function cpfValido(v) {
-  const c = soDigitos(v);
-  if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
-  const dv = (base, peso) => {
-    let s = 0;
-    for (let i = 0; i < base.length; i++) s += Number(base[i]) * (peso - i);
-    const r = s * 10 % 11;
-    return r === 10 ? 0 : r;
-  };
-  return dv(c.slice(0, 9), 10) === Number(c[9]) && dv(c.slice(0, 10), 11) === Number(c[10]);
-}
-function cnpjValido(v) {
-  const c = soDigitos(v);
-  if (c.length !== 14 || /^(\d)\1{13}$/.test(c)) return false;
-  const dv = (base) => {
-    const pesos = base.length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    const s = base.split("").reduce((a2, d, i) => a2 + Number(d) * pesos[i], 0);
-    const r = s % 11;
-    return r < 2 ? 0 : 11 - r;
-  };
-  return dv(c.slice(0, 12)) === Number(c[12]) && dv(c.slice(0, 13)) === Number(c[13]);
-}
-var emailValido = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v ?? "").trim());
-var DOMINIO_CPF = "cpf.datacon.app";
-var emailDoCpf = (cpf) => `${soDigitos(cpf)}@${DOMINIO_CPF}`;
-var codigo = (prefixo, n, largura = 5) => `${prefixo}-${String(n).padStart(largura, "0")}`;
-var texto = (v, max = 200) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
-var UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
-
 // ../functions/src/plataforma.ts
 var P2 = db.collection("plataforma");
 var EMPRESAS = P2.doc("registro").collection("empresas");
@@ -1121,6 +1250,19 @@ var solicitarCadastroEmpresa = chamada("solicitarCadastroEmpresa", async (req) =
     a2.registrar({ operacao: "Solicita\xE7\xE3o de cadastro de empresa", uid, nome: s.responsavel.nome, alvo: ref.id, depois: { razaoSocial: s.razaoSocial, cnpj: s.cnpj } });
     a2.fechar();
   });
+  const empresa = s.nomeFantasia || s.razaoSocial;
+  await enviarModelo("recebido", { nome: s.responsavel.nome, empresa, email: s.responsavel.email }, "solicitacao:" + ref.id);
+  const donos = await db.collection("plataforma").doc("equipe").collection("usuarios").where("papel", "==", "OWNER").get().catch(() => null);
+  for (const d2 of donos?.docs || []) if (d2.get("email") && d2.get("teste") !== true && d2.get("ativo") !== false)
+    await enviarEmail(d2.get("email"), `Nova empresa para aprovar: ${empresa}`, `Ol\xE1!
+
+A empresa ${empresa} (CNPJ ${s.cnpj}) pediu cadastro no DATACON.
+Respons\xE1vel: ${s.responsavel.nome} \xB7 ${s.responsavel.email}
+
+Analise em Solicita\xE7\xF5es de empresas:
+${links().sistema}plataforma
+
+Equipe DATACON`, "aviso-dono:" + ref.id);
   return { id: ref.id };
 });
 var aprovarEmpresa = chamada("aprovarEmpresa", async (req) => {
@@ -1176,9 +1318,10 @@ var aprovarEmpresa = chamada("aprovarEmpresa", async (req) => {
     notificar(tx, tid, adminUid, "APROVACAO_CADASTRO", `Cadastro aprovado. O ambiente ${tid} da ${nome} est\xE1 pronto: configure a empresa e cadastre as lojas.`);
     aP.fechar();
     aT.fechar();
-    return { tid };
+    return { tid, resp, nome };
   });
-  return r;
+  const em = await enviarModelo("aprovada", { nome: r.resp?.nome, empresa: r.nome, email: r.resp?.email }, "aprovacao:" + r.tid);
+  return { tid: r.tid, emailEnviado: em.ok };
 });
 var reprovarEmpresa = chamada("reprovarEmpresa", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]);
@@ -1193,6 +1336,9 @@ var reprovarEmpresa = chamada("reprovarEmpresa", async (req) => {
     tx.delete(CNPJS.doc(String(s.get("cnpj"))));
     a2.registrar({ operacao: "Solicita\xE7\xE3o de empresa reprovada", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: id2, motivo });
     a2.fechar();
+    return { resp: s.get("responsavel"), empresa: s.get("nomeFantasia") || s.get("razaoSocial") };
+  }).then(async (x) => {
+    await enviarModelo("reprovada", { nome: x.resp?.nome, empresa: x.empresa, email: x.resp?.email, motivo }, "reprovacao:" + id2);
   });
   return { ok: true };
 });
@@ -6664,9 +6810,9 @@ async function alertar(tid, a2) {
     return true;
   });
 }
-async function alertaImeiDuplicado(tid, quem2, lojaId, mensagem) {
-  const imei = (mensagem.match(/\d{14,16}|[A-Z0-9]{6,}/) || [""])[0];
-  await alertar(tid, { tipo: "IMEI_DUPLICADO", gravidade: "ALTA", titulo: `Tentativa de cadastrar IMEI/serial que j\xE1 existe (${imei})`, detalhe: `${quem2.nome} tentou dar entrada: ${mensagem}`, lojaId, uid: quem2.uid, nome: quem2.nome, chave: `imei_${imei}_${quem2.uid}_${new Date(agora()).toISOString().slice(0, 10)}` }).catch(() => null);
+async function alertaImeiDuplicado(tid, quem2, lojaId, mensagem2) {
+  const imei = (mensagem2.match(/\d{14,16}|[A-Z0-9]{6,}/) || [""])[0];
+  await alertar(tid, { tipo: "IMEI_DUPLICADO", gravidade: "ALTA", titulo: `Tentativa de cadastrar IMEI/serial que j\xE1 existe (${imei})`, detalhe: `${quem2.nome} tentou dar entrada: ${mensagem2}`, lojaId, uid: quem2.uid, nome: quem2.nome, chave: `imei_${imei}_${quem2.uid}_${new Date(agora()).toISOString().slice(0, 10)}` }).catch(() => null);
 }
 async function alertaVendaDupla(tid, quem2, lojaId, itens) {
   const ids = (itens || []).filter((i) => i?.itemTipo === "APARELHO").map((i) => String(i.itemId)).slice(0, 10);

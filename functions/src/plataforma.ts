@@ -2,6 +2,7 @@
  * PARTE 1 — Administração SaaS. O proprietário só lida com dados administrativos mínimos:
  * identificação da empresa, situação cadastral, assinatura e situação de acesso (item 2).
  */
+import { enviarModelo, enviarEmail, links } from './email';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, auth, erro, exigirLogin, exigirPlataforma, agora } from './contexto';
 import { chamada, notificar } from './comum';
@@ -49,6 +50,12 @@ export const solicitarCadastroEmpresa = chamada('solicitarCadastroEmpresa', asyn
     a.registrar({ operacao: 'Solicitação de cadastro de empresa', uid, nome: s.responsavel.nome, alvo: ref.id, depois: { razaoSocial: s.razaoSocial, cnpj: s.cnpj } });
     a.fechar();
   });
+  // e-mails automáticos: confirmação para a empresa e aviso para o proprietário aprovar
+  const empresa = s.nomeFantasia || s.razaoSocial;
+  await enviarModelo('recebido', { nome: s.responsavel.nome, empresa, email: s.responsavel.email }, 'solicitacao:' + ref.id);
+  const donos = await db.collection('plataforma').doc('equipe').collection('usuarios').where('papel', '==', 'OWNER').get().catch(() => null);
+  for (const d of donos?.docs || []) if (d.get('email') && d.get('teste') !== true && d.get('ativo') !== false)
+    await enviarEmail(d.get('email'), `Nova empresa para aprovar: ${empresa}`, `Olá!\n\nA empresa ${empresa} (CNPJ ${s.cnpj}) pediu cadastro no DATACON.\nResponsável: ${s.responsavel.nome} · ${s.responsavel.email}\n\nAnalise em Solicitações de empresas:\n${links().sistema}plataforma\n\nEquipe DATACON`, 'aviso-dono:' + ref.id);
   return { id: ref.id };
 });
 
@@ -86,9 +93,11 @@ export const aprovarEmpresa = chamada('aprovarEmpresa', async (req) => {
     aT.registrar({ operacao: 'Ambiente da empresa criado', uid: p.uid, nome: 'Plataforma DATACON', papel: 'PLATAFORMA', alvo: tid, depois: { administrador: resp.nome } });
     notificar(tx, tid, adminUid, 'APROVACAO_CADASTRO', `Cadastro aprovado. O ambiente ${tid} da ${nome} está pronto: configure a empresa e cadastre as lojas.`);
     aP.fechar(); aT.fechar();
-    return { tid };
+    return { tid, resp, nome };
   });
-  return r;
+  // boas-vindas por e-mail, sozinho (se o Brevo estiver configurado)
+  const em = await enviarModelo('aprovada', { nome: r.resp?.nome, empresa: r.nome, email: r.resp?.email }, 'aprovacao:' + r.tid);
+  return { tid: r.tid, emailEnviado: em.ok };
 });
 
 export const reprovarEmpresa = chamada('reprovarEmpresa', async (req) => {
@@ -104,7 +113,8 @@ export const reprovarEmpresa = chamada('reprovarEmpresa', async (req) => {
     tx.delete(CNPJS.doc(String(s.get('cnpj'))));
     a.registrar({ operacao: 'Solicitação de empresa reprovada', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: id, motivo });
     a.fechar();
-  });
+    return { resp: s.get('responsavel'), empresa: s.get('nomeFantasia') || s.get('razaoSocial') };
+  }).then(async (x) => { await enviarModelo('reprovada', { nome: x.resp?.nome, empresa: x.empresa, email: x.resp?.email, motivo }, 'reprovacao:' + id); });
   return { ok: true };
 });
 

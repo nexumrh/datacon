@@ -24,6 +24,9 @@ Gerar de novo depois de mudar algo em `functions/src`: `cd servidor && npm ci &&
 | `CHAVE_MESTRA` | Secret | 32 bytes em base64 (gere com `openssl rand -base64 32`). **Guarde uma cópia offline**: sem ela os dados cifrados de clientes não abrem |
 | `ORIGENS` | Text | `https://nexumrh.github.io` |
 | `APP_URL` | Text | `https://nexumrh.github.io/datacon` |
+| `BREVO_API_KEY` | Secret | (opcional) chave de API do Brevo: e-mails automáticos de cadastro, aprovação e reprovação |
+| `BREVO_REMETENTE` | Text | (opcional) e-mail remetente verificado no Brevo |
+| `BREVO_REMETENTE_NOME` | Text | (opcional) `DATACON` |
 
 5. Teste: abra `https://datacon.SEU-USUARIO.workers.dev/saude` → `{"ok":true,"servidor":"DATACON",...}`.
 

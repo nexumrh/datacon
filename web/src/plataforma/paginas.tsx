@@ -41,7 +41,7 @@ export function Solicitacoes() {
     {boas && <EnviarMensagem modelo="aprovada" destino={boas} aoFechar={() => setBoas(null)} />}
     {sel && <Modal titulo="Analisar solicitação" aoFechar={() => setSel(null)} rodape={<>
       <BotaoAcao classe="btn perigo" acao={async () => { await api('reprovarEmpresa', { solicitacaoId: sel.id, motivo }); toast('Solicitação reprovada'); setSel(null); }} desabilitado={motivo.trim().length < 5}>Reprovar</BotaoAcao>
-      <BotaoAcao acao={async () => { const r = await api('aprovarEmpresa', { solicitacaoId: sel.id }); toast(`Aprovada. Ambiente ${r.tid} criado.`); setBoas({ nome: sel.responsavel?.nome, empresa: sel.nomeFantasia || sel.razaoSocial, telefone: sel.responsavel?.telefone, email: sel.responsavel?.email }); setSel(null); }} confirmar="Aprovar e criar o ambiente independente desta empresa?">Aprovar e criar ambiente</BotaoAcao></>}>
+      <BotaoAcao acao={async () => { const r = await api('aprovarEmpresa', { solicitacaoId: sel.id }); toast(`Aprovada. Ambiente ${r.tid} criado.${r.emailEnviado ? ' E-mail de boas-vindas enviado.' : ''}`); setBoas({ nome: sel.responsavel?.nome, empresa: sel.nomeFantasia || sel.razaoSocial, telefone: sel.responsavel?.telefone, email: sel.responsavel?.email }); setSel(null); }} confirmar="Aprovar e criar o ambiente independente desta empresa?">Aprovar e criar ambiente</BotaoAcao></>}>
       <div className="grade g2">
         <div><span className="peq mut">Razão social</span><div><b>{sel.razaoSocial}</b></div></div><div><span className="peq mut">Nome fantasia</span><div>{sel.nomeFantasia || '—'}</div></div>
         <div><span className="peq mut">CNPJ</span><div>{fmtCnpj(sel.cnpj)}</div></div><div><span className="peq mut">Cidade</span><div>{sel.cidade}/{sel.uf}</div></div>

@@ -24,3 +24,4 @@ export { perguntarIA, salvarConfigIA, statusIA, salvarProvedorIA, statusProvedor
 export { analiseFraudes, analisarFraudesAgora, analisarAlerta } from './fraude';
 export { exportacaoSemanal, exportarAgora, verificacaoIntegridade, limparIdempotencia, verificarIntegridadeAgora, minhasAtividades } from './manutencao';
 export { iniciar2fa, confirmar2fa, verificar2fa, status2fa, desativar2fa } from './doisfatores';
+export { statusEmail, enviarEmailCliente } from './email';
