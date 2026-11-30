@@ -137,9 +137,10 @@ service cloud.firestore {
       // ---------- Vendas, ordens e clientes (Etapa 4) ----------
       // O vendedor vê só as próprias ordens; gerente e caixa, as das lojas deles; administrador e financeiro, todas.
       match /vendas/{id} {
+        // O vendedor vê as próprias vendas; se opera o caixa (caixa.receber), vê as vendas da loja dele para cobrar.
         allow read: if podeVer(tid, 'vendas.ver', ['GERENTE', 'VENDEDOR', 'CAIXA', 'FINANCEIRO'])
           && lojaAutorizada(tid, resource.data.lojaId)
-          && (papel(tid) != 'VENDEDOR' || resource.data.vendedorUid == request.auth.uid);
+          && (papel(tid) != 'VENDEDOR' || resource.data.vendedorUid == request.auth.uid || podeVer(tid, 'caixa.receber', ['VENDEDOR']));
         allow write: if false;
       }
       // Dados pessoais ficam cifrados no documento; os dados abertos só pela função verCliente (com registro).
@@ -153,11 +154,11 @@ service cloud.firestore {
       }
       // ---------- Caixa, financeiro e conciliação (Etapa 5) ----------
       match /caixas/{id} {
-        allow read: if podeVer(tid, 'caixa.ver', ['CAIXA', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow read: if podeVer(tid, 'caixa.ver', ['CAIXA', 'FINANCEIRO', 'GERENTE', 'VENDEDOR']) && lojaAutorizada(tid, resource.data.lojaId);
         allow write: if false;
       }
       match /lancamentosCaixa/{id} {
-        allow read: if podeVer(tid, 'caixa.ver', ['CAIXA', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow read: if podeVer(tid, 'caixa.ver', ['CAIXA', 'FINANCEIRO', 'GERENTE', 'VENDEDOR']) && lojaAutorizada(tid, resource.data.lojaId);
         allow write: if false;
       }
       match /titulos/{id} {

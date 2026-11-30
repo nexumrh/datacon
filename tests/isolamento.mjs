@@ -446,7 +446,9 @@ await teste('Trocas e devoluções: produto volta ao estoque e o crédito paga a
   await recusado(ven.fn('criarVenda', { tipo: 'VENDA', lojaId: EA.l1, clienteId: cli.id, itens: [{ itemTipo: 'APARELHO', itemId: ap3.id }], trocaDe: v1.id, pagamentos: [] }), /Não há crédito/, 'crédito usado duas vezes');
 });
 await teste('Vendas respeitam lojas, vendedores e empresas', async () => {
-  await negado(getDocs(query(collection(ven.db, `tenants/${EA.tid}/vendas`), where('lojaId', '==', EA.l1))), 'vendedor listando vendas de todos');
+  // o vendedor opera o DATACON CAIXA: vê as vendas da própria loja para cobrar (nunca as de outra loja ou empresa)
+  const daLoja = await getDocs(query(collection(ven.db, `tenants/${EA.tid}/vendas`), where('lojaId', '==', EA.l1)));
+  if (!daLoja.size) throw new Error('vendedor do caixa não vê as vendas da loja');
   const minhas = await getDocs(query(collection(ven.db, `tenants/${EA.tid}/vendas`), where('lojaId', '==', EA.l1), where('vendedorUid', '==', ven.uid)));
   if (minhas.size < 3) throw new Error('vendedor não vê as próprias vendas');
   await negado(listar(EB.adm, `tenants/${EA.tid}/vendas`), 'empresa B lendo vendas de A');

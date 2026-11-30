@@ -42,12 +42,16 @@ export const PADRAO: Matriz = {
     ...P('estoque', 'ver', 'cadastrar', 'alterar'), ...P('etiquetas', 'ver', 'cadastrar'),
     ...P('movimentacoes', 'ver', 'cadastrar'), ...P('inventario', 'ver', 'cadastrar'),
     ...P('transferencias', 'ver', 'cadastrar', 'transferir'), ...P('vendas', 'ver', 'cadastrar', 'aprovar', 'relatorios'), ...P('devolucoes', 'ver', 'cadastrar'),
+    // na loja o gerente também abre, cobra e fecha o DATACON CAIXA
+    ...P('caixa', 'ver', 'cadastrar', 'receber', 'relatorios'),
     ...P('protocolos', 'ver'), ...P('clientes', 'ver', 'cadastrar', 'alterar'), ...P('garantias', 'ver', 'cadastrar'),
     ...P('metas', 'ver'), ...P('campanhas', 'ver'), ...P('ranking', 'ver'), ...P('comissoes', 'ver'),
     ...P('suporte', 'ver', 'cadastrar'), ...P('relatorios', 'ver'), ...P('intelligence', 'ver'), ...P('documentos', 'ver', 'cadastrar'),
   ],
   VENDEDOR: [
     ...P('lojas', 'ver'), ...P('vendas', 'ver', 'cadastrar'), ...P('estoque', 'ver'), ...P('protocolos', 'ver'),
+    // o vendedor também abre, cobra e fecha o DATACON CAIXA (o administrador pode desligar em Configurações)
+    ...P('caixa', 'ver', 'cadastrar', 'receber'),
     ...P('clientes', 'ver', 'cadastrar'), ...P('garantias', 'ver'), ...P('metas', 'ver'), ...P('comissoes', 'ver'),
     ...P('ranking', 'ver'), ...P('campanhas', 'ver'), ...P('suporte', 'ver', 'cadastrar'),
   ],

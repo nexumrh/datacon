@@ -739,6 +739,8 @@ var PADRAO = {
     ...P("transferencias", "ver", "cadastrar", "transferir"),
     ...P("vendas", "ver", "cadastrar", "aprovar", "relatorios"),
     ...P("devolucoes", "ver", "cadastrar"),
+    // na loja o gerente também abre, cobra e fecha o DATACON CAIXA
+    ...P("caixa", "ver", "cadastrar", "receber", "relatorios"),
     ...P("protocolos", "ver"),
     ...P("clientes", "ver", "cadastrar", "alterar"),
     ...P("garantias", "ver", "cadastrar"),
@@ -756,6 +758,8 @@ var PADRAO = {
     ...P("vendas", "ver", "cadastrar"),
     ...P("estoque", "ver"),
     ...P("protocolos", "ver"),
+    // o vendedor também abre, cobra e fecha o DATACON CAIXA (o administrador pode desligar em Configurações)
+    ...P("caixa", "ver", "cadastrar", "receber"),
     ...P("clientes", "ver", "cadastrar"),
     ...P("garantias", "ver"),
     ...P("metas", "ver"),
