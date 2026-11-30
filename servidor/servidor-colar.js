@@ -1535,7 +1535,10 @@ var HORAS_ATIVACAO = 72;
 var loginPorEmail = (papel) => papel === "ADMIN";
 async function emailAcesso(d) {
   if (!d.email) return { emailEnviado: false, emailErro: "Cadastro sem e-mail." };
-  const L = links(), caixa = d.papel === "CAIXA", entrar = caixa ? L.caixa : L.sistema;
+  const L = links(), caixa = d.papel === "CAIXA";
+  const raiz2 = /datacon\/$/.test(L.sistema) ? L.sistema.replace(/datacon\/$/, "") : "";
+  const portal = { ADMIN: "datacon-admin/", FINANCEIRO: "datacon-admin/", SUPORTE_INT: "datacon-admin/", GERENTE: "datacon-gerente/", VENDEDOR: "datacon-vendedor/" };
+  const entrar = caixa ? L.caixa : raiz2 && portal[d.papel] ? raiz2 + portal[d.papel] : L.sistema;
   const ate = new Date(d.expiraEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
   const login = loginPorEmail(d.papel) ? "o seu e-mail" : "o seu CPF (s\xF3 os n\xFAmeros)";
   const corpo = `Ol\xE1, ${d.nome.split(" ")[0]}!
@@ -1545,7 +1548,7 @@ ${d.empresa || "A sua empresa"} cadastrou voc\xEA no DATACON como ${NOME_PAPEL[d
 1. Crie a sua senha neste link (vale at\xE9 ${ate}):
 ${d.link}
 
-2. Depois, entre ${caixa ? "no DATACON CAIXA" : "no DATACON"} com ${login} e a senha que voc\xEA criou:
+2. Depois, entre ${caixa ? "no DATACON CAIXA" : "no seu portal do DATACON"} com ${login} e a senha que voc\xEA criou:
 ${entrar}
 
 Se voc\xEA n\xE3o esperava este e-mail, ignore. N\xE3o compartilhe o link com ningu\xE9m.`;

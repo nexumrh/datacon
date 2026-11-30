@@ -12,6 +12,7 @@ import Empresas from './paginas/Empresas';
 import Painel from './plataforma/Painel';
 import AppEmpresa from './empresa/App';
 import { iniciarContingencia } from './contingencia';
+import { PortalCerto, PORTAL } from './portal';
 
 iniciarContingencia();
 if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => { navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => null); });
@@ -36,11 +37,11 @@ ReactDOM.createRoot(document.getElementById('raiz')!).render(
   <React.StrictMode><ProvedorToast><ProvedorSessao><BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || undefined}><Routes>
     <Route path="/" element={<Raiz />} />
     <Route path="/entrar" element={<Entrar />} />
-    <Route path="/cadastro" element={<Cadastro />} />
+    {(!PORTAL || PORTAL === 'admin') && <Route path="/cadastro" element={<Cadastro />} />}
     <Route path="/ativar" element={<Ativar />} />
     <Route path="/empresas" element={<Exige quem="logado"><Empresas /></Exige>} />
-    <Route path="/plataforma/*" element={<Exige quem="plataforma"><Painel /></Exige>} />
-    <Route path="/app/*" element={<Exige quem="empresa"><AppEmpresa /></Exige>} />
+    <Route path="/plataforma/*" element={<Exige quem="plataforma"><PortalCerto><Painel /></PortalCerto></Exige>} />
+    <Route path="/app/*" element={<Exige quem="empresa"><PortalCerto><AppEmpresa /></PortalCerto></Exige>} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></BrowserRouter></ProvedorSessao></ProvedorToast></React.StrictMode>,
 );

@@ -6,6 +6,7 @@ import { auth, msgAuth, configurado, api } from '../fb';
 import { useSessao } from '../sessao';
 import { emailDoCpf, cpfValido } from '@nucleo/valida';
 import { mascaraCpf } from '../ui';
+import { PORTAL, NOME_PORTAL } from '../portal';
 import fundo from '../assets/entrada-fundo.jpg';
 import logo from '../assets/entrada-logo.png';
 
@@ -30,7 +31,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
   const lembrada = caixa ? lerCaixa() : null;
   const email = login.includes('@');
   const varias = new Set(lojas.map((l) => l.tenantId)).size > 1;
-  useEffect(() => { document.title = caixa ? 'DATACON CAIXA' : 'DATACON'; }, [caixa]);
+  useEffect(() => { document.title = caixa ? 'DATACON CAIXA' : PORTAL ? `DATACON ${NOME_PORTAL}` : 'DATACON'; }, [caixa]);
 
   async function entrarNaLoja(l: Loja | null) {
     const t = await auth.currentUser!.getIdTokenResult();
@@ -93,7 +94,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
       <div className="en-arte" style={{ backgroundImage: `url(${fundo})` }} role="img" aria-label="DATACON — soluções que impulsionam seu negócio" />
       <form className="en-painel" onSubmit={enviar}>
         <img src={logo} alt="DATACON" className="en-logo" />
-        {caixa && <div className="en-sub">{sub}</div>}
+        {caixa ? <div className="en-sub">{sub}</div> : PORTAL ? <div className="en-sub">{NOME_PORTAL}</div> : null}
         {!configurado && <div className="en-msg erro">Ambiente sem configuração do Firebase.</div>}
         {caixa && campoLoja}
         {etapa !== 'codigo' ? <>
@@ -113,7 +114,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
         <button className="en-entrar" disabled={ocupado}>{ocupado ? 'ENTRANDO…' : 'ENTRAR'} {!ocupado && <ArrowRight size={22} />}</button>
         <div className="en-links">
           {travado ? <button type="button" onClick={voltar}>Entrar com outra conta</button> : <button type="button" onClick={esqueci}>Esqueci a senha</button>}
-          {!semCadastro && !travado && <Link to="/cadastro">Cadastrar minha empresa</Link>}
+          {!semCadastro && (!PORTAL || PORTAL === 'admin') && !travado && <Link to="/cadastro">Cadastrar minha empresa</Link>}
         </div>
         <div className="en-seguro"><span /><ShieldCheck size={20} /> Acesso seguro<span /></div>
       </form>

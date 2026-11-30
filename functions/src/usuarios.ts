@@ -26,7 +26,11 @@ const loginPorEmail = (papel: string) => papel === 'ADMIN';
  */
 async function emailAcesso(d: { email?: string | null; nome: string; papel: string; empresa: string; link: string; expiraEm: number }) {
   if (!d.email) return { emailEnviado: false, emailErro: 'Cadastro sem e-mail.' };
-  const L = links(), caixa = d.papel === 'CAIXA', entrar = caixa ? L.caixa : L.sistema;
+  const L = links(), caixa = d.papel === 'CAIXA';
+  // cada perfil tem o seu portal (como na NexumCell): datacon-admin, datacon-gerente, datacon-vendedor e datacon-caixa
+  const raiz = /datacon\/$/.test(L.sistema) ? L.sistema.replace(/datacon\/$/, '') : '';
+  const portal: Record<string, string> = { ADMIN: 'datacon-admin/', FINANCEIRO: 'datacon-admin/', SUPORTE_INT: 'datacon-admin/', GERENTE: 'datacon-gerente/', VENDEDOR: 'datacon-vendedor/' };
+  const entrar = caixa ? L.caixa : raiz && portal[d.papel] ? raiz + portal[d.papel] : L.sistema;
   const ate = new Date(d.expiraEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
   const login = loginPorEmail(d.papel) ? 'o seu e-mail' : 'o seu CPF (só os números)';
   const corpo = `Olá, ${d.nome.split(' ')[0]}!
@@ -36,7 +40,7 @@ ${d.empresa || 'A sua empresa'} cadastrou você no DATACON como ${NOME_PAPEL[d.p
 1. Crie a sua senha neste link (vale até ${ate}):
 ${d.link}
 
-2. Depois, entre ${caixa ? 'no DATACON CAIXA' : 'no DATACON'} com ${login} e a senha que você criou:
+2. Depois, entre ${caixa ? 'no DATACON CAIXA' : 'no seu portal do DATACON'} com ${login} e a senha que você criou:
 ${entrar}
 
 Se você não esperava este e-mail, ignore. Não compartilhe o link com ninguém.`;
