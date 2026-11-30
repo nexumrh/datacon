@@ -2,6 +2,7 @@
 import { db, erro, exigirEmpresa, exigirPermissao, agora } from './contexto';
 import { chamada } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
+import { sha256 } from './lib/cadeia';
 import { limparOverrides } from './lib/perms';
 import { cnpjValido, soDigitos, texto, codigo, UFS } from './lib/valida';
 import { REFS } from './plataforma';
@@ -20,10 +21,13 @@ export const salvarConfiguracoes = chamada('salvarConfiguracoes', async (req) =>
     garantiaDias: Math.max(90, Math.min(1095, Number(d.garantiaDias) || 90)),
   };
   const permissoes = limparOverrides(d.permissoes);
+  // senha do caixa (padrão datacon123): guardada só como resumo (hash), nunca em texto
+  const senhaCaixa = d.senhaCaixa === undefined || d.senhaCaixa === null || d.senhaCaixa === '' ? null : String(d.senhaCaixa);
+  if (senhaCaixa !== null && (senhaCaixa.length < 6 || senhaCaixa.length > 40)) throw erro('invalid-argument', 'A senha do caixa precisa ter de 6 a 40 caracteres.');
   await db.runTransaction(async (tx) => {
     const t = await tx.get(c.tenantRef), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     // grava campo a campo para não apagar outras partes da configuração (taxas, fiscal)
-    tx.update(c.tenantRef, { ...Object.fromEntries(Object.entries(config).map(([k, v]) => [`config.${k}`, v])), permissoes });
+    tx.update(c.tenantRef, { ...Object.fromEntries(Object.entries(config).map(([k, v]) => [`config.${k}`, v])), ...(senhaCaixa !== null ? { 'config.senhaCaixaHash': sha256(senhaCaixa) } : {}), permissoes });
     a.registrar({ operacao: 'Configurações e permissões alteradas', uid: c.uid, nome: c.nome, papel: c.papel, antes: { config: t.get('config'), permissoes: t.get('permissoes') }, depois: { config, permissoes } });
     a.fechar();
   });

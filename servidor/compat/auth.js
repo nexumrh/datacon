@@ -1,5 +1,5 @@
 // Substituto do firebase-admin/auth (Identity Toolkit REST) — funciona no plano grátis (Spark).
-import { projeto, tokenAcesso } from './firestore.js';
+import { projeto, tokenAcesso, assinarJwt } from './firestore.js';
 const IT = () => `https://identitytoolkit.googleapis.com/v1/projects/${projeto()}`;
 async function it(cam, corpo) {
   const r = await fetch(`${IT()}${cam}`, { method: 'POST', headers: { Authorization: 'Bearer ' + (await tokenAcesso()), 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
@@ -44,6 +44,10 @@ const auth = {
   async setCustomUserClaims(uid, claims) { await it('/accounts:update', { localId: uid, customAttributes: JSON.stringify(claims || {}) }); },
   async revokeRefreshTokens(uid) { await it('/accounts:update', { localId: uid, validSince: String(Math.floor(Date.now() / 1000)) }); },
   async generatePasswordResetLink(email) { const j = await it('/accounts:sendOobCode', { requestType: 'PASSWORD_RESET', email, returnOobLink: true }); return j.oobLink; },
+  async createCustomToken(uid, claims) {
+    const agora = Math.floor(Date.now() / 1000);
+    return assinarJwt({ aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: agora, exp: agora + 3600, uid, ...(claims ? { claims } : {}) });
+  },
   async generateEmailVerificationLink(email) { const j = await it('/accounts:sendOobCode', { requestType: 'VERIFY_EMAIL', email, returnOobLink: true }); return j.oobLink; },
 };
 export const getAuth = () => auth;

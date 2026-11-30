@@ -10,6 +10,7 @@ export { relatorioEstoque, alertasIdadeEstoque } from './relatorios';
 export { salvarCliente, buscarClientePorCpf, verCliente, anonimizarCliente, historicoCliente } from './clientes';
 export { criarVenda, converterOrcamento, autorizarDesconto, confirmarPagamento, marcarPerdida, reativarReserva, cancelarVenda, solicitarCancelamento, registrarDevolucao, expirarVendas, consultarOrdemAdministrativa, cancelamentoAdministrativo } from './vendas';
 export { abrirCaixa, caixaAtual, movimentoCaixa, pagarEstorno, fecharCaixa, relatorioCaixa } from './caixa';
+export { lojasDoCaixa, entrarCaixa } from './caixaEntrada';
 export { salvarTitulo, baixarTitulo, cancelarTitulo, registrarAntecipacao, fluxoCaixa, salvarTaxas } from './financeiro';
 export { importarArquivoConciliacao, executarConciliacao, confirmarConciliacao } from './conciliacao';
 export { salvarConfigFiscal, emitirNfce, consultarNfce, cancelarNfce } from './fiscal';

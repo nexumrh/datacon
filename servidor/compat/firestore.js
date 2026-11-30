@@ -9,6 +9,13 @@ const conta = () => { const raw = env('FIREBASE_SERVICE_ACCOUNT'); if (!raw) thr
 export const projeto = () => conta().project_id;
 const b64url = (buf) => { const s = typeof buf === 'string' ? btoa(unescape(encodeURIComponent(buf))) : btoa(String.fromCharCode(...new Uint8Array(buf))); return s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const pemParaDer = (pem) => Uint8Array.from(atob(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '')), (c) => c.charCodeAt(0));
+/** Assina um JWT RS256 com a chave da conta de serviço (usado pelo token de login personalizado do Auth). */
+export async function assinarJwt(corpoObj) {
+  const sa = conta(), cab = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' })), corpo = b64url(JSON.stringify({ iss: sa.client_email, sub: sa.client_email, ...corpoObj }));
+  const chave = await crypto.subtle.importKey('pkcs8', pemParaDer(sa.private_key), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const ass = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', chave, new TextEncoder().encode(cab + '.' + corpo));
+  return cab + '.' + corpo + '.' + b64url(ass);
+}
 let cacheToken = null;
 export async function tokenAcesso() {
   if (cacheToken && cacheToken.exp > Date.now() + 60e3) return cacheToken.t;
