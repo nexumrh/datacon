@@ -10,7 +10,10 @@ const cfg = {
 export const configurado = Boolean(cfg.apiKey && cfg.projectId);
 export const AMBIENTE = String(import.meta.env.VITE_AMBIENTE || '');
 
-export const app = initializeApp(configurado ? cfg : { apiKey: 'nao-configurado', projectId: 'nao-configurado', appId: 'x' });
+// Cada portal (master, administrador, gerente, vendedor) tem o próprio nome de app no Firebase: como todos ficam em
+// nexumrh.github.io, assim o login de um portal não vaza para o outro (entrar no Admin Master não "loga" o portal do gerente).
+const NOME_APP = /^[a-z]+$/.test(String(import.meta.env.VITE_PORTAL || '')) ? `datacon-${import.meta.env.VITE_PORTAL}` : '[DEFAULT]';
+export const app = initializeApp(configurado ? cfg : { apiKey: 'nao-configurado', projectId: 'nao-configurado', appId: 'x' }, NOME_APP);
 export const auth = getAuth(app);
 auth.languageCode = 'pt';
 // Cache local persistente: base do modo contingência (item 45). As escritas críticas continuam pelo servidor.

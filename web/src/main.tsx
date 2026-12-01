@@ -21,7 +21,8 @@ function Exige({ children, quem }: { children: JSX.Element; quem: 'logado' | 'pl
   const s = useSessao();
   if (s.carregando) return <div className="acesso"><div className="card"><p className="mut">Carregando…</p></div></div>;
   if (!s.user) return <Navigate to="/entrar" replace />;
-  if (s.precisaCodigo) return <Codigo />;
+  // conta da plataforma aberta num portal de empresa: mostra o aviso do portal certo, sem pedir o código
+  if (s.precisaCodigo && !(PORTAL && PORTAL !== 'master' && s.plat)) return <Codigo />;
   if (quem === 'plataforma' && !s.plat) return <Navigate to="/empresas" replace />;
   if (quem === 'empresa' && s.plat) return <Navigate to="/plataforma" replace />;
   if (quem === 'empresa' && !s.tid) return <Navigate to="/empresas" replace />;
