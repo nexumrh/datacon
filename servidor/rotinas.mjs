@@ -5894,7 +5894,7 @@ var abrirChamado = chamada("abrirChamado", async (req) => {
   const inicio = d.inicio === true;
   const categoria = d.categoria in CATEGORIAS_SUPORTE ? d.categoria : "OUTRO", assunto = inicio ? "Atendimento pelo chat" : texto(d.assunto, 120), msg = inicio ? "" : texto(d.mensagem, 4e3);
   if (!assunto || !msg && !inicio) throw erro("invalid-argument", "Escreva o assunto e a mensagem.");
-  if ((await CH.where("uid", "==", c.uid).where("criadoEm", ">=", agora() - 36e5).get()).size >= 10) throw erro("resource-exhausted", "Voc\xEA j\xE1 abriu muitos chamados na \xFAltima hora. Continue nos que est\xE3o abertos.");
+  if ((await CH.where("uid", "==", c.uid).orderBy("criadoEm", "desc").limit(10).get()).docs.filter((x) => Number(x.get("criadoEm")) >= agora() - 36e5).length >= 10) throw erro("resource-exhausted", "Voc\xEA j\xE1 abriu muitos chamados na \xFAltima hora. Continue nos que est\xE3o abertos.");
   let lojaId = null, lojaNome = null;
   if (d.lojaId) {
     if (c.escopo !== "todas" && !c.lojas.includes(String(d.lojaId))) throw erro("permission-denied", "Loja n\xE3o autorizada.");

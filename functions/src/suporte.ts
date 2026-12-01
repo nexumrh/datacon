@@ -133,7 +133,8 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
   const inicio = d.inicio === true;
   const categoria = d.categoria in CATEGORIAS_SUPORTE ? d.categoria : 'OUTRO', assunto = inicio ? 'Atendimento pelo chat' : texto(d.assunto, 120), msg = inicio ? '' : texto(d.mensagem, 4000);
   if (!assunto || (!msg && !inicio)) throw erro('invalid-argument', 'Escreva o assunto e a mensagem.');
-  if ((await CH.where('uid', '==', c.uid).where('criadoEm', '>=', agora() - 3600e3).get()).size >= 10) throw erro('resource-exhausted', 'Você já abriu muitos chamados na última hora. Continue nos que estão abertos.');
+  // mesmo índice da lista (uid + criadoEm decrescente): os 10 últimos chamados, contando os da última hora
+  if ((await CH.where('uid', '==', c.uid).orderBy('criadoEm', 'desc').limit(10).get()).docs.filter((x) => Number(x.get('criadoEm')) >= agora() - 3600e3).length >= 10) throw erro('resource-exhausted', 'Você já abriu muitos chamados na última hora. Continue nos que estão abertos.');
   let lojaId: string | null = null, lojaNome: string | null = null;
   if (d.lojaId) { if (c.escopo !== 'todas' && !c.lojas.includes(String(d.lojaId))) throw erro('permission-denied', 'Loja não autorizada.'); const l = await c.tenantRef.collection('lojas').doc(String(d.lojaId)).get(); if (l.exists) { lojaId = l.id; lojaNome = l.get('nome'); } }
   // respostas automáticas primeiro; cancelamento e problema técnico vão direto para a equipe
