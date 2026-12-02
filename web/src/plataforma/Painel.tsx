@@ -1,9 +1,9 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles } from 'lucide-react';
+import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles, Hammer } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
-import { SuportePlataforma, ProvedorIA, Bloqueios, Equipe, CancelamentoAdm } from './admin2';
+import { SuportePlataforma, ProvedorIA, Bloqueios, Equipe, CancelamentoAdm, TecnicosPlataforma, BotaoTecnicos } from './admin2';
 import { LinksDatacon } from './links';
 import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma } from './paginas';
 
@@ -21,6 +21,7 @@ export default function Painel() {
       { para: '/plataforma/equipe', rotulo: 'Equipe de suporte', icone: <Users /> },
     ] : []),
     { para: owner ? '/plataforma/suporte' : '/plataforma', rotulo: 'Chamados do suporte', icone: <LifeBuoy />, grupo: 'Suporte' },
+    ...(owner ? [{ para: '/plataforma/tecnicos', rotulo: 'Chamados técnicos', icone: <Hammer /> }] : []),
     { para: '/plataforma/delegacoes', rotulo: 'Acessos autorizados', icone: <KeyRound /> },
     ...(owner ? [{ para: '/plataforma/cancelamento', rotulo: 'Cancelamento administrativo', icone: <Ban /> }] : []),
     ...(owner ? [
@@ -39,11 +40,12 @@ export default function Painel() {
       {owner && <>
         <Route path="empresas" element={<Empresas />} /><Route path="links" element={<LinksDatacon />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} />
         <Route path="planos" element={<Planos />} /><Route path="bloqueios" element={<Bloqueios />} /><Route path="equipe" element={<Equipe />} />
-        <Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
+        <Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="tecnicos" element={<TecnicosPlataforma />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
         <Route path="tecnico" element={<Tecnico />} /><Route path="ia" element={<ProvedorIA />} /><Route path="config" element={<ConfigPlataforma />} />
       </>}
       <Route path="seguranca" element={<Seguranca />} />
       <Route path="*" element={<Navigate to="/plataforma" replace />} />
     </Routes>
+    {owner && <BotaoTecnicos />}
   </Casca>;
 }

@@ -12,6 +12,7 @@ import { enfileirar, novaChave } from '../contingencia';
 import { ARTIGOS } from '@nucleo/ajuda';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
+import { lerArquivo, baixarArquivo, ChipArquivo, ACEITA } from '../anexos';
 const Carregando = () => <p className="mut">Carregando…</p>;
 const dia = (ms?: number | null) => (ms ? fmtData(ms).slice(0, 10) : '—');
 
@@ -263,7 +264,8 @@ export function Suporte() {
 function ChatChamado({ id, aoFechar }: { id: string; aoFechar: () => void }) {
   const s = useSessao(), toast = useToast(), c = useDoc(doc(db, 'suporteChamados', id), [id]), [t, setT] = useState(''), [nota, setNota] = useState(0), [com, setCom] = useState('');
   const meu = c?.uid === s.user!.uid;
-  useEffect(() => { const f = () => api('atualizarChamado', { id }).catch(() => null); f(); const i = setInterval(f, 30000); return () => clearInterval(i); }, [id]);
+  const [anexo, setAnexo] = useState<File | null>(null);
+  useEffect(() => { api('atualizarChamado', { id }).catch(() => null); }, [id, c?.naoLidoUsuario]);
   if (!c) return null;
   const cor: Record<string, string> = { user: 'var(--pri)', interno: '#6b7280', bot: '#475569', atendente: '#0f766e' };
   return <Modal larga titulo={`Protocolo ${protFmt(c.protocolo)} · ${c.assunto}`} aoFechar={aoFechar} rodape={c.status !== 'CONCLUIDO' ? <>
@@ -274,11 +276,12 @@ function ChatChamado({ id, aoFechar }: { id: string; aoFechar: () => void }) {
       <div className="col" style={{ maxHeight: 380, overflow: 'auto', gap: 8, padding: 4 }}>
         {c.msgs.map((m: any, n: number) => { const minha = m.de === 'user' || m.de === 'interno';
           return <div key={n} style={{ alignSelf: minha ? 'flex-end' : 'flex-start', maxWidth: '82%', background: minha ? 'var(--fundo)' : '#fff', border: '1px solid var(--linha2)', borderLeft: `3px solid ${cor[m.de] || '#999'}`, borderRadius: 8, padding: '8px 10px' }}>
-            <div className="peq" style={{ fontWeight: 600, color: cor[m.de] }}>{m.por}</div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div><div className="peq mut" style={{ textAlign: 'right' }}>{fmtData(m.em)}</div></div>; })}
+            <div className="peq" style={{ fontWeight: 600, color: cor[m.de] }}>{m.por}</div>{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && <div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div>}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id, arquivo: m.arquivo.id })} />}<div className="peq mut" style={{ textAlign: 'right' }}>{fmtData(m.em)}</div></div>; })}
       </div>
-      {c.status === 'HUMANO' && c.crm?.erro && <span className="peq mut">A mensagem foi registrada e será entregue à equipe assim que o canal de atendimento responder.</span>}
       {(c.status !== 'CONCLUIDO' || meu) && <div className="linha"><textarea className="inp" rows={2} style={{ flex: 1 }} placeholder={c.status === 'CONCLUIDO' ? 'Escrever reabre o chamado' : 'Escreva sua mensagem'} value={t} onChange={(e) => setT(e.target.value)} />
-        <BotaoAcao desabilitado={!t.trim()} acao={async () => { await api('mensagemChamado', { id, texto: t }); setT(''); }}>Enviar</BotaoAcao></div>}
+        <label className="btn sec" title="Anexar arquivo (até 5 MB)">📎{anexo ? ' 1' : ''}<input type="file" hidden accept={ACEITA} onChange={(e) => { setAnexo(e.target.files?.[0] || null); e.target.value = ''; }} /></label>
+        <BotaoAcao desabilitado={!t.trim() && !anexo} acao={async () => { await api('mensagemChamado', { id, texto: t, ...(anexo ? { anexo: await lerArquivo(anexo) } : {}) }); setT(''); setAnexo(null); }}>Enviar</BotaoAcao></div>}
+      {anexo && <span className="peq mut">Arquivo: {anexo.name} <button className="btn sec sm" onClick={() => setAnexo(null)}>Tirar</button></span>}
       {c.status === 'CONCLUIDO' && meu && !c.avaliacao && <div className="card col" style={{ boxShadow: 'none' }}><b>Como foi o atendimento?</b>
         <div className="linha">{[1, 2, 3, 4, 5].map((n) => <button key={n} className="btn sec sm" aria-label={`${n} estrela(s)`} onClick={() => setNota(n)}><Star size={16} fill={n <= nota ? '#f59e0b' : 'none'} color={n <= nota ? '#f59e0b' : '#94a3b8'} /></button>)}</div>
         <input className="inp" placeholder="Comentário (opcional)" value={com} onChange={(e) => setCom(e.target.value)} />

@@ -707,16 +707,14 @@ await teste('Suporte: resposta da plataforma chega ao usuário com notificação
   await negado(ger.fn('avaliarChamado', { id: chA, nota: 1 }), 'outra pessoa avaliando');
   await ven.fn('avaliarChamado', { id: chA, nota: 5, comentario: 'TESTE' });
 });
-await teste('Suporte: integração com o CRM só do proprietário; falha fica registrada sem perder o chamado', async () => {
-  await negado(EA.adm.fn('salvarIntegracaoCrm', { ativo: true, url: 'https://exemplo.invalid/api/datacon-suporte', segredo: 'S'.repeat(40) }), 'empresa mexendo na integração da plataforma');
-  await owner.fn('salvarIntegracaoCrm', { ativo: true, url: 'https://exemplo.invalid/api/datacon-suporte', segredo: 'S'.repeat(40) });
-  if (JSON.stringify((await ADB.doc('plataforma/integracaoCrm').get()).data()).includes('S'.repeat(40))) throw new Error('segredo gravado sem criptografia');
-  const t = await owner.fn('statusIntegracaoCrm', { testar: true });
-  if (t.teste.ok) throw new Error('teste com endereço inexistente deveria falhar');
+await teste('Suporte DATACON: atendente assume com saudação, nota interna fica fora da empresa, ações exigem plataforma', async () => {
   const r = await ven.fn('abrirChamado', { categoria: 'PROBLEMA', assunto: 'TESTE erro', mensagem: 'zzz qqq', atendente: true });
+  await negado(EA.adm.fn('assumirChamado', { id: r.id }), 'empresa assumindo chamado da plataforma');
+  await owner.fn('assumirChamado', { id: r.id });
   const d = (await ADB.doc(`suporteChamados/${r.id}`).get()).data();
-  if (d.status !== 'HUMANO' || !d.crm?.erro) throw new Error('falha do CRM não registrada: ' + JSON.stringify(d.crm));
-  await owner.fn('salvarIntegracaoCrm', { ativo: false, url: '' });
+  if (!d.atendente?.uid || !/Suporte DATACON/.test(d.msgs.at(-1).t)) throw new Error('saudação automática não enviada');
+  await owner.fn('notaInternaChamado', { id: r.id, texto: 'TESTE nota' });
+  await negado(EA.adm.fn('acaoSuporte', { acao: 'VENDAS', tid: EA.tid, categoria: 'OUTRO', motivo: 'TESTE' }), 'empresa bloqueando as próprias vendas pela plataforma');
   await owner.fn('responderChamadoPlataforma', { id: r.id, concluir: true });
 });
 let ast = null;

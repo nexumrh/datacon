@@ -10,6 +10,7 @@ import Cadastro from './paginas/Cadastro';
 import Ativar from './paginas/Ativar';
 import Empresas from './paginas/Empresas';
 import Painel from './plataforma/Painel';
+import CentralSuporte from './plataforma/central';
 import AppEmpresa from './empresa/App';
 import { iniciarContingencia } from './contingencia';
 import { PortalCerto, PORTAL } from './portal';
@@ -22,7 +23,7 @@ function Exige({ children, quem }: { children: JSX.Element; quem: 'logado' | 'pl
   if (s.carregando) return <div className="acesso"><div className="card"><p className="mut">Carregando…</p></div></div>;
   if (!s.user) return <Navigate to="/entrar" replace />;
   // conta da plataforma aberta num portal de empresa: mostra o aviso do portal certo, sem pedir o código
-  if (s.precisaCodigo && !(PORTAL && PORTAL !== 'master' && s.plat)) return <Codigo />;
+  if (s.precisaCodigo && !(PORTAL && !['master', 'suporte'].includes(PORTAL) && s.plat)) return <Codigo />;
   if (quem === 'plataforma' && !s.plat) return <Navigate to="/empresas" replace />;
   if (quem === 'empresa' && s.plat) return <Navigate to="/plataforma" replace />;
   if (quem === 'empresa' && !s.tid) return <Navigate to="/empresas" replace />;
@@ -41,7 +42,7 @@ ReactDOM.createRoot(document.getElementById('raiz')!).render(
     {(!PORTAL || PORTAL === 'admin') && <Route path="/cadastro" element={<Cadastro />} />}
     <Route path="/ativar" element={<Ativar />} />
     <Route path="/empresas" element={<Exige quem="logado"><Empresas /></Exige>} />
-    <Route path="/plataforma/*" element={<Exige quem="plataforma"><PortalCerto><Painel /></PortalCerto></Exige>} />
+    <Route path="/plataforma/*" element={<Exige quem="plataforma"><PortalCerto>{PORTAL === 'suporte' ? <CentralSuporte /> : <Painel />}</PortalCerto></Exige>} />
     <Route path="/app/*" element={<Exige quem="empresa"><PortalCerto><AppEmpresa /></PortalCerto></Exige>} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></BrowserRouter></ProvedorSessao></ProvedorToast></React.StrictMode>,

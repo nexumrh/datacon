@@ -271,6 +271,16 @@ service cloud.firestore {
       allow read: if ehPlataforma()
         || (naEmpresa(resource.data.tid) && (resource.data.uid == request.auth.uid || podeVer(resource.data.tid, 'suporte.alterar', ['SUPORTE_INT'])));
       allow write: if false;
+      // notas internas da equipe do Suporte DATACON: a empresa nunca vê
+      match /interno/{doc} {
+        allow read: if ehPlataforma();
+        allow write: if false;
+      }
+    }
+    // chamados técnicos: atendente do suporte → equipe técnica (Admin Master)
+    match /chamadosTecnicos/{id} {
+      allow read: if ehPlataforma();
+      allow write: if false;
     }
     match /contas/{uid} {
       allow read: if logado() && uid == request.auth.uid;

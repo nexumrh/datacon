@@ -92,12 +92,19 @@ async function gerenteDaLoja(c: CtxEmpresa, lojaId: string) {
   return g.empty ? { uid: null, nome: '' } : { uid: g.docs[0].id, nome: String(g.docs[0].get('nome')) };
 }
 
+/** Vendas bloqueadas pelo Suporte DATACON (ex.: falta de pagamento): orçamentos e vendas novas não entram. */
+function exigirVendasLiberadas(t: FirebaseFirestore.DocumentSnapshot) {
+  const b = t.get('bloqueioVendas');
+  if (b?.ativo) throw erro('failed-precondition', `As vendas desta empresa estão bloqueadas pelo Suporte DATACON (${b.motivo || 'sem motivo'}). O administrador da empresa deve falar com o Suporte DATACON.`);
+}
+
 export const criarVenda = chamada('criarVenda', async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {};
   exigirPermissao(c, 'vendas.cadastrar');
   const lojaId = String(d.lojaId || ''); exigirLoja(c, lojaId);
   const ehOrc = d.tipo === 'ORCAMENTO', reservarOrc = ehOrc && d.reservar === true, obs = texto(d.obs, 300);
   const [loja, t] = await Promise.all([c.tenantRef.collection('lojas').doc(lojaId).get(), c.tenantRef.get()]);
+  exigirVendasLiberadas(t);
   if (!loja.exists || loja.get('situacao') !== 'ATIVA') throw erro('invalid-argument', 'Loja inválida.');
   const cfg = t.get('config') || {};
   const itens = await montarItens(c, lojaId, Array.isArray(d.itens) ? d.itens : []);
@@ -164,6 +171,7 @@ export const converterOrcamento = chamada('converterOrcamento', async (req) => {
   exigirPermissao(c, 'vendas.cadastrar');
   const ref = c.tenantRef.collection('vendas').doc(String(d.vendaId || ''));
   const t = await c.tenantRef.get(), cfg = t.get('config') || {};
+  exigirVendasLiberadas(t);
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Orçamento não encontrado.');
     const v: any = s.data(); exigirLoja(c, v.lojaId);

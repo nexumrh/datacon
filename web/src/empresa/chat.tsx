@@ -9,6 +9,7 @@ import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
 import { useToast } from '../ui';
+import { lerArquivo, baixarArquivo, ChipArquivo, ACEITA } from '../anexos';
 
 const ST: Record<string, string> = { BOT: 'Com o assistente', HUMANO: 'Com o atendente', CONCLUIDO: 'Concluído' };
 const hora = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -18,18 +19,15 @@ const negrito = (t: string) => t.split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? 
 export default function ChatSuporte() {
   const s = useSessao(), toast = useToast();
   const [aberto, setAberto] = useState(false), [tela, setTela] = useState<'inicio' | 'lista' | 'chat'>('inicio'), [id, setId] = useState<string | null>(null);
-  const [t, setT] = useState(''), [ocupado, setOcupado] = useState(false);
+  const [t, setT] = useState(''), [ocupado, setOcupado] = useState(false), [anexo, setAnexo] = useState<File | null>(null), arq = useRef<HTMLInputElement>(null);
   const q = useMemo(() => query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(30)), [s.tid, s.user?.uid]);
   const lista = useLista(q, [q]).itens || [];
   const ch = useDoc(id ? doc(db, 'suporteChamados', id) : null, [id]);
   const novo = lista.some((c: any) => c.naoLidoUsuario);
   const corpo = useRef<HTMLDivElement>(null);
   useEffect(() => { if (corpo.current) corpo.current.scrollTop = corpo.current.scrollHeight; }, [ch?.msgs?.length, ocupado, tela]);
-  // respostas do atendente chegam pelo Firestore; o canal externo (CRM) é conferido a cada 20 s com o chat aberto
-  useEffect(() => { if (!aberto || !id) return; const f = () => api('atualizarChamado', { id }).catch(() => null); f(); const i = setInterval(f, 20000); return () => clearInterval(i); }, [aberto, id]);
-  // com o chat fechado, a cada 1 min enquanto houver chamado com atendente (para a bolinha de "nova resposta" acender)
-  const comAtendente = lista.filter((c: any) => c.status === 'HUMANO').map((c: any) => c.id).slice(0, 3).join(',');
-  useEffect(() => { if (aberto || !comAtendente) return; const i = setInterval(() => comAtendente.split(',').forEach((x) => api('atualizarChamado', { id: x }).catch(() => null)), 60000); return () => clearInterval(i); }, [aberto, comAtendente]);
+  // respostas do atendente chegam ao vivo pelo Firestore; aqui só marca como lidas
+  useEffect(() => { if (aberto && id && ch?.naoLidoUsuario) api('atualizarChamado', { id }).catch(() => null); }, [aberto, id, ch?.naoLidoUsuario]);
   // a página do Suporte DATACON abre o chat pelo botão "Conversar agora"
   useEffect(() => { const f = () => setAberto(true); window.addEventListener('dc-abrir-chat', f); return () => window.removeEventListener('dc-abrir-chat', f); }, []);
   // ao abrir o painel, retoma o atendimento em andamento
@@ -37,7 +35,7 @@ export default function ChatSuporte() {
 
   const fazer = async (fn: () => Promise<unknown>) => { if (ocupado) return; setOcupado(true); try { await fn(); } catch (e: any) { toast(e.message || 'Não foi possível', true); } finally { setOcupado(false); } };
   const iniciar = () => fazer(async () => { const r = await api<{ id: string }>('abrirChamado', { inicio: true }); setId(r.id); setTela('chat'); });
-  const enviar = () => { const x = t.trim(); if (!x || !id) return; setT(''); fazer(() => api('mensagemChamado', { id, texto: x })); };
+  const enviar = () => { const x = t.trim(), f = anexo; if ((!x && !f) || !id) return; setT(''); setAnexo(null); fazer(async () => api('mensagemChamado', { id, texto: x, ...(f ? { anexo: await lerArquivo(f) } : {}) })); };
   const botao = (b: string) => {
     if (!id) return;
     if (b.startsWith('nota:')) return fazer(async () => { await api('avaliarChamado', { id, nota: Number(b.slice(5)) }); toast('Obrigado pela avaliação!'); });
@@ -67,7 +65,7 @@ export default function ChatSuporte() {
         </> : <>
           {msgs.map((m, i) => { const dd = dia(m.em), mostraDia = dd !== d0; d0 = dd; const lado = m.de === 'user' ? 'user' : m.de === 'atendente' || m.de === 'interno' ? 'atendente' : 'bot';
             return <div key={i}>{mostraDia && <div className="dia">{dd}</div>}
-              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">Atendente{m.por ? ` · ${m.por}` : ''}</b>}{negrito(m.t)}</div></div>
+              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">{m.por || 'Suporte DATACON'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}</div></div>
               <div className={'hr ' + lado}>{hora(m.em)}</div>
               {m === ultimo && m.botoes && ch.status === 'BOT' && !ocupado && <div className="ops">{m.botoes.map((b: any) => <button key={b.id} onClick={() => botao(b.id)}>{b.t}</button>)}</div>}</div>; })}
           {ocupado && <div className="m bot"><div className="bb dig"><i /><i /><i /></div></div>}
@@ -81,9 +79,12 @@ export default function ChatSuporte() {
         </>}
       </div>
       <div className={'in' + (tela !== 'chat' || !ch || ch.status === 'CONCLUIDO' || ocupado ? ' off' : '')}>
-        <textarea rows={1} placeholder="Escreva uma mensagem..." aria-label="Mensagem" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
+        <input ref={arq} type="file" hidden accept={ACEITA} onChange={(e) => { const f = e.target.files?.[0]; if (f && f.size > 5 * 1024 * 1024) toast('O arquivo precisa ter até 5 MB.', true); else if (f) setAnexo(f); e.target.value = ''; }} />
+        <button className="clip" aria-label="Anexar arquivo" title="Anexar arquivo (até 5 MB)" onClick={() => arq.current?.click()}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" /></svg></button>
+        <textarea rows={1} placeholder={anexo ? `Arquivo: ${anexo.name} (escreva uma mensagem, se quiser)` : 'Escreva uma mensagem...'} aria-label="Mensagem" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
         <button aria-label="Enviar" onClick={enviar}><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5 21 12 3 3.5 3 10l12 2-12 2z" /></svg></button>
       </div>
+      {anexo && <div className="anx">📎 {anexo.name} <button onClick={() => setAnexo(null)} aria-label="Tirar o arquivo">✕</button></div>}
       <div className="pw">Não escreva CPF nem telefone de clientes no chat.</div>
     </div>}
     <button className={'dc-chat-b' + (novo && !aberto ? ' novo' : '')} aria-label="Abrir o atendimento" title="Atendimento" onClick={() => setAberto(!aberto)}>

@@ -17,7 +17,8 @@ export { salvarConfigFiscal, emitirNfce, consultarNfce, cancelarNfce } from './f
 export { criarPedidoCompra, aprovarPedidoCompra, enviarPedidoCompra, cancelarPedidoCompra, receberPedidoCompra } from './compras';
 export { painelEmpresarial } from './gestao';
 export { comissaoPorVenda, comissaoPorRecebivel, salvarRegraComissao, recalcularComissoes, aprovarComissoes, pagarComissoes, salvarMeta, excluirMeta, painelMetas, fecharMesMetas, salvarCampanha, resultadoCampanha, encerrarCampanha, ranking, salvarIntegracaoMetas, statusIntegracaoMetas, enviarMinhasMetasAgora, integracaoMetasAgendada, statusMetasPlataforma, salvarMetasPlataforma } from './comissoes';
-export { abrirChamado, opcaoChamado, mensagemChamado, pedirAtendente, concluirChamado, avaliarChamado, atualizarChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, salvarIntegracaoCrm, statusIntegracaoCrm, suporteSincronizarCrm } from './suporte';
+export { abrirChamado, opcaoChamado, mensagemChamado, pedirAtendente, concluirChamado, avaliarChamado, atualizarChamado } from './suporte';
+export { baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte } from './centralSuporte';
 export { consultarGarantia, abrirAssistencia, atualizarAssistencia, garantiasVencendo, alertasGarantia } from './garantias';
 export { enviarDocumento, baixarDocumento, excluirDocumento } from './documentos';
 export { avisoNovaVenda, avisosPeriodicos, salvarPreferenciasAvisos, salvarWebhookAvisos, statusWebhookAvisos, enviarWebhookAviso } from './avisos';

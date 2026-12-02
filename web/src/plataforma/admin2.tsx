@@ -4,8 +4,9 @@ import { collection, query, orderBy, limit, doc } from 'firebase/firestore';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, useToast, codigoEmpresa } from '../ui';
-import { IntegracaoCrm } from './suporte';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, fmtTel, useToast, codigoEmpresa, mascaraTel, mascaraCpf } from '../ui';
+import { ChamadosTecnicos, ChipArquivo, baixarArquivo } from './central';
+import { PORTAIS } from '../portal';
 
 const Carregando = () => <p className="mut">Carregando…</p>;
 const iniciais = (n: string) => String(n || '?').replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
@@ -73,32 +74,61 @@ export function Bloqueios() {
 // ====================================================================================================== Equipe de suporte
 export function Equipe() {
   const { itens } = useLista(query(collection(db, 'plataforma', 'equipe', 'usuarios')));
-  const [f, setF] = useState<any>(null), [link, setLink] = useState(''), toast = useToast(), s = useSessao(), [busca, setBusca] = useState('');
-  const ativo = (u: any) => u.papel === 'OWNER' || u.ativo === true || (u.ativo === undefined && u.status === 'ATIVO');
-  const todos = itens || [], b = busca.trim().toLowerCase(), lista = todos.filter((u: any) => !b || `${u.nome} ${u.email}`.toLowerCase().includes(b)).sort((a: any, c: any) => (a.papel === 'OWNER' ? -1 : c.papel === 'OWNER' ? 1 : Number(ativo(c)) - Number(ativo(a)) || String(a.nome).localeCompare(c.nome)));
+  const [f, setF] = useState<any>(null), [acesso, setAcesso] = useState<any>(null), toast = useToast(), s = useSessao(), [busca, setBusca] = useState('');
+  const ativo = (u: any) => u.papel === 'OWNER' || u.ativo === true;
+  const todos = itens || [], b = busca.trim().toLowerCase(), lista = todos.filter((u: any) => !b || `${u.nome} ${u.email} ${u.matricula || ''}`.toLowerCase().includes(b)).sort((a: any, c: any) => (a.papel === 'OWNER' ? -1 : c.papel === 'OWNER' ? 1 : Number(ativo(c)) - Number(ativo(a)) || String(a.nome).localeCompare(c.nome)));
+  const pres = (u: any) => (u.presenca === 'disponivel' ? ['Disponível', '#16A34A'] : u.presenca === 'pausa' ? ['Em pausa', '#D97706'] : ['Offline', '#94A3B8']);
   return <div className="col">
-    <Topo titulo="Equipe de suporte" sub="Pessoas que atendem pelo Suporte DATACON. Elas respondem os chamados e só veem dados de uma empresa quando a própria empresa autoriza, por prazo." acoes={<button className="btn" onClick={() => { setF({ nome: '', email: '' }); setLink(''); }}>Novo membro</button>} />
-    <div className="grade g3"><Kpi r="Na equipe" v={todos.length} /><Kpi r="Ativos" v={todos.filter(ativo).length} cor="#16A34A" /><Kpi r="Desativados" v={todos.filter((u: any) => !ativo(u)).length} /></div>
+    <Topo titulo="Equipe de suporte" sub="Atendentes do portal SUPORTE DATACON. Você cadastra; o sistema gera a matrícula e a senha provisória e manda o acesso por e-mail e WhatsApp. No primeiro acesso o atendente troca a senha e ativa o Google Authenticator." acoes={<><a className="btn sec" href={PORTAIS.suporte.url} target="_blank" rel="noopener">Abrir o portal do suporte</a><button className="btn" onClick={() => setF({ nome: '', email: '', telefone: '', cpf: '' })}>Novo atendente</button></>} />
+    <div className="grade g4"><Kpi r="Na equipe" v={todos.length} /><Kpi r="Ativos" v={todos.filter(ativo).length} cor="#16A34A" /><Kpi r="Disponíveis agora" v={todos.filter((u: any) => ativo(u) && u.presenca === 'disponivel').length} cor="#1D4ED8" /><Kpi r="Desativados" v={todos.filter((u: any) => !ativo(u)).length} /></div>
     <div className="card col">
-      <div className="linha entre"><b>Membros</b><input className="inp" style={{ maxWidth: 280 }} placeholder="Nome ou e-mail" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+      <div className="linha entre"><b>Atendentes</b><input className="inp" style={{ maxWidth: 280 }} placeholder="Nome, e-mail ou matrícula" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
       {!itens ? <Carregando /> : <div className="am-equipe">{lista.map((u: any) => <div key={u.id} className={'am-membro' + (ativo(u) ? '' : ' off')}>
         <div className="linha" style={{ gap: 12, alignItems: 'flex-start', flexWrap: 'nowrap' }}><Avatar nome={u.nome} cor={u.papel === 'OWNER' ? '#7C3AED' : ativo(u) ? '#1D4ED8' : '#94A3B8'} />
         <div className="col" style={{ gap: 2, flex: 1, minWidth: 0 }}><b>{u.nome}{u.id === s.user?.uid ? ' (você)' : ''}</b><span className="peq mut" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.email}</span>
-          <div className="linha" style={{ gap: 6, marginTop: 4 }}><span className={'selo ' + (u.papel === 'OWNER' ? 'azul' : '')}>{u.papel === 'OWNER' ? 'Proprietária' : 'Suporte'}</span><span className={'selo ' + (ativo(u) ? 'ok' : 'erro')}>{ativo(u) ? 'Ativo' : 'Desativado'}</span></div>
+          {u.telefone && <span className="peq mut">WhatsApp {fmtTel(u.telefone)}</span>}
+          <div className="linha" style={{ gap: 6, marginTop: 4 }}><span className={'selo ' + (u.papel === 'OWNER' ? 'azul' : '')}>{u.papel === 'OWNER' ? 'Admin Master' : `Matrícula ${u.matricula || '—'}`}</span><span className={'selo ' + (ativo(u) ? 'ok' : 'erro')}>{ativo(u) ? 'Ativo' : 'Desativado'}</span>
+            {ativo(u) && <span className="selo" style={{ color: pres(u)[1] }}>● {pres(u)[0]}</span>}{u.trocarSenha && ativo(u) && <span className="selo alerta">Aguardando o primeiro acesso</span>}</div>
           {u.criadoEm && <span className="peq mut">Na equipe desde {fmtData(u.criadoEm).slice(0, 10)}</span>}</div></div>
         {u.papel !== 'OWNER' && u.id !== s.user?.uid && <div className="am-acoes">
-          <BotaoAcao classe={'btn sm ' + (ativo(u) ? 'perigo' : 'sec')} confirmar={ativo(u) ? `Desativar ${u.nome}? A pessoa sai na hora.` : undefined} acao={() => api('salvarMembroPlataforma', { uid: u.id, ativo: !ativo(u) })}>{ativo(u) ? 'Desativar' : 'Reativar'}</BotaoAcao>
-          {ativo(u) && <BotaoAcao classe="btn sec sm" acao={async () => { const r = await api('salvarMembroPlataforma', { nome: u.nome, email: u.email }); setF({ nome: u.nome, email: u.email }); setLink(r.link); }}>Novo link de acesso</BotaoAcao>}</div>}
+          <BotaoAcao classe={'btn sm ' + (ativo(u) ? 'perigo' : 'sec')} confirmar={ativo(u) ? `Desativar ${u.nome}? A pessoa sai na hora.` : undefined} acao={() => api('ativarAtendente', { uid: u.id, ativo: !ativo(u) })}>{ativo(u) ? 'Desativar' : 'Reativar'}</BotaoAcao>
+          {ativo(u) && <BotaoAcao classe="btn sec sm" confirmar={`Gerar uma senha provisória nova para ${u.nome}? A senha atual deixa de valer.`} acao={async () => setAcesso(await api('cadastrarAtendente', { uid: u.id }))}>Reenviar acesso</BotaoAcao>}</div>}
       </div>)}</div>}
     </div>
-    <div className="card col peq" style={{ gap: 4 }}><b>O que a equipe de suporte pode fazer</b><span className="mut">Responder os chamados do Suporte DATACON e acessar uma empresa só quando ela autoriza (em Acesso do suporte, com prazo). Não aprova empresas, não bloqueia contas e não mexe nas configurações da plataforma: isso é só da proprietária.</span></div>
-    {f && <Modal titulo={link ? 'Link de acesso' : 'Novo membro do suporte'} aoFechar={() => setF(null)} rodape={!link && <BotaoAcao desabilitado={f.nome.trim().length < 3 || !/^\S+@\S+\.\S+$/.test(f.email)} acao={async () => { const r = await api('salvarMembroPlataforma', f); setLink(r.link); toast('Membro cadastrado'); }}>Cadastrar</BotaoAcao>}>
-      {!link ? <div className="col"><div className="grade g2"><Campo rotulo="Nome completo"><input className="inp" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo><Campo rotulo="E-mail"><input className="inp" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Campo></div>
-        <span className="peq mut">Use um e-mail que não seja de usuário de empresa. A pessoa recebe um link para criar a senha e depois ativa a verificação em duas etapas.</span></div>
-        : <div className="col"><Aviso tipo="ok">Envie este link para {f.nome}. Com ele a pessoa cria a senha; depois precisa ativar a verificação em duas etapas.</Aviso><textarea className="inp mono" rows={3} readOnly value={link} />
-          <div className="linha"><button className="btn sec" onClick={() => navigator.clipboard.writeText(link).then(() => toast('Link copiado'))}>Copiar link</button><a className="btn sec" target="_blank" rel="noopener" href={`https://wa.me/?text=${encodeURIComponent(`Olá, ${f.nome.split(' ')[0]}! Este é o seu acesso à equipe do Suporte DATACON: ${link}`)}`}>Enviar pelo WhatsApp</a></div></div>}
+    <div className="card col peq" style={{ gap: 4 }}><b>O que o atendente pode fazer no portal do suporte</b><span className="mut">Atender os chamados de todas as empresas (com saudação automática com o nome e a matrícula), enviar e receber arquivos, ver a ficha de quem abriu o chamado (nome, matrícula, CPF, telefone e e-mail — cada consulta fica na auditoria), bloquear vendas, suspender lojas, usuários ou empresas (com motivo) e abrir chamados para a equipe técnica (você responde em Chamados técnicos).</span></div>
+    {f && <Modal titulo="Novo atendente do suporte" aoFechar={() => setF(null)} rodape={<BotaoAcao desabilitado={f.nome.trim().split(/\s+/).length < 2 || !/^\S+@\S+\.\S+$/.test(f.email) || f.telefone.replace(/\D/g, '').length < 10} acao={async () => { const r = await api('cadastrarAtendente', f); setF(null); setAcesso(r); toast('Atendente cadastrado'); }}>Cadastrar e gerar acesso</BotaoAcao>}>
+      <div className="col"><div className="grade g2"><Campo rotulo="Nome completo"><input className="inp" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo><Campo rotulo="CPF (opcional)"><input className="inp" value={f.cpf} onChange={(e) => setF({ ...f, cpf: mascaraCpf(e.target.value) })} /></Campo>
+        <Campo rotulo="E-mail (é o login)"><input className="inp" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Campo><Campo rotulo="WhatsApp com DDD"><input className="inp" value={f.telefone} onChange={(e) => setF({ ...f, telefone: mascaraTel(e.target.value) })} placeholder="(45) 99999-9999" /></Campo></div>
+        <span className="peq mut">Use um e-mail que não seja de usuário de empresa. O sistema cria a matrícula (SUP-0001…) e uma senha provisória. Você vê o acesso uma vez e manda por e-mail (automático) e WhatsApp.</span></div>
     </Modal>}
+    {acesso && <Modal titulo="Acesso do atendente" aoFechar={() => setAcesso(null)}>
+      <div className="col">
+        {acesso.emailEnviado ? <Aviso tipo="ok">Enviamos o acesso para <b>{acesso.login}</b>. Mande também pelo WhatsApp.</Aviso> : <Aviso tipo="alerta">O e-mail automático não foi enviado ({acesso.emailErro || 'sem detalhes'}). Mande pelo WhatsApp ou copie a mensagem.</Aviso>}
+        <div className="am-ficha" style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '6px 12px' }}>
+          <span className="mut">Matrícula</span><b className="mono">{acesso.matricula}</b><span className="mut">Portal</span><a href={acesso.url} target="_blank" rel="noopener">{acesso.url}</a>
+          <span className="mut">Login</span><b>{acesso.login}</b><span className="mut">Senha provisória</span><b className="mono" style={{ fontSize: 16 }}>{acesso.senha}</b></div>
+        <span className="peq mut">A senha provisória vale só para o primeiro acesso: o atendente cria a senha dele e ativa o Google Authenticator. Esta tela não mostra a senha de novo.</span>
+        <div className="linha">
+          {acesso.telefone && <a className="btn" target="_blank" rel="noopener" href={`https://wa.me/${acesso.telefone.length <= 11 ? '55' : ''}${acesso.telefone}?text=${encodeURIComponent(acesso.mensagem)}`}>Enviar pelo WhatsApp</a>}
+          <button className="btn sec" onClick={() => navigator.clipboard.writeText(acesso.mensagem).then(() => toast('Mensagem copiada'))}>Copiar a mensagem</button>
+          {!acesso.emailEnviado && <a className="btn sec" href={`mailto:${acesso.login}?subject=${encodeURIComponent('Seu acesso ao Suporte DATACON')}&body=${encodeURIComponent(acesso.mensagem)}`}>Abrir no e-mail</a>}</div>
+      </div></Modal>}
   </div>;
+}
+
+/** Chamados técnicos: dúvidas que a equipe do suporte manda para o Admin Master (página e modal flutuante). */
+export function TecnicosPlataforma() {
+  const cons = useMemo(() => query(collection(db, 'chamadosTecnicos'), orderBy('atualizadoEm', 'desc'), limit(200)), []);
+  const itens = useLista(cons, [cons]).itens || [], [sel, setSel] = useState<string | null>(null);
+  return <ChamadosTecnicos itens={itens} sel={sel} setSel={setSel} />;
+}
+export function BotaoTecnicos() {
+  const cons = useMemo(() => query(collection(db, 'chamadosTecnicos'), orderBy('atualizadoEm', 'desc'), limit(200)), []);
+  const itens = useLista(cons, [cons]).itens || [], [aberto, setAberto] = useState(false), novos = itens.filter((t: any) => t.naoLidoTecnico).length, abertos = itens.filter((t: any) => t.status === 'ABERTO').length;
+  return <>
+    <button className="am-tec-flu" onClick={() => setAberto(true)} title="Chamados técnicos do suporte">🛠️ Chamados técnicos{(novos || abertos) ? <em className={novos ? 'r' : ''}>{novos || abertos}</em> : null}</button>
+    {aberto && <Modal larga titulo="Chamados técnicos da equipe do suporte" aoFechar={() => setAberto(false)}><div className="am-tec-modal"><TecnicosPlataforma /></div></Modal>}
+  </>;
 }
 
 // ====================================================================================================== Chamados do suporte
@@ -110,16 +140,15 @@ const espera = (t: number) => { const m = Math.max(0, Math.round((Date.now() - t
 const PRONTAS = ['Olá! Sou do Suporte DATACON e já estou com o seu chamado. Pode me contar um pouco mais?', 'Pode mandar um print da tela com a mensagem que apareceu? (Sem dados de clientes.)', 'Tente sair e entrar de novo no sistema e me diga se o problema continua.', 'Resolvido por aqui. Se precisar, é só responder neste mesmo protocolo.'];
 
 export function SuportePlataforma() {
-  const s = useSessao(), [st, setSt] = useState('HUMANO'), [sel, setSel] = useState<string | null>(null), [q, setQ] = useState(''), [crm, setCrm] = useState(false);
+  const s = useSessao(), [st, setSt] = useState('HUMANO'), [sel, setSel] = useState<string | null>(null), [q, setQ] = useState('');
   const cons = useMemo(() => query(collection(db, 'suporteChamados'), orderBy('atualizadoEm', 'desc'), limit(400)), []);
   const { itens } = useLista(cons, [cons]);
   const todos = itens || [], cont = (k: string) => todos.filter((c: any) => c.status === k).length;
   const notas = todos.filter((c: any) => c.avaliacao).map((c: any) => c.avaliacao.nota);
   const l = todos.filter((c: any) => (!st || c.status === st) && (!q || `${c.protocolo} ${c.empresaNome} ${c.nome} ${c.assunto}`.toLowerCase().includes(q.toLowerCase())));
   return <div className="col">
-    <Topo titulo="Chamados do Suporte DATACON" sub="Atendimentos de todas as empresas. Você vê só o que a pessoa escreveu, o nome, o perfil, a empresa e a loja — nenhum dado de negócio." acoes={s.plat === 'OWNER' && <button className="btn sec" onClick={() => setCrm(!crm)}>{crm ? 'Fechar integração' : 'Integração com o CRM'}</button>} />
+    <Topo titulo="Chamados do Suporte DATACON" sub="Visão geral dos atendimentos de todas as empresas. A equipe atende pelo portal SUPORTE DATACON, com ficha, arquivos e ações." acoes={s.plat === 'OWNER' && <a className="btn" href={PORTAIS.suporte.url} target="_blank" rel="noopener">Abrir o portal do suporte</a>} />
     <div className="grade g4"><Kpi r="Aguardando a equipe" v={cont('HUMANO')} cor={cont('HUMANO') ? '#D97706' : undefined} /><Kpi r="Com o assistente" v={cont('BOT')} /><Kpi r="Concluídos" v={cont('CONCLUIDO')} cor="#16A34A" /><Kpi r="Avaliação média" v={notas.length ? `${(notas.reduce((a: number, x: number) => a + x, 0) / notas.length).toFixed(1).replace('.', ',')} / 5` : '—'} /></div>
-    {crm && <IntegracaoCrm />}
     <div className="card col">
       <div className="linha entre" style={{ flexWrap: 'wrap' }}><div className="abas am-abas">{[['HUMANO', `Aguardando (${cont('HUMANO')})`], ['BOT', 'Com o assistente'], ['CONCLUIDO', 'Concluídos'], ['', 'Todos']].map(([k, t]) => <button key={k} className={st === k ? 'on' : ''} onClick={() => setSt(k)}>{t}</button>)}</div>
         <input className="inp" style={{ maxWidth: 280 }} placeholder="Protocolo, empresa ou nome" value={q} onChange={(e) => setQ(e.target.value)} /></div>
@@ -128,7 +157,7 @@ export function SuportePlataforma() {
         <div className="col" style={{ gap: 2, flex: 1, minWidth: 0, textAlign: 'left' }}><div className="linha entre"><b>{c.assunto}</b><span className="peq mut">{c.status === 'HUMANO' ? `esperando há ${espera(c.encaminhadoEm || c.atualizadoEm)}` : fmtData(c.atualizadoEm)}</span></div>
           <span className="peq mut">{protFmt(c.protocolo)} · {c.empresaNome}{c.lojaNome ? ` · ${c.lojaNome}` : ''} · {c.nome} ({PAPEL[c.papel] || c.papel})</span>
           <span className="peq" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(c.msgs || []).filter((m: any) => m.de === 'user').slice(-1)[0]?.t || ''}</span></div>
-        <div className="col" style={{ gap: 4, alignItems: 'flex-end' }}><span className="am-st" style={{ color: ST[c.status][1], background: ST[c.status][1] + '18' }}>{ST[c.status][0]}</span>{c.categoria === 'CANCELAMENTO' && <span className="selo erro">Cancelamento</span>}{c.crm?.ativo && <span className="peq mut">no CRM</span>}{c.avaliacao && <span className="peq" style={{ color: '#F59E0B' }}>{'★'.repeat(c.avaliacao.nota)}</span>}</div>
+        <div className="col" style={{ gap: 4, alignItems: 'flex-end' }}><span className="am-st" style={{ color: ST[c.status][1], background: ST[c.status][1] + '18' }}>{ST[c.status][0]}</span>{c.categoria === 'CANCELAMENTO' && <span className="selo erro">Cancelamento</span>}{c.atendente?.nome && <span className="peq mut">{c.atendente.nome}</span>}{c.avaliacao && <span className="peq" style={{ color: '#F59E0B' }}>{'★'.repeat(c.avaliacao.nota)}</span>}</div>
       </button>)}</div>}
     </div>
     {sel && <ChatPlataforma id={sel} aoFechar={() => setSel(null)} />}
@@ -144,9 +173,8 @@ function ChatPlataforma({ id, aoFechar }: { id: string; aoFechar: () => void }) 
     <div className="col">
       <div className="am-ficha"><Avatar nome={c.nome} /><div className="col" style={{ gap: 2, flex: 1 }}><b>{c.nome} <span className="peq mut">· {PAPEL[c.papel] || c.papel}</span></b><span className="peq">{c.empresaNome}{c.empresaCodigo ? ` (código ${c.empresaCodigo})` : c.tid ? ` (código ${codigoEmpresa(c.tid)})` : ''}{c.lojaNome ? ` · ${c.lojaNome}` : ''}</span><span className="peq mut">{CAT[c.categoria]}{c.referencia ? ` · ref. ${c.referencia}` : ''} · aberto em {fmtData(c.criadoEm)}</span></div>
         <span className="am-st" style={{ color: ST[c.status][1], background: ST[c.status][1] + '18' }}>{ST[c.status][0]}</span></div>
-      {c.crm?.ativo && <Aviso>Este chamado também está no CRM da NexumCell. A resposta dada aqui vai para lá.</Aviso>}
       <div className="am-conversa">{(c.msgs || []).map((m: any, n: number) => { const lado = m.de === 'atendente' ? 'eu' : m.de === 'user' ? 'ele' : 'bot';
-        return <div key={n} className={'am-msg ' + lado}><div className="peq" style={{ fontWeight: 700 }}>{lado === 'eu' ? m.por || 'Suporte DATACON' : lado === 'bot' ? 'Assistente DATACON' : m.por || c.nome}</div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div><div className="peq" style={{ opacity: .7, textAlign: 'right' }}>{fmtData(m.em)}</div></div>; })}</div>
+        return <div key={n} className={'am-msg ' + lado}><div className="peq" style={{ fontWeight: 700 }}>{lado === 'eu' ? m.por || 'Suporte DATACON' : lado === 'bot' ? 'Assistente DATACON' : m.por || c.nome}</div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div>{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id, arquivo: m.arquivo.id })} />}<div className="peq" style={{ opacity: .7, textAlign: 'right' }}>{fmtData(m.em)}</div></div>; })}</div>
       {c.avaliacao && <Aviso tipo="ok">Avaliação: {'★'.repeat(c.avaliacao.nota)}{'☆'.repeat(5 - c.avaliacao.nota)}{c.avaliacao.comentario ? ` · "${c.avaliacao.comentario}"` : ''}</Aviso>}
       {c.status !== 'CONCLUIDO' && <>
         <div className="am-chips">{PRONTAS.map((x) => <button key={x} title={x} onClick={() => setT(x)}>{x.length > 48 ? x.slice(0, 46) + '…' : x}</button>)}</div>

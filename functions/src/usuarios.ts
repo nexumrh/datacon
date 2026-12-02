@@ -283,6 +283,7 @@ export const bloquearUsuario = chamada('bloquearUsuario', async (req) => {
   await db.runTransaction(async (tx) => {
     const ref = c.tenantRef.collection('membros').doc(uid), m = await tx.get(ref);
     if (!m.exists) throw erro('not-found', 'Usuário não encontrado.');
+    if (!bloquear && m.get('suspensoPlataforma')) throw erro('failed-precondition', `Este usuário foi suspenso pelo Suporte DATACON (${m.get('bloqueioMotivo') || 'sem motivo'}). Fale com o Suporte DATACON para reativar.`);
     if (bloquear && m.get('papel') === 'ADMIN') {
       const adm = await tx.get(c.tenantRef.collection('membros').where('papel', '==', 'ADMIN').where('status', '==', 'ATIVO'));
       if (adm.size <= 1) throw erro('failed-precondition', 'A empresa precisa ter ao menos um administrador ativo.');
