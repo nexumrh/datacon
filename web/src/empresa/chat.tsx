@@ -25,8 +25,11 @@ export default function ChatSuporte() {
   const novo = lista.some((c: any) => c.naoLidoUsuario);
   const corpo = useRef<HTMLDivElement>(null);
   useEffect(() => { if (corpo.current) corpo.current.scrollTop = corpo.current.scrollHeight; }, [ch?.msgs?.length, ocupado, tela]);
-  // respostas do atendente chegam pelo Firestore; a cada 30 s confere também o canal externo (CRM)
-  useEffect(() => { if (!aberto || !id) return; const f = () => api('atualizarChamado', { id }).catch(() => null); f(); const i = setInterval(f, 30000); return () => clearInterval(i); }, [aberto, id]);
+  // respostas do atendente chegam pelo Firestore; o canal externo (CRM) é conferido a cada 20 s com o chat aberto
+  useEffect(() => { if (!aberto || !id) return; const f = () => api('atualizarChamado', { id }).catch(() => null); f(); const i = setInterval(f, 20000); return () => clearInterval(i); }, [aberto, id]);
+  // com o chat fechado, a cada 1 min enquanto houver chamado com atendente (para a bolinha de "nova resposta" acender)
+  const comAtendente = lista.filter((c: any) => c.status === 'HUMANO').map((c: any) => c.id).slice(0, 3).join(',');
+  useEffect(() => { if (aberto || !comAtendente) return; const i = setInterval(() => comAtendente.split(',').forEach((x) => api('atualizarChamado', { id: x }).catch(() => null)), 60000); return () => clearInterval(i); }, [aberto, comAtendente]);
   // a página do Suporte DATACON abre o chat pelo botão "Conversar agora"
   useEffect(() => { const f = () => setAberto(true); window.addEventListener('dc-abrir-chat', f); return () => window.removeEventListener('dc-abrir-chat', f); }, []);
   // ao abrir o painel, retoma o atendimento em andamento
