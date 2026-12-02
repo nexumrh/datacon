@@ -7,7 +7,11 @@ import { useSessao } from '../sessao';
 import { emailDoCpf, cpfValido } from '@nucleo/valida';
 import { mascaraCpf } from '../ui';
 import { PORTAL, NOME_PORTAL } from '../portal';
-import fundo from '../assets/entrada-fundo.jpg';
+import fundoPadrao from '../assets/entrada-fundo.jpg';
+import fundoSuporte from '../assets/entrada-suporte.jpg';
+const fundo = PORTAL === 'suporte' ? fundoSuporte : fundoPadrao;
+// portais da plataforma (Admin Master e Suporte) entram com e-mail, sem credencial de loja
+const SO_EMAIL = PORTAL === 'suporte' || PORTAL === 'master';
 import logo from '../assets/entrada-logo.png';
 
 type Loja = { tenantId: string; empresa: string; lojaId: string; nome: string; codigo: string; todas: boolean };
@@ -60,6 +64,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
     e.preventDefault(); setErro(''); setInfo(''); setOcupado(true);
     try {
       if (etapa === 'senha') {
+        if (SO_EMAIL && !email) throw new Error('Entre com o seu e-mail.');
         if (!email && !cpfValido(login)) throw new Error('CPF inválido. Administrador: entre com o e-mail.');
         try { await signInWithEmailAndPassword(auth, email ? login.trim() : emailDoCpf(login), senha); } catch (er) { throw new Error(msgAuth(er)); }
         await aposLogin();
@@ -74,6 +79,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
   }
   async function esqueci() {
     setErro(''); setInfo('');
+    if (!email && SO_EMAIL) return setInfo('Digite o seu e-mail e toque de novo em "Esqueci a senha".');
     if (!email) return setInfo('Gerente, vendedor e caixa: peça ao administrador da empresa ou ao seu gerente um link de nova senha. Administrador: digite o e-mail e toque de novo em "Esqueci a senha".');
     try { await sendPasswordResetEmail(auth, login.trim()); setInfo('Se o e-mail tiver conta, enviamos um link para criar uma nova senha.'); } catch (er) { setErro(msgAuth(er)); }
   }
@@ -91,7 +97,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
 
   return <div className="en">
     <div className="en-palco">
-      <div className="en-arte" style={{ backgroundImage: `url(${fundo})` }} role="img" aria-label="DATACON — soluções que impulsionam seu negócio" />
+      <div className={'en-arte' + (PORTAL === 'suporte' ? ' sup' : '')} style={{ backgroundImage: `url(${fundo})` }} role="img" aria-label={PORTAL === 'suporte' ? 'DATACON Suporte — sempre ao seu lado para oferecer o melhor suporte' : 'DATACON — soluções que impulsionam seu negócio'} />
       <form className="en-painel" onSubmit={enviar}>
         <img src={logo} alt="DATACON" className="en-logo" />
         {caixa ? <div className="en-sub">{sub}</div> : PORTAL ? <div className="en-sub">{NOME_PORTAL}</div> : null}
@@ -99,7 +105,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
         {caixa && campoLoja}
         {etapa !== 'codigo' ? <>
           <label className="en-campo"><User size={22} />
-            <input value={login} onChange={(e) => setLogin(e.target.value.includes('@') || /[a-z]/i.test(e.target.value) ? e.target.value.trim() : mascaraCpf(e.target.value))} placeholder="CPF" autoComplete="username" inputMode={email ? 'email' : 'text'} disabled={travado} required aria-label="CPF ou e-mail do administrador" />
+            <input value={login} onChange={(e) => setLogin(e.target.value.includes('@') || /[a-z]/i.test(e.target.value) ? e.target.value.trim() : mascaraCpf(e.target.value))} placeholder={SO_EMAIL ? 'E-mail' : 'CPF'} autoComplete="username" inputMode={email ? 'email' : 'text'} disabled={travado} required aria-label="CPF ou e-mail do administrador" />
           </label>
           <label className="en-campo"><Lock size={22} />
             <input type={ver ? 'text' : 'password'} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="Senha" autoComplete="current-password" disabled={travado} required aria-label="Senha" />
@@ -108,7 +114,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
         </> : <label className="en-campo en-ativo"><KeyRound size={22} />
           <input value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Código do autenticador (6 números)" inputMode="numeric" autoComplete="one-time-code" autoFocus required aria-label="Código do aplicativo autenticador" />
         </label>}
-        {!caixa && campoLoja}
+        {!caixa && !SO_EMAIL && campoLoja}
         {erro && <div className="en-msg erro" role="alert">{erro}</div>}
         {info && <div className="en-msg">{info}</div>}
         <button className="en-entrar" disabled={ocupado}>{ocupado ? 'ENTRANDO…' : 'ENTRAR'} {!ocupado && <ArrowRight size={22} />}</button>

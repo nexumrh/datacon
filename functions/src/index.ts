@@ -32,4 +32,4 @@ export { relatorioRecebimentos } from './recebimentos';
 export { painelIntelligence } from './ia';
 export { consultarContaPlataforma, listarBloqueiosPlataforma } from './plataforma';
 export { testarProvedorIA } from './ia';
-export { lerConfigSuporte, salvarConfigSuporte, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, salvarArtigoBase, excluirArtigoBase, iaSuporte, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, salvarAvisoPlataforma, excluirAvisoPlataforma, salvarStatusSistema, pingSistema, responderNps, resultadoNps, exportarDados } from './suporteMais';
+export { lerConfigSuporte, salvarConfigSuporte, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, salvarArtigoBase, excluirArtigoBase, iaSuporte, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, salvarAvisoPlataforma, excluirAvisoPlataforma, salvarStatusSistema, pingSistema, responderNps, resultadoNps, exportarDados, responderIncidente, fecharIncidente, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte } from './suporteMais';

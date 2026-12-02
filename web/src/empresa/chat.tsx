@@ -23,6 +23,8 @@ export default function ChatSuporte() {
   const q = useMemo(() => query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(30)), [s.tid, s.user?.uid]);
   const lista = useLista(q, [q]).itens || [];
   const ch = useDoc(id ? doc(db, 'suporteChamados', id) : null, [id]);
+  const hor = useDoc(doc(db, 'statusSistema', 'horario'), []);
+  const [, setTique] = useState(0); useEffect(() => { const i = setInterval(() => setTique((x) => x + 1), 20000); return () => clearInterval(i); }, []);
   const novo = lista.some((c: any) => c.naoLidoUsuario);
   const corpo = useRef<HTMLDivElement>(null);
   useEffect(() => { if (corpo.current) corpo.current.scrollTop = corpo.current.scrollHeight; }, [ch?.msgs?.length, ocupado, tela]);
@@ -77,7 +79,7 @@ export default function ChatSuporte() {
             : <p className="vz">Você ainda não abriu nenhum atendimento.</p>}
           <button className="ini" onClick={iniciar} disabled={ocupado}>Iniciar novo chat</button>
         </div> : tela === 'inicio' || !ch ? <>
-          <div className="m bot"><div className="bb">Olá, {(s.membro?.nome || '').split(' ')[0]}! Sou o assistente do DATACON. Resolvo na hora dúvidas sobre <b>vendas</b>, <b>caixa</b>, <b>estoque</b>, <b>acesso</b> e <b>Minhas Metas</b>. Se precisar, chamo um atendente.</div></div>
+          <div className="m bot"><div className="bb">Olá, {(s.membro?.nome || '').split(' ')[0]}! Sou o assistente do DATACON. Resolvo na hora dúvidas sobre <b>vendas</b>, <b>caixa</b>, <b>estoque</b>, <b>acesso</b> e <b>Minhas Metas</b>. Se precisar, chamo um atendente.{hor?.ativo && <><br /><br /><span style={{ fontSize: 12.5, opacity: .8 }}>Atendimento humano: {hor.resumo}.</span></>}</div></div>
           <button className="ini" onClick={iniciar} disabled={ocupado}>Iniciar chat</button>
           {lista.length > 0 && <button className="ini sec" onClick={() => setTela('lista')}>Meus atendimentos</button>}
         </> : <>
@@ -102,6 +104,8 @@ export default function ChatSuporte() {
         <textarea rows={1} placeholder={anexo ? `Arquivo: ${anexo.name} (escreva uma mensagem, se quiser)` : 'Escreva uma mensagem...'} aria-label="Mensagem" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
         <button aria-label="Enviar" onClick={enviar}><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5 21 12 3 3.5 3 10l12 2-12 2z" /></svg></button>
       </div>
+      {(() => { if (tela !== 'chat' || !ch || ch.status !== 'HUMANO') return null; const u = msgs[msgs.length - 1], pz = Number(ch.prazoRespostaMin) || 0; if (!pz || u?.de !== 'atendente' || u.auto) return null;
+        const r = Math.ceil((Number(u.em) + pz * 60000 - Date.now()) / 60000); return <div className="anx" style={{ color: '#9A3412', background: '#FFF7ED' }}>⏱ Responda {r > 0 ? `em até ${r} min` : 'agora'} para manter o atendimento aberto.</div>; })()}
       {anexo && <div className="anx">📎 {anexo.name} <button onClick={() => setAnexo(null)} aria-label="Tirar o arquivo">✕</button></div>}
       <div className="pw">Não escreva CPF nem telefone de clientes no chat.</div>
     </div>}

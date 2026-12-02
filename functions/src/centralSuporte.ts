@@ -130,15 +130,17 @@ export const responderChamadoPlataforma = chamada('responderChamadoPlataforma', 
   if (d.concluir && motivo && !(await configSuporte()).motivos.includes(motivo)) throw erro('invalid-argument', 'Motivo inválido.');
   if (d.concluir && !motivo && a.papel !== 'OWNER') throw erro('invalid-argument', 'Escolha o motivo do atendimento para concluir.');
   const arquivo = d.anexo ? await salvarAnexo(`suporte/${ref.id}`, d.anexo, a.uid) : null;
+  const prazo = (await configSuporte()).encerrarSemRespostaMin;
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado não encontrado.');
     const atual = s.get('atendente');
     if (atual?.uid && atual.uid !== a.uid && a.papel !== 'OWNER') throw erro('failed-precondition', `Este chamado está com ${atual.nome}. Peça a transferência para responder.`);
+    if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento já foi encerrado. A pessoa precisa iniciar um novo chat.');
     const aP = await prepararAuditoria(db, tx, 'plataforma');
     const msgs: any[] = [];
     if (!atual?.uid && (t || arquivo)) msgs.push({ de: 'atendente', t: saudacao(s.get('nome'), a, s.get('protocolo')), em: agora(), por: assinatura(a), auto: true });
     if (t || arquivo) msgs.push({ de: 'atendente', t: t || `Arquivo: ${arquivo!.nome}`, em: agora() + 1, por: assinatura(a), ...(arquivo ? { arquivo } : {}) });
-    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), naoLidoEquipe: false, atualizadoEm: agora(), ...(msgs.length ? { naoLidoUsuario: true, respondidoEm: agora() } : {}),
+    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), naoLidoEquipe: false, atualizadoEm: agora(), ...(msgs.length ? { naoLidoUsuario: true, respondidoEm: agora(), prazoRespostaMin: prazo } : {}),
       ...(!atual?.uid && msgs.length ? { atendente: { uid: a.uid, nome: a.nome, matricula: a.matricula, em: agora() }, assumidoEm: agora() } : {}),
       ...(!s.get('primeiraRespostaEm') && msgs.length ? { primeiraRespostaEm: agora() } : {}),
       ...(d.concluir ? { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: assinatura(a), concluidoUid: a.uid, motivoConclusao: motivo || 'Não informado' } : { status: s.get('status') === 'BOT' || s.get('status') === 'CONCLUIDO' ? 'HUMANO' : s.get('status') }) });

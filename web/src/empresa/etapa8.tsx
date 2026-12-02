@@ -281,7 +281,8 @@ function ChatChamado({ id, aoFechar }: { id: string; aoFechar: () => void }) {
           return <div key={n} style={{ alignSelf: minha ? 'flex-end' : 'flex-start', maxWidth: '82%', background: minha ? 'var(--fundo)' : '#fff', border: '1px solid var(--linha2)', borderLeft: `3px solid ${cor[m.de] || '#999'}`, borderRadius: 8, padding: '8px 10px' }}>
             <div className="peq" style={{ fontWeight: 600, color: cor[m.de] }}>{m.por}</div>{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && <div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div>}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id, arquivo: m.arquivo.id })} />}<div className="peq mut" style={{ textAlign: 'right' }}>{fmtData(m.em)}</div></div>; })}
       </div>
-      {(c.status !== 'CONCLUIDO' || meu) && <div className="linha"><textarea className="inp" rows={2} style={{ flex: 1 }} placeholder={c.status === 'CONCLUIDO' ? 'Escrever reabre o chamado' : 'Escreva sua mensagem'} value={t} onChange={(e) => setT(e.target.value)} />
+      {c.status === 'CONCLUIDO' && <span className="peq mut">Atendimento encerrado. Para continuar, inicie um novo chat.</span>}
+      {c.status !== 'CONCLUIDO' && <div className="linha"><textarea className="inp" rows={2} style={{ flex: 1 }} placeholder="Escreva sua mensagem" value={t} onChange={(e) => setT(e.target.value)} />
         <label className="btn sec" title="Anexar arquivo (até 5 MB)">📎{anexo ? ' 1' : ''}<input type="file" hidden accept={ACEITA} onChange={(e) => { setAnexo(e.target.files?.[0] || null); e.target.value = ''; }} /></label>
         <BotaoAcao desabilitado={!t.trim() && !anexo} acao={async () => { await api('mensagemChamado', { id, texto: t, ...(anexo ? { anexo: await lerArquivo(anexo) } : {}) }); setT(''); setAnexo(null); }}>Enviar</BotaoAcao></div>}
       {anexo && <span className="peq mut">Arquivo: {anexo.name} <button className="btn sec sm" onClick={() => setAnexo(null)}>Tirar</button></span>}

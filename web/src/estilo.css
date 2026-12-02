@@ -288,3 +288,10 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .dc-aviso{display:flex;gap:10px;align-items:flex-start;border:1px solid;border-radius:12px;padding:10px 14px}.dc-aviso button{border:0;background:none;cursor:pointer;color:inherit;opacity:.6;font-size:15px}
 .dc-guia{background:linear-gradient(135deg,#EFF6FF,#F5F3FF);border:1px solid #C7D2FE;border-radius:14px;padding:12px 16px;margin-bottom:14px;color:#1E1B4B}.dc-guia ol{margin:8px 0 10px;padding-left:20px;font-size:13.5px}.dc-guia .x{border:0;background:none;cursor:pointer;color:#475569}
 .dc-nps{display:grid;grid-template-columns:repeat(11,1fr);gap:5px}.dc-nps button{height:40px;border:2px solid;border-radius:9px;background:#fff;font:700 15px inherit;font-family:inherit;cursor:pointer}.dc-nps button.on{background:#1D4ED8;color:#fff;border-color:#1D4ED8 !important}
+.en-arte.sup{aspect-ratio:1012/941;width:min(calc(100% - 480px),calc((100vh - 64px) * 1.075));background-position:left top}
+@media(max-width:900px){.en-arte.sup{width:100%}}
+.cs-atalhos{display:flex;flex-direction:column;gap:2px;border:1px solid var(--linha);border-radius:10px;margin:0 2px 6px;max-height:200px;overflow:auto;background:#fff}.cs-atalhos button{display:flex;gap:8px;align-items:center;text-align:left;border:0;background:#fff;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px}.cs-atalhos button:hover{background:#EFF6FF}.cs-atalhos b{color:#1D4ED8;min-width:90px}
+.cs-inc{padding:10px 12px 0;display:flex;flex-direction:column;gap:8px}.cs-inc-i{display:flex;gap:9px;background:#FEF2F2;border:1px solid #FECACA;color:#7F1D1D;border-radius:12px;padding:9px 11px}.cs-inc-i small{display:block;font-size:11.5px}.cs-inc-i .btn{height:27px;font-size:12px;padding:0 8px}
+.cs-mod{display:flex;align-items:center;gap:12px;cursor:pointer;font:inherit;color:inherit;text-align:left;width:100%}.cs-mod:hover{border-color:#1D4ED8}
+.cs-op{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;cursor:pointer}.cs-op.certo{background:#ECFDF3;color:#14532D;font-weight:600}.cs-op.errado{background:#FEF2F2;color:#7F1D1D}
+.cs-dias{display:flex;flex-direction:column;gap:6px}

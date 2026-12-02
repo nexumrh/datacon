@@ -15,7 +15,7 @@ import { pode } from './lib/perms';
 import { respostaAutomatica, CATEGORIAS_SUPORTE, ARTIGOS } from './lib/ajuda';
 import { codigoEmpresa } from './lib/valida';
 import { salvarAnexo, Arquivo } from './centralSuporte';
-import { artigosDaBase } from './suporteMais';
+import { artigosDaBase, avisoForaDoHorario } from './suporteMais';
 
 const CH = db.collection('suporteChamados');
 const MAX_MSGS = 300;
@@ -39,7 +39,7 @@ const OPCOES: Record<string, { categoria: string; artigo?: string; pede?: string
 const BOTOES_AJUDA: Botao[] = [{ id: 'resolvido', t: 'Resolveu' }, { id: 'atendente', t: 'Não resolveu, falar com um atendente' }, { id: 'menu', t: 'Outro assunto' }];
 const FRASE_HUMANO = 'Sua solicitação precisa de detalhamentos mais precisos, então vou chamar um atendente.';
 const ASSISTENTE = 'Assistente DATACON';
-const msgHumano = (protocolo: string): Msg => ({ de: 'bot', t: `${FRASE_HUMANO}\n\nSeu protocolo é ${protocolo}. Um atendente responde por aqui, mesmo se você fechar e abrir o chat.`, em: agora() + 1, por: ASSISTENTE });
+const msgHumano = (protocolo: string, fora?: string | null): Msg => ({ de: 'bot', t: `${FRASE_HUMANO}\n\nSeu protocolo é ${protocolo}. Um atendente responde por aqui, mesmo se você fechar e abrir o chat.${fora ? `\n\n${fora}` : ''}`, em: agora() + 1, por: ASSISTENTE });
 const pedeHumano = (t: string) => /(falar|chamar|quero|preciso).{0,15}(atendente|humano|pessoa|suporte)/.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
 
 const ehDono = (c: CtxEmpresa, ch: FirebaseFirestore.DocumentSnapshot) => ch.get('uid') === c.uid;
@@ -70,6 +70,8 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
   if (auto) msgs.push({ de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA });
   else if (!direto && !inicio) msgs.push({ de: 'bot', t: 'Não encontrei uma resposta pronta para isso. Estou passando para a equipe do Suporte DATACON.', em: agora() + 1, por: ASSISTENTE });
   const humano = !auto && !inicio;
+  const fora = humano ? await avisoForaDoHorario() : null;
+  if (fora) msgs.push({ de: 'bot', t: fora, em: agora() + 2, por: ASSISTENTE });
   const protocolo = await db.runTransaction(async (tx) => {
     const k = await tx.get(cont), n = (Number(k.get(`suporte_${ano}`)) || 0) + 1, p = `${ano}${String(n).padStart(6, '0')}`;
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
@@ -91,13 +93,14 @@ export const opcaoChamado = chamada('opcaoChamado', async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {}, opcao = String(d.opcao || ''), ref = CH.doc(String(d.id || ''));
   exigirPermissao(c, 'suporte.cadastrar');
   const rotulo = MENU_CHAT.find((b) => b.id === opcao)?.t || (opcao === 'menu' ? 'Outro assunto' : '');
+  const fora = opcao === 'atendente' ? await avisoForaDoHorario() : null;
   if (!rotulo) throw erro('invalid-argument', 'Opção inválida.');
   const r = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); exigirChamado(c, s);
     if (!ehDono(c, s)) throw erro('permission-denied', 'Este chamado é de outra pessoa.');
     if (s.get('status') !== 'BOT') throw erro('failed-precondition', 'O chamado já está com um atendente ou foi concluído.');
     const msgs: Msg[] = [{ de: 'user', t: rotulo, em: agora(), por: c.nome }], up: any = { atualizadoEm: agora() };
-    if (opcao === 'atendente') { msgs.push(msgHumano(s.get('protocolo'))); Object.assign(up, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true }); }
+    if (opcao === 'atendente') { msgs.push(msgHumano(s.get('protocolo'), fora)); Object.assign(up, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true }); }
     else if (opcao === 'menu') msgs.push({ de: 'bot', t: 'Certo! Sobre o que você quer falar?', em: agora() + 1, por: ASSISTENTE, botoes: MENU_CHAT });
     else {
       const o = OPCOES[opcao], art = o.artigo ? ARTIGOS.find((x) => x.id === o.artigo) : null;
@@ -117,18 +120,18 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
   exigirPermissao(c, 'suporte.cadastrar');
   if (!t && !d.anexo) throw erro('invalid-argument', 'Escreva a mensagem.');
   const ref = CH.doc(String(d.id || ''));
-  { const s0 = await ref.get(); exigirChamado(c, s0); }
+  { const s0 = await ref.get(); exigirChamado(c, s0); if (s0.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento foi encerrado. Para continuar, inicie um novo chat.'); }
   const arquivo = d.anexo ? await salvarAnexo(`suporte/${ref.id}`, d.anexo, c.uid) : null;
-  const base = await artigosDaBase();
+  const base = await artigosDaBase(), fora = await avisoForaDoHorario();
   const r = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); exigirChamado(c, s);
-    if (s.get('status') === 'CONCLUIDO' && agora() - (s.get('concluidoEm') || 0) > 7 * 864e5) throw erro('failed-precondition', 'Chamado concluído há mais de 7 dias. Abra um novo.');
+    if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento foi encerrado. Para continuar, inicie um novo chat.');
     const interno = !ehDono(c, s); // suporte interno da empresa respondendo um colega
     const msgs: Msg[] = [{ de: interno ? 'interno' : 'user', t: t || (arquivo ? `Arquivo: ${arquivo.nome}` : ''), em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome, ...(arquivo ? { arquivo } : {}) }];
-    let status = s.get('status') === 'CONCLUIDO' ? 'HUMANO' : s.get('status');
+    let status = s.get('status');
     if (status === 'BOT' && !interno) {
       const auto = arquivo || pedeHumano(t) ? null : respostaAutomatica(t, base);
-      msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA } : msgHumano(s.get('protocolo')));
+      msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA } : msgHumano(s.get('protocolo'), fora));
       if (!auto) status = 'HUMANO';
     }
     tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(status === 'HUMANO' ? { naoLidoEquipe: !interno || s.get('naoLidoEquipe') } : {}),
@@ -143,10 +146,11 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
 export const pedirAtendente = chamada('pedirAtendente', async (req) => {
   const c = await exigirEmpresa(req), ref = CH.doc(String(req.data?.id || ''));
   exigirPermissao(c, 'suporte.cadastrar');
+  const fora = await avisoForaDoHorario();
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); exigirChamado(c, s);
     if (s.get('status') !== 'BOT') throw erro('failed-precondition', 'O chamado já está com a equipe ou foi concluído.');
-    tx.update(ref, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true, atualizadoEm: agora(), msgs: [...(s.get('msgs') || []), { de: 'bot', t: 'Certo. Passei o seu chamado para a equipe do Suporte DATACON. Você recebe uma notificação quando responderem.', em: agora(), por: 'Assistente DATACON' }].slice(-MAX_MSGS) });
+    tx.update(ref, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true, atualizadoEm: agora(), msgs: [...(s.get('msgs') || []), { de: 'bot', t: `Certo. Passei o seu chamado para a equipe do Suporte DATACON. Você recebe uma notificação quando responderem.${fora ? `\n\n${fora}` : ''}`, em: agora(), por: 'Assistente DATACON' }].slice(-MAX_MSGS) });
   });
   return { ok: true };
 });

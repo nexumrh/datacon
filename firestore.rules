@@ -301,6 +301,15 @@ service cloud.firestore {
       allow read: if logado() && id.matches('.*_' + request.auth.uid + '$');
       allow write: if false;
     }
+    // problemas gerais detectados pelo suporte e respostas prontas/macros da equipe
+    match /incidentes/{id} {
+      allow read: if ehPlataforma();
+      allow write: if false;
+    }
+    match /respostasProntas/{id} {
+      allow read: if ehPlataforma();
+      allow write: if false;
+    }
     match /plataforma/suporteConfig {
       allow read: if ehPlataforma();
       allow write: if false;

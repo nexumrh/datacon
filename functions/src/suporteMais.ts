@@ -15,6 +15,7 @@ import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { texto, codigoEmpresa } from './lib/valida';
 import { Artigo, CATEGORIAS_SUPORTE } from './lib/ajuda';
+import { MODULOS_SUPORTE, corrigirModulo } from './lib/treinoSuporte';
 import { modelo, chat } from './ia';
 import { enviarEmail, emailLigado } from './email';
 import { chaveDaEmpresa } from './chaves';
@@ -40,14 +41,54 @@ const dataBR = (ms: number) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 
 
 // ================================================================================================= configuração
 export const MOTIVOS_PADRAO = ['Dúvida de uso do sistema', 'Acesso e senha', 'Caixa e recebimento', 'Venda e orçamento', 'Estoque e IMEI', 'Impressora e etiquetas', 'Nota fiscal', 'Cancelamento', 'Erro do sistema', 'Financeiro e mensalidade', 'Outro'];
+export type Dia = { aberto: boolean; abre: string; fecha: string };
 export interface ConfigSuporte {
   slaPrimeiraMin: number; slaResolverHoras: number; autoDistribuir: boolean; maxPorAtendente: number; motivos: string[];
+  encerrarSemRespostaMin: number; exigirTreinamento: boolean; incidenteLimiar: number; incidenteJanelaMin: number;
+  horario: { ativo: boolean; dias: Dia[]; plantao: string; mensagem: string };
   cobranca: { ligado: boolean; avisarDias: number; bloquearVendasDias: number; suspenderDias: number; diaGerar: number };
 }
-const PADRAO: ConfigSuporte = { slaPrimeiraMin: 15, slaResolverHoras: 4, autoDistribuir: true, maxPorAtendente: 6, motivos: MOTIVOS_PADRAO, cobranca: { ligado: false, avisarDias: 1, bloquearVendasDias: 10, suspenderDias: 30, diaGerar: 1 } };
+const DIAS_PADRAO: Dia[] = [{ aberto: false, abre: '08:00', fecha: '12:00' }, ...Array.from({ length: 5 }, () => ({ aberto: true, abre: '08:00', fecha: '18:00' })), { aberto: true, abre: '08:00', fecha: '12:00' }];
+const PADRAO: ConfigSuporte = { slaPrimeiraMin: 15, slaResolverHoras: 4, autoDistribuir: true, maxPorAtendente: 6, motivos: MOTIVOS_PADRAO, encerrarSemRespostaMin: 3, exigirTreinamento: false, incidenteLimiar: 5, incidenteJanelaMin: 15,
+  horario: { ativo: false, dias: DIAS_PADRAO, plantao: '', mensagem: '' }, cobranca: { ligado: false, avisarDias: 1, bloquearVendasDias: 10, suspenderDias: 30, diaGerar: 1 } };
+let cacheCfg: { em: number; c: ConfigSuporte } | null = null;
 export async function configSuporte(): Promise<ConfigSuporte> {
+  if (cacheCfg && agora() - cacheCfg.em < 30e3) return cacheCfg.c;
   const s = await CFG.get(), d = s.data() || {};
-  return { ...PADRAO, ...d, cobranca: { ...PADRAO.cobranca, ...(d.cobranca || {}) }, motivos: Array.isArray(d.motivos) && d.motivos.length ? d.motivos : MOTIVOS_PADRAO } as ConfigSuporte;
+  const c = { ...PADRAO, ...d, cobranca: { ...PADRAO.cobranca, ...(d.cobranca || {}) }, horario: { ...PADRAO.horario, ...(d.horario || {}), dias: Array.isArray(d.horario?.dias) && d.horario.dias.length === 7 ? d.horario.dias : DIAS_PADRAO },
+    motivos: Array.isArray(d.motivos) && d.motivos.length ? d.motivos : MOTIVOS_PADRAO } as ConfigSuporte;
+  cacheCfg = { em: agora(), c }; return c;
+}
+
+// ------------------------------------------------------------------------------------------------- horário
+const NOMES_DIA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'], CURTO = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const hm = (x: string) => { const [h, m] = String(x || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+const br = (ms: number) => new Date(ms - 3 * 3600e3); // horário de Brasília (sem horário de verão)
+export function dentroDoHorario(c: ConfigSuporte, ms = agora()) {
+  if (!c.horario.ativo) return true;
+  const d = br(ms), dia = c.horario.dias[d.getUTCDay()], min = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return !!dia?.aberto && min >= hm(dia.abre) && min < hm(dia.fecha);
+}
+export function resumoHorario(c: ConfigSuporte) {
+  const grupos: string[] = []; let i = 1;
+  const ordem = [1, 2, 3, 4, 5, 6, 0];
+  while (i <= 7) { const k = ordem[i - 1], d = c.horario.dias[k]; if (!d.aberto) { i++; continue; } let j = i; while (j < 7 && c.horario.dias[ordem[j]].aberto && c.horario.dias[ordem[j]].abre === d.abre && c.horario.dias[ordem[j]].fecha === d.fecha) j++;
+    grupos.push(`${CURTO[k]}${j > i ? ' a ' + CURTO[ordem[j - 1]] : ''} ${d.abre}–${d.fecha}`); i = j + 1; }
+  return grupos.join(', ') || 'sem horário definido';
+}
+function proximaAbertura(c: ConfigSuporte, ms = agora()) {
+  const hoje = br(ms), minHoje = hoje.getUTCHours() * 60 + hoje.getUTCMinutes();
+  for (let k = 0; k < 8; k++) {
+    const d = new Date(hoje.getTime() + k * DIA), conf = c.horario.dias[d.getUTCDay()];
+    if (!conf?.aberto || (k === 0 && minHoje >= hm(conf.abre))) continue;
+    return `${k === 0 ? 'hoje' : k === 1 ? 'amanhã' : NOMES_DIA[d.getUTCDay()]} às ${conf.abre}`;
+  }
+  return 'no próximo dia útil';
+}
+/** Texto que o chat mostra quando o chamado vai para a equipe fora do horário (ou null dentro do horário). */
+export async function avisoForaDoHorario(): Promise<string | null> {
+  const c = await configSuporte(); if (dentroDoHorario(c)) return null;
+  return `${c.horario.mensagem || 'Estamos fora do horário de atendimento humano'} (${resumoHorario(c)}). Seu chamado ficou registrado e a equipe responde ${proximaAbertura(c)}. Enquanto isso, o assistente continua respondendo por aqui.${c.horario.plantao ? `\n\nUrgência (sistema parado): ${c.horario.plantao}` : ''}`;
 }
 export const lerConfigSuporte = chamada('lerConfigSuporte', async (req) => { await exigirPlataforma(req, ['OWNER', 'SUPORTE']); return configSuporte(); });
 export const salvarConfigSuporte = chamada('salvarConfigSuporte', async (req) => {
@@ -57,14 +98,21 @@ export const salvarConfigSuporte = chamada('salvarConfigSuporte', async (req) =>
     slaPrimeiraMin: n(d.slaPrimeiraMin, 2, 240, 15), slaResolverHoras: n(d.slaResolverHoras, 1, 240, 4), autoDistribuir: d.autoDistribuir !== false, maxPorAtendente: n(d.maxPorAtendente, 1, 50, 6),
     motivos: (Array.isArray(d.motivos) ? d.motivos : MOTIVOS_PADRAO).map((x: any) => texto(x, 60)).filter(Boolean).slice(0, 30),
     cobranca: { ligado: c.ligado === true, avisarDias: n(c.avisarDias, 0, 60, 1), bloquearVendasDias: n(c.bloquearVendasDias, 1, 120, 10), suspenderDias: n(c.suspenderDias, 1, 180, 30), diaGerar: n(c.diaGerar, 1, 28, 1) },
+    encerrarSemRespostaMin: Math.min(120, Math.max(0, Math.round(Number(d.encerrarSemRespostaMin)) || 0)), exigirTreinamento: d.exigirTreinamento === true,
+    incidenteLimiar: n(d.incidenteLimiar, 2, 100, 5), incidenteJanelaMin: n(d.incidenteJanelaMin, 5, 240, 15),
+    horario: { ativo: d.horario?.ativo === true, plantao: texto(d.horario?.plantao, 200), mensagem: texto(d.horario?.mensagem, 200),
+      dias: Array.from({ length: 7 }, (_, i) => { const x = d.horario?.dias?.[i] || DIAS_PADRAO[i], ok = (v: any) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)); return { aberto: x.aberto === true, abre: ok(x.abre) ? x.abre : '08:00', fecha: ok(x.fecha) ? x.fecha : '18:00' }; }) },
   };
+  if (d.encerrarSemRespostaMin === undefined || d.encerrarSemRespostaMin === '') cfg.encerrarSemRespostaMin = 3;
   if (cfg.cobranca.suspenderDias <= cfg.cobranca.bloquearVendasDias) throw erro('invalid-argument', 'A suspensão precisa vir depois do bloqueio de vendas.');
   await db.runTransaction(async (tx) => {
     const ant = await tx.get(CFG), a = await prepararAuditoria(db, tx, 'plataforma');
     tx.set(CFG, { ...cfg, atualizadoEm: agora(), atualizadoPor: p.nome });
+    tx.set(db.collection('statusSistema').doc('horario'), { ativo: cfg.horario.ativo, resumo: resumoHorario(cfg), plantao: cfg.horario.plantao, encerrarSemRespostaMin: cfg.encerrarSemRespostaMin, atualizadoEm: agora() });
     a.registrar({ operacao: 'Configuração do suporte e da cobrança alterada', uid: p.uid, nome: p.nome, papel: p.papel, antes: ant.data() || null, depois: cfg });
     a.fechar();
   });
+  cacheCfg = null;
   return { ok: true };
 });
 
@@ -80,7 +128,8 @@ const ultimaDoUsuario = (msgs: any[]) => { const u = [...(msgs || [])].reverse()
 /** Distribui a fila e redistribui o que passou do prazo. Retorna quantos chamados mudaram de mãos. */
 async function motorFila(cfg: ConfigSuporte) {
   const [eq, abertos] = await Promise.all([EQUIPE.where('ativo', '==', true).get(), CH.where('status', '==', 'HUMANO').limit(300).get()]);
-  const disp = eq.docs.filter(disponivel);
+  const treinado = (u: FirebaseFirestore.DocumentSnapshot) => !cfg.exigirTreinamento || u.get('papel') === 'OWNER' || MODULOS_SUPORTE.every((m) => u.get(`treino.${m.id}.aprovado`) === true);
+  const disp = eq.docs.filter((u) => disponivel(u) && treinado(u)), noHorario = dentroDoHorario(cfg);
   const carga = new Map<string, number>(disp.map((u) => [u.id, 0]));
   for (const c of abertos.docs) { const uid = c.get('atendente.uid'); if (uid && carga.has(uid)) carga.set(uid, carga.get(uid)! + 1); }
   const escolher = (exceto?: string) => [...carga.entries()].filter(([uid, n]) => uid !== exceto && n < cfg.maxPorAtendente).sort((a, b) => a[1] - b[1])[0]?.[0] || null;
@@ -88,7 +137,20 @@ async function motorFila(cfg: ConfigSuporte) {
   let mudou = 0;
   const fila = abertos.docs.sort((a, b) => (a.get('encaminhadoEm') || a.get('atualizadoEm')) - (b.get('encaminhadoEm') || b.get('atualizadoEm')));
   for (const c of fila) {
-    const at = c.get('atendente'), esperando = ultimaDoUsuario(c.get('msgs')), espera = esperando ? agora() - esperando : 0;
+    // a pessoa não respondeu a tempo depois da resposta do atendente: encerra com a pesquisa de satisfação
+    const ms0: any[] = c.get('msgs') || [], ult = ms0[ms0.length - 1];
+    if (cfg.encerrarSemRespostaMin > 0 && ult?.de === 'atendente' && !ult.auto && agora() - Number(ult.em) > cfg.encerrarSemRespostaMin * MIN) {
+      const fechou = await db.runTransaction(async (tx) => {
+        const s = await tx.get(c.ref); if (!s.exists || s.get('status') !== 'HUMANO') return false;
+        const ms = s.get('msgs') || [], u = ms[ms.length - 1]; if (u?.de !== 'atendente' || u.auto || agora() - Number(u.em) <= cfg.encerrarSemRespostaMin * MIN) return false;
+        tx.update(c.ref, { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: 'Encerrado automaticamente (sem resposta)', concluidoUid: s.get('atendente.uid') || null, motivoConclusao: 'Encerrado por falta de resposta', encerradoAuto: true, naoLidoUsuario: true, atualizadoEm: agora(),
+          msgs: [...ms, { de: 'bot', t: `Como não recebemos resposta em ${cfg.encerrarSemRespostaMin} minuto(s), este atendimento foi encerrado automaticamente. Se ainda precisar de ajuda, é só iniciar um novo chat.\n\nConta pra gente como foi o atendimento?`, em: agora(), por: 'Assistente DATACON' }].slice(-MAX_MSGS) });
+        notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Atendimento ${protFmt(s.get('protocolo'))} encerrado por falta de resposta. Avalie o atendimento.`, c.ref.id);
+        return true;
+      });
+      if (fechou) { const uid = c.get('atendente.uid'); if (uid && carga.has(uid)) carga.set(uid, Math.max(0, carga.get(uid)! - 1)); mudou++; continue; }
+    }
+    const at = c.get('atendente'), esperando = ultimaDoUsuario(c.get('msgs')), espera = esperando && noHorario ? agora() - esperando : 0;
     const atual = at?.uid ? eq.docs.find((u) => u.id === at.uid) : null;
     let destino: string | null = null, motivo = '';
     if (!at?.uid) { if (cfg.autoDistribuir) { destino = escolher(); motivo = 'distribuição automática'; } }
@@ -154,7 +216,7 @@ async function motorCobranca(cfg: ConfigSuporte) {
 /** Roda o motor no máximo uma vez a cada 50 s (fila) e uma vez por hora (cobrança). */
 export async function rodarMotor(forcar = false) {
   const m = await MOTOR.get(), cfg = await configSuporte(), r: any = {};
-  if (forcar || agora() - (Number(m.get('filaEm')) || 0) > 50e3) { await MOTOR.set({ filaEm: agora() }, { merge: true }); r.fila = await motorFila(cfg).catch((e) => String(e?.message || e)); }
+  if (forcar || agora() - (Number(m.get('filaEm')) || 0) > 50e3) { await MOTOR.set({ filaEm: agora() }, { merge: true }); r.fila = await motorFila(cfg).catch((e) => String(e?.message || e)); r.incidentes = await motorIncidentes(cfg).catch((e) => String(e?.message || e)); }
   if (forcar || agora() - (Number(m.get('cobrancaEm')) || 0) > 3600e3) { await MOTOR.set({ cobrancaEm: agora() }, { merge: true }); r.cobranca = await motorCobranca(cfg).catch((e) => String(e?.message || e)); }
   return r;
 }
@@ -395,3 +457,127 @@ export async function financeiroEmpresa(tid: string) {
   const ultPaga = s.docs.filter((d) => d.get('situacao') === 'PAGA').sort((a, b) => b.get('pagoEm') - a.get('pagoEm'))[0];
   return { abertas, emAtraso: abertas.filter((a) => a.diasAtraso > 0).reduce((t, a) => t + a.valor, 0), maiorAtraso: Math.max(0, ...abertas.map((a) => a.diasAtraso)), ultimoPagamento: ultPaga ? { em: ultPaga.get('pagoEm'), valor: ultPaga.get('valor'), descricao: ultPaga.get('descricao') } : null };
 }
+
+// ================================================================================================= problema em massa
+const INC = db.collection('incidentes');
+export const TEMAS: Record<string, { rotulo: string; termos: string[] }> = {
+  impressao: { rotulo: 'Impressora, etiqueta ou comprovante', termos: ['imprim', 'impressora', 'etiqueta', 'cupom', 'comprovante'] },
+  caixa: { rotulo: 'Caixa e recebimento', termos: ['caixa', 'receb', 'baixa', 'sangria', 'troco'] },
+  acesso: { rotulo: 'Acesso e login', termos: ['login', 'entrar', 'senha', 'acesso', 'bloquead', 'autenticador', 'codigo'] },
+  fiscal: { rotulo: 'Nota fiscal (NFC-e)', termos: ['nota', 'nfc', 'nfce', 'sefaz', 'fiscal', 'rejei', 'xml'] },
+  lentidao: { rotulo: 'Sistema lento ou fora do ar', termos: ['lento', 'carreg', 'travad', 'travou', 'tela branca', 'caiu', 'fora do ar', 'nao abre', 'erro interno'] },
+  vendas: { rotulo: 'Vendas e orçamentos', termos: ['venda', 'finaliz', 'orcamento', 'desconto'] },
+  estoque: { rotulo: 'Estoque e IMEI', termos: ['estoque', 'imei', 'aparelho', 'transfer', 'inventario'] },
+  pagamento: { rotulo: 'Pagamento (PIX, cartão, maquininha)', termos: ['pix', 'cartao', 'maquin', 'pagamento', 'financeira'] },
+  metas: { rotulo: 'Minhas Metas e comissões', termos: ['meta', 'comiss', 'ranking'] },
+};
+const normT = (t: string) => ` ${String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ')} `;
+export const temasDoChamado = (c: FirebaseFirestore.DocumentData) => {
+  const txt = normT(`${c.assunto || ''} ${(c.msgs || []).filter((m: any) => m.de === 'user').slice(0, 4).map((m: any) => m.t).join(' ')}`);
+  return Object.entries(TEMAS).filter(([, v]) => v.termos.some((w) => txt.includes(w))).map(([k]) => k);
+};
+/** Vários chamados do mesmo tema em pouco tempo = possível problema geral. Também avisa os chamados novos do tema. */
+async function motorIncidentes(cfg: ConfigSuporte) {
+  const desde = agora() - cfg.incidenteJanelaMin * MIN;
+  const [rec, abertos] = await Promise.all([CH.where('criadoEm', '>=', desde).limit(300).get(), INC.where('status', '==', 'ABERTO').get()]);
+  const porTema = new Map<string, FirebaseFirestore.QueryDocumentSnapshot[]>();
+  for (const c of rec.docs) { if (c.get('status') === 'BOT' && !(c.get('msgs') || []).some((m: any) => m.de === 'user')) continue; for (const t of temasDoChamado(c.data())) porTema.set(t, [...(porTema.get(t) || []), c]); }
+  let n = 0;
+  for (const [tema, cs] of porTema) {
+    if (cs.length < cfg.incidenteLimiar) continue;
+    const ex = abertos.docs.find((i) => i.get('tema') === tema);
+    const ids = cs.map((c) => c.id), empresas = [...new Set(cs.map((c) => c.get('empresaNome')))];
+    if (ex) { const novos = ids.filter((x) => !(ex.get('chamados') || []).includes(x)); if (novos.length) await ex.ref.update({ chamados: [...ex.get('chamados'), ...novos].slice(-300), qtd: (ex.get('chamados') || []).length + novos.length, empresas: [...new Set([...(ex.get('empresas') || []), ...empresas])].slice(0, 100), atualizadoEm: agora() }); continue; }
+    await INC.add({ tema, rotulo: TEMAS[tema].rotulo, chamados: ids, qtd: ids.length, empresas: empresas.slice(0, 100), status: 'ABERTO', criadoEm: agora(), atualizadoEm: agora(), janelaMin: cfg.incidenteJanelaMin });
+    n++;
+  }
+  // chamados novos de um problema já respondido em massa recebem o aviso sozinhos
+  for (const inc of abertos.docs) {
+    const msg = inc.get('mensagem'); if (!msg) continue;
+    const avisados: string[] = inc.get('avisados') || [], desde2 = Number(inc.get('respondidoEm')) || agora();
+    const novos = (await CH.where('criadoEm', '>=', desde2 - 5 * MIN).limit(200).get()).docs.filter((c) => !avisados.includes(c.id) && c.get('status') !== 'CONCLUIDO' && temasDoChamado(c.data()).includes(inc.get('tema')) && (c.get('msgs') || []).some((m: any) => m.de === 'user'));
+    for (const c of novos) await c.ref.update({ msgs: [...(c.get('msgs') || []), { de: 'bot', t: `Aviso do Suporte DATACON: ${msg}`, em: agora(), por: 'Suporte DATACON' }].slice(-MAX_MSGS), naoLidoUsuario: true, incidenteId: inc.id, atualizadoEm: agora() }).catch(() => null);
+    if (novos.length) await inc.ref.update({ avisados: [...avisados, ...novos.map((c) => c.id)].slice(-500), chamados: [...new Set([...(inc.get('chamados') || []), ...novos.map((c) => c.id)])].slice(-300) });
+  }
+  return n;
+}
+/** Responde todos os chamados do problema geral de uma vez (e os novos do tema recebem o mesmo aviso). */
+export const responderIncidente = chamada('responderIncidente', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {}, ref = INC.doc(String(d.id || '')), t = texto(d.texto, 1500);
+  if (t.length < 5) throw erro('invalid-argument', 'Escreva a mensagem.');
+  const inc = await ref.get(); if (!inc.exists) throw erro('not-found', 'Problema não encontrado.');
+  const eu = await EQUIPE.doc(p.uid).get(), ag = { nome: p.nome, matricula: String(eu.get('matricula') || (p.papel === 'OWNER' ? 'ADM' : 'SUP')) };
+  const motivo = texto(d.motivo, 60) || 'Erro do sistema';
+  let n = 0;
+  for (const id of (inc.get('chamados') || []) as string[]) {
+    const ok = await db.runTransaction(async (tx) => {
+      const s = await tx.get(CH.doc(id)); if (!s.exists || s.get('status') === 'CONCLUIDO') return false;
+      tx.update(s.ref, { msgs: [...(s.get('msgs') || []), { de: 'atendente', t, em: agora(), por: assinatura(ag), ...(d.concluir ? {} : { auto: true }) }].slice(-MAX_MSGS), naoLidoUsuario: true, naoLidoEquipe: false, incidenteId: ref.id, atualizadoEm: agora(),
+        ...(s.get('primeiraRespostaEm') ? {} : { primeiraRespostaEm: agora() }), ...(d.concluir ? { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: assinatura(ag), concluidoUid: p.uid, motivoConclusao: motivo } : { status: 'HUMANO' }) });
+      notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Chamado ${protFmt(s.get('protocolo'))} respondido pelo Suporte DATACON.`, s.id);
+      return true;
+    });
+    if (ok) n++;
+  }
+  await ref.update({ mensagem: t, respondidoEm: agora(), respondidoPor: p.nome, avisados: inc.get('chamados') || [] });
+  await db.runTransaction(async (tx) => { const a = await prepararAuditoria(db, tx, 'plataforma'); a.registrar({ operacao: 'Problema geral respondido em massa', uid: p.uid, nome: p.nome, papel: p.papel, alvo: inc.get('rotulo'), depois: { chamados: n, concluir: !!d.concluir } }); a.fechar(); });
+  return { respondidos: n };
+});
+export const fecharIncidente = chamada('fecharIncidente', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {}, st = d.status === 'DESCARTADO' ? 'DESCARTADO' : 'RESOLVIDO';
+  await INC.doc(String(d.id || '')).update({ status: st, fechadoEm: agora(), fechadoPor: p.nome });
+  return { ok: true };
+});
+
+// ================================================================================================= respostas prontas e macros
+const RP = db.collection('respostasProntas');
+export const MODELOS_RESPOSTA = [
+  { titulo: 'Pedir detalhes', atalho: 'detalhes', texto: 'Pode me contar com mais detalhes o que aconteceu, {nome}? Em qual tela você estava e qual mensagem apareceu?' },
+  { titulo: 'Pedir print', atalho: 'print', texto: 'Pode me mandar um print da tela com a mensagem? Use o clipe aqui do chat. (Não mande dados de clientes.)' },
+  { titulo: 'Atualizar a página', atalho: 'f5', texto: 'Aperte Ctrl + F5 (ou feche e abra o aplicativo) para carregar a versão mais nova e tente de novo. Deu certo?' },
+  { titulo: 'Verificando', atalho: 'verificando', texto: 'Estou verificando para você, {nome}. Em instantes eu retorno por aqui.' },
+  { titulo: 'Senha de vendedor/gerente', atalho: 'senha', texto: 'Para criar uma senha nova, peça ao administrador da sua empresa: em Gerentes e vendedores, ele toca no seu nome e em "Link de nova senha". O link chega para você e vale por 24 horas. Conseguiu?', etiquetas: ['Acesso'] },
+  { titulo: 'Senha do caixa', atalho: 'caixa', texto: 'No caixa, entre com o seu CPF e a senha do caixa (a padrão é datacon123, a não ser que o administrador tenha trocado em Configurações). Na primeira vez no computador, informe o código da empresa ({codigoEmpresa}). Deu certo?', etiquetas: ['Caixa'] },
+  { titulo: 'Equipe técnica', atalho: 'tecnica', texto: 'Encaminhei a sua dúvida para a nossa equipe técnica. Assim que tiver a resposta eu retorno neste mesmo protocolo ({protocolo}).' },
+  { titulo: 'Mensalidade em atraso', atalho: 'mensalidade', texto: 'Identificamos mensalidade em aberto na {empresa}. Assim que o pagamento for confirmado, tudo é liberado na hora. Quer que eu mande os dados para pagamento?', etiquetas: ['Financeiro'] },
+  { titulo: 'Resolvido (macro: concluir)', atalho: 'resolvido', texto: 'Que bom que resolvemos, {nome}! Vou concluir o atendimento. Se precisar, é só abrir o chat de novo. Obrigado por falar com o Suporte DATACON.', concluir: true, motivo: 'Dúvida de uso do sistema' },
+];
+export const salvarRespostaPronta = chamada('salvarRespostaPronta', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {};
+  const r = { titulo: texto(d.titulo, 60), atalho: texto(d.atalho, 20).toLowerCase().replace(/[^a-z0-9-]/g, ''), texto: String(d.texto || '').slice(0, 3000).trim(), etiquetas: (Array.isArray(d.etiquetas) ? d.etiquetas : String(d.etiquetas || '').split(',')).map((x: any) => texto(x, 30)).filter(Boolean).slice(0, 5),
+    concluir: d.concluir === true, motivo: texto(d.motivo, 60), ativo: d.ativo !== false, atualizadoEm: agora(), atualizadoPor: p.nome };
+  if (r.titulo.length < 2 || r.texto.length < 3) throw erro('invalid-argument', 'Escreva o título e o texto.');
+  if (r.concluir && !(await configSuporte()).motivos.includes(r.motivo)) throw erro('invalid-argument', 'Macro que conclui precisa de um motivo da lista.');
+  const ref = d.id ? RP.doc(String(d.id)) : RP.doc();
+  await ref.set(d.id ? r : { ...r, criadoEm: agora(), criadoPor: p.nome, criadoUid: p.uid, usos: 0 }, { merge: true });
+  return { id: ref.id };
+});
+export const excluirRespostaPronta = chamada('excluirRespostaPronta', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), ref = RP.doc(String(req.data?.id || '')), s = await ref.get();
+  if (s.exists && p.papel !== 'OWNER' && s.get('criadoUid') !== p.uid) throw erro('permission-denied', 'Só quem criou (ou o Admin Master) exclui.');
+  await ref.delete(); return { ok: true };
+});
+export const carregarModelosRespostas = chamada('carregarModelosRespostas', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
+  if (!(await RP.limit(1).get()).empty) return { criadas: 0 };
+  const motivos = (await configSuporte()).motivos;
+  const b = db.batch(); MODELOS_RESPOSTA.forEach((m, i) => b.set(RP.doc(), { etiquetas: [], concluir: false, motivo: '', ...m, ...(m.concluir && !motivos.includes(m.motivo || '') ? { motivo: motivos[0] } : {}), ativo: true, ordem: i, usos: 0, criadoEm: agora(), criadoPor: p.nome, atualizadoEm: agora(), atualizadoPor: p.nome }));
+  await b.commit(); return { criadas: MODELOS_RESPOSTA.length };
+});
+export const usoRespostaPronta = chamada('usoRespostaPronta', async (req) => {
+  await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
+  await db.runTransaction(async (tx) => { const r = RP.doc(String(req.data?.id || '')), s = await tx.get(r); if (s.exists) tx.update(r, { usos: (Number(s.get('usos')) || 0) + 1 }); });
+  return { ok: true };
+});
+
+// ================================================================================================= treinamento da equipe
+export const concluirModuloSuporte = chamada('concluirModuloSuporte', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), id = String(req.data?.modulo || '');
+  const r = corrigirModulo(id, Array.isArray(req.data?.respostas) ? req.data.respostas : []);
+  if (!r) throw erro('not-found', 'Módulo não encontrado.');
+  await db.runTransaction(async (tx) => {
+    const ref = EQUIPE.doc(p.uid), s = await tx.get(ref), ant = s.get(`treino.${id}`) || {};
+    tx.update(ref, { [`treino.${id}`]: { nota: Math.max(r.nota, ant.aprovado ? Number(ant.nota) || 0 : 0), aprovado: r.aprovado || ant.aprovado === true, tentativas: (Number(ant.tentativas) || 0) + 1, em: agora() } });
+  });
+  return r;
+});

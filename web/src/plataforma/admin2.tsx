@@ -7,6 +7,7 @@ import { useLista, useDoc } from '../dados';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, fmtTel, useToast, codigoEmpresa, mascaraTel, mascaraCpf } from '../ui';
 import { ChamadosTecnicos, ChipArquivo, baixarArquivo } from './central';
 import { PORTAIS } from '../portal';
+import { MODULOS_SUPORTE } from '@nucleo/treinoSuporte';
 
 const Carregando = () => <p className="mut">Carregando…</p>;
 const iniciais = (n: string) => String(n || '?').replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
@@ -88,7 +89,7 @@ export function Equipe() {
         <div className="col" style={{ gap: 2, flex: 1, minWidth: 0 }}><b>{u.nome}{u.id === s.user?.uid ? ' (você)' : ''}</b><span className="peq mut" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.email}</span>
           {u.telefone && <span className="peq mut">WhatsApp {fmtTel(u.telefone)}</span>}
           <div className="linha" style={{ gap: 6, marginTop: 4 }}><span className={'selo ' + (u.papel === 'OWNER' ? 'azul' : '')}>{u.papel === 'OWNER' ? 'Admin Master' : `Matrícula ${u.matricula || '—'}`}</span><span className={'selo ' + (ativo(u) ? 'ok' : 'erro')}>{ativo(u) ? 'Ativo' : 'Desativado'}</span>
-            {ativo(u) && <span className="selo" style={{ color: pres(u)[1] }}>● {pres(u)[0]}</span>}{u.trocarSenha && ativo(u) && <span className="selo alerta">Aguardando o primeiro acesso</span>}</div>
+            {ativo(u) && <span className="selo" style={{ color: pres(u)[1] }}>● {pres(u)[0]}</span>}{u.trocarSenha && ativo(u) && <span className="selo alerta">Aguardando o primeiro acesso</span>}{u.papel !== 'OWNER' && (() => { const n = MODULOS_SUPORTE.filter((m) => u.treino?.[m.id]?.aprovado).length; return <span className={'selo ' + (n === MODULOS_SUPORTE.length ? 'ok' : '')}>Treinamento {n}/{MODULOS_SUPORTE.length}</span>; })()}</div>
           {u.criadoEm && <span className="peq mut">Na equipe desde {fmtData(u.criadoEm).slice(0, 10)}</span>}</div></div>
         {u.papel !== 'OWNER' && u.id !== s.user?.uid && <div className="am-acoes">
           <BotaoAcao classe={'btn sm ' + (ativo(u) ? 'perigo' : 'sec')} confirmar={ativo(u) ? `Desativar ${u.nome}? A pessoa sai na hora.` : undefined} acao={() => api('ativarAtendente', { uid: u.id, ativo: !ativo(u) })}>{ativo(u) ? 'Desativar' : 'Reativar'}</BotaoAcao>
