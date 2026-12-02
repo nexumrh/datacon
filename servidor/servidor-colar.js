@@ -551,6 +551,7 @@ __export(src_exports, {
   assumirChamado: () => assumirChamado,
   ativarAtendente: () => ativarAtendente,
   ativarConta: () => ativarConta,
+  ativarTerminalPdv: () => ativarTerminalPdv,
   atualizarAssistencia: () => atualizarAssistencia,
   atualizarChamado: () => atualizarChamado,
   autorizarDesconto: () => autorizarDesconto,
@@ -569,6 +570,7 @@ __export(src_exports, {
   cadastrarUsuario: () => cadastrarUsuario,
   caixaAtual: () => caixaAtual,
   cancelamentoAdministrativo: () => cancelamentoAdministrativo,
+  cancelarCobrancaPos: () => cancelarCobrancaPos,
   cancelarInventario: () => cancelarInventario,
   cancelarNfce: () => cancelarNfce,
   cancelarPedidoCompra: () => cancelarPedidoCompra,
@@ -576,6 +578,7 @@ __export(src_exports, {
   cancelarTransferencia: () => cancelarTransferencia,
   cancelarVenda: () => cancelarVenda,
   carregarModelosRespostas: () => carregarModelosRespostas,
+  cobrarNaMaquininha: () => cobrarNaMaquininha,
   comissaoPorRecebivel: () => comissaoPorRecebivel,
   comissaoPorVenda: () => comissaoPorVenda,
   concederAcessoSuporte: () => concederAcessoSuporte,
@@ -585,6 +588,7 @@ __export(src_exports, {
   confirmarConciliacao: () => confirmarConciliacao,
   confirmarPagamento: () => confirmarPagamento,
   consultaDelegada: () => consultaDelegada,
+  consultarCobrancaPos: () => consultarCobrancaPos,
   consultarContaPlataforma: () => consultarContaPlataforma,
   consultarGarantia: () => consultarGarantia,
   consultarNfce: () => consultarNfce,
@@ -631,6 +635,7 @@ __export(src_exports, {
   iaSuporte: () => iaSuporte,
   importarArquivoConciliacao: () => importarArquivoConciliacao,
   iniciar2fa: () => iniciar2fa,
+  integracaoDoCaixa: () => integracaoDoCaixa,
   integracaoMetasAgendada: () => integracaoMetasAgendada,
   lerChamadoTecnico: () => lerChamadoTecnico,
   lerConfigSuporte: () => lerConfigSuporte,
@@ -640,6 +645,7 @@ __export(src_exports, {
   listarCobrancas: () => listarCobrancas,
   listarEquipeLoja: () => listarEquipeLoja,
   listarEquipeSuporte: () => listarEquipeSuporte,
+  listarTerminaisPagamento: () => listarTerminaisPagamento,
   localizarItem: () => localizarItem,
   lojasDaEmpresa: () => lojasDaEmpresa,
   lojasDoCaixa: () => lojasDoCaixa,
@@ -706,6 +712,7 @@ __export(src_exports, {
   salvarMembroPlataforma: () => salvarMembroPlataforma,
   salvarMeta: () => salvarMeta,
   salvarMetasPlataforma: () => salvarMetasPlataforma,
+  salvarPagamentoIntegrado: () => salvarPagamentoIntegrado,
   salvarPlano: () => salvarPlano,
   salvarPreferenciasAvisos: () => salvarPreferenciasAvisos,
   salvarPremiacaoRanking: () => salvarPremiacaoRanking,
@@ -727,6 +734,7 @@ __export(src_exports, {
   statusIA: () => statusIA,
   statusIntegracaoMetas: () => statusIntegracaoMetas,
   statusMetasPlataforma: () => statusMetasPlataforma,
+  statusPagamentoIntegrado: () => statusPagamentoIntegrado,
   statusPremiacaoRanking: () => statusPremiacaoRanking,
   statusProvedorIA: () => statusProvedorIA,
   statusWebhookAvisos: () => statusWebhookAvisos,
@@ -3334,6 +3342,144 @@ var historicoCliente = chamada("historicoCliente", async (req) => {
   return { garantias, assistencias, itens: s.docs.filter((d) => (c.escopo === "todas" || c.lojas.includes(d.get("lojaId"))) && (c.escopo !== "proprio" || d.get("vendedorUid") === c.uid)).map((d) => ({ id: d.id, protocolo: d.get("protocolo"), status: d.get("status"), tipo: d.get("tipo"), total: d.get("total"), criadoEm: d.get("criadoEm"), lojaNome: d.get("lojaNome"), vendedorNome: d.get("vendedorNome"), itens: (d.get("itens") || []).map((i) => ({ codigo: i.codigo, descricao: i.descricao, imei: i.imei || null, qtd: i.qtd })) })) };
 });
 
+// ../functions/src/pagamentoIntegrado.ts
+import { randomUUID } from "node:crypto";
+var MP = "https://api.mercadopago.com";
+var r22 = (v) => Math.round(v * 100) / 100;
+var cfgRef = (c) => c.tenantRef.collection("privado").doc("pagamento");
+var PROVEDORES = ["NENHUM", "MERCADO_PAGO", "TEF"];
+var EMPRESAS_TEF = ["PayGo", "SiTef", "Auttar", "Cappta", "Outra"];
+async function tokenMp(c) {
+  const s = await cfgRef(c).get();
+  if (s.get("provedor") !== "MERCADO_PAGO" || !s.get("mpToken")) throw erro("failed-precondition", "A maquininha integrada (Mercado Pago) n\xE3o est\xE1 configurada. Administrador: Configura\xE7\xF5es \u2192 Maquininha integrada.");
+  return decifrar(await chaveDaEmpresa(c.tid), s.get("mpToken"));
+}
+async function mp(token, metodo, caminho2, corpo, idem) {
+  const r = await fetch(MP + caminho2, { method: metodo, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...idem ? { "X-Idempotency-Key": idem } : {} }, ...corpo ? { body: JSON.stringify(corpo) } : {}, signal: AbortSignal.timeout(2e4) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw erro("failed-precondition", `Mercado Pago: ${j.message || j.errors?.[0]?.message || j.error || `HTTP ${r.status}`}`);
+  return j;
+}
+var statusPagamentoIntegrado = chamada("statusPagamentoIntegrado", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "configuracoes.ver");
+  const s = await cfgRef(c).get();
+  return { provedor: s.get("provedor") || "NENHUM", temToken: !!s.get("mpToken"), terminais: s.get("terminais") || {}, tef: s.get("tef") || { empresa: "PayGo", agenteUrl: "http://127.0.0.1:7171", codigoLoja: "" }, atualizadoEm: s.get("atualizadoEm") || null, atualizadoPor: s.get("atualizadoPor") || null };
+});
+var salvarPagamentoIntegrado = chamada("salvarPagamentoIntegrado", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "configuracoes.alterar");
+  if (c.papel !== "ADMIN") throw erro("permission-denied", "S\xF3 o administrador configura a maquininha integrada.");
+  const provedor = PROVEDORES.includes(d.provedor) ? d.provedor : "NENHUM", token = String(d.mpToken || "").trim();
+  if (token && !/^APP_USR-|^TEST-/.test(token)) throw erro("invalid-argument", "O Access Token do Mercado Pago come\xE7a com APP_USR- (produ\xE7\xE3o) ou TEST- (testes).");
+  const terminais = {};
+  for (const [loja, t] of Object.entries(d.terminais || {})) if (t) terminais[String(loja).slice(0, 60)] = texto(t, 80);
+  const agente = String(d.tef?.agenteUrl || "").trim();
+  if (provedor === "TEF" && !/^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}$/.test(agente)) throw erro("invalid-argument", "O agente TEF roda no pr\xF3prio computador do caixa: use http://127.0.0.1:porta (ex.: http://127.0.0.1:7171).");
+  const tef = { empresa: EMPRESAS_TEF.includes(d.tef?.empresa) ? d.tef.empresa : "PayGo", agenteUrl: agente || "http://127.0.0.1:7171", codigoLoja: texto(d.tef?.codigoLoja, 40) };
+  const ref = cfgRef(c), ant = await ref.get();
+  if (provedor === "MERCADO_PAGO" && !token && !ant.get("mpToken")) throw erro("invalid-argument", "Informe o Access Token da conta Mercado Pago da empresa.");
+  const k = token ? await chaveDaEmpresa(c.tid) : null;
+  await db.runTransaction(async (tx) => {
+    await tx.get(ref);
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(ref, { provedor, terminais, tef, ...k ? { mpToken: cifrar(k, token) } : {}, atualizadoEm: agora(), atualizadoPor: c.nome }, { merge: true });
+    a.registrar({ operacao: "Maquininha integrada configurada", uid: c.uid, nome: c.nome, papel: c.papel, depois: { provedor, terminais, tef, tokenTrocado: !!token } });
+    a.fechar();
+  });
+  return { ok: true };
+});
+var listarTerminaisPagamento = chamada("listarTerminaisPagamento", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "configuracoes.alterar");
+  const r = await mp(await tokenMp(c), "GET", "/terminals/v1/list?limit=50");
+  return { itens: (r.data?.terminals || []).map((t) => ({ id: t.id, modo: t.operating_mode, loja: t.store_id || null, caixa: t.pos_id || null })) };
+});
+var ativarTerminalPdv = chamada("ativarTerminalPdv", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "configuracoes.alterar");
+  const id2 = texto(req.data?.id, 80);
+  if (!id2) throw erro("invalid-argument", "Escolha a maquininha.");
+  await mp(await tokenMp(c), "PATCH", "/terminals/v1/setup", { terminals: [{ id: id2, operating_mode: "PDV" }] });
+  return { ok: true };
+});
+var integracaoDoCaixa = chamada("integracaoDoCaixa", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "caixa.receber");
+  const lojaId = String(req.data?.lojaId || "");
+  exigirLoja(c, lojaId);
+  const s = await cfgRef(c).get(), provedor = s.get("provedor") || "NENHUM";
+  if (provedor === "MERCADO_PAGO") {
+    const t = (s.get("terminais") || {})[lojaId];
+    return t && s.get("mpToken") ? { provedor, terminal: t } : { provedor: "NENHUM" };
+  }
+  if (provedor === "TEF") return { provedor, agenteUrl: s.get("tef.agenteUrl"), empresa: s.get("tef.empresa"), codigoLoja: s.get("tef.codigoLoja") || "" };
+  return { provedor: "NENHUM" };
+});
+var TIPO = { CREDITO: "credit_card", DEBITO: "debit_card", PIX: "qr" };
+var cobrarNaMaquininha = chamada("cobrarNaMaquininha", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "caixa.receber");
+  const forma = String(d.forma || "");
+  if (!(forma in TIPO)) throw erro("invalid-argument", "A maquininha integrada recebe cr\xE9dito, d\xE9bito e PIX.");
+  const valor = r22(Number(d.valor) || 0), parcelas = forma === "CREDITO" ? Math.max(1, Math.min(18, Math.floor(Number(d.parcelas) || 1))) : 1;
+  const vRef = c.tenantRef.collection("vendas").doc(String(d.vendaId || "")), v = await vRef.get();
+  if (!v.exists) throw erro("not-found", "Venda n\xE3o encontrada.");
+  exigirLoja(c, v.get("lojaId"));
+  const restante = r22(Number(v.get("total")) - Number(v.get("valorPago") || 0));
+  if (!(valor > 0) || valor > restante + 9e-3) throw erro("invalid-argument", `Valor inv\xE1lido (restante R$ ${restante.toFixed(2)}).`);
+  const s = await cfgRef(c).get(), terminal = (s.get("terminais") || {})[v.get("lojaId")];
+  if (s.get("provedor") !== "MERCADO_PAGO" || !terminal) throw erro("failed-precondition", "Esta loja n\xE3o tem maquininha integrada.");
+  const token = await tokenMp(c), pRef = c.tenantRef.collection("cobrancasPos").doc(), idem = String(d.idem || randomUUID()).slice(0, 64);
+  const ordem = await mp(token, "POST", "/v1/orders", {
+    type: "point",
+    external_reference: `${c.tid}:${v.get("protocolo")}:${pRef.id}`.slice(0, 64),
+    expiration_time: "PT16M",
+    description: `DATACON ${v.get("protocolo")}`.slice(0, 150),
+    transactions: { payments: [{ amount: valor.toFixed(2) }] },
+    config: { point: { terminal_id: terminal, print_on_terminal: "no_ticket" }, payment_method: { default_type: TIPO[forma], ...forma === "CREDITO" && parcelas > 1 ? { default_installments: parcelas, installments_cost: "seller" } : {} } }
+  }, idem);
+  await pRef.set({ provedor: "MERCADO_PAGO", ordemId: ordem.id, terminal, vendaId: vRef.id, protocolo: v.get("protocolo"), lojaId: v.get("lojaId"), forma, valor, parcelas, status: "AGUARDANDO", statusMp: ordem.status || "created", uid: c.uid, nome: c.nome, criadoEm: agora(), usada: false });
+  return { id: pRef.id, ordemId: ordem.id };
+});
+var consultarCobrancaPos = chamada("consultarCobrancaPos", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "caixa.receber");
+  const ref = c.tenantRef.collection("cobrancasPos").doc(String(req.data?.id || "")), s = await ref.get();
+  if (!s.exists) throw erro("not-found", "Cobran\xE7a n\xE3o encontrada.");
+  if (["APROVADA", "RECUSADA", "CANCELADA"].includes(s.get("status"))) return { status: s.get("status"), ...s.get("pagamento") || {}, mensagem: s.get("mensagem") || "" };
+  const o = await mp(await tokenMp(c), "GET", `/v1/orders/${s.get("ordemId")}`);
+  const pg = o.transactions?.payments?.[0] || {}, st = String(o.status || ""), sp = String(pg.status || "");
+  let status = "AGUARDANDO", mensagem2 = st === "at_terminal" ? "Na maquininha: aguardando o cliente." : "Enviando para a maquininha\u2026";
+  const pago = st === "processed" || sp === "processed" || sp === "accredited";
+  if (pago) status = "APROVADA";
+  else if (["canceled", "expired", "failed", "refunded", "action_required"].includes(st) || ["rejected", "failed", "canceled", "canceled_by_api", "refunded"].includes(sp)) {
+    status = st === "canceled" || sp.startsWith("canceled") ? "CANCELADA" : "RECUSADA";
+    mensagem2 = `${st === "expired" ? "A cobran\xE7a expirou na maquininha." : st === "canceled" ? "Cobran\xE7a cancelada." : "Pagamento n\xE3o aprovado."}${o.status_detail || pg.status_detail ? ` (${pg.status_detail || o.status_detail})` : ""}`;
+  }
+  const pagamento = pago ? { bandeira: String(pg.payment_method?.id || "").toUpperCase() || null, tipo: pg.payment_method?.type || null, parcelas: Number(pg.payment_method?.installments) || 1, nsu: String(pg.reference_id || pg.id || "").slice(0, 40) || null, valorPago: Number(pg.paid_amount || pg.amount) || null } : null;
+  await ref.update({ status, statusMp: st, mensagem: mensagem2, ...pagamento ? { pagamento, aprovadaEm: agora() } : {}, atualizadoEm: agora() });
+  return { status, mensagem: mensagem2, ...pagamento || {} };
+});
+var cancelarCobrancaPos = chamada("cancelarCobrancaPos", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "caixa.receber");
+  const ref = c.tenantRef.collection("cobrancasPos").doc(String(req.data?.id || "")), s = await ref.get();
+  if (!s.exists) throw erro("not-found", "Cobran\xE7a n\xE3o encontrada.");
+  if (s.get("status") !== "AGUARDANDO") return { status: s.get("status") };
+  await mp(await tokenMp(c), "POST", `/v1/orders/${s.get("ordemId")}/cancel`, void 0, randomUUID()).catch(() => null);
+  await ref.update({ status: "CANCELADA", mensagem: "Cancelada no caixa.", atualizadoEm: agora() });
+  return { status: "CANCELADA" };
+});
+async function usarCobrancaPos(tx, tenantRef, posId, vendaId, forma, valor) {
+  const ref = tenantRef.collection("cobrancasPos").doc(posId), s = await tx.get(ref);
+  if (!s.exists || s.get("vendaId") !== vendaId) throw erro("failed-precondition", "Cobran\xE7a da maquininha n\xE3o encontrada para esta venda.");
+  if (s.get("status") !== "APROVADA") throw erro("failed-precondition", "A maquininha ainda n\xE3o aprovou este pagamento.");
+  if (s.get("usada")) throw erro("already-exists", "Este pagamento da maquininha j\xE1 foi lan\xE7ado.");
+  if (s.get("forma") !== forma || Math.abs(Number(s.get("valor")) - valor) > 9e-3) throw erro("failed-precondition", "Forma ou valor diferentes do que a maquininha aprovou.");
+  return { ref, pagamento: s.get("pagamento") || {}, ordemId: s.get("ordemId") };
+}
+
 // ../functions/src/lib/financeiro.ts
 var FORMAS_CAIXA = ["DINHEIRO", "PIX", "DEBITO", "CREDITO", "FINANCIAMENTO"];
 function esperadoCaixa(valorInicial, l) {
@@ -3901,12 +4047,16 @@ var confirmarPagamento = chamada("confirmarPagamento", async (req) => {
     if (cx.get("lojaId") !== v.lojaId) throw erro("failed-precondition", "O seu caixa aberto \xE9 de outra loja.");
     if (!["AGUARDANDO_PAGAMENTO", "RESERVA_VENCIDA"].includes(v.status)) throw erro("failed-precondition", v.status === "DESCONTO_PENDENTE" ? "O desconto ainda aguarda autoriza\xE7\xE3o." : `A venda est\xE1 "${STATUS_VENDA[v.status]?.rotulo}".`);
     const L = await lerItens(tx, c.tenantRef, v);
+    const pos = d.posId ? await usarCobrancaPos(tx, c.tenantRef, String(d.posId), ref.id, forma, valorInformado) : null;
+    if (pos) Object.assign(comprovante, { bandeira: texto(pos.pagamento.bandeira, 20) || comprovante.bandeira, nsu: texto(pos.pagamento.nsu, 40) || comprovante.nsu, txid: pos.ordemId.slice(0, 60) });
+    const tef = !pos && d.tef === true;
+    if (tef && (!comprovante.nsu || !comprovante.autorizacao)) throw erro("invalid-argument", "TEF sem NSU ou autoriza\xE7\xE3o. Confira no comprovante do pinpad.");
     if (v.status === "RESERVA_VENCIDA") conferirDisponiveis(v, ref.id, L);
     const restante = r2(v.total - v.valorPago);
     if (forma !== "DINHEIRO" && valorInformado > restante + 9e-3) throw erro("invalid-argument", `O valor passa do restante (R$ ${restante.toFixed(2)}).`);
     const valor = Math.min(valorInformado, restante), troco = forma === "DINHEIRO" ? r2(Math.max(0, valorInformado - restante)) : 0;
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    const pg = { id: String(Date.now()), forma, valor, parcelas: forma === "CREDITO" || forma === "FINANCIAMENTO" ? parcelas : 1, recebido: valorInformado, troco, ...comprovante, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: "MANUAL_OPERADOR", conciliado: forma === "DINHEIRO" ? null : false, caixaId: cx.id, caixaCodigo: cx.get("codigo") };
+    const pg = { id: String(Date.now()), forma, valor, parcelas: forma === "CREDITO" || forma === "FINANCIAMENTO" ? parcelas : 1, recebido: valorInformado, troco, ...comprovante, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: pos ? "MAQUININHA_INTEGRADA" : tef ? "TEF_PINPAD" : "MANUAL_OPERADOR", conciliado: forma === "DINHEIRO" ? null : false, caixaId: cx.id, caixaCodigo: cx.get("codigo") };
     const pago = r2(v.valorPago + valor), quitada = pago >= r2(v.total) - 9e-3;
     const upd = { pagamentos: FieldValue.arrayUnion(pg), valorPago: pago, pagamentosConfirmados: (v.pagamentosConfirmados || 0) + 1, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, `Pagamento confirmado: ${FORMAS[forma]} R$ ${valor.toFixed(2)}`)) };
     if (v.status === "RESERVA_VENCIDA" && !quitada) {
@@ -3921,6 +4071,7 @@ var confirmarPagamento = chamada("confirmarPagamento", async (req) => {
       notificar(tx, c.tid, v.vendedorUid, "PAGAMENTO_CONFIRMADO", `Venda ${v.protocolo} paga: R$ ${Number(v.total).toFixed(2)}.`, ref.id);
     }
     tx.update(ref, upd);
+    if (pos) tx.update(pos.ref, { usada: true, usadaEm: agora(), pagamentoId: pg.id });
     tx.create(c.tenantRef.collection("lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: v.lojaId, lojaNome: v.lojaNome || null, tipo: "RECEBIMENTO", forma, valor, troco, parcelas: pg.parcelas, parceiro: comprovante.parceiro, bandeira: comprovante.bandeira, vendaId: ref.id, protocolo: v.protocolo, vendedorNome: v.vendedorNome || null, clienteNome: v.clienteNome || null, pagamentoId: pg.id, uid: c.uid, nome: c.nome, em: agora() });
     recebiveis(forma, valor, pg.parcelas, agora(), cfg.taxas || {}).forEach((r) => tx.create(c.tenantRef.collection("titulos").doc(), {
       tipo: "RECEBER",
@@ -6028,7 +6179,7 @@ var fmt = { brl, pct: (v) => `${(Number(v) || 0).toFixed(1).replace(".", ",")}%`
 // ../functions/src/ia.ts
 var DIA5 = 864e5;
 var NOME_FORMA = { DINHEIRO: "Dinheiro", PIX: "PIX", DEBITO: "Cart\xE3o de d\xE9bito", CREDITO: "Cart\xE3o de cr\xE9dito", FINANCIAMENTO: "Financeiras" };
-var r22 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+var r23 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 var PERM = {
   VENDAS_LOJA: ["vendas.ver"],
   VENDAS_VENDEDOR: ["vendas.ver"],
@@ -6049,7 +6200,7 @@ async function vendas(c, de, ate) {
   const s = await c.tenantRef.collection("vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get();
   return s.docs.map((d) => d.data()).filter((v) => VALIDAS.includes(v.status) && (c.escopo === "todas" || c.lojas.includes(v.lojaId)) && (c.escopo !== "proprio" || v.vendedorUid === c.uid));
 }
-var total = (vs) => r22(vs.reduce((s, v) => s + itensValidos(v).reduce((a, i) => a + i.valor, 0), 0));
+var total = (vs) => r23(vs.reduce((s, v) => s + itensValidos(v).reduce((a, i) => a + i.valor, 0), 0));
 var qtdAparelhos = (vs) => vs.reduce((s, v) => s + itensValidos(v).filter((i) => i.categoria === "APARELHO").reduce((a, i) => a + i.qtd, 0), 0);
 function agrupa(vs, chave) {
   const m = {};
@@ -6057,7 +6208,7 @@ function agrupa(vs, chave) {
     const [k, n] = chave(v);
     m[k] ??= { nome: n, total: 0, vendas: 0, aparelhos: 0 };
     m[k].vendas++;
-    m[k].total = r22(m[k].total + total([v]));
+    m[k].total = r23(m[k].total + total([v]));
     m[k].aparelhos += qtdAparelhos([v]);
   }
   return Object.values(m).sort((a, b) => b.total - a.total);
@@ -6085,7 +6236,7 @@ Eu s\xF3 consulto; n\xE3o cancelo, n\xE3o excluo, n\xE3o bloqueio e n\xE3o mexo 
           const k = it2.categoria === "APARELHO" ? it2.descricao.replace(/\s+\d{3,4}\s?GB.*$/i, "").trim() : it2.descricao;
           m[k] ??= { qtd: 0, total: 0 };
           m[k].qtd += it2.qtd;
-          m[k].total = r22(m[k].total + it2.valor);
+          m[k].total = r23(m[k].total + it2.valor);
         }));
         const l = Object.entries(m).sort((a, b) => b[1].qtd - a[1].qtd).slice(0, 10);
         return { texto: `Mais vendidos ${p.rotulo}${escopoTxt(c)}: ${l.slice(0, 3).map(([n, x]) => `${n} (${x.qtd})`).join(", ")}.`, tabela: { colunas: ["Produto", "Quantidade", "Valor"], linhas: l.map(([n, x]) => [n, x.qtd, fmt.brl(x.total)]) }, fatos: { periodo: p.rotulo, produtos: l.map(([n, x]) => ({ produto: n, ...x })) } };
@@ -6100,7 +6251,7 @@ Eu s\xF3 consulto; n\xE3o cancelo, n\xE3o excluo, n\xE3o bloqueio e n\xE3o mexo 
     }
     case "RESUMO": {
       const p = periodoDe(pergunta, t, "HOJE"), a = anterior(p), [v12, v0] = await Promise.all([vendas(c, p.de, p.ate), vendas(c, a.de, a.ate)]);
-      const f1 = total(v12), f0 = total(v0), ap1 = qtdAparelhos(v12), ap0 = qtdAparelhos(v0), tk = v12.length ? r22(f1 / v12.length) : 0;
+      const f1 = total(v12), f0 = total(v0), ap1 = qtdAparelhos(v12), ap0 = qtdAparelhos(v0), tk = v12.length ? r23(f1 / v12.length) : 0;
       const top = agrupa(v12, (v) => [v.vendedorUid, v.vendedorNome])[0];
       return {
         texto: `${p.rotulo[0].toUpperCase() + p.rotulo.slice(1)}${escopoTxt(c)}: ${v12.length} venda(s), ${fmt.brl(f1)} (${fmt.var(variacao(f1, f0))} contra o per\xEDodo anterior de mesma dura\xE7\xE3o), ${ap1} aparelho(s) (${fmt.var(variacao(ap1, ap0))}), ticket m\xE9dio ${fmt.brl(tk)}.${top ? ` Destaque: ${top.nome} com ${fmt.brl(top.total)}.` : ""}`,
@@ -6111,10 +6262,10 @@ Eu s\xF3 consulto; n\xE3o cancelo, n\xE3o excluo, n\xE3o bloqueio e n\xE3o mexo 
     case "PREVISAO": {
       if (pode(c.papel, "administracao.ver", c.overrides)) {
         const r = await calcularPainel(c, { de: t - 30 * DIA5, ate: t }), ev2 = r.crescimento.evolucao, prev2 = r.crescimento.previsaoProximoMes;
-        const mes2 = new Date(t - 3 * 36e5).toISOString().slice(0, 7), dm2 = diasDoMes(mes2, t), feito = ev2.find((x) => x.mes === mes2)?.faturamento || 0, ritmo2 = dm2.passados ? r22(feito / dm2.passados * dm2.total) : 0;
+        const mes2 = new Date(t - 3 * 36e5).toISOString().slice(0, 7), dm2 = diasDoMes(mes2, t), feito = ev2.find((x) => x.mes === mes2)?.faturamento || 0, ritmo2 = dm2.passados ? r23(feito / dm2.passados * dm2.total) : 0;
         return { texto: `No ritmo atual, o m\xEAs deve fechar em cerca de ${fmt.brl(ritmo2)} (${fmt.brl(feito)} em ${dm2.passados} de ${dm2.total} dias).${prev2 ? ` Pela tend\xEAncia dos \xFAltimos meses, a previs\xE3o para o pr\xF3ximo m\xEAs \xE9 ${fmt.brl(prev2.proximo)} (faixa prov\xE1vel de ${fmt.brl(prev2.faixa[0])} a ${fmt.brl(prev2.faixa[1])}).` : " Ainda n\xE3o h\xE1 3 meses de hist\xF3rico para projetar o pr\xF3ximo m\xEAs."} \xC9 uma estimativa estat\xEDstica, n\xE3o uma garantia.`, fatos: { ritmoMes: ritmo2, feitoMes: feito, previsaoProximoMes: prev2?.proximo ?? null } };
       }
-      const mes = new Date(t - 3 * 36e5).toISOString().slice(0, 7), { de } = limitesMes(mes), dm = diasDoMes(mes, t), vs = await vendas(c, de, t), f = total(vs), ritmo = dm.passados ? r22(f / dm.passados * dm.total) : 0;
+      const mes = new Date(t - 3 * 36e5).toISOString().slice(0, 7), { de } = limitesMes(mes), dm = diasDoMes(mes, t), vs = await vendas(c, de, t), f = total(vs), ritmo = dm.passados ? r23(f / dm.passados * dm.total) : 0;
       const meses = [];
       for (let k = 3; k >= 1; k--) {
         const d = new Date(t - 3 * 36e5);
@@ -6133,7 +6284,7 @@ Eu s\xF3 consulto; n\xE3o cancelo, n\xE3o excluo, n\xE3o bloqueio e n\xE3o mexo 
       const s = await c.tenantRef.collection("aparelhos").where("status", "==", "DISPONIVEL").get();
       const l = s.docs.map((d) => d.data()).filter((a) => (c.escopo === "todas" || c.lojas.includes(a.lojaId)) && (a.entradaEm || a.criadoEm || t) <= lim).sort((a, b) => (a.entradaEm || a.criadoEm) - (b.entradaEm || b.criadoEm));
       if (!l.length) return { texto: `Nenhum aparelho dispon\xEDvel h\xE1 mais de ${dias} dias${escopoTxt(c)}.` };
-      const valor = r22(l.reduce((s2, a) => s2 + (Number(a.preco) || 0), 0));
+      const valor = r23(l.reduce((s2, a) => s2 + (Number(a.preco) || 0), 0));
       return {
         texto: `${l.length} aparelho(s) dispon\xEDvel(is) h\xE1 mais de ${dias} dias${escopoTxt(c)}, somando ${fmt.brl(valor)} a pre\xE7o de venda. Os mais antigos: ${l.slice(0, 3).map((a) => `${a.codigo} ${a.marca} ${a.modelo} (${Math.floor((t - (a.entradaEm || a.criadoEm)) / DIA5)} dias)`).join("; ")}. Vale considerar campanha ou transfer\xEAncia para outra loja.`,
         tabela: { colunas: ["C\xF3digo", "Aparelho", "Loja", "Dias em estoque", "Pre\xE7o"], linhas: l.slice(0, 50).map((a) => [a.codigo, `${a.marca} ${a.modelo} ${a.capacidade || ""}`.trim(), a.lojaNome || "", Math.floor((t - (a.entradaEm || a.criadoEm)) / DIA5), fmt.brl(a.preco)]) },
@@ -6203,21 +6354,21 @@ Eu s\xF3 consulto; n\xE3o cancelo, n\xE3o excluo, n\xE3o bloqueio e n\xE3o mexo 
         const s = await c.tenantRef.collection("lancamentosCaixa").where("em", ">=", p.de).where("em", "<=", p.ate).get();
         const porForma = {};
         s.docs.map((d) => d.data()).filter((x) => x.tipo === "RECEBIMENTO" && (c.escopo === "todas" || c.lojas.includes(x.lojaId))).forEach((x) => {
-          porForma[x.forma] = r22((porForma[x.forma] || 0) + (Number(x.valor) || 0) - (Number(x.troco) || 0));
+          porForma[x.forma] = r23((porForma[x.forma] || 0) + (Number(x.valor) || 0) - (Number(x.troco) || 0));
         });
-        caixa = r22(Object.values(porForma).reduce((a, b) => a + b, 0));
+        caixa = r23(Object.values(porForma).reduce((a, b) => a + b, 0));
         Object.entries(porForma).sort((x, y) => y[1] - x[1]).forEach(([f, v]) => linhas.push([NOME_FORMA[f] || f, fmt.brl(v)]));
         const fin = {};
         s.docs.map((d) => d.data()).filter((x) => x.tipo === "RECEBIMENTO" && x.forma === "FINANCIAMENTO" && (c.escopo === "todas" || c.lojas.includes(x.lojaId))).forEach((x) => {
           const k = x.parceiro || "Financeira n\xE3o informada";
-          fin[k] = r22((fin[k] || 0) + (Number(x.valor) || 0));
+          fin[k] = r23((fin[k] || 0) + (Number(x.valor) || 0));
         });
         Object.entries(fin).sort((x, y) => y[1] - x[1]).forEach(([f, v]) => linhas.push([`   Financeira ${f}`, fmt.brl(v)]));
       }
       if (pode(c.papel, "financeiro.ver", c.overrides)) {
         const s = await c.tenantRef.collection("titulos").where("pagoEm", ">=", p.de).where("pagoEm", "<=", p.ate).get();
         s.docs.map((d) => d.data()).filter((x) => x.tipo === "RECEBER" && (c.escopo === "todas" || !x.lojaId || c.lojas.includes(x.lojaId))).forEach((x) => {
-          titulos = r22(titulos + (Number(x.valorPago) || 0));
+          titulos = r23(titulos + (Number(x.valorPago) || 0));
         });
         linhas.push(["Contas a receber baixadas (cart\xE3o, parceiros)", fmt.brl(titulos)]);
       }
@@ -6373,7 +6524,7 @@ var resumoDiario = onSchedule({ schedule: "40 7 * * *", region: REGIAO, timeZone
       const f1 = total(v12), f0 = total(v0), lojas = {};
       v12.forEach((v) => {
         lojas[v.lojaId] ??= { n: v.lojaNome, v: 0 };
-        lojas[v.lojaId].v = r22(lojas[v.lojaId].v + total([v]));
+        lojas[v.lojaId].v = r23(lojas[v.lojaId].v + total([v]));
       });
       const top = Object.values(lojas).sort((x, y) => y.v - x.v)[0];
       const ind = v12.reduce((acc, v) => somarVenda(acc, v), zerados());
@@ -6400,7 +6551,7 @@ var painelIntelligence = chamada("painelIntelligence", async (req) => {
   const [vh, vo, vm] = pv ? await Promise.all([vendas(c, hoje2.de, hoje2.ate), vendas(c, ontem.de, ontem.ate), vendas(c, mes.de, mes.ate)]) : [[], [], []];
   const fatH = total(vh), fatO = total(vo), fatM = total(vm);
   const dm = new Date(t - 3 * 36e5), diasMes = new Date(Date.UTC(dm.getUTCFullYear(), dm.getUTCMonth() + 1, 0)).getUTCDate(), diaHoje = dm.getUTCDate();
-  const previsao = diaHoje > 0 ? r22(fatM / diaHoje * diasMes) : 0;
+  const previsao = diaHoje > 0 ? r23(fatM / diaHoje * diasMes) : 0;
   const cards = [], avisos = [];
   if (pv) {
     cards.push({ rotulo: "Faturamento hoje", valor: fmt.brl(fatH), extra: fatO ? `${fatH >= fatO ? "+" : ""}${Math.round((fatH - fatO) / fatO * 100)}% vs. ontem` : `${vh.length} venda(s)`, pergunta: "Como foram as vendas hoje?" });
@@ -6414,7 +6565,7 @@ var painelIntelligence = chamada("painelIntelligence", async (req) => {
   }
   if (pode(c.papel, "caixa.ver", c.overrides)) {
     const l = (await c.tenantRef.collection("lancamentosCaixa").where("em", ">=", hoje2.de).where("em", "<=", hoje2.ate).get()).docs.map((d) => d.data()).filter((x) => x.tipo === "RECEBIMENTO" && minhaLoja(x.lojaId));
-    const rec = r22(l.reduce((a, x) => a + (Number(x.valor) || 0), 0)), fin = l.filter((x) => x.forma === "FINANCIAMENTO");
+    const rec = r23(l.reduce((a, x) => a + (Number(x.valor) || 0), 0)), fin = l.filter((x) => x.forma === "FINANCIAMENTO");
     cards.push({ rotulo: "Recebido hoje", valor: fmt.brl(rec), extra: fin.length ? `${fin.length} por financeira` : `${l.length} recebimento(s)`, pergunta: "Quanto foi recebido hoje por forma de pagamento?" });
   }
   if (pode(c.papel, "protocolos.ver", c.overrides)) {

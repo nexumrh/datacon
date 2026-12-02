@@ -9,6 +9,7 @@ import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCpf, fmtT
 import { TabelaAuditoria } from '../plataforma/paginas';
 import { NOME_PAPEL, PAPEIS_EMPRESA, MODULOS, ACOES, PADRAO, NUNCA, NINGUEM, PapelEmpresa, Chave, podeCadastrarPapel } from '@nucleo/perms';
 import { UFS, cpfValido } from '@nucleo/valida';
+import { MaquininhaIntegrada } from './maquininha';
 
 const Carregando = () => <p className="mut">Carregando…</p>;
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
@@ -235,6 +236,7 @@ export function Configuracoes() {
       <div className="col" style={{ gap: 2, textAlign: 'right' }}><span className="peq mut">Código da empresa</span><b className="mono" style={{ fontSize: 26, letterSpacing: 2 }}>{codigoEmpresa(s.tid, s.empresa?.codigo)}</b><span className="peq mut">Informe este código ao Suporte DATACON.</span></div>
     </div>
     <IntegracaoMinhasMetas />
+    <MaquininhaIntegrada />
     <div className="card col">
       <h2>Fluxo de cadastro</h2>
       <label className="linha"><input type="checkbox" disabled={!podeAlterar} checked={c.vendedorExigeAprovacaoAdmin} onChange={(e) => setC({ ...c, vendedorExigeAprovacaoAdmin: e.target.checked })} /> Vendedores cadastrados por gerentes precisam da aprovação do administrador</label>

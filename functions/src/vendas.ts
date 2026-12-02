@@ -9,6 +9,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, erro, exigirEmpresa, exigirPermissao, exigirLoja, exigirPlataforma, CtxEmpresa, agora, REGIAO } from './contexto';
 import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
+import { usarCobrancaPos } from './pagamentoIntegrado';
 import { codigo, texto } from './lib/valida';
 import { pode } from './lib/perms';
 import { totais, limiteDesconto, validarPagamentos, FORMAS, RESERVAM, STATUS_VENDA, elegivelCancelamentoAdm, r2 } from './lib/vendas';
@@ -259,12 +260,18 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
     if (cx.get('lojaId') !== v.lojaId) throw erro('failed-precondition', 'O seu caixa aberto é de outra loja.');
     if (!['AGUARDANDO_PAGAMENTO', 'RESERVA_VENCIDA'].includes(v.status)) throw erro('failed-precondition', v.status === 'DESCONTO_PENDENTE' ? 'O desconto ainda aguarda autorização.' : `A venda está "${STATUS_VENDA[v.status]?.rotulo}".`);
     const L = await lerItens(tx, c.tenantRef, v);
+    // maquininha integrada: o servidor confere a cobrança aprovada (mesma venda, forma e valor) antes de lançar
+    const pos = d.posId ? await usarCobrancaPos(tx, c.tenantRef, String(d.posId), ref.id, forma, valorInformado) : null;
+    if (pos) Object.assign(comprovante, { bandeira: texto(pos.pagamento.bandeira, 20) || comprovante.bandeira, nsu: texto(pos.pagamento.nsu, 40) || comprovante.nsu, txid: pos.ordemId.slice(0, 60) });
+    // pinpad (TEF): o agente local devolve NSU e autorização; ficam no pagamento para a conciliação
+    const tef = !pos && d.tef === true;
+    if (tef && (!comprovante.nsu || !comprovante.autorizacao)) throw erro('invalid-argument', 'TEF sem NSU ou autorização. Confira no comprovante do pinpad.');
     if (v.status === 'RESERVA_VENCIDA') conferirDisponiveis(v, ref.id, L);
     const restante = r2(v.total - v.valorPago);
     if (forma !== 'DINHEIRO' && valorInformado > restante + 0.009) throw erro('invalid-argument', `O valor passa do restante (R$ ${restante.toFixed(2)}).`);
     const valor = Math.min(valorInformado, restante), troco = forma === 'DINHEIRO' ? r2(Math.max(0, valorInformado - restante)) : 0;
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    const pg = { id: String(Date.now()), forma, valor, parcelas: forma === 'CREDITO' || forma === 'FINANCIAMENTO' ? parcelas : 1, recebido: valorInformado, troco, ...comprovante, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: 'MANUAL_OPERADOR', conciliado: forma === 'DINHEIRO' ? null : false, caixaId: cx.id, caixaCodigo: cx.get('codigo') };
+    const pg = { id: String(Date.now()), forma, valor, parcelas: forma === 'CREDITO' || forma === 'FINANCIAMENTO' ? parcelas : 1, recebido: valorInformado, troco, ...comprovante, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: pos ? 'MAQUININHA_INTEGRADA' : tef ? 'TEF_PINPAD' : 'MANUAL_OPERADOR', conciliado: forma === 'DINHEIRO' ? null : false, caixaId: cx.id, caixaCodigo: cx.get('codigo') };
     const pago = r2(v.valorPago + valor), quitada = pago >= r2(v.total) - 0.009;
     const upd: any = { pagamentos: FieldValue.arrayUnion(pg), valorPago: pago, pagamentosConfirmados: (v.pagamentosConfirmados || 0) + 1, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, `Pagamento confirmado: ${FORMAS[forma as keyof typeof FORMAS]} R$ ${valor.toFixed(2)}`)) };
     if (v.status === 'RESERVA_VENCIDA' && !quitada) { reservar(tx, c.tenantRef, v, ref.id, L, c); upd.status = 'AGUARDANDO_PAGAMENTO'; upd.reservado = true; }
@@ -275,6 +282,7 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
       notificar(tx, c.tid, v.vendedorUid, 'PAGAMENTO_CONFIRMADO', `Venda ${v.protocolo} paga: R$ ${Number(v.total).toFixed(2)}.`, ref.id);
     }
     tx.update(ref, upd);
+    if (pos) tx.update(pos.ref, { usada: true, usadaEm: agora(), pagamentoId: pg.id });
     tx.create(c.tenantRef.collection('lancamentosCaixa').doc(), { caixaId: cx.id, lojaId: v.lojaId, lojaNome: v.lojaNome || null, tipo: 'RECEBIMENTO', forma, valor, troco, parcelas: pg.parcelas, parceiro: comprovante.parceiro, bandeira: comprovante.bandeira, vendaId: ref.id, protocolo: v.protocolo, vendedorNome: v.vendedorNome || null, clienteNome: v.clienteNome || null, pagamentoId: pg.id, uid: c.uid, nome: c.nome, em: agora() });
     // contas a receber da adquirente ou do parceiro (item 28: taxas de cartão e parcelamentos)
     recebiveis(forma, valor, pg.parcelas, agora(), cfg.taxas || {}).forEach((r) => tx.create(c.tenantRef.collection('titulos').doc(), {
