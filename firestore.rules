@@ -277,6 +277,34 @@ service cloud.firestore {
         allow write: if false;
       }
     }
+    // base de conhecimento do Suporte DATACON (o assistente usa; a equipe edita pelo servidor)
+    match /baseConhecimento/{id} {
+      allow read: if logado();
+      allow write: if false;
+    }
+    // mensalidades das empresas: só a plataforma
+    match /cobrancas/{id} {
+      allow read: if ehPlataforma();
+      allow write: if false;
+    }
+    // avisos gerais (faixa no topo dos portais e do caixa) e status do sistema
+    match /avisosPlataforma/{id} {
+      allow read: if logado();
+      allow write: if false;
+    }
+    match /statusSistema/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+    // pesquisa de satisfação: cada um lê a própria resposta do mês; o Admin Master lê pelo servidor
+    match /nps/{id} {
+      allow read: if logado() && id.matches('.*_' + request.auth.uid + '$');
+      allow write: if false;
+    }
+    match /plataforma/suporteConfig {
+      allow read: if ehPlataforma();
+      allow write: if false;
+    }
     // chamados técnicos: atendente do suporte → equipe técnica (Admin Master)
     match /chamadosTecnicos/{id} {
       allow read: if ehPlataforma();

@@ -59,15 +59,15 @@ export const ARTIGOS: Artigo[] = [
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /** Artigos que respondem à pergunta, do mais para o menos provável. Expressão de 2+ palavras vale mais. */
-export function buscarAjuda(pergunta: string, max = 3): { artigo: Artigo; pontos: number }[] {
+export function buscarAjuda(pergunta: string, max = 3, extras: Artigo[] = []): { artigo: Artigo; pontos: number }[] {
   const q = ` ${norm(pergunta)} `;
-  return ARTIGOS.map((a) => ({ artigo: a, pontos: a.palavras.reduce((p, w) => p + (q.includes(` ${norm(w)} `) || (w.length > 5 && q.includes(norm(w))) ? (w.includes(' ') ? 3 : 2) : 0), 0) + (q.includes(norm(a.titulo)) ? 3 : 0) }))
+  return [...extras, ...ARTIGOS].map((a) => ({ artigo: a, pontos: a.palavras.reduce((p, w) => p + (q.includes(` ${norm(w)} `) || (w.length > 5 && q.includes(norm(w))) ? (w.includes(' ') ? 3 : 2) : 0), 0) + (q.includes(norm(a.titulo)) ? 3 : 0) }))
     .filter((x) => x.pontos >= 2).sort((a, b) => b.pontos - a.pontos).slice(0, max);
 }
 
 /** Mensagem da assistente para a primeira pergunta (ou nenhuma, se nada servir). */
-export function respostaAutomatica(pergunta: string): { texto: string; artigos: string[] } | null {
-  const r = buscarAjuda(pergunta);
+export function respostaAutomatica(pergunta: string, extras: Artigo[] = []): { texto: string; artigos: string[] } | null {
+  const r = buscarAjuda(pergunta, 3, extras);
   if (!r.length) return null;
   const [p, ...outros] = r;
   return { artigos: r.map((x) => x.artigo.id),

@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert, History } from 'lucide-react';
+import { Download, LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert, History } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
@@ -16,6 +16,7 @@ import { Administracao } from './administracao';
 import { Campanhas, RankingPag } from './metas';
 import { Garantias, Documentos, Suporte, CentralNotificacoes } from './etapa8';
 import ChatSuporte from './chat';
+import { AvisosFaixa, GuiaTela, PesquisaNps, ExportarDados } from './extras';
 import { Intelligence, Fraudes } from './intel';
 import { MinhasAtividades, Contingencia } from './movel';
 
@@ -60,6 +61,7 @@ export default function AppEmpresa() {
     ...(p('fornecedores.ver') ? [{ para: '/app/fornecedores', rotulo: 'Fornecedores', icone: <Truck /> }] : []),
     ...(p('auditoria.ver') ? [{ para: '/app/auditoria', rotulo: 'Auditoria', icone: <ScrollText />, grupo: 'Segurança' }] : []),
     ...(p('acessoSuporte.cadastrar') ? [{ para: '/app/acesso-suporte', rotulo: 'Acesso do suporte', icone: <KeyRound /> }] : []),
+    ...(s.membro?.papel === 'ADMIN' ? [{ para: '/app/exportar', rotulo: 'Exportar dados', icone: <Download /> }] : []),
     ...(p('configuracoes.ver') ? [{ para: '/app/configuracoes', rotulo: 'Configurações', icone: <Settings /> }] : []),
     ...(p('suporte.ver') ? [{ para: '/app/suporte', rotulo: 'Suporte DATACON', icone: <LifeBuoy />, grupo: 'Conta' }] : []),
     { para: '/app/atividades', rotulo: 'Minhas atividades', icone: <History />, grupo: 'Conta' },
@@ -68,6 +70,7 @@ export default function AppEmpresa() {
     { para: '/empresas', rotulo: 'Trocar de empresa', icone: <Repeat /> },
   ];
   return <Casca itens={itens} sub={s.empresa.nome}>
+    <AvisosFaixa /><GuiaTela />
     <Routes>
       <Route index element={<Inicio />} />
       {p('vendas.cadastrar') && <><Route path="vendas" element={<Vendas />} /><Route path="minhas-vendas" element={<Protocolos key="m" minhas />} /></>}
@@ -96,11 +99,12 @@ export default function AppEmpresa() {
       {p('auditoria.ver') && <Route path="auditoria" element={<Auditoria />} />}
       {p('acessoSuporte.cadastrar') && <Route path="acesso-suporte" element={<AcessoSuporte />} />}
       {p('configuracoes.ver') && <Route path="configuracoes" element={<Configuracoes />} />}
+      {s.membro?.papel === 'ADMIN' && <Route path="exportar" element={<ExportarDados />} />}
       <Route path="notificacoes" element={<CentralNotificacoes />} />
       <Route path="atividades" element={<MinhasAtividades />} /><Route path="contingencia" element={<Contingencia />} />
       <Route path="conta" element={<Seguranca />} />
       <Route path="*" element={<Navigate to="/app" replace />} />
     </Routes>
-    <ChatSuporte />
+    <ChatSuporte /><PesquisaNps />
   </Casca>;
 }

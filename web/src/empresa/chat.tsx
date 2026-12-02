@@ -28,6 +28,24 @@ export default function ChatSuporte() {
   useEffect(() => { if (corpo.current) corpo.current.scrollTop = corpo.current.scrollHeight; }, [ch?.msgs?.length, ocupado, tela]);
   // respostas do atendente chegam ao vivo pelo Firestore; aqui só marca como lidas
   useEffect(() => { if (aberto && id && ch?.naoLidoUsuario) api('atualizarChamado', { id }).catch(() => null); }, [aberto, id, ch?.naoLidoUsuario]);
+  // "Reportar o erro" nos avisos de erro: abre o chamado com a mensagem, a tela e um print da tela, direto para um atendente
+  useEffect(() => {
+    if (!s.pode('suporte.cadastrar')) return;
+    (window as any).__dcReportar = async (msg: string) => {
+      setAberto(true); setOcupado(true);
+      try {
+        let anexo: { nome: string; base64: string } | null = null;
+        try { const h2c = (await import('html2canvas')).default; const cv = await h2c(document.body, { scale: Math.min(1, 1600 / innerWidth), logging: false, ignoreElements: (el) => el.classList?.contains('dc-chat') || el.classList?.contains('toasts') });
+          anexo = { nome: `erro-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.jpg`, base64: cv.toDataURL('image/jpeg', .72).replace(/^data:[^,]*,/, '') }; } catch { anexo = null; }
+        const tela = location.pathname.replace(/^.*\/app/, '/app');
+        const r = await api<{ id: string }>('abrirChamado', { categoria: 'PROBLEMA', atendente: true, assunto: `Erro no sistema: ${msg}`.slice(0, 120), mensagem: `Apareceu este erro: "${msg}"\nTela: ${document.title} (${tela})\nHorário: ${new Date().toLocaleString('pt-BR')}\nNavegador: ${navigator.userAgent.slice(0, 140)}` });
+        if (anexo && anexo.base64.length < 6.5e6) await api('mensagemChamado', { id: r.id, texto: 'Print da tela no momento do erro', anexo }).catch(() => null);
+        setId(r.id); setTela('chat'); toast('Erro enviado ao Suporte DATACON. Um atendente responde por aqui.');
+      } catch (e: any) { toast(e?.message || 'Não foi possível reportar', true); } finally { setOcupado(false); }
+    };
+    return () => { delete (window as any).__dcReportar; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.pode('suporte.cadastrar')]);
   // a página do Suporte DATACON abre o chat pelo botão "Conversar agora"
   useEffect(() => { const f = () => setAberto(true); window.addEventListener('dc-abrir-chat', f); return () => window.removeEventListener('dc-abrir-chat', f); }, []);
   // ao abrir o painel, retoma o atendimento em andamento

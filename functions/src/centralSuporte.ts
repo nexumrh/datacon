@@ -25,6 +25,7 @@ import { prepararAuditoria } from './lib/auditoria';
 import { texto, soDigitos, emailValido, codigoEmpresa } from './lib/valida';
 import { pode } from './lib/perms';
 import { enviarEmail, emailLigado } from './email';
+import { saudacao, assinatura, rodarMotor, configSuporte, financeiroEmpresa } from './suporteMais';
 
 const CH = db.collection('suporteChamados');
 const TEC = db.collection('chamadosTecnicos');
@@ -102,10 +103,6 @@ async function atendente(req: any): Promise<CtxPlataforma & { matricula: string 
   const u = await EQUIPE.doc(p.uid).get();
   return { ...p, matricula: String(u.get('matricula') || (p.papel === 'OWNER' ? 'ADM' : 'SUP')) };
 }
-const assinatura = (a: { nome: string; matricula: string }) => `${a.nome} · Matrícula ${a.matricula}`;
-const saudacao = (nomeUsuario: string, a: { nome: string; matricula: string }, protocolo: string) =>
-  `Olá, ${primeiro(nomeUsuario)}! Meu nome é ${a.nome}, matrícula ${a.matricula}, do Suporte DATACON. Já estou com o seu atendimento (protocolo ${protFmt(protocolo)}). Como posso ajudar?`;
-
 /** Atendente assume o chamado: a saudação dele vai automaticamente para a pessoa. */
 export const assumirChamado = chamada('assumirChamado', async (req) => {
   const a = await atendente(req), ref = CH.doc(String(req.data?.id || ''));
@@ -129,6 +126,9 @@ export const assumirChamado = chamada('assumirChamado', async (req) => {
 export const responderChamadoPlataforma = chamada('responderChamadoPlataforma', async (req) => {
   const a = await atendente(req), d = req.data || {}, ref = CH.doc(String(d.id || '')), t = texto(d.texto, 4000);
   if (!t && !d.anexo && !d.concluir) throw erro('invalid-argument', 'Escreva a resposta.');
+  const motivo = texto(d.motivo, 60);
+  if (d.concluir && motivo && !(await configSuporte()).motivos.includes(motivo)) throw erro('invalid-argument', 'Motivo inválido.');
+  if (d.concluir && !motivo && a.papel !== 'OWNER') throw erro('invalid-argument', 'Escolha o motivo do atendimento para concluir.');
   const arquivo = d.anexo ? await salvarAnexo(`suporte/${ref.id}`, d.anexo, a.uid) : null;
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado não encontrado.');
@@ -141,7 +141,7 @@ export const responderChamadoPlataforma = chamada('responderChamadoPlataforma', 
     tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), naoLidoEquipe: false, atualizadoEm: agora(), ...(msgs.length ? { naoLidoUsuario: true, respondidoEm: agora() } : {}),
       ...(!atual?.uid && msgs.length ? { atendente: { uid: a.uid, nome: a.nome, matricula: a.matricula, em: agora() }, assumidoEm: agora() } : {}),
       ...(!s.get('primeiraRespostaEm') && msgs.length ? { primeiraRespostaEm: agora() } : {}),
-      ...(d.concluir ? { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: assinatura(a) } : { status: s.get('status') === 'BOT' || s.get('status') === 'CONCLUIDO' ? 'HUMANO' : s.get('status') }) });
+      ...(d.concluir ? { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: assinatura(a), concluidoUid: a.uid, motivoConclusao: motivo || 'Não informado' } : { status: s.get('status') === 'BOT' || s.get('status') === 'CONCLUIDO' ? 'HUMANO' : s.get('status') }) });
     notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Chamado ${protFmt(s.get('protocolo'))} ${d.concluir && !t && !arquivo ? 'concluído' : 'respondido'} pelo Suporte DATACON.${d.concluir ? ' Avalie o atendimento.' : ''}`, ref.id);
     aP.registrar({ operacao: d.concluir ? 'Chamado respondido e concluído' : 'Chamado respondido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo'), depois: { empresa: s.get('empresaNome'), arquivo: arquivo?.nome || null } });
     aP.fechar();
@@ -198,7 +198,9 @@ export const presencaSuporte = chamada('presencaSuporte', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), st = String(req.data?.status || '');
   if (!['disponivel', 'pausa', 'offline'].includes(st)) throw erro('invalid-argument', 'Status inválido.');
   await EQUIPE.doc(p.uid).update({ presenca: st, presencaEm: agora() });
-  return { ok: true };
+  // o portal manda a presença a cada minuto: aproveita para distribuir a fila e conferir os prazos
+  const motor = await rodarMotor().catch(() => null);
+  return { ok: true, motor };
 });
 
 // ================================================================================================= ficha da pessoa
@@ -220,12 +222,12 @@ const pessoa = (m: FirebaseFirestore.DocumentSnapshot, ultimoAcesso: number | nu
   suspensaoMotivo: m.get('suspensoPlataforma') ? m.get('bloqueioMotivo') || '' : '', criadoEm: m.get('criadoEm') || null, ultimoAcesso,
 });
 async function dadosEmpresa(tid: string) {
-  const [t, e, l] = await Promise.all([T(tid).get(), EMPRESAS.doc(tid).get(), T(tid).collection('lojas').get()]);
+  const [t, e, l, fin] = await Promise.all([T(tid).get(), EMPRESAS.doc(tid).get(), T(tid).collection('lojas').get(), financeiroEmpresa(tid).catch(() => null)]);
   return {
     tid, nome: String(t.get('nome') || e.get('nomeFantasia') || ''), codigo: t.get('codigo') || codigoEmpresa(tid), razaoSocial: e.get('razaoSocial') || '', cnpj: e.get('cnpj') || '',
     cidade: [e.get('cidade'), e.get('uf')].filter(Boolean).join('/'), situacao: t.get('situacao') || 'ATIVA', situacaoMotivo: e.get('situacaoMotivo') || '',
     plano: e.get('plano') || null, assinatura: e.get('assinatura')?.situacao || null, responsavel: { nome: e.get('responsavelNome') || '', email: e.get('responsavelEmail') || '', telefone: soDigitos(e.get('responsavelTelefone') || '') },
-    bloqueioVendas: t.get('bloqueioVendas')?.ativo ? t.get('bloqueioVendas') : null,
+    bloqueioVendas: t.get('bloqueioVendas')?.ativo ? t.get('bloqueioVendas') : null, financeiro: fin, valorMensal: Number(e.get('assinatura')?.valor) || 0, diaVencimento: e.get('assinatura')?.diaVencimento || null,
     lojas: l.docs.map((x) => ({ id: x.id, nome: x.get('nome'), codigo: x.get('codigo'), situacao: x.get('situacao'), suspensaPlataforma: !!x.get('suspensaPlataforma'), suspensaoMotivo: x.get('suspensaPlataforma') ? x.get('situacaoMotivo') || '' : '' })).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo))),
   };
 }
@@ -320,7 +322,7 @@ export const acaoSuporte = chamada('acaoSuporte', async (req) => {
       if (!e?.exists) throw erro('not-found', 'Empresa não encontrada.');
       const situacao = ativar ? 'ATIVA' : 'SUSPENSA';
       if (t.get('situacao') === situacao) throw erro('failed-precondition', `A empresa já está ${ativar ? 'ativa' : 'suspensa'}.`);
-      tx.update(eRef!, { situacao, situacaoMotivo: motivo, situacaoEm: agora() }); tx.update(tRef, { situacao });
+      tx.update(eRef!, { situacao, situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: false }); tx.update(tRef, { situacao });
       reg(ativar ? 'Ambiente da empresa reativado pelo Suporte DATACON' : 'Ambiente da empresa suspenso pelo Suporte DATACON', tid);
       notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? 'O ambiente da sua empresa foi reativado.' : `O ambiente da sua empresa foi suspenso. Motivo: ${motivo}. Fale com o Suporte DATACON.`);
     }

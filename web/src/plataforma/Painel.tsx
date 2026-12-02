@@ -1,10 +1,11 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles, Hammer } from 'lucide-react';
+import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles, Hammer, BarChart3, BookOpen, Wallet, SlidersHorizontal, Megaphone, Activity, SmilePlus } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
 import { SuportePlataforma, ProvedorIA, Bloqueios, Equipe, CancelamentoAdm, TecnicosPlataforma, BotaoTecnicos } from './admin2';
 import { LinksDatacon } from './links';
+import { Desempenho, BaseConhecimento, Mensalidades, ConfigSuporte, AvisosPlataforma, StatusSistemaEditor, NpsResultados } from './gestao';
 import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma } from './paginas';
 
 /** Painel SaaS do proprietário (item 48: separado, sem acesso aos módulos privados das empresas). */
@@ -21,9 +22,16 @@ export default function Painel() {
       { para: '/plataforma/equipe', rotulo: 'Equipe de suporte', icone: <Users /> },
     ] : []),
     { para: owner ? '/plataforma/suporte' : '/plataforma', rotulo: 'Chamados do suporte', icone: <LifeBuoy />, grupo: 'Suporte' },
-    ...(owner ? [{ para: '/plataforma/tecnicos', rotulo: 'Chamados técnicos', icone: <Hammer /> }] : []),
+    ...(owner ? [{ para: '/plataforma/tecnicos', rotulo: 'Chamados técnicos', icone: <Hammer /> },
+      { para: '/plataforma/desempenho', rotulo: 'Desempenho do suporte', icone: <BarChart3 /> },
+      { para: '/plataforma/base', rotulo: 'Base de conhecimento', icone: <BookOpen /> },
+      { para: '/plataforma/config-suporte', rotulo: 'Configurações do suporte', icone: <SlidersHorizontal /> },] : []),
     { para: '/plataforma/delegacoes', rotulo: 'Acessos autorizados', icone: <KeyRound /> },
-    ...(owner ? [{ para: '/plataforma/cancelamento', rotulo: 'Cancelamento administrativo', icone: <Ban /> }] : []),
+    ...(owner ? [{ para: '/plataforma/cancelamento', rotulo: 'Cancelamento administrativo', icone: <Ban /> },
+      { para: '/plataforma/mensalidades', rotulo: 'Mensalidades', icone: <Wallet />, grupo: 'Clientes' },
+      { para: '/plataforma/avisos', rotulo: 'Avisos gerais', icone: <Megaphone /> },
+      { para: '/plataforma/status', rotulo: 'Status do sistema', icone: <Activity /> },
+      { para: '/plataforma/nps', rotulo: 'Pesquisa de satisfação', icone: <SmilePlus /> }] : []),
     ...(owner ? [
       { para: '/plataforma/auditoria', rotulo: 'Auditoria da plataforma', icone: <ScrollText />, grupo: 'Segurança' },
       { para: '/plataforma/tecnico', rotulo: 'Logs técnicos', icone: <Wrench /> },
@@ -40,7 +48,7 @@ export default function Painel() {
       {owner && <>
         <Route path="empresas" element={<Empresas />} /><Route path="links" element={<LinksDatacon />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} />
         <Route path="planos" element={<Planos />} /><Route path="bloqueios" element={<Bloqueios />} /><Route path="equipe" element={<Equipe />} />
-        <Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="tecnicos" element={<TecnicosPlataforma />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
+        <Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="tecnicos" element={<TecnicosPlataforma />} /><Route path="desempenho" element={<Desempenho />} /><Route path="base" element={<BaseConhecimento />} /><Route path="config-suporte" element={<ConfigSuporte />} /><Route path="mensalidades" element={<Mensalidades />} /><Route path="avisos" element={<AvisosPlataforma />} /><Route path="status" element={<StatusSistemaEditor />} /><Route path="nps" element={<NpsResultados />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
         <Route path="tecnico" element={<Tecnico />} /><Route path="ia" element={<ProvedorIA />} /><Route path="config" element={<ConfigPlataforma />} />
       </>}
       <Route path="seguranca" element={<Seguranca />} />

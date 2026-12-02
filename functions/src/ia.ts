@@ -182,12 +182,12 @@ async function responder(c: CtxEmpresa, i: Intencao, pergunta: string): Promise<
 // ----------------------------------------------------------------------------------------------- modelo externo (opcional)
 
 const CFG = db.collection('plataforma').doc('ia');
-async function modelo() {
+export async function modelo() {
   const s = await CFG.get();
   if (!s.get('ativo') || !s.get('chave')) return null;
   return { url: String(s.get('url')), modelo: String(s.get('modelo')), chave: decifrar<string>(await chaveDaPlataforma(), s.get('chave')) };
 }
-async function chat(m: { url: string; modelo: string; chave: string }, sistema: string, usuario: string, json = false) {
+export async function chat(m: { url: string; modelo: string; chave: string }, sistema: string, usuario: string, json = false) {
   const r = await fetch(m.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${m.chave}` }, signal: AbortSignal.timeout(20000),
     body: JSON.stringify({ model: m.modelo, temperature: 0.1, max_tokens: 500, ...(json ? { response_format: { type: 'json_object' } } : {}), messages: [{ role: 'system', content: sistema }, { role: 'user', content: usuario }] }) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);

@@ -7,14 +7,15 @@
 import { useEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import { collection, query, orderBy, limit, doc } from 'firebase/firestore';
 import { updatePassword } from 'firebase/auth';
-import { Inbox, UserRound, Layers, Bot, CheckCircle2, Wrench, Building2, Users, KeyRound, ShieldCheck, LogOut, Paperclip, Send, StickyNote, ArrowRightLeft, Check, Search, Ban, Store, UserX, Power, ShoppingCart, X, Phone, Mail, MessageSquareText, History } from 'lucide-react';
+import { Inbox, UserRound, Layers, Bot, CheckCircle2, Wrench, Building2, Users, KeyRound, ShieldCheck, LogOut, Paperclip, Send, StickyNote, ArrowRightLeft, Check, Search, Ban, Store, UserX, Power, ShoppingCart, X, Phone, Mail, MessageSquareText, History, BarChart3, BookOpen, Wallet, Activity, Sparkles, Tag } from 'lucide-react';
 import { db, api, auth } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
-import { Modal, Campo, Aviso, BotaoAcao, fmtData, fmtTel, fmtCnpj, useToast, Marca } from '../ui';
+import { Modal, Campo, Aviso, BotaoAcao, fmtData, fmtTel, fmtCnpj, useToast, Marca, brl } from '../ui';
 import Seguranca from '../paginas/Seguranca';
 import { Delegacoes } from './paginas';
 import { lerArquivo, baixarArquivo, ChipArquivo, ACEITA, tam } from '../anexos';
+import { Desempenho, BaseConhecimento, Mensalidades, StatusSistemaEditor, NovaCobranca, BaixarCobranca, waCobranca } from './gestao';
 export { lerArquivo, baixarArquivo, ChipArquivo } from '../anexos';
 
 // ------------------------------------------------------------------------------------------------ utilidades
@@ -57,7 +58,9 @@ function PrimeiroAcesso({ children }: { children: ReactNode }) {
 }
 
 // ------------------------------------------------------------------------------------------------ mesa (CRM)
-type Vista = 'entrada' | 'meus' | 'abertos' | 'bot' | 'fim' | 'tecnico' | 'empresas' | 'equipe' | 'delegacoes' | 'conta';
+type Vista = 'entrada' | 'meus' | 'abertos' | 'bot' | 'fim' | 'tecnico' | 'empresas' | 'equipe' | 'delegacoes' | 'conta' | 'desempenho' | 'base' | 'mensalidades' | 'status';
+export type CfgSup = { slaPrimeiraMin: number; motivos: string[] };
+const ultimaDoUsuario = (msgs: any[]) => { const u = [...(msgs || [])].reverse().find((m) => m.de === 'user' || m.de === 'atendente'); return u?.de === 'user' ? Number(u.em) || 0 : 0; };
 
 function Mesa() {
   const s = useSessao(), toast = useToast(), uid = s.user!.uid;
@@ -68,8 +71,11 @@ function Mesa() {
   const [vista, setVista] = useState<Vista>('entrada'), [sel, setSel] = useState<string | null>(null), [q, setQ] = useState(''), [selT, setSelT] = useState<string | null>(null);
   const [presenca, setPresenca] = useState<string>('disponivel');
   useEffect(() => { if (eu?.presenca) setPresenca(eu.presenca); }, [eu?.presenca]);
-  // ao entrar fica disponível; ao fechar a aba, offline
-  useEffect(() => { api('presencaSuporte', { status: 'disponivel' }).catch(() => null); }, []);
+  const [cfg, setCfg] = useState<CfgSup>({ slaPrimeiraMin: 15, motivos: [] }), [agoraMs, setAgoraMs] = useState(Date.now());
+  useEffect(() => { api('lerConfigSuporte').then((c: any) => setCfg(c)).catch(() => null); }, []);
+  // presença a cada minuto: o servidor aproveita para distribuir a fila e conferir os prazos
+  const presRef = useRef('disponivel'); presRef.current = presenca;
+  useEffect(() => { const f = () => { api('presencaSuporte', { status: presRef.current }).catch(() => null); setAgoraMs(Date.now()); }; f(); const i = setInterval(f, 60000); return () => clearInterval(i); }, []);
   const mudarPresenca = async (st: string) => { setPresenca(st); try { await api('presencaSuporte', { status: st }); } catch (e: any) { toast(e.message, true); } };
   const sair = async () => { await api('presencaSuporte', { status: 'offline' }).catch(() => null); s.sair(); };
 
@@ -99,6 +105,10 @@ function Mesa() {
       <Item k="fim" ic={<CheckCircle2 size={18} />} t="Concluídos" />
       <h6>Ferramentas</h6>
       <Item k="tecnico" ic={<Wrench size={18} />} t="Equipe técnica" num={tecNovos} alerta={tecNovos > 0} />
+      <Item k="base" ic={<BookOpen size={18} />} t="Base de conhecimento" />
+      <Item k="desempenho" ic={<BarChart3 size={18} />} t="Desempenho" />
+      <Item k="mensalidades" ic={<Wallet size={18} />} t="Mensalidades" />
+      <Item k="status" ic={<Activity size={18} />} t="Status do sistema" />
       <Item k="empresas" ic={<Building2 size={18} />} t="Empresas e bloqueios" />
       <Item k="equipe" ic={<Users size={18} />} t="Equipe do suporte" />
       <Item k="delegacoes" ic={<KeyRound size={18} />} t="Acessos autorizados" />
@@ -116,26 +126,28 @@ function Mesa() {
         </header>
         <div className="cs-itens">{!lista.length ? <div className="vazio">{vista === 'entrada' ? 'Ninguém esperando atendimento agora.' : 'Nenhum chamado.'}</div> : lista.map((c) => {
           const u = (c.msgs || []).slice(-1)[0];
-          return <button key={c.id} className={'cs-it' + (sel === c.id ? ' on' : '') + (c.naoLidoEquipe ? ' novo' : '')} onClick={() => setSel(c.id)}>
+          return <button key={c.id} className={'cs-it' + (sel === c.id ? ' on' : '') + (c.naoLidoEquipe ? ' novo' : '') + (c.status === 'HUMANO' && ultimaDoUsuario(c.msgs) && agoraMs - ultimaDoUsuario(c.msgs) > cfg.slaPrimeiraMin * 60000 ? ' sla' : '')} onClick={() => setSel(c.id)}>
             <Av nome={c.nome} t={40} />
             <div className="cs-it-c"><div className="linha entre" style={{ flexWrap: 'nowrap' }}><b>{c.nome}</b><small>{hora(c.atualizadoEm)}</small></div>
               <span className="cs-it-s">{PAPEL[c.papel] || c.papel} · {c.empresaNome}{c.lojaNome ? ` · ${c.lojaNome}` : ''}</span>
               <span className="cs-it-m">{u ? `${u.de === 'atendente' ? 'Suporte: ' : ''}${u.t}` : c.assunto}</span>
               <span className="linha" style={{ gap: 5, marginTop: 4 }}><i className="cs-tag">{protFmt(c.protocolo)}</i>{c.categoria && <i className="cs-tag">{CAT[c.categoria] || c.categoria}</i>}
-                {c.status === 'HUMANO' && !c.atendente?.uid && <i className="cs-tag r">Esperando {espera(c.encaminhadoEm || c.atualizadoEm)}</i>}
+                {c.status === 'HUMANO' && (() => { const u0 = ultimaDoUsuario(c.msgs); if (!u0) return null; const pct = (agoraMs - u0) / (cfg.slaPrimeiraMin * 60000); return <i className={'cs-tag ' + (pct >= 1 ? 'r' : pct >= .7 ? 'w' : '')} title={`Prazo da resposta: ${cfg.slaPrimeiraMin} min`}>{pct >= 1 ? 'Prazo estourado · ' : ''}esperando {espera(u0)}</i>; })()}
+                {(c.etiquetas || []).map((e: string) => <i key={e} className="cs-tag e">{e}</i>)}
                 {c.atendente?.uid && c.status !== 'CONCLUIDO' && <i className="cs-tag a">{c.atendente.uid === uid ? 'Comigo' : c.atendente.nome.split(' ')[0]}</i>}
                 {c.categoria === 'CANCELAMENTO' && <i className="cs-tag r">Cancelamento</i>}{c.tecnicoNumero && <i className="cs-tag">{c.tecnicoNumero}</i>}
                 {c.avaliacao && <i className="cs-tag" style={{ color: '#B45309' }}>{'★'.repeat(c.avaliacao.nota)}</i>}</span></div>
             {c.naoLidoEquipe && <span className="cs-bol" />}</button>;
         })}</div>
       </section>
-      {atual ? <Conversa c={atual} uid={uid} plat={s.plat!} /> : <div className="cs-vazio"><MessageSquareText size={46} /><b>Selecione um atendimento</b><span className="mut">Quando você assume um chamado, a sua saudação com nome e matrícula vai automaticamente para a pessoa.</span></div>}
+      {atual ? <Conversa c={atual} uid={uid} plat={s.plat!} cfg={cfg} /> : <div className="cs-vazio"><MessageSquareText size={46} /><b>Selecione um atendimento</b><span className="mut">Quando você assume um chamado, a sua saudação com nome e matrícula vai automaticamente para a pessoa.</span></div>}
     </> : <section className="cs-pagina">
       {vista === 'tecnico' && <ChamadosTecnicos itens={tecs} sel={selT} setSel={setSelT} />}
       {vista === 'empresas' && <EmpresasSuporte />}
       {vista === 'equipe' && <EquipeSuporte />}
       {vista === 'delegacoes' && <Delegacoes />}
       {vista === 'conta' && <Seguranca />}
+      {vista === 'desempenho' && <Desempenho />}{vista === 'base' && <BaseConhecimento />}{vista === 'mensalidades' && <Mensalidades />}{vista === 'status' && <StatusSistemaEditor />}
     </section>}
   </div>;
 }
@@ -152,9 +164,10 @@ const PRONTAS: [string, string][] = [
   ['Resolvido', 'Que bom que resolvemos! Vou concluir o atendimento. Se precisar, é só abrir o chat de novo. Obrigado por falar com o Suporte DATACON.'],
 ];
 
-function Conversa({ c, uid, plat }: { c: any; uid: string; plat: string }) {
+function Conversa({ c, uid, plat, cfg }: { c: any; uid: string; plat: string; cfg: CfgSup }) {
   const toast = useToast(), [t, setT] = useState(''), [modo, setModo] = useState<'resp' | 'nota'>('resp'), [anexo, setAnexo] = useState<File | null>(null), [oc, setOc] = useState(false);
-  const [modal, setModal] = useState<'' | 'transferir' | 'tecnico' | 'prontas'>('');
+  const [modal, setModal] = useState<'' | 'transferir' | 'tecnico' | 'prontas' | 'concluir' | 'artigos' | 'resumo' | 'etiquetas'>(''), [resumo, setResumo] = useState(''), [iaOc, setIaOc] = useState('');
+  const ia = async (modo: 'resumo' | 'sugestao') => { setIaOc(modo); try { const r: any = await api('iaSuporte', { id: c.id, modo }); if (modo === 'sugestao') { setModo('resp'); setT(r.texto); } else { setResumo(r.texto); setModal('resumo'); } } catch (e: any) { toast(e?.message || 'Erro na IA', true); } finally { setIaOc(''); } };
   const notas = useDoc(doc(db, 'suporteChamados', c.id, 'interno', 'notas'), [c.id]);
   const corpo = useRef<HTMLDivElement>(null), arq = useRef<HTMLInputElement>(null);
   const meu = c.atendente?.uid === uid, livre = !c.atendente?.uid, podeResponder = meu || livre || plat === 'OWNER';
@@ -178,7 +191,8 @@ function Conversa({ c, uid, plat }: { c: any; uid: string; plat: string }) {
       {c.status !== 'CONCLUIDO' && !meu && <BotaoAcao classe="btn sm" confirmar={!livre ? `Este chamado está com ${c.atendente.nome}. Assumir mesmo assim?` : undefined} acao={() => api('assumirChamado', { id: c.id, forcar: !livre })}>{livre ? 'Assumir' : 'Assumir mesmo assim'}</BotaoAcao>}
       <button className="btn sec sm" title="Transferir" onClick={() => setModal('transferir')}><ArrowRightLeft size={15} /></button>
       <button className="btn sec sm" title="Chamado para a equipe técnica" onClick={() => setModal('tecnico')}><Wrench size={15} /></button>
-      {c.status !== 'CONCLUIDO' && podeResponder && <BotaoAcao classe="btn sm cs-ok" confirmar="Concluir este atendimento? A pessoa recebe o pedido de avaliação." acao={async () => { await api('responderChamadoPlataforma', { id: c.id, concluir: true }); toast('Atendimento concluído'); }}><Check size={15} />Concluir</BotaoAcao>}
+      <button className="btn sec sm" title="Etiquetas" onClick={() => setModal('etiquetas')}><Tag size={15} /></button>
+      {c.status !== 'CONCLUIDO' && podeResponder && <button className="btn sm cs-ok" onClick={() => setModal('concluir')}><Check size={15} />Concluir</button>}
     </header>
     <div className="cs-conv-c">
       <div className="cs-msgs" ref={corpo}>
@@ -199,6 +213,9 @@ function Conversa({ c, uid, plat }: { c: any; uid: string; plat: string }) {
       <div className={'cs-comp' + (modo === 'nota' ? ' nota' : '')}>
         <div className="cs-comp-abas"><button className={modo === 'resp' ? 'on' : ''} disabled={!podeResponder} onClick={() => setModo('resp')}>Responder</button><button className={modo === 'nota' ? 'on' : ''} onClick={() => setModo('nota')}><StickyNote size={14} />Nota interna</button>
           {modo === 'resp' && <button onClick={() => setModal('prontas')}><MessageSquareText size={14} />Respostas prontas</button>}
+          {modo === 'resp' && <button onClick={() => setModal('artigos')}><BookOpen size={14} />Artigos</button>}
+          <button disabled={!!iaOc} onClick={() => ia('sugestao')}><Sparkles size={14} />{iaOc === 'sugestao' ? 'Pensando…' : 'Sugerir resposta'}</button>
+          <button disabled={!!iaOc} onClick={() => ia('resumo')}><Sparkles size={14} />{iaOc === 'resumo' ? 'Resumindo…' : 'Resumir'}</button>
           {livre && c.status !== 'CONCLUIDO' && <span className="peq mut" style={{ marginLeft: 'auto' }}>Ao responder você assume o chamado e a sua saudação vai antes.</span>}</div>
         {anexo && <div className="cs-anexo"><Paperclip size={14} />{anexo.name} · {tam(anexo.size)}<button onClick={() => setAnexo(null)}><X size={14} /></button></div>}
         <div className="cs-comp-l">
@@ -214,8 +231,31 @@ function Conversa({ c, uid, plat }: { c: any; uid: string; plat: string }) {
     <Ficha c={c} />
     {modal === 'prontas' && <Modal titulo="Respostas prontas" aoFechar={() => setModal('')}><div className="col">{PRONTAS.map(([n, x]) => <button key={n} className="cs-pronta" onClick={() => { setT(x.replace('{nome}', String(c.nome).split(' ')[0])); setModal(''); }}><b>{n}</b><span>{x}</span></button>)}</div></Modal>}
     {modal === 'transferir' && <Transferir id={c.id} aoFechar={() => setModal('')} />}
+    {modal === 'concluir' && <Concluir c={c} motivos={cfg.motivos} texto={t} aoFechar={(ok) => { setModal(''); if (ok) setT(''); }} />}
+    {modal === 'artigos' && <Modal larga titulo="Base de conhecimento" aoFechar={() => setModal('')}><BaseConhecimento aoUsar={(x) => { setModo('resp'); setT(x); setModal(''); }} /></Modal>}
+    {modal === 'resumo' && <Modal titulo="Resumo do atendimento (IA)" aoFechar={() => setModal('')} rodape={<><button className="btn sec" onClick={() => setModal('')}>Fechar</button><BotaoAcao acao={async () => { await api('notaInternaChamado', { id: c.id, texto: `Resumo (IA): ${resumo}` }); toast('Resumo salvo como nota interna'); setModal(''); }}>Salvar como nota interna</BotaoAcao></>}><div style={{ whiteSpace: 'pre-wrap' }}>{resumo}</div><p className="peq mut">Gerado por IA a partir da conversa: confira antes de agir.</p></Modal>}
+    {modal === 'etiquetas' && <Etiquetas c={c} aoFechar={() => setModal('')} />}
     {modal === 'tecnico' && <NovoTecnico chamado={c} sugestao={ult?.t || ''} aoFechar={() => setModal('')} />}
   </section>;
+}
+
+function Concluir({ c, motivos, texto, aoFechar }: { c: any; motivos: string[]; texto: string; aoFechar: (ok?: boolean) => void }) {
+  const toast = useToast(), [m, setM] = useState(''), [enviar, setEnviar] = useState(!!texto.trim());
+  return <Modal titulo="Concluir atendimento" aoFechar={() => aoFechar()} rodape={<BotaoAcao classe="btn cs-ok" desabilitado={!m} acao={async () => { await api('responderChamadoPlataforma', { id: c.id, concluir: true, motivo: m, texto: enviar ? texto : '' }); toast('Atendimento concluído'); aoFechar(true); }}><Check size={15} />Concluir</BotaoAcao>}>
+    <div className="col"><span className="mut">Qual foi o motivo do atendimento? Isso entra no painel de desempenho e mostra o que mais gera chamado.</span>
+      <div className="cs-motivos">{motivos.map((x) => <button key={x} className={m === x ? 'on' : ''} onClick={() => setM(x)}>{x}</button>)}</div>
+      {texto.trim() && <label className="linha"><input type="checkbox" checked={enviar} onChange={(e) => setEnviar(e.target.checked)} /> Enviar também a mensagem que está escrita</label>}
+      <span className="peq mut">{String(c.nome).split(' ')[0]} recebe o pedido de avaliação.</span></div></Modal>;
+}
+
+const SUGEST = ['Urgente', 'Cliente irritado', 'Bug', 'Financeiro', 'Treinamento', 'Impressora', 'Fiscal', 'Retornar'];
+function Etiquetas({ c, aoFechar }: { c: any; aoFechar: () => void }) {
+  const toast = useToast(), [l, setL] = useState<string[]>(c.etiquetas || []), [n, setN] = useState('');
+  const add = (x: string) => { const v = x.trim(); if (v && !l.includes(v) && l.length < 8) setL([...l, v]); setN(''); };
+  return <Modal titulo="Etiquetas do chamado" aoFechar={aoFechar} rodape={<BotaoAcao acao={async () => { await api('etiquetarChamado', { id: c.id, etiquetas: l }); toast('Etiquetas salvas'); aoFechar(); }}>Salvar</BotaoAcao>}>
+    <div className="col"><div className="linha">{l.map((x) => <span key={x} className="cs-tag e" style={{ fontSize: 13, padding: '3px 8px' }}>{x} <button style={{ border: 0, background: 'none', cursor: 'pointer' }} onClick={() => setL(l.filter((y) => y !== x))}>✕</button></span>)}{!l.length && <span className="mut peq">Sem etiquetas.</span>}</div>
+      <div className="linha"><input className="inp" style={{ flex: 1 }} value={n} onChange={(e) => setN(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add(n)} placeholder="Nova etiqueta" /><button className="btn sec" onClick={() => add(n)}>Adicionar</button></div>
+      <div className="linha">{SUGEST.filter((x) => !l.includes(x)).map((x) => <button key={x} className="btn sec sm" onClick={() => add(x)}>+ {x}</button>)}</div></div></Modal>;
 }
 
 function Transferir({ id, aoFechar }: { id: string; aoFechar: () => void }) {
@@ -266,6 +306,7 @@ export function EmpresaAcoes({ emp, usuario, chamado, lojaChamado, aoMudar }: { 
       {vendasBloq && <p className="peq" style={{ margin: '4px 0', color: 'var(--erro)' }}>{emp.bloqueioVendas.motivo} · {emp.bloqueioVendas.por}</p>}
       {emp.responsavel?.nome && <Kv k="Responsável" v={<>{emp.responsavel.nome}{emp.responsavel.telefone && <> · <a href={`https://wa.me/55${emp.responsavel.telefone.replace(/^55/, '')}`} target="_blank" rel="noopener">{fmtTel(emp.responsavel.telefone)}</a></>}</>} />}
     </div>
+    <Financeiro emp={emp} aoMudar={aoMudar} />
     <div className="cs-sec"><h4>Ações do suporte</h4><div className="cs-acoes">
       <button className={'cs-ac ' + (vendasBloq ? 'ok' : 'r')} onClick={() => setAc({ acao: 'VENDAS', ativar: vendasBloq, tid: emp.tid, titulo: vendasBloq ? 'Liberar as vendas' : 'Bloquear as vendas', aviso: vendasBloq ? 'A empresa volta a lançar vendas e orçamentos.' : 'A empresa fica sem lançar vendas e orçamentos novos. O resto do sistema continua funcionando.' })}><ShoppingCart size={16} />{vendasBloq ? 'Liberar vendas' : 'Bloquear vendas'}</button>
       {lojaChamado && <button className={'cs-ac ' + (lojaChamado.suspensaPlataforma ? 'ok' : 'r')} onClick={() => setAc({ acao: 'LOJA', ativar: !!lojaChamado.suspensaPlataforma, tid: emp.tid, lojaId: lojaChamado.id, titulo: `${lojaChamado.suspensaPlataforma ? 'Reativar' : 'Suspender'} a loja ${lojaChamado.nome}`, aviso: lojaChamado.suspensaPlataforma ? 'A loja volta a operar.' : 'A loja para de operar (vendas, caixa e estoque). A empresa não consegue reativar sozinha.' })}><Store size={16} />{lojaChamado.suspensaPlataforma ? 'Reativar loja' : 'Suspender loja'}</button>}
@@ -279,6 +320,23 @@ export function EmpresaAcoes({ emp, usuario, chamado, lojaChamado, aoMudar }: { 
     {ac && <ModalAcao a={ac} chamado={chamado} aoFechar={() => setAc(null)} aoFeito={() => { setAc(null); aoMudar(); }} />}
     {membros && <MembrosEmpresa emp={emp} chamado={chamado} aoFechar={() => { setMembros(false); aoMudar(); }} />}
   </>;
+}
+
+function Financeiro({ emp, aoMudar }: { emp: any; aoMudar: () => void }) {
+  const [nova, setNova] = useState(false), [baixa, setBaixa] = useState<any>(null), f = emp.financeiro;
+  if (!f) return null;
+  const tel = emp.responsavel?.telefone;
+  return <div className="cs-sec"><h4><Wallet size={13} /> Mensalidades</h4>
+    <Kv k="Mensalidade" v={emp.valorMensal ? `${brl(emp.valorMensal)}${emp.diaVencimento ? ` · dia ${emp.diaVencimento}` : ''}` : 'Sem valor definido'} />
+    <Kv k="Em atraso" v={f.emAtraso ? <span style={{ color: 'var(--erro)' }}>{brl(f.emAtraso)} · {f.maiorAtraso} dia(s)</span> : <span className="selo ok">Nada em atraso</span>} />
+    {f.ultimoPagamento && <Kv k="Último pagamento" v={`${brl(f.ultimoPagamento.valor)} em ${fmtData(f.ultimoPagamento.em).slice(0, 10)}`} />}
+    {f.abertas.map((a: any) => <div key={a.id} className="cs-cob"><span><b>{a.descricao}</b><small>{brl(a.valor)} · venc. {fmtData(a.vencimento).slice(0, 10)}{a.diasAtraso ? ` · ${a.diasAtraso} dia(s) de atraso` : ''}</small></span><button className="btn sm sec" onClick={() => setBaixa(a)}>Baixar</button></div>)}
+    <div className="linha" style={{ marginTop: 8, gap: 6 }}>
+      {f.emAtraso > 0 && tel && <a className="btn sm" target="_blank" rel="noopener" href={waCobranca(tel, emp.nome, emp.responsavel?.nome, f.abertas.filter((a: any) => a.diasAtraso > 0), f.emAtraso)}><Phone size={14} />Cobrar no WhatsApp</a>}
+      <button className="btn sm sec" onClick={() => setNova(true)}>Lançar cobrança</button></div>
+    {nova && <NovaCobranca tid={emp.tid} valor={emp.valorMensal} aoFechar={() => { setNova(false); aoMudar(); }} />}
+    {baixa && <BaixarCobranca c={{ ...baixa, empresaNome: emp.nome }} aoFechar={() => { setBaixa(null); aoMudar(); }} />}
+  </div>;
 }
 
 function ModalAcao({ a, chamado, aoFechar, aoFeito }: { a: Acao; chamado?: string; aoFechar: () => void; aoFeito: () => void }) {

@@ -8,9 +8,9 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
   const [l, setL] = useState<Toast[]>([]);
   const add = useCallback((texto: string, erro?: boolean) => {
     const id = Date.now() + Math.random(); setL((x) => [...x, { id, texto, erro }]);
-    setTimeout(() => setL((x) => x.filter((t) => t.id !== id)), erro ? 7000 : 4000);
+    setTimeout(() => setL((x) => x.filter((t) => t.id !== id)), erro ? 10000 : 4000);
   }, []);
-  return <ToastCtx.Provider value={add}>{children}<div className="toasts">{l.map((t) => <div key={t.id} className={'toast' + (t.erro ? ' erro' : '')}>{t.texto}</div>)}</div></ToastCtx.Provider>;
+  return <ToastCtx.Provider value={add}>{children}<div className="toasts">{l.map((t) => <div key={t.id} className={'toast' + (t.erro ? ' erro' : '')}>{t.texto}{t.erro && typeof (window as any).__dcReportar === 'function' && <button className="toast-rep" onClick={() => { setL((x) => x.filter((y) => y.id !== t.id)); (window as any).__dcReportar(t.texto); }}>Reportar o erro ao suporte</button>}</div>)}</div></ToastCtx.Provider>;
 }
 
 export function Modal({ titulo, aoFechar, children, rodape, larga }: { titulo: string; aoFechar: () => void; children: ReactNode; rodape?: ReactNode; larga?: boolean }) {

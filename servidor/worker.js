@@ -9,7 +9,7 @@ import { contexto, definirEnv, env } from './compat/env.js';
 import { getAuth } from './compat/auth.js';
 import { getFirestore } from './compat/firestore.js';
 import { STATUS_HTTP } from './compat/functions.js';
-import { CHAMADAS, gatilhos } from './nucleo.js';
+import { CHAMADAS, ROTINAS, gatilhos, comGatilhos } from './nucleo.js';
 
 const cors = (origem) => {
   const permitidas = String(env('ORIGENS', '*')).split(',').map((s) => s.trim());
@@ -63,5 +63,12 @@ export default {
       const status = e?.httpErrorCode?.status || 'INTERNAL';
       return json({ error: { status, message: status === 'INTERNAL' && !e?.httpErrorCode ? 'Erro interno.' : e.message, ...(e?.details ? { details: e.details } : {}) } }, STATUS_HTTP[status] || 500, h);
     }
+  },
+  // Cron Trigger do Cloudflare (opcional, ex.: */5 * * * *): roda o motor do suporte (fila, prazos e cobrança)
+  // mesmo sem ninguém com o portal aberto. As demais rotinas continuam no GitHub Actions.
+  async scheduled(evento, ambiente, ctx) {
+    definirEnv(ambiente);
+    const r = ROTINAS.suporteMotorAgendado;
+    if (r) ctx.waitUntil(comGatilhos(() => r.handler({ scheduleTime: new Date().toISOString() })).catch(() => null));
   },
 };

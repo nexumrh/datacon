@@ -15,6 +15,7 @@ import { pode } from './lib/perms';
 import { respostaAutomatica, CATEGORIAS_SUPORTE, ARTIGOS } from './lib/ajuda';
 import { codigoEmpresa } from './lib/valida';
 import { salvarAnexo, Arquivo } from './centralSuporte';
+import { artigosDaBase } from './suporteMais';
 
 const CH = db.collection('suporteChamados');
 const MAX_MSGS = 300;
@@ -62,7 +63,8 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
   if (d.lojaId) { if (c.escopo !== 'todas' && !c.lojas.includes(String(d.lojaId))) throw erro('permission-denied', 'Loja não autorizada.'); const l = await c.tenantRef.collection('lojas').doc(String(d.lojaId)).get(); if (l.exists) { lojaId = l.id; lojaNome = l.get('nome'); } }
   // respostas automáticas primeiro; cancelamento e problema técnico vão direto para a equipe
   const direto = !inicio && (categoria === 'CANCELAMENTO' || d.atendente === true);
-  const auto = direto || inicio ? null : respostaAutomatica(`${assunto} ${msg}`);
+  const base = direto || inicio ? [] : await artigosDaBase();
+  const auto = direto || inicio ? null : respostaAutomatica(`${assunto} ${msg}`, base);
   const ano = new Date(agora() - 3 * 3600e3).getUTCFullYear(), ref = CH.doc(), cont = db.collection('plataforma').doc('contadores');
   const msgs: Msg[] = inicio ? [] : [{ de: 'user', t: msg, em: agora(), por: c.nome }];
   if (auto) msgs.push({ de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA });
@@ -117,6 +119,7 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
   const ref = CH.doc(String(d.id || ''));
   { const s0 = await ref.get(); exigirChamado(c, s0); }
   const arquivo = d.anexo ? await salvarAnexo(`suporte/${ref.id}`, d.anexo, c.uid) : null;
+  const base = await artigosDaBase();
   const r = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); exigirChamado(c, s);
     if (s.get('status') === 'CONCLUIDO' && agora() - (s.get('concluidoEm') || 0) > 7 * 864e5) throw erro('failed-precondition', 'Chamado concluído há mais de 7 dias. Abra um novo.');
@@ -124,7 +127,7 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
     const msgs: Msg[] = [{ de: interno ? 'interno' : 'user', t: t || (arquivo ? `Arquivo: ${arquivo.nome}` : ''), em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome, ...(arquivo ? { arquivo } : {}) }];
     let status = s.get('status') === 'CONCLUIDO' ? 'HUMANO' : s.get('status');
     if (status === 'BOT' && !interno) {
-      const auto = arquivo || pedeHumano(t) ? null : respostaAutomatica(t);
+      const auto = arquivo || pedeHumano(t) ? null : respostaAutomatica(t, base);
       msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA } : msgHumano(s.get('protocolo')));
       if (!auto) status = 'HUMANO';
     }

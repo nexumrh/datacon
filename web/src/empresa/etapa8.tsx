@@ -13,6 +13,7 @@ import { ARTIGOS } from '@nucleo/ajuda';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
 import { lerArquivo, baixarArquivo, ChipArquivo, ACEITA } from '../anexos';
+import { StatusSistema } from './extras';
 const Carregando = () => <p className="mut">Carregando…</p>;
 const dia = (ms?: number | null) => (ms ? fmtData(ms).slice(0, 10) : '—');
 
@@ -202,9 +203,11 @@ export function Suporte() {
   const inicioMes = (() => { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return d.getTime(); })();
   const b = busca.trim().toLowerCase(), lista = todos.filter((c: any) => (aba === 'TODOS' || (aba === 'ABERTOS' ? c.status !== 'CONCLUIDO' : c.status === 'CONCLUIDO')) && (!b || `${c.protocolo} ${c.assunto} ${c.nome}`.toLowerCase().includes(b)));
   const nb = ajuda.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const artigos = ARTIGOS.filter((a) => !nb || `${a.titulo} ${a.texto} ${(a.palavras || []).join(' ')}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(nb)).slice(0, nb ? 8 : 6);
+  const kb: any[] = useLista(useMemo(() => query(collection(db, 'baseConhecimento'), where('ativo', '==', true), limit(200)), []), []).itens || [];
+  const artigos = [...kb.map((k) => ({ id: 'kb_' + k.id, titulo: k.titulo, texto: k.texto, palavras: k.palavras || [] })), ...ARTIGOS].filter((a) => !nb || `${a.titulo} ${a.texto} ${(a.palavras || []).join(' ')}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(nb)).slice(0, nb ? 8 : 6);
   return <div className="col">
     <Topo titulo="Suporte DATACON" sub="Ajuda na hora com o assistente, atendimento humano quando precisar e o histórico de todos os seus atendimentos." />
+    <StatusSistema />
     <div className="sup-hero">
       <div className="col" style={{ gap: 6, flex: 1, minWidth: 260 }}>
         <b style={{ fontSize: 20 }}>Como podemos ajudar, {(s.membro?.nome || '').split(' ')[0]}?</b>
