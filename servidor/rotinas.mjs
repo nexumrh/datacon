@@ -4148,12 +4148,13 @@ var T = (tid) => db.collection("tenants").doc(tid);
 var ESPERA = 15 * 6e4;
 var MAX_ERROS = 5;
 var lojasDoCaixa = chamada("lojasDoCaixa", async (req) => {
-  const tid = String(req.data?.tenantId || "").slice(0, 60);
-  if (!tid) throw erro("invalid-argument", "Empresa n\xE3o informada.");
+  const cod = Number(String(req.data?.codigoEmpresa ?? "").replace(/\D/g, ""));
+  const tid = cod > 1e3 && cod < 1e3 + 1e4 ? codigo("TENANT", cod - 1e3, 4) : String(req.data?.tenantId || "").slice(0, 60);
+  if (!tid) throw erro("invalid-argument", "Digite o c\xF3digo da empresa.");
   const t = await T(tid).get();
-  if (!t.exists || t.get("situacao") !== "ATIVA") throw erro("not-found", "Empresa n\xE3o encontrada ou suspensa.");
+  if (!t.exists || t.get("situacao") !== "ATIVA") throw erro("not-found", "C\xF3digo da empresa n\xE3o encontrado, ou a empresa est\xE1 suspensa.");
   const l = await T(tid).collection("lojas").where("situacao", "==", "ATIVA").get();
-  return { empresa: String(t.get("nome") || ""), lojas: l.docs.map((d) => ({ lojaId: d.id, nome: String(d.get("nome") || ""), codigo: String(d.get("codigo") || "") })).sort((a2, b) => a2.codigo.localeCompare(b.codigo)) };
+  return { tenantId: tid, empresa: String(t.get("nome") || ""), lojas: l.docs.map((d) => ({ lojaId: d.id, nome: String(d.get("nome") || ""), codigo: String(d.get("codigo") || "") })).sort((a2, b) => a2.codigo.localeCompare(b.codigo)) };
 });
 var entrarCaixa = chamada("entrarCaixa", async (req) => {
   const d = req.data || {}, tid = String(d.tenantId || "").slice(0, 60), lojaId = String(d.lojaId || "").slice(0, 60), cpf = soDigitos(d.cpf), senha = String(d.senha || "");

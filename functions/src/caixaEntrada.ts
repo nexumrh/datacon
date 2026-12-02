@@ -8,7 +8,7 @@ import { db, auth, erro, agora } from './contexto';
 import { chamada } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { sha256 } from './lib/cadeia';
-import { cpfValido, soDigitos } from './lib/valida';
+import { cpfValido, soDigitos, codigo } from './lib/valida';
 import { pode, ESCOPO, PapelEmpresa } from './lib/perms';
 
 export const SENHA_CAIXA_PADRAO = 'datacon123';
@@ -17,12 +17,14 @@ const ESPERA = 15 * 60e3, MAX_ERROS = 5;
 
 /** Lojas ativas da empresa (só nome e código), para a tela de entrada do caixa. Pública: não traz outros dados. */
 export const lojasDoCaixa = chamada('lojasDoCaixa', async (req) => {
-  const tid = String(req.data?.tenantId || '').slice(0, 60);
-  if (!tid) throw erro('invalid-argument', 'Empresa não informada.');
+  // o computador ainda não conhece a empresa: a pessoa digita o código da empresa (1001 = TENANT-0001)
+  const cod = Number(String(req.data?.codigoEmpresa ?? '').replace(/\D/g, ''));
+  const tid = cod > 1000 && cod < 1000 + 1e4 ? codigo('TENANT', cod - 1000, 4) : String(req.data?.tenantId || '').slice(0, 60);
+  if (!tid) throw erro('invalid-argument', 'Digite o código da empresa.');
   const t = await T(tid).get();
-  if (!t.exists || t.get('situacao') !== 'ATIVA') throw erro('not-found', 'Empresa não encontrada ou suspensa.');
+  if (!t.exists || t.get('situacao') !== 'ATIVA') throw erro('not-found', 'Código da empresa não encontrado, ou a empresa está suspensa.');
   const l = await T(tid).collection('lojas').where('situacao', '==', 'ATIVA').get();
-  return { empresa: String(t.get('nome') || ''), lojas: l.docs.map((d) => ({ lojaId: d.id, nome: String(d.get('nome') || ''), codigo: String(d.get('codigo') || '') })).sort((a, b) => a.codigo.localeCompare(b.codigo)) };
+  return { tenantId: tid, empresa: String(t.get('nome') || ''), lojas: l.docs.map((d) => ({ lojaId: d.id, nome: String(d.get('nome') || ''), codigo: String(d.get('codigo') || '') })).sort((a, b) => a.codigo.localeCompare(b.codigo)) };
 });
 
 export const entrarCaixa = chamada('entrarCaixa', async (req) => {
