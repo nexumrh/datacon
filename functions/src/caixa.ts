@@ -10,6 +10,7 @@ import { codigo, texto } from './lib/valida';
 import { esperadoCaixa, divergenciasCaixa, Lancamento } from './lib/financeiro';
 import { r2 } from './lib/vendas';
 import { pode } from './lib/perms';
+import { enviarEmail, emailLigado } from './email';
 
 const col = (c: CtxEmpresa, n: string) => c.tenantRef.collection(n);
 
@@ -63,7 +64,7 @@ export const movimentoCaixa = chamada('movimentoCaixa', async (req) => {
     const din = esperadoCaixa(cx.get('valorInicial'), lanc).esperado.DINHEIRO;
     if (tipo === 'SANGRIA' && valor > din + 0.009) throw erro('failed-precondition', `O caixa tem ${din.toFixed(2)} em dinheiro.`);
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    tx.create(col(c, 'lancamentosCaixa').doc(), { caixaId: cx.id, lojaId: cx.get('lojaId'), tipo, forma: 'DINHEIRO', valor: tipo === 'SANGRIA' ? -valor : valor, motivo, uid: c.uid, nome: c.nome, em: agora() });
+    tx.create(col(c, 'lancamentosCaixa').doc(), { caixaId: cx.id, lojaId: cx.get('lojaId'), tipo, forma: 'DINHEIRO', valor: tipo === 'SANGRIA' ? -valor : valor, motivo, responsavel: texto(req.data?.responsavel, 80) || null, uid: c.uid, nome: c.nome, em: agora() });
     a.registrar({ operacao: tipo === 'SANGRIA' ? 'Sangria de caixa' : 'Suprimento de caixa', uid: c.uid, nome: c.nome, papel: c.papel, loja: cx.get('lojaId'), alvo: cx.get('codigo'), motivo, depois: { valor } });
     a.fechar();
     return { ok: true };
@@ -147,4 +148,41 @@ export const relatorioCaixa = chamada('relatorioCaixa', async (req) => {
     o.diferenca += (x.fechamento?.divergencias || []).reduce((t: number, dd: any) => t + dd.diferenca, 0);
   }
   return { caixas, porOperador: Object.values(porOperador).map((o: any) => ({ ...o, recebido: r2(o.recebido), sangrias: r2(o.sangrias), estornos: r2(o.estornos), diferenca: r2(o.diferenca) })) };
+});
+
+// ------------------------------------------------------------------------------------------------ fechamento → administrador
+const soDig = (v: unknown) => String(v ?? '').replace(/\D/g, '');
+async function caixaDaEmpresa(c: CtxEmpresa, caixaId: string) {
+  const s = await col(c, 'caixas').doc(caixaId || '-').get();
+  if (!caixaId || !s.exists) throw erro('not-found', 'Caixa não encontrado.');
+  exigirLoja(c, s.get('lojaId'));
+  if (s.get('operadorUid') !== c.uid && !pode(c.papel, 'caixa.aprovar', c.overrides)) throw erro('permission-denied', 'Só o operador ou o administrador envia este fechamento.');
+  return s;
+}
+/** Administradores da empresa que podem receber o fechamento (e-mail e WhatsApp). */
+export const destinatariosFechamento = chamada('destinatariosFechamento', async (req) => {
+  const c = await exigirEmpresa(req); exigirPermissao(c, 'caixa.ver');
+  await caixaDaEmpresa(c, String(req.data?.caixaId || ''));
+  const ms = await c.tenantRef.collection('membros').where('papel', '==', 'ADMIN').get();
+  return { itens: ms.docs.filter((m) => !m.get('removido') && m.get('status') !== 'BLOQUEADO').map((m) => ({ uid: m.id, nome: String(m.get('nome') || ''), temEmail: !!m.get('email'), email: String(m.get('email') || '').replace(/^(.{2}).*(@.*)$/, '$1•••$2'), telefone: soDig(m.get('telefone')) })), emailLigado: emailLigado() };
+});
+/** Envia o PDF do fechamento por e-mail (Brevo, com o PDF anexado) para os administradores escolhidos. */
+export const enviarFechamentoCaixa = chamada('enviarFechamentoCaixa', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}; exigirPermissao(c, 'caixa.ver');
+  const cx = await caixaDaEmpresa(c, String(d.caixaId || ''));
+  const pdf = String(d.pdf || '').replace(/^data:[^,]*,/, '');
+  if (!/^[A-Za-z0-9+/=]+$/.test(pdf) || pdf.length > 7e6 || !Buffer.from(pdf.slice(0, 8), 'base64').toString('latin1').startsWith('%PDF')) throw erro('invalid-argument', 'PDF do fechamento inválido.');
+  if (!emailLigado()) throw erro('failed-precondition', 'O envio automático de e-mail não está configurado (Brevo).');
+  const uids: string[] = Array.isArray(d.uids) ? d.uids.map(String).slice(0, 20) : [];
+  const ms = (await c.tenantRef.collection('membros').where('papel', '==', 'ADMIN').get()).docs.filter((m) => m.get('email') && (!uids.length || uids.includes(m.id)));
+  if (!ms.length) throw erro('failed-precondition', 'Nenhum administrador com e-mail cadastrado.');
+  const t = await c.tenantRef.get(), nomeArq = `fechamento-${cx.get('codigo')}.pdf`, resumo = texto(d.resumo, 1500);
+  const enviados: string[] = [], falhas: string[] = [];
+  for (const m of ms) {
+    const r = await enviarEmail(String(m.get('email')), `Fechamento do caixa ${cx.get('codigo')} · ${cx.get('lojaNome') || ''}`,
+      `Olá, ${String(m.get('nome') || '').split(' ')[0]}!\n\nSegue em anexo o relatório de fechamento do caixa ${cx.get('codigo')} da ${t.get('nome') || 'empresa'} (${cx.get('lojaNome') || ''}), operado por ${cx.get('operadorNome') || ''}.\n\n${resumo}\n\nEnviado por ${c.nome} pelo DATACON CAIXA.`, 'fechamento-caixa', [{ nome: nomeArq, base64: pdf }]);
+    (r.ok ? enviados : falhas).push(String(m.get('nome') || ''));
+  }
+  await col(c, 'caixas').doc(cx.id).update({ fechamentoEnviado: FieldValue.arrayUnion({ em: agora(), por: c.nome, para: enviados }) }).catch(() => null);
+  return { enviados, falhas };
 });

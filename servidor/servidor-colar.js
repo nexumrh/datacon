@@ -1019,14 +1019,14 @@ function html(titulo, corpo) {
 <div style="background:#fff;border-radius:0 0 14px 14px;padding:22px;font-size:15px;line-height:1.55">${ps}</div>
 <p style="font-size:12px;color:#7A86A3;text-align:center;margin-top:14px">Mensagem enviada pelo DATACON \xB7 Solu\xE7\xF5es que impulsionam seu neg\xF3cio</p></div></body></html>`;
 }
-async function enviarEmail(para, assunto, corpo, origem) {
+async function enviarEmail(para, assunto, corpo, origem, anexos = []) {
   let res = { ok: false, erro: "Envio autom\xE1tico de e-mail n\xE3o configurado (Brevo)." };
   if (emailLigado() && emailValido(para)) {
     try {
       const r = await fetch("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
         headers: { "api-key": env2("BREVO_API_KEY"), "Content-Type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ sender: { email: env2("BREVO_REMETENTE"), name: env2("BREVO_REMETENTE_NOME") || "DATACON" }, to: [{ email: para }], subject: assunto, htmlContent: html(assunto, corpo), textContent: corpo })
+        body: JSON.stringify({ sender: { email: env2("BREVO_REMETENTE"), name: env2("BREVO_REMETENTE_NOME") || "DATACON" }, to: [{ email: para }], subject: assunto, htmlContent: html(assunto, corpo), textContent: corpo, ...anexos.length ? { attachment: anexos.map((a) => ({ name: a.nome, content: a.base64 })) } : {} })
       });
       const j = await r.json().catch(() => ({}));
       res = r.ok ? { ok: true } : { ok: false, erro: `Brevo ${r.status}: ${j.message || j.code || "erro"}` };
@@ -4159,6 +4159,7 @@ __export(src_exports, {
   definirAssinatura: () => definirAssinatura,
   definirContagem: () => definirContagem,
   desativar2fa: () => desativar2fa,
+  destinatariosFechamento: () => destinatariosFechamento,
   emitirNfce: () => emitirNfce,
   encaminharRespostaTecnico: () => encaminharRespostaTecnico,
   encerrarCampanha: () => encerrarCampanha,
@@ -4167,6 +4168,7 @@ __export(src_exports, {
   enviarCobrancaPessoa: () => enviarCobrancaPessoa,
   enviarDocumento: () => enviarDocumento,
   enviarEmailCliente: () => enviarEmailCliente,
+  enviarFechamentoCaixa: () => enviarFechamentoCaixa,
   enviarImagemBase: () => enviarImagemBase,
   enviarMinhasMetasAgora: () => enviarMinhasMetasAgora,
   enviarPedidoCompra: () => enviarPedidoCompra,
@@ -6666,6 +6668,7 @@ init_auditoria();
 init_valida();
 init_vendas();
 init_perms();
+init_email();
 var col6 = (c, n) => c.tenantRef.collection(n);
 async function caixaDoOperador(c, caixaId, tx) {
   const ref = col6(c, "caixas").doc(caixaId || "-"), s = tx ? await tx.get(ref) : await ref.get();
@@ -6713,7 +6716,7 @@ var movimentoCaixa = chamada("movimentoCaixa", async (req) => {
     const din = esperadoCaixa(cx.get("valorInicial"), lanc).esperado.DINHEIRO;
     if (tipo === "SANGRIA" && valor > din + 9e-3) throw erro("failed-precondition", `O caixa tem ${din.toFixed(2)} em dinheiro.`);
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    tx.create(col6(c, "lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: cx.get("lojaId"), tipo, forma: "DINHEIRO", valor: tipo === "SANGRIA" ? -valor : valor, motivo, uid: c.uid, nome: c.nome, em: agora() });
+    tx.create(col6(c, "lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: cx.get("lojaId"), tipo, forma: "DINHEIRO", valor: tipo === "SANGRIA" ? -valor : valor, motivo, responsavel: texto(req.data?.responsavel, 80) || null, uid: c.uid, nome: c.nome, em: agora() });
     a.registrar({ operacao: tipo === "SANGRIA" ? "Sangria de caixa" : "Suprimento de caixa", uid: c.uid, nome: c.nome, papel: c.papel, loja: cx.get("lojaId"), alvo: cx.get("codigo"), motivo, depois: { valor } });
     a.fechar();
     return { ok: true };
@@ -6799,6 +6802,52 @@ var relatorioCaixa = chamada("relatorioCaixa", async (req) => {
     o.diferenca += (x.fechamento?.divergencias || []).reduce((t, dd) => t + dd.diferenca, 0);
   }
   return { caixas, porOperador: Object.values(porOperador).map((o) => ({ ...o, recebido: r2(o.recebido), sangrias: r2(o.sangrias), estornos: r2(o.estornos), diferenca: r2(o.diferenca) })) };
+});
+var soDig = (v) => String(v ?? "").replace(/\D/g, "");
+async function caixaDaEmpresa(c, caixaId) {
+  const s = await col6(c, "caixas").doc(caixaId || "-").get();
+  if (!caixaId || !s.exists) throw erro("not-found", "Caixa n\xE3o encontrado.");
+  exigirLoja(c, s.get("lojaId"));
+  if (s.get("operadorUid") !== c.uid && !pode(c.papel, "caixa.aprovar", c.overrides)) throw erro("permission-denied", "S\xF3 o operador ou o administrador envia este fechamento.");
+  return s;
+}
+var destinatariosFechamento = chamada("destinatariosFechamento", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "caixa.ver");
+  await caixaDaEmpresa(c, String(req.data?.caixaId || ""));
+  const ms2 = await c.tenantRef.collection("membros").where("papel", "==", "ADMIN").get();
+  return { itens: ms2.docs.filter((m) => !m.get("removido") && m.get("status") !== "BLOQUEADO").map((m) => ({ uid: m.id, nome: String(m.get("nome") || ""), temEmail: !!m.get("email"), email: String(m.get("email") || "").replace(/^(.{2}).*(@.*)$/, "$1\u2022\u2022\u2022$2"), telefone: soDig(m.get("telefone")) })), emailLigado: emailLigado() };
+});
+var enviarFechamentoCaixa = chamada("enviarFechamentoCaixa", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "caixa.ver");
+  const cx = await caixaDaEmpresa(c, String(d.caixaId || ""));
+  const pdf = String(d.pdf || "").replace(/^data:[^,]*,/, "");
+  if (!/^[A-Za-z0-9+/=]+$/.test(pdf) || pdf.length > 7e6 || !Buffer.from(pdf.slice(0, 8), "base64").toString("latin1").startsWith("%PDF")) throw erro("invalid-argument", "PDF do fechamento inv\xE1lido.");
+  if (!emailLigado()) throw erro("failed-precondition", "O envio autom\xE1tico de e-mail n\xE3o est\xE1 configurado (Brevo).");
+  const uids = Array.isArray(d.uids) ? d.uids.map(String).slice(0, 20) : [];
+  const ms2 = (await c.tenantRef.collection("membros").where("papel", "==", "ADMIN").get()).docs.filter((m) => m.get("email") && (!uids.length || uids.includes(m.id)));
+  if (!ms2.length) throw erro("failed-precondition", "Nenhum administrador com e-mail cadastrado.");
+  const t = await c.tenantRef.get(), nomeArq = `fechamento-${cx.get("codigo")}.pdf`, resumo2 = texto(d.resumo, 1500);
+  const enviados = [], falhas = [];
+  for (const m of ms2) {
+    const r = await enviarEmail(
+      String(m.get("email")),
+      `Fechamento do caixa ${cx.get("codigo")} \xB7 ${cx.get("lojaNome") || ""}`,
+      `Ol\xE1, ${String(m.get("nome") || "").split(" ")[0]}!
+
+Segue em anexo o relat\xF3rio de fechamento do caixa ${cx.get("codigo")} da ${t.get("nome") || "empresa"} (${cx.get("lojaNome") || ""}), operado por ${cx.get("operadorNome") || ""}.
+
+${resumo2}
+
+Enviado por ${c.nome} pelo DATACON CAIXA.`,
+      "fechamento-caixa",
+      [{ nome: nomeArq, base64: pdf }]
+    );
+    (r.ok ? enviados : falhas).push(String(m.get("nome") || ""));
+  }
+  await col6(c, "caixas").doc(cx.id).update({ fechamentoEnviado: FieldValue.arrayUnion({ em: agora(), por: c.nome, para: enviados }) }).catch(() => null);
+  return { enviados, falhas };
 });
 
 // ../functions/src/vendas.ts

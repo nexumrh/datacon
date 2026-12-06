@@ -22,12 +22,12 @@ function html(titulo: string, corpo: string) {
 }
 
 /** Envia e registra o resultado (plataforma/tecnico/emails). Nunca derruba a operação que chamou. */
-export async function enviarEmail(para: string, assunto: string, corpo: string, origem: string): Promise<{ ok: boolean; erro?: string }> {
+export async function enviarEmail(para: string, assunto: string, corpo: string, origem: string, anexos: { nome: string; base64: string }[] = []): Promise<{ ok: boolean; erro?: string }> {
   let res: { ok: boolean; erro?: string } = { ok: false, erro: 'Envio automático de e-mail não configurado (Brevo).' };
   if (emailLigado() && emailValido(para)) {
     try {
       const r = await fetch('https://api.brevo.com/v3/smtp/email', { method: 'POST', headers: { 'api-key': env('BREVO_API_KEY'), 'Content-Type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ sender: { email: env('BREVO_REMETENTE'), name: env('BREVO_REMETENTE_NOME') || 'DATACON' }, to: [{ email: para }], subject: assunto, htmlContent: html(assunto, corpo), textContent: corpo }) });
+        body: JSON.stringify({ sender: { email: env('BREVO_REMETENTE'), name: env('BREVO_REMETENTE_NOME') || 'DATACON' }, to: [{ email: para }], subject: assunto, htmlContent: html(assunto, corpo), textContent: corpo, ...(anexos.length ? { attachment: anexos.map((a) => ({ name: a.nome, content: a.base64 })) } : {}) }) });
       const j: any = await r.json().catch(() => ({}));
       res = r.ok ? { ok: true } : { ok: false, erro: `Brevo ${r.status}: ${j.message || j.code || 'erro'}` };
     } catch (e: any) { res = { ok: false, erro: String(e?.message || e).slice(0, 200) }; }
