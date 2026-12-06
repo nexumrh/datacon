@@ -35,6 +35,7 @@ const EMPRESAS = P.doc('registro').collection('empresas');
 const CONTADORES = P.doc('contadores');
 const T = (tid: string) => db.collection('tenants').doc(tid);
 const MAX_MSGS = 300, MAX_ARQ = 5 * 1024 * 1024;
+export const PRAZO_TECNICO = 72 * 3600e3; // a equipe técnica (Admin Master) responde em até 72 h
 const PAPEL: Record<string, string> = { ADMIN: 'Administrador', GERENTE: 'Gerente', VENDEDOR: 'Vendedor', CAIXA: 'Caixa', FINANCEIRO: 'Financeiro', SUPORTE_INT: 'Suporte interno' };
 const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p);
 const primeiro = (n: string) => String(n || '').trim().split(/\s+/)[0] || '';
@@ -98,7 +99,7 @@ export const baixarAnexoSuporte = chamada('baixarAnexoSuporte', async (req) => {
 });
 
 // ================================================================================================= equipe (contexto)
-async function atendente(req: any): Promise<CtxPlataforma & { matricula: string }> {
+export async function atendente(req: any): Promise<CtxPlataforma & { matricula: string }> {
   const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
   const u = await EQUIPE.doc(p.uid).get();
   return { ...p, matricula: String(u.get('matricula') || (p.papel === 'OWNER' ? 'ADM' : 'SUP')) };
@@ -181,7 +182,7 @@ export const transferirChamado = chamada('transferirChamado', async (req) => {
     const atual = s.get('atendente');
     if (atual?.uid && atual.uid !== a.uid && a.papel !== 'OWNER') throw erro('failed-precondition', 'Só quem está com o chamado (ou o Admin Master) transfere.');
     const aP = await prepararAuditoria(db, tx, 'plataforma');
-    const msg = { de: 'atendente', t: `Seu atendimento foi transferido para ${dest.nome}, matrícula ${dest.matricula}, que continua daqui.`, em: agora(), por: 'Suporte DATACON', auto: true };
+    const msg = { de: 'atendente', t: `Seu atendimento foi transferido para ${primeiro(dest.nome) || dest.nome}, do Suporte DATACON, que continua daqui.`, em: agora(), por: 'Suporte DATACON', auto: true };
     tx.update(ref, { atendente: { ...dest, em: agora() }, status: 'HUMANO', naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), transferidoPor: a.nome, msgs: [...(s.get('msgs') || []), msg].slice(-MAX_MSGS) });
     aP.registrar({ operacao: 'Chamado transferido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo'), antes: { atendente: atual?.nome || null }, depois: { atendente: dest.nome }, motivo: texto(d.motivo, 200) || undefined });
     aP.fechar();
@@ -350,14 +351,21 @@ export const abrirChamadoTecnico = chamada('abrirChamadoTecnico', async (req) =>
   const numero = await db.runTransaction(async (tx) => {
     const k = await tx.get(CONTADORES), n = (Number(k.get('tecnico')) || 0) + 1, num = `TEC-${String(n).padStart(5, '0')}`;
     tx.set(CONTADORES, { tecnico: n }, { merge: true });
-    tx.create(ref, { numero: num, assunto, prioridade, status: 'ABERTO', criadoPor: { uid: a.uid, nome: a.nome, matricula: a.matricula }, criadoEm: agora(), atualizadoEm: agora(), naoLidoTecnico: true, naoLidoSuporte: false,
+    tx.create(ref, { numero: num, assunto, prioridade, status: 'ABERTO', prazoEm: agora() + PRAZO_TECNICO, avisarPessoa: d.avisarPessoa !== false, criadoPor: { uid: a.uid, nome: a.nome, matricula: a.matricula }, criadoEm: agora(), atualizadoEm: agora(), naoLidoTecnico: true, naoLidoSuporte: false,
       chamadoId: ch?.exists ? ch.id : null, protocolo: ch?.exists ? ch.get('protocolo') : null, empresaNome: ch?.exists ? ch.get('empresaNome') : null, empresaCodigo: ch?.exists ? ch.get('empresaCodigo') || codigoEmpresa(ch.get('tid')) : null,
       msgs: [{ de: 'suporte', t: t || `Arquivo: ${arquivo!.nome}`, em: agora(), por: assinatura(a), uid: a.uid, ...(arquivo ? { arquivo } : {}) }] });
     return num;
   });
   if (ch?.exists) {
     const nRef = ch.ref.collection('interno').doc('notas');
-    await db.runTransaction(async (tx) => { const n = await tx.get(nRef); tx.set(nRef, { itens: [...(n.get('itens') || []), { t: `Chamado técnico ${numero} aberto para a equipe técnica: ${assunto}`, em: agora(), por: assinatura(a), uid: a.uid, tecnico: ref.id }].slice(-200) }); tx.update(ch.ref, { tecnicoId: ref.id, tecnicoNumero: numero }); }).catch(() => null);
+    await db.runTransaction(async (tx) => {
+      const [n, c2] = await Promise.all([tx.get(nRef), tx.get(ch.ref)]);
+      tx.set(nRef, { itens: [...(n.get('itens') || []), { t: `Chamado técnico ${numero} aberto para a equipe técnica: ${assunto}`, em: agora(), por: assinatura(a), uid: a.uid, tecnico: ref.id }].slice(-200) });
+      const up: any = { tecnicoId: ref.id, tecnicoNumero: numero, tecnicoPrazoEm: agora() + PRAZO_TECNICO };
+      // avisa a pessoa no chat (aviso automático: não conta para o encerramento por falta de resposta)
+      if (d.avisarPessoa !== false && c2.get('status') !== 'CONCLUIDO') Object.assign(up, { naoLidoUsuario: true, atualizadoEm: agora(), msgs: [...(c2.get('msgs') || []), { de: 'atendente', t: `Encaminhei a sua dúvida para a nossa equipe técnica. O prazo de resposta é de até 72 horas e a resposta chega no seu e-mail cadastrado (protocolo ${protFmt(c2.get('protocolo'))}). Você também é avisado aqui no sistema.`, em: agora(), por: assinatura(a), auto: true }].slice(-MAX_MSGS) });
+      tx.update(ch.ref, up);
+    }).catch(() => null);
   }
   return { id: ref.id, numero };
 });
@@ -372,7 +380,7 @@ export const responderChamadoTecnico = chamada('responderChamadoTecnico', async 
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
     const msgs = t || arquivo ? [{ de: tecnico ? 'tecnico' : 'suporte', t: t || `Arquivo: ${arquivo!.nome}`, em: agora(), por: tecnico ? `${a.nome} · Equipe técnica` : assinatura(a), uid: a.uid, ...(arquivo ? { arquivo } : {}) }] : [];
     const status = d.concluir ? 'CONCLUIDO' : d.reabrir || (!tecnico && s.get('status') === 'CONCLUIDO') ? 'ABERTO' : msgs.length ? (tecnico ? 'RESPONDIDO' : 'ABERTO') : s.get('status');
-    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(d.concluir ? { concluidoEm: agora(), concluidoPor: a.nome } : {}),
+    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(d.concluir ? { concluidoEm: agora(), concluidoPor: a.nome } : {}), ...(tecnico && msgs.length && !s.get('respondidoTecnicoEm') ? { respondidoTecnicoEm: agora(), noPrazo: agora() <= (Number(s.get('prazoEm')) || Infinity) } : {}),
       ...(msgs.length ? (tecnico ? { naoLidoSuporte: true, naoLidoTecnico: false } : { naoLidoTecnico: true, naoLidoSuporte: false }) : {}) });
   });
   return { ok: true };

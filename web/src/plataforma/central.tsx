@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import { collection, query, orderBy, limit, doc } from 'firebase/firestore';
 import { updatePassword } from 'firebase/auth';
-import { Inbox, UserRound, Layers, Bot, CheckCircle2, Wrench, Building2, Users, KeyRound, ShieldCheck, LogOut, Paperclip, Send, StickyNote, ArrowRightLeft, Check, Search, Ban, Store, UserX, Power, ShoppingCart, X, Phone, Mail, MessageSquareText, History, BarChart3, BookOpen, Wallet, Activity, Sparkles, Tag, GraduationCap, AlertTriangle, Zap } from 'lucide-react';
+import { Inbox, UserRound, Layers, Bot, CheckCircle2, Wrench, Building2, Users, KeyRound, ShieldCheck, LogOut, Paperclip, Send, StickyNote, ArrowRightLeft, Check, Search, Ban, Store, UserX, Power, ShoppingCart, X, Phone, Mail, MessageSquareText, History, BarChart3, BookOpen, Wallet, Activity, Sparkles, Tag, GraduationCap, AlertTriangle, Zap, FilePlus2, FileText } from 'lucide-react';
 import { db, api, auth } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
@@ -88,8 +88,11 @@ function Mesa() {
   const n = (k: string) => todos.filter(filtros[k]).length, novosMeus = todos.filter((c) => filtros.meus(c) && c.naoLidoEquipe).length;
   const tecNovos = tecs.filter((t) => t.naoLidoSuporte && t.criadoPor?.uid === uid).length;
   const lista = vista in filtros ? todos.filter(soIds ? (c) => soIds.includes(c.id) : filtros[vista]).filter((c) => !q || `${c.protocolo} ${c.empresaNome} ${c.empresaCodigo || ''} ${c.nome} ${c.assunto} ${c.lojaNome || ''}`.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => (vista === 'entrada' ? (a.encaminhadoEm || a.atualizadoEm) - (b.encaminhadoEm || b.atualizadoEm) : b.atualizadoEm - a.atualizadoEm)) : [];
-  const atual = todos.find((c) => c.id === sel) || null;
+    .sort((a, b) => (vista === 'entrada' ? (PESO[b.prioridade] || 1) - (PESO[a.prioridade] || 1) || (a.encaminhadoEm || a.atualizadoEm) - (b.encaminhadoEm || b.atualizadoEm) : b.atualizadoEm - a.atualizadoEm)) : [];
+  const fora = useDoc(sel && !todos.some((c) => c.id === sel) ? doc(db, 'suporteChamados', sel) : null, [sel, todos.some((c) => c.id === sel)]);
+  const atual = todos.find((c) => c.id === sel) || (fora ? { ...fora, id: sel } : null);
+  const [modalL, setModalL] = useState<'' | 'procurar' | 'abrir'>('');
+  const abrirAchado = (id: string) => { setModalL(''); setSel(id); if (!(vista in filtros)) setVista('abertos'); };
   // som e título quando entra chamado novo na fila
   const ant = useRef(-1), qtdEntrada = n('entrada');
   useEffect(() => { document.title = `${qtdEntrada ? `(${qtdEntrada}) ` : ''}Suporte DATACON`; if (ant.current >= 0 && qtdEntrada > ant.current && presenca === 'disponivel') { try { const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; g.gain.value = .05; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + .18); } catch { /* sem som */ } } ant.current = qtdEntrada; }, [qtdEntrada]);
@@ -126,7 +129,8 @@ function Mesa() {
         {soIds && <div className="cs-aviso" style={{ margin: '8px 12px 0' }}>Mostrando só os chamados do problema geral. <button className="btn sec sm" onClick={() => setSoIds(null)}>Ver todos</button></div>}
         <header><h2>{{ entrada: 'Caixa de entrada', meus: 'Meus atendimentos', abertos: 'Todos em atendimento', bot: 'Com o assistente', fim: 'Concluídos' }[vista as 'entrada']}</h2>
           <span className="peq mut">{vista === 'entrada' ? 'Aguardando um atendente, do mais antigo para o mais novo' : `${lista.length} chamado(s)`}</span>
-          <label className="cs-busca"><Search size={16} /><input placeholder="Protocolo, empresa, código ou nome" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+          <label className="cs-busca"><Search size={16} /><input placeholder="Filtrar: protocolo, empresa, código ou nome" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+          <div className="linha" style={{ gap: 6, margin: '8px 0 0' }}><button className="btn sec sm" style={{ flex: 1 }} onClick={() => setModalL('procurar')}><Search size={14} />Procurar chamado</button><button className="btn sm" style={{ flex: 1 }} onClick={() => setModalL('abrir')}><FilePlus2 size={14} />Abrir chamado</button></div>
           <div className="cs-kpis"><div><b>{n('entrada')}</b><span>Na fila</span></div><div><b>{n('meus')}</b><span>Meus</span></div><div><b>{todos.filter((c) => c.status === 'CONCLUIDO' && (c.concluidoEm || 0) >= new Date().setHours(0, 0, 0, 0)).length}</b><span>Concluídos hoje</span></div></div>
         </header>
         <div className="cs-itens">{!lista.length ? <div className="vazio">{vista === 'entrada' ? 'Ninguém esperando atendimento agora.' : 'Nenhum chamado.'}</div> : lista.map((c) => {
@@ -136,7 +140,7 @@ function Mesa() {
             <div className="cs-it-c"><div className="linha entre" style={{ flexWrap: 'nowrap' }}><b>{c.nome}</b><small>{hora(c.atualizadoEm)}</small></div>
               <span className="cs-it-s">{PAPEL[c.papel] || c.papel} · {c.empresaNome}{c.lojaNome ? ` · ${c.lojaNome}` : ''}</span>
               <span className="cs-it-m">{u ? `${u.de === 'atendente' ? 'Suporte: ' : ''}${u.t}` : c.assunto}</span>
-              <span className="linha" style={{ gap: 5, marginTop: 4 }}><i className="cs-tag">{protFmt(c.protocolo)}</i>{c.categoria && <i className="cs-tag">{CAT[c.categoria] || c.categoria}</i>}
+              <span className="linha" style={{ gap: 5, marginTop: 4 }}><i className="cs-tag">{protFmt(c.protocolo)}</i>{c.prioridade && c.prioridade !== 'NORMAL' && <i className="cs-tag" style={{ color: PRIO[c.prioridade]?.[1], fontWeight: 700 }}>{PRIO[c.prioridade]?.[0]}</i>}{c.ordemProtocolo && <i className="cs-tag">{c.ordemProtocolo}</i>}{c.abertoPeloSuporte && <i className="cs-tag">Aberto pelo suporte</i>}{c.categoria && <i className="cs-tag">{CAT[c.categoria] || c.categoria}</i>}
                 {c.status === 'HUMANO' && (() => { const u0 = ultimaDoUsuario(c.msgs); if (!u0) return null; const pct = (agoraMs - u0) / (cfg.slaPrimeiraMin * 60000); return <i className={'cs-tag ' + (pct >= 1 ? 'r' : pct >= .7 ? 'w' : '')} title={`Prazo da resposta: ${cfg.slaPrimeiraMin} min`}>{pct >= 1 ? 'Prazo estourado · ' : ''}esperando {espera(u0)}</i>; })()}
                 {(c.etiquetas || []).map((e: string) => <i key={e} className="cs-tag e">{e}</i>)}
                 {c.atendente?.uid && c.status !== 'CONCLUIDO' && <i className="cs-tag a">{c.atendente.uid === uid ? 'Comigo' : c.atendente.nome.split(' ')[0]}</i>}
@@ -145,7 +149,7 @@ function Mesa() {
             {c.naoLidoEquipe && <span className="cs-bol" />}</button>;
         })}</div>
       </section>
-      {atual ? <Conversa c={atual} uid={uid} plat={s.plat!} cfg={cfg} eu={eu} /> : <div className="cs-vazio"><MessageSquareText size={46} /><b>Selecione um atendimento</b><span className="mut">Quando você assume um chamado, a sua saudação com nome e matrícula vai automaticamente para a pessoa.</span></div>}
+      {atual ? <Conversa c={atual} uid={uid} plat={s.plat!} cfg={cfg} eu={eu} /> : <div className="cs-vazio"><MessageSquareText size={46} /><b>Selecione um atendimento</b><span className="mut">Quando você assume um chamado, a sua saudação com o seu nome vai automaticamente para a pessoa.</span></div>}
     </> : <section className="cs-pagina">
       {vista === 'tecnico' && <ChamadosTecnicos itens={tecs} sel={selT} setSel={setSelT} />}
       {vista === 'empresas' && <EmpresasSuporte />}
@@ -154,12 +158,65 @@ function Mesa() {
       {vista === 'conta' && <Seguranca />}
       {vista === 'desempenho' && <Desempenho />}{vista === 'base' && <BaseConhecimento />}{vista === 'mensalidades' && <Mensalidades />}{vista === 'status' && <StatusSistemaEditor />}{vista === 'treino' && <Treinamento eu={eu} />}
     </section>}
+    {modalL === 'procurar' && <ProcurarChamado aoFechar={() => setModalL('')} abrir={abrirAchado} abrirTec={(id) => { setModalL(''); setVista('tecnico'); setSelT(id); }} />}
+    {modalL === 'abrir' && <AbrirChamado aoFechar={() => setModalL('')} abrir={abrirAchado} />}
   </div>;
+}
+
+// ------------------------------------------------------------------------------------------------ procurar e abrir chamado
+const PESO: Record<string, number> = { BAIXA: 0, NORMAL: 1, ALTA: 2, URGENTE: 3 };
+function ProcurarChamado({ aoFechar, abrir, abrirTec }: { aoFechar: () => void; abrir: (id: string) => void; abrirTec: (id: string) => void }) {
+  const toast = useToast(), [q, setQ] = useState(''), [r, setR] = useState<any>(null), [oc, setOc] = useState(false), [st, setSt] = useState('');
+  const buscar = async () => { if (q.trim().length < 2) return; setOc(true); try { setR(await api('procurarChamados', { q })); } catch (e: any) { toast(e.message, true); } finally { setOc(false); } };
+  const l = (r?.itens || []).filter((c: any) => !st || c.status === st);
+  return <Modal larga titulo="Procurar chamado" aoFechar={aoFechar}><div className="col">
+    <div className="linha"><input className="inp" style={{ flex: 1 }} autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && buscar()} placeholder="Protocolo (2026.000123), ordem (VEN-000123), TEC-00001, código da empresa, nome ou assunto" />
+      <select className="inp" style={{ width: 170 }} value={st} onChange={(e) => setSt(e.target.value)}><option value="">Todas as situações</option><option value="HUMANO">Em atendimento</option><option value="BOT">Com o assistente</option><option value="CONCLUIDO">Concluídos</option></select>
+      <button className="btn" disabled={oc} onClick={buscar}><Search size={15} />{oc ? 'Buscando…' : 'Buscar'}</button></div>
+    <span className="peq mut">Procura em todos os chamados (também os antigos e concluídos). Nome e assunto procuram nos 800 mais recentes.</span>
+    {r && !l.length && !(r.tecnicos || []).length && <div className="vazio card">Nenhum chamado encontrado.</div>}
+    {(r?.tecnicos || []).map((t: any) => <div key={t.id} className="cs-pronta"><div className="linha entre"><b>{t.numero} · {t.assunto}</b><button className="btn sm" onClick={() => abrirTec(t.id)}>Abrir</button></div><small className="mut">Chamado técnico{t.protocolo ? ` · atendimento ${protFmt(t.protocolo)}` : ''} · {STT[t.status]?.[0] || t.status}</small></div>)}
+    {l.length > 0 && <div className="rolagem"><table className="tab"><thead><tr><th>Protocolo</th><th>Pessoa</th><th>Empresa</th><th>Assunto</th><th>Ordem</th><th>Situação</th><th>Atualizado</th><th /></tr></thead><tbody>
+      {l.map((c: any) => <tr key={c.id}><td className="mono">{protFmt(c.protocolo)}</td><td><b>{c.nome}</b><div className="peq mut">{PAPEL[c.papel] || c.papel}</div></td><td>{c.empresaNome}<div className="peq mut">cód. {c.empresaCodigo}</div></td>
+        <td className="peq">{c.assunto}{c.prioridade !== 'NORMAL' && <> · <b style={{ color: PRIO[c.prioridade]?.[1] }}>{PRIO[c.prioridade]?.[0]}</b></>}</td><td className="mono peq">{c.ordemProtocolo || '—'}</td>
+        <td><span className="cs-st" style={{ color: ST[c.status]?.[1], background: (ST[c.status]?.[1] || '#64748B') + '18' }}>{ST[c.status]?.[0] || c.status}</span>{c.atendente && <div className="peq mut">{c.atendente}</div>}</td>
+        <td className="peq">{fmtData(c.atualizadoEm).slice(0, 16)}</td><td><button className="btn sm" onClick={() => abrir(c.id)}>Abrir</button></td></tr>)}
+    </tbody></table></div>}
+  </div></Modal>;
+}
+
+function AbrirChamado({ aoFechar, abrir }: { aoFechar: () => void; abrir: (id: string) => void }) {
+  const toast = useToast(), [cod, setCod] = useState(''), [emp, setEmp] = useState<any>(null), [pes, setPes] = useState<any[] | null>(null), [qp, setQp] = useState(''), [ordem, setOrdem] = useState<any>(null);
+  const [f, setF] = useState({ uid: '', ordem: '', assunto: '', texto: '', prioridade: 'NORMAL', enviarEmail: true }), [feito, setFeito] = useState<any>(null);
+  const buscarEmp = async () => { setEmp(null); setPes(null); setOrdem(null); const r: any = await api('buscarEmpresaSuporte', { q: cod }); const e = r.itens?.[0]; if (!e) { toast('Empresa não encontrada', true); return; } setEmp(e); const m: any = await api('membrosEmpresaSuporte', { tid: e.tid }); setPes(m.itens.filter((u: any) => !u.removido)); };
+  const buscarOrdem = async () => { const r: any = await api('ordemSuporte', { codigo: emp.codigo, protocolo: f.ordem }); setOrdem(r.ordem); setF((x) => ({ ...x, ordem: r.ordem.protocolo, uid: x.uid || r.ordem.vendedorUid || '', assunto: x.assunto || `Ordem ${r.ordem.protocolo}` })); };
+  const sel = (pes || []).find((u) => u.uid === f.uid), lista = (pes || []).filter((u) => !qp || `${u.nome} ${u.cpf} ${u.matricula} ${u.papelNome}`.toLowerCase().includes(qp.toLowerCase()));
+  if (feito) return <Modal titulo="Chamado aberto" aoFechar={aoFechar} rodape={<><button className="btn sec" onClick={aoFechar}>Fechar</button><button className="btn" onClick={() => abrir(feito.id)}>Abrir o atendimento</button></>}><div className="col">
+    <Aviso tipo="ok">Protocolo <b>{protFmt(feito.protocolo)}</b> aberto para {sel?.nome}. A pessoa recebeu o aviso no sistema e a conversa já aparece no chat dela.</Aviso>
+    {feito.emailEnviado ? <span className="peq">E-mail com o protocolo enviado para <b>{feito.email}</b>.</span> : feito.emailErro && <Aviso tipo="alerta">{feito.emailErro}</Aviso>}
+    <span className="peq mut">O atendimento espera a primeira resposta da pessoa por até 48 horas antes de encerrar sozinho.</span></div></Modal>;
+  return <Modal larga titulo="Abrir chamado para uma pessoa" aoFechar={aoFechar} rodape={<BotaoAcao desabilitado={!emp || !f.uid || f.assunto.trim().length < 3 || f.texto.trim().length < 3} acao={async () => { const r: any = await api('abrirChamadoSuporte', { ...f, tid: emp.tid }); setFeito(r); toast(`Protocolo ${protFmt(r.protocolo)} aberto`); }}><Send size={15} />Abrir e enviar o protocolo</BotaoAcao>}>
+    <div className="col">
+      <Aviso>Use para retornar um contato, avisar sobre uma ordem ou um problema. O sistema gera o protocolo e envia para a pessoa (aviso no sistema e e-mail).</Aviso>
+      <div className="linha"><input className="inp" style={{ maxWidth: 260 }} placeholder="Código da empresa (ex.: 1001), CNPJ ou nome" value={cod} onChange={(e) => setCod(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && buscarEmp()} /><BotaoAcao classe="btn sec" desabilitado={cod.trim().length < 2} acao={buscarEmp}><Search size={15} />Buscar empresa</BotaoAcao>{emp && <b>{emp.nome} · cód. {emp.codigo}</b>}</div>
+      {emp && <>
+        <Campo rotulo="Número da ordem (opcional)" dica="Com a ordem, o atendimento já fica ligado a ela e a pessoa sugerida é o vendedor da ordem.">
+          <div className="linha"><input className="inp mono" style={{ maxWidth: 200 }} placeholder="VEN-000123" value={f.ordem} onChange={(e) => { setF({ ...f, ordem: e.target.value }); setOrdem(null); }} onKeyDown={(e) => e.key === 'Enter' && f.ordem && buscarOrdem()} /><BotaoAcao classe="btn sec sm" desabilitado={!f.ordem.trim()} acao={buscarOrdem}>Conferir a ordem</BotaoAcao>
+            {ordem && <span className="peq">{ordem.statusNome} · {brl(ordem.total)} · {ordem.lojaNome} · vendedor {ordem.vendedorNome}</span>}</div></Campo>
+        <Campo rotulo="Pessoa">{!pes ? <p className="mut">Carregando…</p> : <>
+          <input className="inp" placeholder="Filtrar por nome, CPF, matrícula ou perfil" value={qp} onChange={(e) => setQp(e.target.value)} />
+          <div className="cs-pessoas" style={{ maxHeight: 190, overflow: 'auto', border: '1px solid var(--linha)', borderRadius: 10, marginTop: 6 }}>{lista.map((u) => <label key={u.uid} className="cs-pessoa" style={{ cursor: 'pointer', background: f.uid === u.uid ? '#EFF6FF' : undefined }}><input type="radio" checked={f.uid === u.uid} onChange={() => setF({ ...f, uid: u.uid })} /><div style={{ flex: 1 }}><b>{u.nome}</b><small>{u.papelNome} · {u.matricula}{u.email ? ` · ${u.email}` : ' · sem e-mail'}</small></div></label>)}</div></>}</Campo>
+        <div className="grade g2"><Campo rotulo="Assunto"><input className="inp" value={f.assunto} onChange={(e) => setF({ ...f, assunto: e.target.value })} /></Campo>
+          <Campo rotulo="Prioridade"><select className="inp" value={f.prioridade} onChange={(e) => setF({ ...f, prioridade: e.target.value })}>{Object.entries(PRIO).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select></Campo></div>
+        <Campo rotulo="Mensagem para a pessoa"><textarea className="inp" rows={4} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} placeholder="Ex.: Vimos que a ordem VEN-000123 ficou aguardando pagamento. Precisa de ajuda para concluir?" /></Campo>
+        <label className="linha"><input type="checkbox" checked={f.enviarEmail} onChange={(e) => setF({ ...f, enviarEmail: e.target.checked })} /> Enviar o protocolo também por e-mail{sel && !sel.email ? ' (esta pessoa não tem e-mail cadastrado)' : ''}</label>
+      </>}
+    </div></Modal>;
 }
 
 // ------------------------------------------------------------------------------------------------ conversa
 const vars = (t: string, c: any, eu: any) => t.replace(/\{nome\}/g, String(c.nome || '').split(' ')[0]).replace(/\{atendente\}/g, String(eu?.nome || '').split(' ')[0]).replace(/\{matricula\}/g, eu?.matricula || '')
-  .replace(/\{protocolo\}/g, protFmt(c.protocolo)).replace(/\{empresa\}/g, c.empresaNome || '').replace(/\{codigoEmpresa\}/g, c.empresaCodigo || '');
+  .replace(/\{protocolo\}/g, protFmt(c.protocolo)).replace(/\{empresa\}/g, c.empresaNome || '').replace(/\{codigoEmpresa\}/g, c.empresaCodigo || '').replace(/\{ordem\}/g, c.ordemProtocolo || 'a ordem');
 
 function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string; cfg: CfgSup; eu: any }) {
   const toast = useToast(), [t, setT] = useState(''), [modo, setModo] = useState<'resp' | 'nota'>('resp'), [anexo, setAnexo] = useState<File | null>(null), [oc, setOc] = useState(false);
@@ -183,12 +240,14 @@ function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string
   return <section className="cs-conv">
     <header className="cs-conv-h">
       <Av nome={c.nome} t={42} />
-      <div style={{ flex: 1, minWidth: 0 }}><b>{c.nome}</b><span className="peq mut" style={{ display: 'block' }}>{PAPEL[c.papel] || c.papel} · {c.empresaNome} (cód. {c.empresaCodigo || '—'}){c.lojaNome ? ` · ${c.lojaNome}` : ''} · Protocolo {protFmt(c.protocolo)}</span></div>
+      <div style={{ flex: 1, minWidth: 0 }}><b>{c.nome}</b><span className="peq mut" style={{ display: 'block' }}>{PAPEL[c.papel] || c.papel} · {c.empresaNome} (cód. {c.empresaCodigo || '—'}){c.lojaNome ? ` · ${c.lojaNome}` : ''} · Protocolo {protFmt(c.protocolo)}{c.ordemProtocolo ? ` · Ordem ${c.ordemProtocolo}` : ''}{c.tecnicoNumero ? ` · ${c.tecnicoNumero}${c.tecnicoPrazoEm ? ` (equipe técnica até ${fmtData(c.tecnicoPrazoEm).slice(0, 16)})` : ''}` : ''}</span></div>
       <span className="cs-st" style={{ color: ST[c.status]?.[1], background: (ST[c.status]?.[1] || '#64748B') + '18' }}>{ST[c.status]?.[0] || c.status}</span>
       {c.status !== 'CONCLUIDO' && !meu && <BotaoAcao classe="btn sm" confirmar={!livre ? `Este chamado está com ${c.atendente.nome}. Assumir mesmo assim?` : undefined} acao={() => api('assumirChamado', { id: c.id, forcar: !livre })}>{livre ? 'Assumir' : 'Assumir mesmo assim'}</BotaoAcao>}
       <button className="btn sec sm" title="Transferir" onClick={() => setModal('transferir')}><ArrowRightLeft size={15} /></button>
       <button className="btn sec sm" title="Chamado para a equipe técnica" onClick={() => setModal('tecnico')}><Wrench size={15} /></button>
       <button className="btn sec sm" title="Etiquetas" onClick={() => setModal('etiquetas')}><Tag size={15} /></button>
+      <select className="inp cs-prio" title="Prioridade" value={c.prioridade || 'NORMAL'} style={{ width: 108, padding: '5px 8px', color: PRIO[c.prioridade || 'NORMAL']?.[1], fontWeight: 600 }} onChange={(e) => api('prioridadeChamado', { id: c.id, prioridade: e.target.value }).catch((x) => toast(x.message, true))}>{Object.entries(PRIO).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select>
+      <BotaoAcao classe="btn sec sm" confirmar={`Enviar a cópia desta conversa por e-mail para ${String(c.nome).split(' ')[0]}?`} acao={async () => { const r: any = await api('enviarTranscricao', { id: c.id }); toast(`Cópia enviada para ${r.email}`); }}><Mail size={15} /></BotaoAcao>
       {c.status !== 'CONCLUIDO' && podeResponder && <button className="btn sm cs-ok" onClick={() => setModal('concluir')}><Check size={15} />Concluir</button>}
     </header>
     <div className="cs-conv-c">
@@ -216,8 +275,8 @@ function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string
           {livre && c.status !== 'CONCLUIDO' && <span className="peq mut" style={{ marginLeft: 'auto' }}>Ao responder você assume o chamado e a sua saudação vai antes.</span>}</div>
         {anexo && <div className="cs-anexo"><Paperclip size={14} />{anexo.name} · {tam(anexo.size)}<button onClick={() => setAnexo(null)}><X size={14} /></button></div>}
         {modo === 'resp' && /^\/[\w-]*$/.test(t) && <Atalhos q={t.slice(1)} c={c} eu={eu} aoUsar={(x) => setT(x)} />}
-        {(() => { const ms = c.msgs || [], u = ms[ms.length - 1]; if (c.status !== 'HUMANO' || u?.de !== 'atendente' || u.auto || !cfg.encerrarSemRespostaMin) return null; const r = Math.ceil((Number(u.em) + cfg.encerrarSemRespostaMin * 60000 - Date.now()) / 60000);
-          return <div className="peq mut" style={{ padding: '0 6px 4px' }}>⏱ Se {String(c.nome).split(' ')[0]} não responder, o atendimento encerra sozinho {r > 0 ? `em ~${r} min` : 'no próximo minuto'} (com a pesquisa de satisfação).</div>; })()}
+        {(() => { const ms = c.msgs || [], u = ms[ms.length - 1]; if (c.status !== 'HUMANO' || u?.de !== 'atendente' || u.auto || !cfg.encerrarSemRespostaMin) return null; const lim = c.abertoPeloSuporte && !ms.some((m: any) => m.de === 'user') ? 2880 : cfg.encerrarSemRespostaMin, r0 = Math.ceil((Number(u.em) + lim * 60000 - Date.now()) / 60000), r = r0 > 120 ? Math.round(r0 / 60) * 60 : r0;
+          return <div className="peq mut" style={{ padding: '0 6px 4px' }}>⏱ Se {String(c.nome).split(' ')[0]} não responder, o atendimento encerra sozinho {r > 120 ? `em ~${Math.round(r / 60)} h` : r > 0 ? `em ~${r} min` : 'no próximo minuto'} (com a pesquisa de satisfação).</div>; })()}
         <div className="cs-comp-l">
           <textarea value={t} onChange={(e) => setT(e.target.value)} disabled={modo === 'resp' && !podeResponder} rows={2}
             placeholder={modo === 'nota' ? 'Nota interna (a pessoa não vê)…' : `Escreva para ${String(c.nome).split(' ')[0]}… (Enter envia · Shift + Enter quebra a linha)`}
@@ -240,11 +299,12 @@ function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string
 }
 
 function Concluir({ c, motivos, texto, aoFechar }: { c: any; motivos: string[]; texto: string; aoFechar: (ok?: boolean) => void }) {
-  const toast = useToast(), [m, setM] = useState(''), [enviar, setEnviar] = useState(!!texto.trim());
-  return <Modal titulo="Concluir atendimento" aoFechar={() => aoFechar()} rodape={<BotaoAcao classe="btn cs-ok" desabilitado={!m} acao={async () => { await api('responderChamadoPlataforma', { id: c.id, concluir: true, motivo: m, texto: enviar ? texto : '' }); toast('Atendimento concluído'); aoFechar(true); }}><Check size={15} />Concluir</BotaoAcao>}>
+  const toast = useToast(), [m, setM] = useState(''), [enviar, setEnviar] = useState(!!texto.trim()), [copia, setCopia] = useState(false);
+  return <Modal titulo="Concluir atendimento" aoFechar={() => aoFechar()} rodape={<BotaoAcao classe="btn cs-ok" desabilitado={!m} acao={async () => { await api('responderChamadoPlataforma', { id: c.id, concluir: true, motivo: m, texto: enviar ? texto : '' }); if (copia) await api('enviarTranscricao', { id: c.id }).then((r: any) => toast(`Cópia enviada para ${r.email}`)).catch((e) => toast(e.message, true)); toast('Atendimento concluído'); aoFechar(true); }}><Check size={15} />Concluir</BotaoAcao>}>
     <div className="col"><span className="mut">Qual foi o motivo do atendimento? Isso entra no painel de desempenho e mostra o que mais gera chamado.</span>
       <div className="cs-motivos">{motivos.map((x) => <button key={x} className={m === x ? 'on' : ''} onClick={() => setM(x)}>{x}</button>)}</div>
       {texto.trim() && <label className="linha"><input type="checkbox" checked={enviar} onChange={(e) => setEnviar(e.target.checked)} /> Enviar também a mensagem que está escrita</label>}
+      <label className="linha"><input type="checkbox" checked={copia} onChange={(e) => setCopia(e.target.checked)} /> Enviar a cópia da conversa por e-mail para a pessoa</label>
       <span className="peq mut">{String(c.nome).split(' ')[0]} recebe o pedido de avaliação.</span></div></Modal>;
 }
 
@@ -281,7 +341,9 @@ function Prontas({ c, eu, motivos, aoUsar, aoFechar }: { c: any; eu: any; motivo
     } catch (e: any) { toast(e?.message || 'Erro', true); }
   };
   return <Modal larga titulo="Respostas prontas e macros" aoFechar={aoFechar}><div className="col">
-    <div className="linha"><input className="inp" style={{ flex: 1 }} placeholder="Buscar (dica: no campo de mensagem, digite / e o atalho)" value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn sec" onClick={() => setF({ titulo: '', atalho: '', texto: '', etiquetas: '', concluir: false, motivo: motivos[0] || '' })}>Nova</button></div>
+    <div className="linha"><input className="inp" style={{ flex: 1 }} placeholder="Buscar (dica: no campo de mensagem, digite / e o atalho)" value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn sec" onClick={() => setF({ titulo: '', atalho: '', texto: '', etiquetas: '', concluir: false, motivo: motivos[0] || '' })}>Nova</button>
+      <BotaoAcao classe="btn sec" acao={async () => { const r: any = await api('carregarModelosRespostas'); toast(r.criadas ? `${r.criadas} modelo(s) novo(s) carregado(s)` : 'Todos os modelos já estão carregados'); }}>Carregar modelos</BotaoAcao></div>
+    <span className="peq mut">{v.length} resposta(s){q ? ' encontrada(s)' : ''}. Variáveis: {'{nome} {protocolo} {empresa} {codigoEmpresa} {ordem}'}.</span>
     {!l.length && <Aviso>Nenhuma resposta pronta ainda. <BotaoAcao classe="btn sm" acao={async () => { const r: any = await api('carregarModelosRespostas'); toast(`${r.criadas} modelos carregados`); }}>Carregar modelos</BotaoAcao></Aviso>}
     {v.map((r) => <div key={r.id} className="cs-pronta" style={{ cursor: 'default' }}><div className="linha entre"><b>{r.titulo}{r.atalho ? <span className="mono mut"> · /{r.atalho}</span> : null}</b>
       <span className="linha" style={{ gap: 4 }}>{(r.concluir || (r.etiquetas || []).length > 0) && <span className="selo azul"><Zap size={11} /> Macro</span>}<button className="btn sm" onClick={() => usar(r)}>{r.concluir || (r.etiquetas || []).length ? 'Executar' : 'Usar'}</button><button className="btn sec sm" onClick={() => setF({ ...r, etiquetas: (r.etiquetas || []).join(', ') })}>Editar</button></span></div>
@@ -347,13 +409,13 @@ function Transferir({ id, aoFechar }: { id: string; aoFechar: () => void }) {
 
 // ------------------------------------------------------------------------------------------------ ficha + ações
 function Ficha({ c }: { c: any }) {
-  const [f, setF] = useState<any>(null), [erro, setErro] = useState(''), [n, setN] = useState(0), [ver, setVer] = useState<'pessoa' | 'empresa'>('pessoa');
+  const [f, setF] = useState<any>(null), [erro, setErro] = useState(''), [n, setN] = useState(0), [ver, setVer] = useState<'pessoa' | 'empresa' | 'ordem'>('pessoa');
   useEffect(() => { setF(null); setErro(''); api('fichaChamado', { id: c.id }).then(setF).catch((e) => setErro(e.message)); }, [c.id, n]);
   return <aside className="cs-ficha">
     <div className="cs-ficha-top"><Av nome={c.nome} t={64} /><b>{c.nome}</b><span className="peq mut">{PAPEL[c.papel] || c.papel} · {c.empresaNome}</span>
       {c.atendente?.uid && <span className="cs-tag a" style={{ marginTop: 6 }}>Atendente: {c.atendente.nome} · {c.atendente.matricula}</span>}</div>
-    <div className="cs-tabs"><button className={ver === 'pessoa' ? 'on' : ''} onClick={() => setVer('pessoa')}>Pessoa</button><button className={ver === 'empresa' ? 'on' : ''} onClick={() => setVer('empresa')}>Empresa e ações</button></div>
-    {erro ? <div style={{ padding: 14 }}><Aviso tipo="erro">{erro}</Aviso></div> : !f ? <p className="mut" style={{ padding: 14 }}>Carregando a ficha…</p> : ver === 'pessoa' ? <>
+    <div className="cs-tabs"><button className={ver === 'pessoa' ? 'on' : ''} onClick={() => setVer('pessoa')}>Pessoa</button><button className={ver === 'empresa' ? 'on' : ''} onClick={() => setVer('empresa')}>Empresa e ações</button><button className={ver === 'ordem' ? 'on' : ''} onClick={() => setVer('ordem')}>Ordem{c.ordemProtocolo ? ' •' : ''}</button></div>
+    {ver === 'ordem' ? <OrdemPainel c={c} /> : erro ? <div style={{ padding: 14 }}><Aviso tipo="erro">{erro}</Aviso></div> : !f ? <p className="mut" style={{ padding: 14 }}>Carregando a ficha…</p> : ver === 'pessoa' ? <>
       <div className="cs-sec"><h4>Dados do usuário</h4>
         <Kv k="Nome completo" v={f.usuario.nome} /><Kv k="Matrícula" v={f.usuario.matricula || '—'} /><Kv k="Perfil" v={f.usuario.papelNome} />
         <Kv k="CPF" v={f.usuario.cpf || '—'} /><Kv k="Telefone" v={f.usuario.telefone ? <a href={`https://wa.me/55${f.usuario.telefone.replace(/^55/, '')}`} target="_blank" rel="noopener"><Phone size={12} /> {fmtTel(f.usuario.telefone)}</a> : '—'} />
@@ -367,6 +429,29 @@ function Ficha({ c }: { c: any }) {
   </aside>;
 }
 const Kv = ({ k, v }: { k: string; v: ReactNode }) => <div className="cs-kv"><span>{k}</span><b>{v}</b></div>;
+const FORMA: Record<string, string> = { DINHEIRO: 'Dinheiro', PIX: 'PIX', CREDITO: 'Crédito', DEBITO: 'Débito', CREDITO_TROCA: 'Crédito de troca', CREDIARIO: 'Crediário', BOLETO: 'Boleto' };
+
+/** Ordem (venda/orçamento) do atendimento: consulta pelo número, liga ao chamado e mostra os outros chamados da mesma ordem. */
+function OrdemPainel({ c }: { c: any }) {
+  const toast = useToast(), [p, setP] = useState(c.ordemProtocolo || ''), [r, setR] = useState<any>(null), [oc, setOc] = useState(false);
+  const ver = async (vincular = false, prot = p) => { if (!String(prot).trim()) return; setOc(true); try { const x: any = await api('ordemSuporte', { id: c.id, protocolo: prot, vincular }); setR(x); if (vincular) toast(`Ordem ${x.ordem.protocolo} ligada ao atendimento`); } catch (e: any) { setR(null); toast(e.message, true); } finally { setOc(false); } };
+  useEffect(() => { setR(null); setP(c.ordemProtocolo || ''); if (c.ordemProtocolo) ver(false, c.ordemProtocolo); }, [c.id, c.ordemProtocolo]);
+  const o = r?.ordem;
+  return <div className="cs-sec"><h4><FileText size={13} /> Ordem do atendimento</h4>
+    <div className="linha" style={{ gap: 6 }}><input className="inp mono" style={{ flex: 1, minWidth: 0 }} placeholder="VEN-000123" value={p} onChange={(e) => setP(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ver()} /><button className="btn sm sec" disabled={oc} onClick={() => ver()}>{oc ? '…' : 'Consultar'}</button></div>
+    {!c.ordemProtocolo && !o && <p className="peq mut" style={{ margin: '6px 0 0' }}>Peça o número da ordem para a pessoa (resposta pronta /ordem). Quando ela escreve "VEN-…" no chat, a ordem é ligada sozinha.</p>}
+    {o && <>
+      <div style={{ marginTop: 8 }}><Kv k="Ordem" v={o.protocolo} /><Kv k="Tipo" v={o.tipo === 'ORCAMENTO' ? 'Orçamento' : 'Venda'} /><Kv k="Situação" v={<span className={'selo ' + (o.status === 'PAGA' ? 'ok' : o.status === 'CANCELADA' || o.status === 'PERDIDA' ? 'erro' : 'alerta')}>{o.statusNome}</span>} />
+        <Kv k="Loja" v={o.lojaNome} /><Kv k="Vendedor" v={o.vendedorNome || '—'} />{o.cliente && <Kv k="Cliente" v={o.cliente} />}<Kv k="Criada em" v={fmtData(o.criadoEm).slice(0, 16)} />
+        <Kv k="Total" v={brl(o.total)} /><Kv k="Pago" v={brl(o.valorPago)} />{o.descontoTotal > 0 && <Kv k="Desconto" v={brl(o.descontoTotal)} />}</div>
+      <b className="peq" style={{ display: 'block', marginTop: 8 }}>Itens</b>{o.itens.map((i: any, k: number) => <div key={k} className="cs-hist"><span>{i.qtd > 1 ? `${i.qtd}× ` : ''}{i.descricao}</span><small>{i.imei ? `IMEI ${i.imei} · ` : ''}{brl(i.total)}</small></div>)}
+      {o.pagamentos.length > 0 && <><b className="peq" style={{ display: 'block', marginTop: 8 }}>Pagamentos</b>{o.pagamentos.map((x: any, k: number) => <div key={k} className="cs-hist"><span>{FORMA[x.forma] || x.forma}{x.parcelas > 1 ? ` ${x.parcelas}x` : ''} · {brl(x.valor)}</span><small>{fmtData(x.em).slice(0, 16)}{x.por ? ` · ${x.por}` : ''}</small></div>)}</>}
+      {o.historico.length > 0 && <><b className="peq" style={{ display: 'block', marginTop: 8 }}>Histórico</b>{o.historico.slice().reverse().map((h: any, k: number) => <div key={k} className="cs-hist"><span>{h.evento}{h.obs ? `: ${h.obs}` : ''}</span><small>{fmtData(h.em).slice(0, 16)} · {h.por}</small></div>)}</>}
+      {c.ordemProtocolo !== o.protocolo && <BotaoAcao classe="btn sm" acao={() => ver(true, o.protocolo)}>Ligar esta ordem ao atendimento</BotaoAcao>}
+      {r.chamados.length > 0 && <><b className="peq" style={{ display: 'block', marginTop: 8 }}>Outros chamados desta ordem</b>{r.chamados.map((h: any) => <div key={h.id} className="cs-hist"><span>{protFmt(h.protocolo)} · {h.assunto}</span><small>{h.nome} · {ST[h.status]?.[0] || h.status}</small></div>)}</>}
+      <p className="peq mut" style={{ margin: '8px 0 0' }}>A consulta fica na auditoria da empresa. O cliente aparece só com o primeiro nome e o CPF mascarado.</p></>}
+  </div>;
+}
 
 const MOTIVOS: Record<string, string> = { FALTA_PAGAMENTO: 'Falta de pagamento', FRAUDE: 'Suspeita de fraude', USO_INDEVIDO: 'Uso indevido', PEDIDO_EMPRESA: 'Pedido da empresa', SEGURANCA: 'Segurança', OUTRO: 'Outro motivo' };
 type Acao = { acao: 'VENDAS' | 'LOJA' | 'USUARIO' | 'EMPRESA'; ativar: boolean; tid: string; lojaId?: string; uid?: string; titulo: string; aviso: string };
@@ -464,16 +549,25 @@ function EquipeSuporte() {
 // ------------------------------------------------------------------------------------------------ equipe técnica
 const PRIO: Record<string, [string, string]> = { BAIXA: ['Baixa', '#64748B'], NORMAL: ['Normal', '#1D4ED8'], ALTA: ['Alta', '#D97706'], URGENTE: ['Urgente', '#B91C1C'] };
 const STT: Record<string, [string, string]> = { ABERTO: ['Aguardando a equipe técnica', '#D97706'], RESPONDIDO: ['Respondido', '#1D4ED8'], CONCLUIDO: ['Concluído', '#15803D'] };
+/** Prazo de 72 h da equipe técnica: quanto falta, estourado, ou respondido (no prazo ou não). */
+function prazoTec(t: any): [string, string] | null {
+  if (!t.prazoEm) return null;
+  if (t.respondidoTecnicoEm) return t.noPrazo === false ? ['Respondido fora do prazo', '#B45309'] : ['Respondido no prazo', '#15803D'];
+  if (t.status === 'CONCLUIDO') return null;
+  const h = (t.prazoEm - Date.now()) / 3600e3;
+  return h <= 0 ? [`Prazo de 72 h estourado há ${Math.ceil(-h)} h`, '#B91C1C'] : [`Faltam ${h >= 1 ? `${Math.floor(h)} h` : `${Math.ceil(h * 60)} min`} do prazo de 72 h`, h < 12 ? '#B91C1C' : h < 24 ? '#D97706' : '#475569'];
+}
 
 function NovoTecnico({ chamado, sugestao, aoFechar }: { chamado?: any; sugestao?: string; aoFechar: () => void }) {
-  const toast = useToast(), [f, setF] = useState({ assunto: chamado ? `Dúvida no chamado ${protFmt(chamado.protocolo)}` : '', texto: sugestao ? `O usuário perguntou: “${sugestao}”\n\nMinha dúvida: ` : '', prioridade: 'NORMAL' }), [anexo, setAnexo] = useState<File | null>(null);
+  const toast = useToast(), [f, setF] = useState({ assunto: chamado ? `Dúvida no chamado ${protFmt(chamado.protocolo)}` : '', texto: sugestao ? `O usuário perguntou: “${sugestao}”\n\nMinha dúvida: ` : '', prioridade: 'NORMAL', avisarPessoa: true }), [anexo, setAnexo] = useState<File | null>(null);
   return <Modal titulo="Chamado para a equipe técnica" aoFechar={aoFechar} rodape={<BotaoAcao desabilitado={f.assunto.trim().length < 3 || !f.texto.trim()} acao={async () => { const r: any = await api('abrirChamadoTecnico', { ...f, chamado: chamado?.id, ...(anexo ? { anexo: await lerArquivo(anexo) } : {}) }); toast(`Chamado técnico ${r.numero} aberto`); aoFechar(); }}>Enviar para a equipe técnica</BotaoAcao>}>
-    <div className="col"><Aviso>Use quando você não souber responder ou precisar de alguém da equipe técnica (Admin Master). A resposta aparece em <b>Equipe técnica</b>.</Aviso>
+    <div className="col"><Aviso>Use quando você não souber responder. A equipe técnica (Admin Master) responde em <b>até 72 horas</b> em <b>Equipe técnica</b>; depois você encaminha a resposta para a pessoa por e-mail.</Aviso>
       <div className="grade g2"><Campo rotulo="Assunto"><input className="inp" value={f.assunto} onChange={(e) => setF({ ...f, assunto: e.target.value })} /></Campo>
         <Campo rotulo="Prioridade"><select className="inp" value={f.prioridade} onChange={(e) => setF({ ...f, prioridade: e.target.value })}>{Object.entries(PRIO).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select></Campo></div>
       <Campo rotulo="Descreva a dúvida"><textarea className="inp" rows={6} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} /></Campo>
       <label className="btn sec sm" style={{ alignSelf: 'flex-start' }}><Paperclip size={14} />{anexo ? anexo.name : 'Anexar arquivo (até 5 MB)'}<input type="file" hidden accept={ACEITA} onChange={(e) => setAnexo(e.target.files?.[0] || null)} /></label>
-      {chamado && <span className="peq mut">Vinculado ao protocolo {protFmt(chamado.protocolo)} · {chamado.empresaNome}. Fica uma nota interna no atendimento.</span>}</div>
+      {chamado && <><label className="linha"><input type="checkbox" checked={f.avisarPessoa} onChange={(e) => setF({ ...f, avisarPessoa: e.target.checked })} /> Avisar {String(chamado.nome).split(' ')[0]} no chat: prazo de até 72 horas e resposta por e-mail</label>
+        <span className="peq mut">Vinculado ao protocolo {protFmt(chamado.protocolo)} · {chamado.empresaNome}. Fica uma nota interna no atendimento.</span></>}</div>
   </Modal>;
 }
 
@@ -490,7 +584,7 @@ export function ChamadosTecnicos({ itens, sel, setSel }: { itens: any[]; sel: st
         return <button key={t.id} className={'cs-tec-i' + (sel === t.id ? ' on' : '') + (novo ? ' novo' : '')} onClick={() => setSel(t.id)}>
           <div className="linha entre" style={{ flexWrap: 'nowrap' }}><b>{t.numero} · {t.assunto}</b><small>{hora(t.atualizadoEm)}</small></div>
           <span className="peq mut">{t.criadoPor?.nome} ({t.criadoPor?.matricula}){t.protocolo ? ` · protocolo ${protFmt(t.protocolo)} · ${t.empresaNome}` : ''}</span>
-          <span className="linha" style={{ gap: 5 }}><i className="cs-tag" style={{ color: PRIO[t.prioridade]?.[1] }}>{PRIO[t.prioridade]?.[0]}</i><i className="cs-tag" style={{ color: STT[t.status]?.[1] }}>{STT[t.status]?.[0]}</i></span></button>; })}</div>}
+          <span className="linha" style={{ gap: 5 }}><i className="cs-tag" style={{ color: PRIO[t.prioridade]?.[1] }}>{PRIO[t.prioridade]?.[0]}</i><i className="cs-tag" style={{ color: STT[t.status]?.[1] }}>{STT[t.status]?.[0]}</i>{(() => { const pz = prazoTec(t); return pz && <i className="cs-tag" style={{ color: pz[1] }}>{pz[0]}</i>; })()}{t.encaminhado && <i className="cs-tag" style={{ color: '#15803D' }}>Encaminhado à pessoa</i>}</span></button>; })}</div>}
     </div>
     {atual ? <ConversaTecnica t={atual} tecnico={tecnico} /> : <div className="cs-vazio card"><Wrench size={40} /><b>Selecione um chamado técnico</b></div>}
     {novo && <NovoTecnico aoFechar={() => setNovo(false)} />}
@@ -498,13 +592,20 @@ export function ChamadosTecnicos({ itens, sel, setSel }: { itens: any[]; sel: st
 }
 
 function ConversaTecnica({ t, tecnico }: { t: any; tecnico: boolean }) {
-  const toast = useToast(), [txt, setTxt] = useState(''), [anexo, setAnexo] = useState<File | null>(null), [oc, setOc] = useState(false), corpo = useRef<HTMLDivElement>(null);
+  const toast = useToast(), [txt, setTxt] = useState(''), [anexo, setAnexo] = useState<File | null>(null), [oc, setOc] = useState(false), corpo = useRef<HTMLDivElement>(null), [enc, setEnc] = useState<string | null>(null);
+  const s = useSessao(), podeEncaminhar = !!t.chamadoId && (s.plat === 'OWNER' || t.criadoPor?.uid === s.user?.uid), respTec = [...(t.msgs || [])].reverse().find((m: any) => m.de === 'tecnico'), pz = prazoTec(t);
   useEffect(() => { if ((tecnico && t.naoLidoTecnico) || (!tecnico && t.naoLidoSuporte)) api('lerChamadoTecnico', { id: t.id }).catch(() => null); }, [t.id, t.naoLidoTecnico, t.naoLidoSuporte]);
   useEffect(() => { if (corpo.current) corpo.current.scrollTop = corpo.current.scrollHeight; }, [t.msgs?.length, t.id]);
   const enviar = async (extra: any = {}) => { setOc(true); try { await api('responderChamadoTecnico', { id: t.id, texto: txt, ...extra, ...(anexo ? { anexo: await lerArquivo(anexo) } : {}) }); setTxt(''); setAnexo(null); } catch (e: any) { toast(e.message, true); } finally { setOc(false); } };
   return <div className="card cs-tec-c">
     <div className="linha entre"><div><b>{t.numero} · {t.assunto}</b><div className="peq mut">{t.criadoPor?.nome} · matrícula {t.criadoPor?.matricula} · {fmtData(t.criadoEm)}{t.protocolo ? ` · protocolo ${protFmt(t.protocolo)} (${t.empresaNome}, cód. ${t.empresaCodigo})` : ''}</div></div>
       <div className="linha">{t.status !== 'CONCLUIDO' ? <BotaoAcao classe="btn sm cs-ok" confirmar="Concluir o chamado técnico?" acao={() => api('responderChamadoTecnico', { id: t.id, concluir: true })}><Check size={14} />Concluir</BotaoAcao> : <BotaoAcao classe="btn sm sec" acao={() => api('responderChamadoTecnico', { id: t.id, reabrir: true })}>Reabrir</BotaoAcao>}</div></div>
+    {pz && <div className="cs-aviso" style={{ color: pz[1], margin: 0 }}>⏱ {pz[0]}{t.prazoEm ? ` · responder até ${fmtData(t.prazoEm).slice(0, 16)}` : ''}</div>}
+    {t.encaminhado ? <div className="cs-aviso" style={{ margin: 0, color: '#15803D' }}>✔ Resposta encaminhada para a pessoa por {t.encaminhado.por} em {fmtData(t.encaminhado.em).slice(0, 16)}{t.encaminhado.email ? ` (e-mail ${t.encaminhado.email})` : ' (pelo sistema)'}.{podeEncaminhar && <button className="btn sm sec" style={{ marginLeft: 8 }} onClick={() => setEnc(t.encaminhado.texto || '')}>Encaminhar de novo</button>}</div>
+      : podeEncaminhar && respTec && <div className="cs-aviso" style={{ margin: 0 }}><b>A equipe técnica respondeu.</b> Encaminhe a resposta para {t.protocolo ? `a pessoa do protocolo ${protFmt(t.protocolo)}` : 'a pessoa'} por e-mail.<button className="btn sm" style={{ marginLeft: 8 }} onClick={() => setEnc(respTec.t)}><Mail size={14} />Encaminhar resposta por e-mail</button></div>}
+    {enc !== null && <Modal titulo="Encaminhar a resposta para a pessoa" aoFechar={() => setEnc(null)} rodape={<BotaoAcao desabilitado={enc.trim().length < 3} acao={async () => { const r: any = await api('encaminharRespostaTecnico', { id: t.id, texto: enc }); toast(r.emailEnviado ? `Resposta enviada para ${r.email}` : 'Resposta enviada pelo sistema'); if (r.emailErro) toast(r.emailErro, true); setEnc(null); }}><Send size={15} />Enviar para a pessoa</BotaoAcao>}>
+      <div className="col"><span className="mut">Revise o texto (escreva de um jeito simples para a pessoa). Ela recebe por e-mail (Brevo), recebe o aviso no sistema e, se o chat ainda estiver aberto, a mensagem aparece lá também.</span>
+        <textarea className="inp" rows={8} value={enc} onChange={(e) => setEnc(e.target.value)} /></div></Modal>}
     <div className="cs-msgs" ref={corpo} style={{ background: '#F8FAFC', borderRadius: 10 }}>{(t.msgs || []).map((m: any, i: number) => { const meu = tecnico ? m.de === 'tecnico' : m.de === 'suporte';
       return <div key={i} className={'cs-msg ' + (meu ? 'eu' : 'ele')}><small className="cs-por">{m.por}</small>{m.t && !(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && <div className="cs-txt">{m.t}</div>}
         {m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ tecnico: t.id, arquivo: m.arquivo.id })} />}<small className="cs-h">{fmtData(m.em).slice(0, 16)}</small></div>; })}</div>

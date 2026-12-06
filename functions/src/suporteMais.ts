@@ -118,14 +118,16 @@ export const salvarConfigSuporte = chamada('salvarConfigSuporte', async (req) =>
 
 // ================================================================================================= atribuição
 export const saudacao = (nomeUsuario: string, a: { nome: string; matricula: string }, protocolo: string) =>
-  `Olá, ${primeiro(nomeUsuario)}! Meu nome é ${a.nome}, matrícula ${a.matricula}, do Suporte DATACON. Já estou com o seu atendimento (protocolo ${protFmt(protocolo)}). Como posso ajudar?`;
-export const assinatura = (a: { nome: string; matricula: string }) => `${a.nome} · Matrícula ${a.matricula}`;
+  `Olá, ${primeiro(nomeUsuario)}! Meu nome é ${primeiro(a.nome) || a.nome}, do Suporte DATACON. Já estou com o seu atendimento (protocolo ${protFmt(protocolo)}). Como posso ajudar?`;
+export const assinatura = (a: { nome: string; matricula?: string }) => `${a.nome} · Suporte DATACON`;
 
 // ================================================================================================= motor do suporte
 const disponivel = (u: FirebaseFirestore.DocumentSnapshot) => u.get('ativo') === true && u.get('presenca') === 'disponivel' && agora() - (Number(u.get('presencaEm')) || 0) < 3 * MIN;
 const ultimaDoUsuario = (msgs: any[]) => { const u = [...(msgs || [])].reverse().find((m) => m.de === 'user' || m.de === 'atendente'); return u?.de === 'user' ? Number(u.em) || 0 : 0; };
 
 /** Distribui a fila e redistribui o que passou do prazo. Retorna quantos chamados mudaram de mãos. */
+/** Minutos sem resposta da pessoa para encerrar: o chamado aberto pelo suporte espera a 1ª resposta por até 48 h. */
+export const limiteEncerrarMin = (ms: any[], abertoPeloSuporte: boolean, cfg: ConfigSuporte) => (abertoPeloSuporte && !(ms || []).some((m) => m?.de === 'user') ? 48 * 60 : cfg.encerrarSemRespostaMin);
 async function motorFila(cfg: ConfigSuporte) {
   const [eq, abertos] = await Promise.all([EQUIPE.where('ativo', '==', true).get(), CH.where('status', '==', 'HUMANO').limit(300).get()]);
   const treinado = (u: FirebaseFirestore.DocumentSnapshot) => !cfg.exigirTreinamento || u.get('papel') === 'OWNER' || MODULOS_SUPORTE.every((m) => u.get(`treino.${m.id}.aprovado`) === true);
@@ -139,12 +141,13 @@ async function motorFila(cfg: ConfigSuporte) {
   for (const c of fila) {
     // a pessoa não respondeu a tempo depois da resposta do atendente: encerra com a pesquisa de satisfação
     const ms0: any[] = c.get('msgs') || [], ult = ms0[ms0.length - 1];
-    if (cfg.encerrarSemRespostaMin > 0 && ult?.de === 'atendente' && !ult.auto && agora() - Number(ult.em) > cfg.encerrarSemRespostaMin * MIN) {
+    const limE = limiteEncerrarMin(ms0, !!c.get('abertoPeloSuporte'), cfg);
+    if (cfg.encerrarSemRespostaMin > 0 && ult?.de === 'atendente' && !ult.auto && agora() - Number(ult.em) > limE * MIN) {
       const fechou = await db.runTransaction(async (tx) => {
         const s = await tx.get(c.ref); if (!s.exists || s.get('status') !== 'HUMANO') return false;
-        const ms = s.get('msgs') || [], u = ms[ms.length - 1]; if (u?.de !== 'atendente' || u.auto || agora() - Number(u.em) <= cfg.encerrarSemRespostaMin * MIN) return false;
+        const ms = s.get('msgs') || [], u = ms[ms.length - 1]; if (u?.de !== 'atendente' || u.auto || agora() - Number(u.em) <= limE * MIN) return false;
         tx.update(c.ref, { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: 'Encerrado automaticamente (sem resposta)', concluidoUid: s.get('atendente.uid') || null, motivoConclusao: 'Encerrado por falta de resposta', encerradoAuto: true, naoLidoUsuario: true, atualizadoEm: agora(),
-          msgs: [...ms, { de: 'bot', t: `Como não recebemos resposta em ${cfg.encerrarSemRespostaMin} minuto(s), este atendimento foi encerrado automaticamente. Se ainda precisar de ajuda, é só iniciar um novo chat.\n\nConta pra gente como foi o atendimento?`, em: agora(), por: 'Assistente DATACON' }].slice(-MAX_MSGS) });
+          msgs: [...ms, { de: 'bot', t: `Como não recebemos resposta ${limE >= 120 ? `em ${Math.round(limE / 60)} horas` : `em ${limE} minuto(s)`}, este atendimento foi encerrado automaticamente. Se ainda precisar de ajuda, é só iniciar um novo chat.\n\nConta pra gente como foi o atendimento?`, em: agora(), por: 'Assistente DATACON' }].slice(-MAX_MSGS) });
         notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Atendimento ${protFmt(s.get('protocolo'))} encerrado por falta de resposta. Avalie o atendimento.`, c.ref.id);
         return true;
       });
@@ -531,16 +534,71 @@ export const fecharIncidente = chamada('fecharIncidente', async (req) => {
 
 // ================================================================================================= respostas prontas e macros
 const RP = db.collection('respostasProntas');
-export const MODELOS_RESPOSTA = [
+export const MODELOS_RESPOSTA: { titulo: string; atalho: string; texto: string; etiquetas?: string[]; concluir?: boolean; motivo?: string }[] = [
+  // ---- conversa
   { titulo: 'Pedir detalhes', atalho: 'detalhes', texto: 'Pode me contar com mais detalhes o que aconteceu, {nome}? Em qual tela você estava e qual mensagem apareceu?' },
   { titulo: 'Pedir print', atalho: 'print', texto: 'Pode me mandar um print da tela com a mensagem? Use o clipe aqui do chat. (Não mande dados de clientes.)' },
-  { titulo: 'Atualizar a página', atalho: 'f5', texto: 'Aperte Ctrl + F5 (ou feche e abra o aplicativo) para carregar a versão mais nova e tente de novo. Deu certo?' },
+  { titulo: 'Pedir o número da ordem', atalho: 'ordem', texto: 'Para eu localizar, me passe o número da ordem (protocolo da venda), {nome}. Ele começa com VEN, por exemplo VEN-000123, e aparece em Ordens e protocolos e no comprovante.' },
+  { titulo: 'Pedir a loja', atalho: 'loja', texto: 'Em qual loja isso aconteceu, {nome}? Me diga o nome ou o código da loja.' },
+  { titulo: 'Pedir o IMEI', atalho: 'imei', texto: 'Me passe o IMEI do aparelho (15 números). Ele aparece na etiqueta do estoque, na caixa do aparelho ou discando *#06#.' },
   { titulo: 'Verificando', atalho: 'verificando', texto: 'Estou verificando para você, {nome}. Em instantes eu retorno por aqui.' },
+  { titulo: 'Ainda verificando', atalho: 'aguarde', texto: 'Ainda estou verificando, {nome}. Obrigado pela paciência, já já eu volto com a resposta.' },
+  { titulo: 'Conseguiu?', atalho: 'conseguiu', texto: 'Conseguiu fazer, {nome}? Se aparecer qualquer mensagem, me mande aqui.' },
+  { titulo: 'Mais alguma dúvida?', atalho: 'mais', texto: 'Posso ajudar em mais alguma coisa, {nome}?' },
+  { titulo: 'Atualizar a página', atalho: 'f5', texto: 'Aperte Ctrl + F5 (ou feche e abra o aplicativo) para carregar a versão mais nova e tente de novo. Deu certo?' },
+  { titulo: 'Limpar o cache', atalho: 'cache', texto: 'Vamos limpar os dados do navegador: no Chrome, aperte Ctrl + Shift + Delete, marque "Imagens e arquivos em cache", escolha "Todo o período" e toque em Limpar dados. Depois entre de novo. Melhorou?' },
+  { titulo: 'Conferir a internet', atalho: 'internet', texto: 'Confira se a internet da loja está funcionando (abra outro site para testar). Se estiver lenta, reinicie o roteador e tente de novo.' },
+  { titulo: 'Instalar o aplicativo', atalho: 'instalar', texto: 'Para instalar o DATACON no celular: abra o sistema no Chrome, toque nos três pontinhos e em "Instalar aplicativo" (no iPhone, pelo Safari: Compartilhar → Adicionar à Tela de Início).' },
+  // ---- acesso
   { titulo: 'Senha de vendedor/gerente', atalho: 'senha', texto: 'Para criar uma senha nova, peça ao administrador da sua empresa: em Gerentes e vendedores, ele toca no seu nome e em "Link de nova senha". O link chega para você e vale por 24 horas. Conseguiu?', etiquetas: ['Acesso'] },
+  { titulo: 'Esqueci a senha', atalho: 'esqueci', texto: 'Na tela de entrada, toque em "Esqueci a senha" e informe o seu e-mail ou CPF. O link chega no e-mail cadastrado e vale por 1 hora. A senha nova tem 6 números.', etiquetas: ['Acesso'] },
+  { titulo: 'Acesso bloqueado por tentativas', atalho: 'bloqueado', texto: 'Depois de várias tentativas erradas o acesso fica bloqueado por alguns minutos, {nome}. Aguarde um pouco e tente de novo com calma; se não lembrar a senha, use "Esqueci a senha".', etiquetas: ['Acesso'] },
+  { titulo: 'Aguardando aprovação', atalho: 'aprovacao', texto: 'O seu cadastro está aguardando liberação. Quem aprova é o administrador da sua empresa (em Gerentes e vendedores). Depois de liberado, você recebe o link para criar a senha.', etiquetas: ['Acesso'] },
+  { titulo: 'Autenticador (duas etapas)', atalho: '2fa', texto: 'O código de 6 números vem do app Google Authenticator do seu celular e muda a cada 30 segundos. Confira se o horário do celular está automático. Se você trocou ou perdeu o celular, o administrador da empresa pede a redefinição para nós.', etiquetas: ['Acesso'] },
+  { titulo: 'Cadastrar vendedor ou gerente', atalho: 'usuario', texto: 'O administrador cadastra em Gerentes e vendedores → "Cadastrar usuário", com nome, CPF, e-mail, perfil e lojas. Depois de liberado, a pessoa recebe o link para criar a senha.', etiquetas: ['Acesso'] },
+  { titulo: 'Usuário suspenso', atalho: 'suspenso', texto: 'O seu acesso está suspenso, {nome}. Para regularizar, o administrador da sua empresa precisa falar com o Suporte DATACON.', etiquetas: ['Acesso'] },
+  { titulo: 'Trocar de empresa', atalho: 'empresa', texto: 'Se você trabalha em mais de uma empresa, toque no seu nome no menu e em "Trocar de empresa" para escolher a outra.' },
+  // ---- vendas
+  { titulo: 'Como fazer uma venda', atalho: 'venda', texto: 'Em Vendas: escolha a loja, leia o código ou o IMEI do aparelho e dos acessórios, escolha o cliente e as formas de pagamento. A venda fica "aguardando pagamento" até o caixa confirmar e o aparelho fica reservado.', etiquetas: ['Vendas'] },
+  { titulo: 'Orçamento', atalho: 'orcamento', texto: 'O orçamento fica salvo em Ordens e protocolos. Para virar venda, abra o orçamento e toque em "Converter em venda" (o aparelho precisa estar disponível).', etiquetas: ['Vendas'] },
+  { titulo: 'Desconto acima do limite', atalho: 'desconto', texto: 'Desconto acima do limite do seu perfil precisa da autorização do gerente ou do administrador. A venda fica "desconto pendente" até alguém autorizar em Ordens e protocolos.', etiquetas: ['Vendas'] },
+  { titulo: 'Aparelho reservado', atalho: 'reservado', texto: 'O aparelho está reservado para outra venda que ainda não foi paga. A reserva cai sozinha no prazo configurado, ou quem tem permissão libera em Ordens e protocolos.', etiquetas: ['Vendas', 'Estoque'] },
+  { titulo: 'Cancelar uma venda', atalho: 'cancelar', texto: 'Venda sem pagamento: quem tem permissão cancela em Ordens e protocolos informando o motivo. Venda já paga: só o administrador, e o valor vira estorno no caixa. Me passe o número da ordem (VEN-…) se quiser que eu confira.', etiquetas: ['Cancelamento'] },
+  { titulo: 'Troca e devolução', atalho: 'troca', texto: 'Abra a venda em Ordens e protocolos e escolha "Troca ou devolução". A troca gera crédito para uma nova venda; devolução com estorno precisa da autorização do administrador e o valor é pago pelo caixa.', etiquetas: ['Vendas'] },
+  { titulo: 'Garantia e assistência', atalho: 'garantia', texto: 'Em Garantias e assistência, consulte pelo IMEI ou pelo número da ordem. "Abrir assistência" registra o defeito e gera o termo para o cliente assinar; o sistema avisa quando o prazo de 30 dias está chegando.', etiquetas: ['Vendas'] },
+  { titulo: 'Cadastro de cliente', atalho: 'cliente', texto: 'Em Clientes, toque em "Novo cliente" e informe nome, CPF e telefone. Por segurança, não mande dados de clientes aqui no chat.' },
+  { titulo: 'Vendas bloqueadas', atalho: 'vendasbloq', texto: 'As vendas da {empresa} estão bloqueadas no momento. O resto do sistema continua funcionando. Para liberar, o administrador da empresa precisa regularizar com o Suporte DATACON.', etiquetas: ['Financeiro'] },
+  // ---- caixa e pagamento
   { titulo: 'Senha do caixa', atalho: 'caixa', texto: 'No caixa, entre com o seu CPF e a senha do caixa (a padrão é datacon123, a não ser que o administrador tenha trocado em Configurações). Na primeira vez no computador, informe o código da empresa ({codigoEmpresa}). Deu certo?', etiquetas: ['Caixa'] },
-  { titulo: 'Equipe técnica', atalho: 'tecnica', texto: 'Encaminhei a sua dúvida para a nossa equipe técnica. Assim que tiver a resposta eu retorno neste mesmo protocolo ({protocolo}).' },
+  { titulo: 'Abrir e fechar o caixa', atalho: 'abrircaixa', texto: 'Abra o caixa no início do dia informando o dinheiro da gaveta. No fechamento, conte o dinheiro e informe os valores; se houver diferença, o sistema pede a justificativa e avisa o administrador.', etiquetas: ['Caixa'] },
+  { titulo: 'Sangria e suprimento', atalho: 'sangria', texto: 'Sangria (retirada) e suprimento (reforço de troco) ficam em Movimentos, no DATACON CAIXA. Informe o valor e o motivo.', etiquetas: ['Caixa'] },
+  { titulo: 'Confirmar pagamento', atalho: 'pagamento', texto: 'No DATACON CAIXA, abra a venda e escolha a forma de pagamento. PIX pede o identificador da transação; cartão pede NSU e bandeira. Ao quitar, o estoque baixa e a garantia começa a contar.', etiquetas: ['Caixa'] },
+  { titulo: 'Maquininha integrada', atalho: 'maquininha', texto: 'Com a maquininha integrada, o caixa manda o valor direto para ela: é só o cliente pagar e o resultado volta sozinho. Se a maquininha não receber o valor, confira se ela está ligada, com internet e em modo PDV (o administrador ativa em Configurações → Maquininha integrada).', etiquetas: ['Caixa'] },
+  { titulo: 'Caixa fechado', atalho: 'caixafechado', texto: 'Para receber, o caixa da loja precisa estar aberto por quem vai receber. Abra o caixa no DATACON CAIXA e tente de novo.', etiquetas: ['Caixa'] },
+  // ---- estoque
+  { titulo: 'Entrada de aparelhos', atalho: 'entrada', texto: 'Em Estoque de aparelhos → "Entrada de aparelhos", leia o IMEI de cada aparelho. Cada um ganha código e etiqueta com QR Code.', etiquetas: ['Estoque'] },
+  { titulo: 'IMEI recusado', atalho: 'imeidup', texto: 'O sistema recusa IMEI inválido (precisa ter 15 números e ser válido) ou já cadastrado. Confira o número na caixa ou com *#06#. Se ele já existe, procure pelo IMEI em Estoque de aparelhos para ver em qual loja está.', etiquetas: ['Estoque'] },
+  { titulo: 'Capas, películas e acessórios', atalho: 'acessorios', texto: 'Em Estoque de capas, Estoque de películas ou Outros acessórios, cadastre o produto com o estoque mínimo. A entrada soma no saldo da loja e o sistema avisa quando chega no mínimo.', etiquetas: ['Estoque'] },
+  { titulo: 'Transferência entre lojas', atalho: 'transferencia', texto: 'Em Transferências, escolha a loja de origem, a de destino e os itens. A loja de destino confere item por item no recebimento; falta ou sobra fica registrada como divergência.', etiquetas: ['Estoque'] },
+  { titulo: 'Inventário', atalho: 'inventario', texto: 'Em Inventário, abra a contagem da loja, leia todos os aparelhos e conte os acessórios. Ao finalizar aparecem as diferenças; o ajuste é feito por quem tem permissão e fica na auditoria.', etiquetas: ['Estoque'] },
+  { titulo: 'Etiquetas e impressora', atalho: 'etiqueta', texto: 'Em Etiquetas, escolha os itens e gere o PDF para imprimir. Na impressão, deixe a escala em 100% (sem "ajustar à página") e use o tamanho de papel da sua etiqueta.', etiquetas: ['Impressora'] },
+  { titulo: 'Leitor de código / câmera', atalho: 'leitor', texto: 'O Leitor QR Code usa a câmera do celular: permita o uso da câmera quando o navegador pedir. O leitor USB funciona como teclado: clique no campo de código antes de ler.', etiquetas: ['Impressora'] },
+  // ---- financeiro, fiscal e relatórios
+  { titulo: 'Nota fiscal (NFC-e)', atalho: 'nota', texto: 'A empresa configura o provedor fiscal em Configurações → Nota fiscal. A nota é emitida na venda depois do pagamento. Se a SEFAZ rejeitar, o motivo aparece na tela: corrija o cadastro e emita de novo. Me mande o print da rejeição, se precisar.', etiquetas: ['Fiscal'] },
+  { titulo: 'Metas e comissões', atalho: 'metas', texto: 'As metas e o bônus ficam no Minhas Metas (entre com o seu CPF; no primeiro acesso a senha é 123456). As vendas pagas do DATACON entram lá sozinhas de hora em hora. A comissão fica confirmada quando a venda está paga.' },
+  { titulo: 'Relatórios e exportar', atalho: 'relatorio', texto: 'Em Relatórios de estoque escolha o tipo e a loja; os números da empresa ficam em Administração empresarial (só administrador). As listas podem ser exportadas em planilha.' },
   { titulo: 'Mensalidade em atraso', atalho: 'mensalidade', texto: 'Identificamos mensalidade em aberto na {empresa}. Assim que o pagamento for confirmado, tudo é liberado na hora. Quer que eu mande os dados para pagamento?', etiquetas: ['Financeiro'] },
+  { titulo: 'Pagamento confirmado', atalho: 'pago', texto: 'Pagamento confirmado, {nome}! O acesso da {empresa} já está liberado. Obrigado.', etiquetas: ['Financeiro'] },
+  // ---- equipe técnica, instabilidade e encerramento
+  { titulo: 'Equipe técnica (72 h)', atalho: 'tecnica', texto: 'Encaminhei a sua dúvida para a nossa equipe técnica, {nome}. O prazo de resposta é de até 72 horas e você recebe a resposta por e-mail, com o protocolo {protocolo}.' },
+  { titulo: 'Instabilidade geral', atalho: 'instabilidade', texto: 'Identificamos uma instabilidade e a nossa equipe já está trabalhando na correção. Avisamos por aqui assim que normalizar. Pedimos desculpas pelo transtorno.', etiquetas: ['Bug'] },
+  { titulo: 'Problema corrigido', atalho: 'corrigido', texto: 'O problema foi corrigido, {nome}! Atualize a página (Ctrl + F5) e tente de novo. Deu certo?' },
+  { titulo: 'Fora do escopo', atalho: 'escopo', texto: 'Esse assunto não é do sistema DATACON, {nome}, então não consigo resolver por aqui. Posso ajudar em algo do sistema?' },
+  { titulo: 'Pedido do administrador', atalho: 'admin', texto: 'Essa alteração só pode ser pedida pelo administrador da {empresa}, {nome}. Peça para ele entrar em contato com o Suporte DATACON.' },
   { titulo: 'Resolvido (macro: concluir)', atalho: 'resolvido', texto: 'Que bom que resolvemos, {nome}! Vou concluir o atendimento. Se precisar, é só abrir o chat de novo. Obrigado por falar com o Suporte DATACON.', concluir: true, motivo: 'Dúvida de uso do sistema' },
+  { titulo: 'Senha resolvida (macro)', atalho: 'senhaok', texto: 'Acesso resolvido, {nome}! Vou concluir o atendimento. Qualquer coisa é só chamar.', concluir: true, motivo: 'Acesso e senha', etiquetas: ['Acesso'] },
+  { titulo: 'Caixa resolvido (macro)', atalho: 'caixaok', texto: 'Caixa funcionando, {nome}! Vou concluir o atendimento. Bom trabalho!', concluir: true, motivo: 'Caixa e recebimento', etiquetas: ['Caixa'] },
+  { titulo: 'Sem resposta (macro: concluir)', atalho: 'semresposta', texto: 'Como não tivemos retorno, vou concluir este atendimento, {nome}. Se ainda precisar, é só iniciar um novo chat.', concluir: true, motivo: 'Outro' },
 ];
 export const salvarRespostaPronta = chamada('salvarRespostaPronta', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {};
@@ -559,10 +617,12 @@ export const excluirRespostaPronta = chamada('excluirRespostaPronta', async (req
 });
 export const carregarModelosRespostas = chamada('carregarModelosRespostas', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
-  if (!(await RP.limit(1).get()).empty) return { criadas: 0 };
+  const tem = new Set((await RP.select('atalho', 'titulo').get()).docs.flatMap((x) => [String(x.get('atalho') || ''), String(x.get('titulo') || '').toLowerCase()]));
+  const faltam = MODELOS_RESPOSTA.filter((m) => !tem.has(m.atalho) && !tem.has(m.titulo.toLowerCase()));
+  if (!faltam.length) return { criadas: 0 };
   const motivos = (await configSuporte()).motivos;
-  const b = db.batch(); MODELOS_RESPOSTA.forEach((m, i) => b.set(RP.doc(), { etiquetas: [], concluir: false, motivo: '', ...m, ...(m.concluir && !motivos.includes(m.motivo || '') ? { motivo: motivos[0] } : {}), ativo: true, ordem: i, usos: 0, criadoEm: agora(), criadoPor: p.nome, atualizadoEm: agora(), atualizadoPor: p.nome }));
-  await b.commit(); return { criadas: MODELOS_RESPOSTA.length };
+  const b = db.batch(); faltam.forEach((m, i) => b.set(RP.doc(), { etiquetas: [], concluir: false, motivo: '', ...m, ...(m.concluir && !motivos.includes(m.motivo || '') ? { motivo: motivos[0] } : {}), ativo: true, ordem: i, usos: 0, criadoEm: agora(), criadoPor: p.nome, atualizadoEm: agora(), atualizadoPor: p.nome }));
+  await b.commit(); return { criadas: faltam.length };
 });
 export const usoRespostaPronta = chamada('usoRespostaPronta', async (req) => {
   await exigirPlataforma(req, ['OWNER', 'SUPORTE']);

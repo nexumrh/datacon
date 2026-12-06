@@ -172,8 +172,9 @@ export class DocumentReference {
 }
 const OPS = { '==': 'EQUAL', '!=': 'NOT_EQUAL', '<': 'LESS_THAN', '<=': 'LESS_THAN_OR_EQUAL', '>': 'GREATER_THAN', '>=': 'GREATER_THAN_OR_EQUAL', in: 'IN', 'not-in': 'NOT_IN', 'array-contains': 'ARRAY_CONTAINS', 'array-contains-any': 'ARRAY_CONTAINS_ANY' };
 export class Query {
-  constructor(db, colPath, grupo = false, filtros = [], ordens = [], lim = 0, depois = null) { Object.assign(this, { db, colPath, grupo, filtros, ordens, lim, depois }); }
-  _c(m) { return new Query(this.db, this.colPath, this.grupo, m.filtros ?? this.filtros, m.ordens ?? this.ordens, m.lim ?? this.lim, m.depois ?? this.depois); }
+  constructor(db, colPath, grupo = false, filtros = [], ordens = [], lim = 0, depois = null, campos = null) { Object.assign(this, { db, colPath, grupo, filtros, ordens, lim, depois, campos }); }
+  _c(m) { return new Query(this.db, this.colPath, this.grupo, m.filtros ?? this.filtros, m.ordens ?? this.ordens, m.lim ?? this.lim, m.depois ?? this.depois, m.campos ?? this.campos); }
+  select(...c) { return this._c({ campos: c }); }
   where(c, op, v) { if (!OPS[op]) throw new Error('Operador não suportado: ' + op); return this._c({ filtros: [...this.filtros, [c, op, v]] }); }
   orderBy(c, d = 'asc') { return this._c({ ordens: [...this.ordens, [c, d]] }); }
   limit(n) { return this._c({ lim: n }); }
@@ -188,6 +189,7 @@ export class Query {
     if (ordens.length) q.orderBy = ordens.map(([c, d]) => ({ field: { fieldPath: c === '__name__' ? '__name__' : caminhoPonto(c) }, direction: d === 'desc' ? 'DESCENDING' : 'ASCENDING' }));
     if (this.depois) q.startAt = { before: false, values: ordens.map(([c]) => (c === '__name__' ? { referenceValue: this.depois.ref._nome } : paraFs(this.depois.get(c)))) };
     if (this.lim) q.limit = this.lim;
+    if (this.campos) q.select = { fields: (this.campos.length ? this.campos : ['__name__']).map((c) => ({ fieldPath: caminhoPonto(c) })) };
     return { pai: this.grupo ? raiz() : pai ? `${raiz()}/${pai}` : raiz(), q };
   }
   async _executar(transacao) {

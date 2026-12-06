@@ -16,6 +16,8 @@ import { respostaAutomatica, CATEGORIAS_SUPORTE, ARTIGOS } from './lib/ajuda';
 import { codigoEmpresa } from './lib/valida';
 import { salvarAnexo, Arquivo } from './centralSuporte';
 import { artigosDaBase, avisoForaDoHorario } from './suporteMais';
+import { normOrdem } from './suporteExtra';
+const ordemNoTexto = (t: string) => { const m = String(t || '').match(/\bVEN[\s-]?\d{1,6}\b/i); return m ? normOrdem(m[0]) : ''; };
 
 const CH = db.collection('suporteChamados');
 const MAX_MSGS = 300;
@@ -76,9 +78,9 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
     const k = await tx.get(cont), n = (Number(k.get(`suporte_${ano}`)) || 0) + 1, p = `${ano}${String(n).padStart(6, '0')}`;
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     tx.set(cont, { [`suporte_${ano}`]: n }, { merge: true });
-    if (inicio) msgs.push({ de: 'bot', t: `Olá, ${c.nome.split(' ')[0]}! Seja bem-vindo(a) ao atendimento do DATACON.\nSeu protocolo é ${p}.\n\nComo posso ajudar?`, em: agora(), por: ASSISTENTE, botoes: MENU_CHAT });
+    if (inicio) msgs.push({ de: 'bot', t: `Olá, ${c.nome.split(' ')[0]}! Seja bem-vindo(a) ao atendimento do DATACON.\nSeu protocolo é ${p}.\n\nComo posso ajudar? Se for sobre uma venda, informe o número da ordem (ex.: VEN-000123).`, em: agora(), por: ASSISTENTE, botoes: MENU_CHAT });
     tx.create(ref, { protocolo: p, tid: c.tid, empresaCodigo: codigoEmpresa(c.tid), empresaNome: c.empresaNome, origemChat: inicio, lojaId, lojaNome, uid: c.uid, nome: c.nome, papel: c.papel, categoria, assunto,
-      referencia: texto(d.referencia, 40) || null, status: humano ? 'HUMANO' : 'BOT', msgs, artigos: auto?.artigos || [], criadoEm: agora(), atualizadoEm: agora(),
+      referencia: texto(d.referencia, 40) || null, ordemProtocolo: ordemNoTexto(`${d.referencia || ''} ${assunto} ${msg}`) || null, status: humano ? 'HUMANO' : 'BOT', msgs, artigos: auto?.artigos || [], criadoEm: agora(), atualizadoEm: agora(),
       ...(humano ? { encaminhadoEm: agora(), naoLidoEquipe: true } : {}), naoLidoUsuario: false });
     if (categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} abriu a solicitação de cancelamento ${p} no Suporte DATACON${d.referencia ? ` (ref. ${texto(d.referencia, 40)})` : ''}.`, ref.id);
     if (!inicio) a.registrar({ operacao: 'Chamado aberto no Suporte DATACON', uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: p, depois: { categoria, assunto } });
@@ -134,7 +136,8 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
       msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA } : msgHumano(s.get('protocolo'), fora));
       if (!auto) status = 'HUMANO';
     }
-    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(status === 'HUMANO' ? { naoLidoEquipe: !interno || s.get('naoLidoEquipe') } : {}),
+    const ord = !interno && !s.get('ordemProtocolo') ? ordemNoTexto(t) : '';
+    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(ord ? { ordemProtocolo: ord, referencia: s.get('referencia') || ord } : {}), ...(status === 'HUMANO' ? { naoLidoEquipe: !interno || s.get('naoLidoEquipe') } : {}),
       ...(status === 'HUMANO' && s.get('status') !== 'HUMANO' ? { encaminhadoEm: agora(), concluidoEm: null } : {}),
       ...(interno ? { naoLidoUsuario: true } : {}) });
     if (interno) notificar(tx, c.tid, s.get('uid'), 'CHAMADO_RESPONDIDO', `Chamado ${s.get('protocolo')} respondido pelo suporte interno da empresa.`, ref.id);

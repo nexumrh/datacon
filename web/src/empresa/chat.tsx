@@ -105,7 +105,7 @@ export default function ChatSuporte() {
         <button aria-label="Enviar" onClick={enviar}><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5 21 12 3 3.5 3 10l12 2-12 2z" /></svg></button>
       </div>
       {(() => { if (tela !== 'chat' || !ch || ch.status !== 'HUMANO') return null; const u = msgs[msgs.length - 1], pz = Number(ch.prazoRespostaMin) || 0; if (!pz || u?.de !== 'atendente' || u.auto) return null;
-        const r = Math.ceil((Number(u.em) + pz * 60000 - Date.now()) / 60000); return <div className="anx" style={{ color: '#9A3412', background: '#FFF7ED' }}>⏱ Responda {r > 0 ? `em até ${r} min` : 'agora'} para manter o atendimento aberto.</div>; })()}
+        const r = Math.ceil((Number(u.em) + pz * 60000 - Date.now()) / 60000); return <div className="anx" style={{ color: '#9A3412', background: '#FFF7ED' }}>⏱ Responda {r > 120 ? `em até ${Math.round(r / 60)} h` : r > 0 ? `em até ${r} min` : 'agora'} para manter o atendimento aberto.</div>; })()}
       {anexo && <div className="anx">📎 {anexo.name} <button onClick={() => setAnexo(null)} aria-label="Tirar o arquivo">✕</button></div>}
       <div className="pw">Não escreva CPF nem telefone de clientes no chat.</div>
     </div>}
