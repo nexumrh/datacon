@@ -156,20 +156,77 @@ export function BaixarCobranca({ c, aoFechar }: { c: any; aoFechar: (liberou?: b
       {!cancelar && <span className="peq mut">Se não sobrar nada em atraso, o que a cobrança automática bloqueou (vendas ou empresa) é liberado na hora.</span>}</div></Modal>;
 }
 export function Mensalidades() {
-  const toast = useToast(), [st, setSt] = useState('ABERTA'), [r, setR] = useState<any[] | null>(null), [n, setN] = useState(0), [baixa, setBaixa] = useState<any>(null), [q, setQ] = useState('');
+  const toast = useToast(), [aba, setAba] = useState<'lista' | 'financeiro' | 'asaas'>('lista'), [st, setSt] = useState('ABERTA'), [r, setR] = useState<any[] | null>(null), [n, setN] = useState(0), [baixa, setBaixa] = useState<any>(null), [q, setQ] = useState(''), [bol, setBol] = useState<any>(null), [asa, setAsa] = useState<any>(null);
   useEffect(() => { setR(null); api('listarCobrancas', { situacao: st }).then((x: any) => setR(x.itens)).catch((e) => { toast(e.message, true); setR([]); }); }, [st, n]);
+  useEffect(() => { api('statusAsaas').then(setAsa).catch(() => setAsa({ configurado: false })); }, [n]);
   const l = (r || []).filter((c) => !q || `${c.empresaNome} ${c.empresaCodigo} ${c.descricao}`.toLowerCase().includes(q.toLowerCase()));
-  const atraso = (r || []).filter((c) => c.diasAtraso > 0);
-  return <div className="col" style={{ maxWidth: 1150 }}>
-    <div className="linha entre"><div><h1>Mensalidades das empresas</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Geradas todo mês pelo valor da assinatura de cada empresa. A régua de cobrança (Configurações do suporte) avisa, bloqueia as vendas e suspende sozinha; o pagamento libera na hora.</p></div>
-      <BotaoAcao classe="btn" acao={async () => { const x: any = await api('gerarMensalidades', {}); toast(`${x.criadas} mensalidade(s) gerada(s) para ${x.competencia}`); setN(n + 1); }}>Gerar as do mês</BotaoAcao></div>
-    {st === 'ABERTA' && r && <div className="grade g3"><Kpi r="Em aberto" v={brl(r.reduce((t, c) => t + c.valor, 0))} sub={`${r.length} cobrança(s)`} /><Kpi r="Em atraso" v={brl(atraso.reduce((t, c) => t + c.valor, 0))} sub={`${new Set(atraso.map((c) => c.tid)).size} empresa(s)`} cor={atraso.length ? 'var(--erro)' : undefined} /><Kpi r="Maior atraso" v={atraso.length ? `${Math.max(...atraso.map((c) => c.diasAtraso))} dias` : '—'} /></div>}
-    <div className="linha entre"><div className="cs-tabs inline">{[['ABERTA', 'Em aberto'], ['PAGA', 'Pagas'], ['CANCELADA', 'Canceladas']].map(([k, t]) => <button key={k} className={st === k ? 'on' : ''} onClick={() => setSt(k)}>{t}</button>)}</div><input className="inp" style={{ maxWidth: 280 }} placeholder="Empresa ou código" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-    <div className="card">{!r ? <p className="mut">Carregando…</p> : !l.length ? <div className="vazio">Nada aqui.</div> : <div className="rolagem"><table className="tab"><thead><tr><th>Empresa</th><th>Descrição</th><th>Valor</th><th>Vencimento</th><th>Situação</th><th /></tr></thead><tbody>
-      {l.map((c) => <tr key={c.id}><td><b>{c.empresaNome}</b><div className="peq mut">cód. {c.empresaCodigo}</div></td><td>{c.descricao}</td><td>{brl(c.valor)}</td><td>{fmtData(c.vencimento).slice(0, 10)}</td>
-        <td>{c.situacao === 'PAGA' ? <span className="selo ok">Paga {c.pagoEm ? fmtData(c.pagoEm).slice(0, 10) : ''}</span> : c.situacao === 'CANCELADA' ? <span className="selo">Cancelada</span> : c.diasAtraso ? <span className="selo erro">{c.diasAtraso} dia(s) de atraso{c.ultimoPasso === 'BLOQUEAR' ? ' · vendas bloqueadas' : c.ultimoPasso === 'SUSPENDER' ? ' · suspensa' : ''}</span> : <span className="selo alerta">A vencer</span>}</td>
-        <td>{c.situacao === 'ABERTA' && <button className="btn sm" onClick={() => setBaixa(c)}>Dar baixa</button>}</td></tr>)}</tbody></table></div>}</div>
+  const atraso = (r || []).filter((c) => c.diasAtraso > 0), asaasOk = asa?.configurado && asa?.ativo;
+  return <div className="col" style={{ maxWidth: 1200 }}>
+    <div className="linha entre"><div><h1>Mensalidades das empresas</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Geradas todo mês pelo valor da assinatura. Com o Asaas ligado, cada mensalidade tem boleto (com PIX) e a baixa é automática. A régua de cobrança avisa, bloqueia as vendas e suspende sozinha; o pagamento libera na hora.</p></div>
+      <div className="linha">{asaasOk && <BotaoAcao classe="btn sec" acao={async () => { const x: any = await api('conferirPagamentosAsaas'); toast(`${x.conferidos} boleto(s) conferido(s) · ${x.pagos} pago(s)`); setN(n + 1); }}>Conferir pagamentos</BotaoAcao>}
+        {asaasOk && <BotaoAcao classe="btn sec" acao={async () => { const x: any = await api('gerarBoletoAsaas', { todas: true }); toast(`${x.gerados} boleto(s) gerado(s)${x.falhas.length ? ` · ${x.falhas.length} com erro` : ''}`, x.falhas.length > 0); if (x.falhas.length) console.warn(x.falhas); setN(n + 1); }}>Gerar boletos em aberto</BotaoAcao>}
+        <BotaoAcao classe="btn" acao={async () => { const x: any = await api('gerarMensalidades', {}); toast(`${x.criadas} mensalidade(s) gerada(s) para ${x.competencia}`); setN(n + 1); }}>Gerar as do mês</BotaoAcao></div></div>
+    <div className="abas" style={{ maxWidth: 520 }}>{[['lista', 'Mensalidades'], ['financeiro', 'Financeiro'], ['asaas', `Asaas ${asaasOk ? '✓' : ''}`]].map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k as any)}>{t}</button>)}</div>
+    {aba === 'lista' && <>
+      {st === 'ABERTA' && r && <div className="grade g4"><Kpi r="Em aberto" v={brl(r.reduce((t, c) => t + c.valor, 0))} sub={`${r.length} cobrança(s)`} /><Kpi r="Em atraso" v={brl(atraso.reduce((t, c) => t + c.valor, 0))} sub={`${new Set(atraso.map((c) => c.tid)).size} empresa(s)`} cor={atraso.length ? 'var(--erro)' : undefined} />
+        <Kpi r="Maior atraso" v={atraso.length ? `${Math.max(...atraso.map((c) => c.diasAtraso))} dias` : '—'} /><Kpi r="Com boleto" v={`${r.filter((c) => c.asaas?.id).length}/${r.length}`} sub={asaasOk ? 'Asaas ligado' : 'Asaas desligado'} cor={asaasOk ? '#1D4ED8' : undefined} /></div>}
+      <div className="linha entre"><div className="cs-tabs inline">{[['ABERTA', 'Em aberto'], ['PAGA', 'Pagas'], ['CANCELADA', 'Canceladas']].map(([k, t]) => <button key={k} className={st === k ? 'on' : ''} onClick={() => setSt(k)}>{t}</button>)}</div><input className="inp" style={{ maxWidth: 280 }} placeholder="Empresa ou código" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <div className="card" style={{ padding: 0 }}>{!r ? <p className="mut" style={{ padding: 14 }}>Carregando…</p> : !l.length ? <div className="vazio">Nada aqui.</div> : <div className="rolagem"><table className="tab"><thead><tr><th>Empresa</th><th>Descrição</th><th className="d">Valor</th><th>Vencimento</th><th>Situação</th><th>Boleto</th><th /></tr></thead><tbody>
+        {l.map((c) => <tr key={c.id}><td><b>{c.empresaNome}</b><div className="peq mut">cód. {c.empresaCodigo}</div></td><td>{c.descricao}</td><td className="d"><b>{brl(c.valor)}</b></td><td>{fmtData(c.vencimento).slice(0, 10)}</td>
+          <td>{c.situacao === 'PAGA' ? <span className="selo ok">Paga {c.pagoEm ? fmtData(c.pagoEm).slice(0, 10) : ''}{c.forma ? ` · ${c.forma}` : ''}</span> : c.situacao === 'CANCELADA' ? <span className="selo">Cancelada</span> : c.diasAtraso ? <span className="selo erro">{c.diasAtraso} dia(s) de atraso{c.ultimoPasso === 'BLOQUEAR' ? ' · vendas bloqueadas' : c.ultimoPasso === 'SUSPENDER' ? ' · suspensa' : ''}</span> : <span className="selo alerta">A vencer</span>}</td>
+          <td>{c.asaas?.id && c.asaas.status !== 'DELETED' ? <button className="btn sec sm" onClick={() => setBol(c)}>{c.asaas.statusNome || 'Boleto'}</button> : c.situacao === 'ABERTA' && asaasOk ? <BotaoAcao classe="btn sec sm" acao={async () => { const x: any = await api('gerarBoletoAsaas', { id: c.id }); setBol({ ...c, asaas: x.boleto }); setN(n + 1); }}>Gerar boleto</BotaoAcao> : <span className="peq mut">—</span>}</td>
+          <td>{c.situacao === 'ABERTA' && <button className="btn sm" onClick={() => setBaixa(c)}>Dar baixa</button>}</td></tr>)}</tbody></table></div>}</div></>}
+    {aba === 'financeiro' && <FinanceiroPlataforma />}
+    {aba === 'asaas' && <ConfigAsaas st={asa} aoMudar={() => setN(n + 1)} />}
+    {bol && <Modal titulo={`Boleto · ${bol.empresaNome}`} aoFechar={() => setBol(null)}><div className="col">
+      <div className="grade g2"><Kpi r="Valor" v={brl(bol.valor)} /><Kpi r="Vencimento" v={fmtData(bol.asaas.vencimento || bol.vencimento).slice(0, 10)} /></div>
+      <span className="selo azul" style={{ alignSelf: 'flex-start' }}>{bol.asaas.statusNome}{bol.asaas.ambiente === 'SANDBOX' ? ' · teste (sandbox)' : ''}</span>
+      {bol.asaas.linhaDigitavel && <Campo rotulo="Linha digitável"><div className="linha" style={{ flexWrap: 'nowrap' }}><input className="inp mono" readOnly value={bol.asaas.linhaDigitavel} /><button className="btn sec" onClick={() => navigator.clipboard.writeText(bol.asaas.linhaDigitavel).then(() => toast('Linha copiada'))}>Copiar</button></div></Campo>}
+      <div className="linha">{bol.asaas.bankSlipUrl && <a className="btn" href={bol.asaas.bankSlipUrl} target="_blank" rel="noopener">Abrir o boleto (PDF)</a>}{bol.asaas.invoiceUrl && <a className="btn sec" href={bol.asaas.invoiceUrl} target="_blank" rel="noopener">Fatura (boleto + PIX)</a>}
+        {bol.asaas.invoiceUrl && <a className="btn sec" target="_blank" rel="noopener" href={`https://wa.me/?text=${encodeURIComponent(`Olá! Segue a mensalidade do DATACON (${bol.descricao}) de ${brl(bol.valor)}, vencimento ${fmtData(bol.asaas.vencimento || bol.vencimento).slice(0, 10)}. Boleto e PIX: ${bol.asaas.invoiceUrl}`)}`}>Mandar no WhatsApp</a>}</div>
+      <span className="peq mut">O Asaas também manda o boleto por e-mail para a empresa. O pagamento é conferido sozinho de hora em hora.</span></div></Modal>}
     {baixa && <BaixarCobranca c={baixa} aoFechar={() => { setBaixa(null); setN(n + 1); }} />}
+  </div>;
+}
+
+/** Visão financeira da plataforma: receita, recebido, inadimplência e evolução mês a mês. */
+function FinanceiroPlataforma() {
+  const toast = useToast(), [d, setD] = useState<{ a: any[]; p: any[] } | null>(null);
+  useEffect(() => { Promise.all([api('listarCobrancas', { situacao: 'ABERTA' }), api('listarCobrancas', { situacao: 'PAGA' })]).then(([a, p]: any[]) => setD({ a: a.itens, p: p.itens })).catch((e) => toast(e.message, true)); }, []);
+  if (!d) return <p className="mut">Carregando…</p>;
+  const mes = (ms: number) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 7), atual = mes(Date.now());
+  const meses = Array.from({ length: 6 }, (_, i) => { const x = new Date(); x.setMonth(x.getMonth() - (5 - i)); return mes(x.getTime()); });
+  const rec = (m: string) => d.p.filter((c) => mes(c.pagoEm || c.vencimento) === m).reduce((s, c) => s + c.valor, 0), mx = Math.max(1, ...meses.map(rec));
+  const atraso = d.a.filter((c) => c.diasAtraso > 0), totalAtraso = atraso.reduce((s, c) => s + c.valor, 0), aVencer = d.a.filter((c) => !c.diasAtraso).reduce((s, c) => s + c.valor, 0);
+  const faturado = d.a.concat(d.p).filter((c) => mes(c.vencimento) === atual).reduce((s, c) => s + c.valor, 0), inad = faturado ? (d.a.filter((c) => mes(c.vencimento) === atual && c.diasAtraso > 0).reduce((s, c) => s + c.valor, 0) / faturado) * 100 : 0;
+  const porEmp = Object.entries(atraso.reduce((m: any, c) => { const k = c.empresaNome || c.tid; m[k] = m[k] || { v: 0, d: 0, cod: c.empresaCodigo }; m[k].v += c.valor; m[k].d = Math.max(m[k].d, c.diasAtraso); return m; }, {})).sort((a: any, b: any) => b[1].v - a[1].v) as [string, any][];
+  return <div className="col">
+    <div className="grade g4"><Kpi r="Recebido no mês" v={brl(rec(atual))} cor="#15803D" sub={`${d.p.filter((c) => mes(c.pagoEm || 0) === atual).length} pagamento(s)`} /><Kpi r="A vencer" v={brl(aVencer)} cor="#1D4ED8" /><Kpi r="Em atraso" v={brl(totalAtraso)} cor={totalAtraso ? '#B91C1C' : undefined} sub={`${porEmp.length} empresa(s)`} /><Kpi r="Inadimplência do mês" v={`${inad.toFixed(1).replace('.', ',')}%`} cor={inad > 10 ? '#B91C1C' : inad > 3 ? '#D97706' : '#15803D'} sub="do faturado no mês" /></div>
+    <div className="grade g2"><div className="card col"><b>Recebido por mês</b><div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, height: 170 }}>{meses.map((m) => <div key={m} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%', gap: 4 }}><small className="peq">{rec(m) ? brl(rec(m)).replace(',00', '') : ''}</small><i style={{ width: '100%', maxWidth: 46, height: `${Math.max(3, (rec(m) / mx) * 100)}%`, background: m === atual ? 'linear-gradient(180deg,#22C55E,#15803D)' : 'linear-gradient(180deg,#60A5FA,#1D4ED8)', borderRadius: '6px 6px 0 0' }} /><span className="peq mut">{m.split('-').reverse().join('/').slice(0, 5).replace(/^(\d\d)\/(\d\d)$/, '$1/$2')}</span></div>)}</div></div>
+      <div className="card col"><b>Empresas em atraso</b>{!porEmp.length ? <div className="vazio">Nenhuma empresa em atraso.</div> : <table className="tab"><tbody>{porEmp.slice(0, 12).map(([e, x]) => <tr key={e}><td><b>{e}</b><div className="peq mut">cód. {x.cod}</div></td><td className="peq">{x.d} dia(s)</td><td className="d" style={{ color: 'var(--erro)', fontWeight: 700 }}>{brl(x.v)}</td></tr>)}</tbody></table>}</div></div>
+  </div>;
+}
+
+/** Configuração da integração com o Asaas (boletos das mensalidades). */
+function ConfigAsaas({ st, aoMudar }: { st: any; aoMudar: () => void }) {
+  const toast = useToast(), [f, setF] = useState<any>(null), [teste, setTeste] = useState<any>(null);
+  useEffect(() => { if (st) setF({ chave: '', ativo: st.ativo !== false, gerarAuto: !!st.gerarAuto, multa: st.multa ?? 2, juros: st.juros ?? 1 }); }, [st]);
+  if (!st || !f) return <p className="mut">Carregando…</p>;
+  return <div className="grade g2" style={{ alignItems: 'start' }}>
+    <div className="card col"><div className="linha entre"><b>Integração com o Asaas</b>{st.configurado ? <span className={'selo ' + (st.ativo ? 'ok' : '')}>{st.ativo ? 'Ligada' : 'Desligada'} · {st.ambiente === 'SANDBOX' ? 'sandbox (teste)' : 'produção'}</span> : <span className="selo alerta">Não configurada</span>}</div>
+      <Campo rotulo={st.configurado ? 'Chave de API (já salva — deixe vazio para manter)' : 'Chave de API do Asaas'} dica="No Asaas: Minha conta → Integrações → Gerar chave de API. Começa com $aact_ (a de teste tem _hmlg_)."><input className="inp mono" type="password" autoComplete="new-password" value={f.chave} onChange={(e) => setF({ ...f, chave: e.target.value })} placeholder={st.configurado ? '••••••••••••' : '$aact_prod_…'} /></Campo>
+      <div className="grade g2"><Campo rotulo="Multa por atraso (%)"><input className="inp" type="number" step="0.1" value={f.multa} onChange={(e) => setF({ ...f, multa: e.target.value })} /></Campo><Campo rotulo="Juros ao mês (%)"><input className="inp" type="number" step="0.1" value={f.juros} onChange={(e) => setF({ ...f, juros: e.target.value })} /></Campo></div>
+      <label className="linha"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Integração ligada</label>
+      <label className="linha"><input type="checkbox" checked={f.gerarAuto} onChange={(e) => setF({ ...f, gerarAuto: e.target.checked })} /> Gerar o boleto sozinho quando a mensalidade do mês for criada</label>
+      {teste && <Aviso tipo={teste.erro ? 'erro' : 'ok'}>{teste.erro ? teste.erro : `Conexão funcionando. Saldo da conta: ${brl(teste.saldo)}.`}</Aviso>}
+      <div className="linha fim">{st.configurado && <BotaoAcao classe="btn sec" acao={async () => setTeste(await api('statusAsaas', { testar: true }))}>Testar conexão</BotaoAcao>}<BotaoAcao acao={async () => { await api('salvarAsaas', f); toast('Asaas salvo'); setF({ ...f, chave: '' }); aoMudar(); }}>Salvar</BotaoAcao></div>
+      {st.atualizadoEm && <span className="peq mut">Alterado em {fmtData(st.atualizadoEm)} por {st.atualizadoPor}.</span>}</div>
+    <div className="card col peq" style={{ gap: 6 }}><b>Como funciona</b>
+      <span>1. A empresa vira cliente no Asaas pelo CNPJ (feito sozinho no primeiro boleto).</span>
+      <span>2. Cada mensalidade em aberto ganha um boleto com PIX na mesma fatura, com a multa e os juros acima.</span>
+      <span>3. O Asaas manda o boleto por e-mail para a empresa; você também pode mandar o link pelo WhatsApp.</span>
+      <span>4. De hora em hora o DATACON confere os pagamentos: pago → baixa automática e, se a empresa estava bloqueada por atraso, tudo é liberado na hora.</span>
+      <span>Use primeiro uma chave de teste (sandbox) para conferir o fluxo.</span></div>
   </div>;
 }
 
@@ -226,7 +283,7 @@ export function AvisosPlataforma() {
   return <div className="col" style={{ maxWidth: 1000 }}>
     <div className="linha entre"><div><h1>Avisos gerais</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Faixa no topo dos portais e do caixa de todas as empresas: manutenção, novidades, alertas.</p></div><button className="btn" onClick={novo}>Novo aviso</button></div>
     {!itens.length ? <div className="vazio card">Nenhum aviso.</div> : itens.map((a) => { const no = a.ativo && a.inicio <= Date.now() && a.fim >= Date.now();
-      return <div key={a.id} className="card col" style={{ gap: 6, borderLeft: `4px solid ${TIPOS_AV[a.tipo]?.[1]}` }}><div className="linha entre"><b>{a.titulo}</b><span className="linha" style={{ gap: 6 }}><span className="selo" style={{ color: TIPOS_AV[a.tipo]?.[1] }}>{TIPOS_AV[a.tipo]?.[0]}</span><span className={'selo ' + (no ? 'ok' : '')}>{no ? 'No ar' : a.ativo ? (a.inicio > Date.now() ? 'Agendado' : 'Encerrado') : 'Desligado'}</span></span></div>
+      return <div key={a.id} className="card col" style={{ gap: 6, borderLeft: `4px solid ${TIPOS_AV[a.tipo]?.[1]}` }}>{a.imagem?.id && <ImagemBase id={a.imagem.id} style={{ maxHeight: 160, width: 'auto', alignSelf: 'flex-start' }} />}<div className="linha entre"><b>{a.titulo}</b><span className="linha" style={{ gap: 6 }}><span className="selo" style={{ color: TIPOS_AV[a.tipo]?.[1] }}>{TIPOS_AV[a.tipo]?.[0]}</span><span className={'selo ' + (no ? 'ok' : '')}>{no ? 'No ar' : a.ativo ? (a.inicio > Date.now() ? 'Agendado' : 'Encerrado') : 'Desligado'}</span></span></div>
         {a.texto && <span>{a.texto}</span>}<span className="peq mut">{fmtData(a.inicio)} até {fmtData(a.fim)} · {(a.portais || []).map((p: string) => PORTS[p]).join(', ')}</span>
         <div className="linha"><button className="btn sec sm" onClick={() => setF({ ...a, ini: paraData(a.inicio), fimD: paraData(a.fim), link: a.link || '' })}>Editar</button><BotaoAcao classe="btn perigo sm" confirmar="Excluir o aviso?" acao={() => api('excluirAvisoPlataforma', { id: a.id })}>Excluir</BotaoAcao></div></div>; })}
     {f && <Modal titulo={f.id ? 'Editar aviso' : 'Novo aviso'} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => { await api('salvarAvisoPlataforma', { ...f, inicio: new Date(f.ini + 'T00:00:00').getTime(), fim: deData(f.fimD) }); toast('Aviso salvo'); setF(null); }}>Salvar</BotaoAcao>}>
@@ -234,6 +291,11 @@ export function AvisosPlataforma() {
         <Campo rotulo="Tipo"><select className="inp" value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value })}>{Object.entries(TIPOS_AV).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select></Campo></div>
         <Campo rotulo="Texto"><textarea className="inp" rows={3} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} /></Campo>
         <Campo rotulo="Link (opcional, https)"><input className="inp" value={f.link} onChange={(e) => setF({ ...f, link: e.target.value })} /></Campo>
+        <div className="m2-sec"><b className="peq">Imagem do aviso (aparece em tela cheia quando a pessoa entra no sistema e no caixa)</b>
+          {f.imagem?.id ? <div className="linha" style={{ alignItems: 'flex-start' }}><ImagemBase id={f.imagem.id} style={{ maxHeight: 220 }} /><button className="btn sec sm" onClick={() => setF({ ...f, imagem: null })}>Tirar a imagem</button></div>
+            : <label className="btn sec" style={{ alignSelf: 'flex-start' }}>🖼 Anexar a imagem que você criou<input type="file" hidden accept="image/*" onChange={async (e) => { const a = e.target.files?.[0]; e.target.value = ''; if (!a) return; try { const img: any = await api('enviarImagemBase', { anexo: await prepararImagem(a) }); setF((x: any) => ({ ...x, imagem: img, popup: true })); } catch (er: any) { toast(er.message, true); } }} /></label>}
+          <label className="linha peq"><input type="checkbox" checked={!!f.popup} onChange={(e) => setF({ ...f, popup: e.target.checked })} /> Mostrar em tela cheia ao entrar (uma vez por pessoa)</label>
+          <span className="peq mut">Dica: use uma arte no formato 1080 × 1080 ou 1200 × 800. Sem imagem, o aviso aparece como faixa no topo.</span></div>
         <div className="grade g2"><Campo rotulo="Começa em"><input className="inp" type="date" value={f.ini} onChange={(e) => setF({ ...f, ini: e.target.value })} /></Campo><Campo rotulo="Termina em"><input className="inp" type="date" value={f.fimD} onChange={(e) => setF({ ...f, fimD: e.target.value })} /></Campo></div>
         <div className="linha">{Object.entries(PORTS).map(([k, n]) => <label key={k} className="linha" style={{ gap: 5 }}><input type="checkbox" checked={f.portais.includes(k)} onChange={(e) => setF({ ...f, portais: e.target.checked ? [...f.portais, k] : f.portais.filter((x: string) => x !== k) })} />{n}</label>)}</div>
         <label className="linha"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Ligado</label></div></Modal>}
@@ -243,7 +305,7 @@ export function AvisosPlataforma() {
 // ================================================================================================= status do sistema
 export const COMPONENTES: Record<string, string> = { servidor: 'Servidor e banco de dados', caixa: 'DATACON CAIXA', fiscal: 'Emissão de nota fiscal', metas: 'Minhas Metas', email: 'E-mails automáticos' };
 export const ST_SIS: Record<string, [string, string]> = { OK: ['Funcionando', '#15803D'], INSTAVEL: ['Instável', '#B45309'], FORA: ['Fora do ar', '#B91C1C'], MANUTENCAO: ['Em manutenção', '#1D4ED8'] };
-const NOME_COMP_ST: Record<string, string> = { servidor: 'Sistema e acesso', caixa: 'Caixa e pagamentos', fiscal: 'Nota fiscal', metas: 'Minhas Metas', email: 'E-mails' };
+const NOME_COMP_ST: Record<string, string> = { servidor: 'Sistema e acesso', caixa: 'Caixa e pagamentos', fiscal: 'Nota fiscal', metas: 'Minhas Metas', email: 'E-mails', ia: 'Inteligência artificial', cobranca: 'Boletos (Asaas)' };
 export function StatusSistemaEditor() {
   const toast = useToast(), st = useDoc(doc(db, 'statusSistema', 'atual'), []), [f, setF] = useState<any>(null);
   useEffect(() => { if (st !== undefined && !f) setF({ componentes: Object.fromEntries(Object.keys(NOME_COMP_ST).map((k) => [k, st?.manual?.[k]?.status || 'AUTO'])), mensagem: st?.mensagem || '', horas: 4 }); }, [st]);
@@ -261,6 +323,7 @@ export function StatusSistemaEditor() {
             <td className="peq">{ST_SIS[a.status]?.[0] || a.status}{a.motivo ? ` · ${a.motivo}` : ''}</td>
             <td><select className="inp" style={{ width: 170 }} value={f.componentes[k]} onChange={(e) => setF({ ...f, componentes: { ...f.componentes, [k]: e.target.value } })}><option value="AUTO">Automático</option>{Object.entries(ST_SIS).map(([s2, [t]]) => <option key={s2} value={s2}>{t}</option>)}</select></td></tr>; })}
       </tbody></table></div>
+      {st?.externos && <div className="m2-sec"><b className="peq">🤖 Robô de verificação (serviços externos, a cada 15 min)</b>{[['email', 'Brevo (e-mails)'], ['ia', 'Provedor de IA'], ['cobranca', 'Asaas (boletos)']].map(([k, n]) => { const x = st.externos[k]; return <div key={k} className="m2-kv"><span>{n}</span><b style={{ color: !x || x.ok === null ? '#64748B' : x.ok ? '#15803D' : '#B91C1C' }}>{!x || x.ok === null ? 'não configurado' : x.ok ? `respondendo · ${x.ms} ms` : `falhou${x.motivo ? ` · ${x.motivo}` : ''}`}</b></div>; })}{st.externosEm && <span className="peq mut">Último teste: {fmtData(st.externosEm)}</span>}</div>}
       <div className="grade g2"><Campo rotulo="Mensagem para as empresas (opcional)"><textarea className="inp" rows={3} value={f.mensagem} onChange={(e) => setF({ ...f, mensagem: e.target.value })} placeholder="Ex.: A emissão de NFC-e está lenta por instabilidade na SEFAZ-PR. Já estamos acompanhando." /></Campo>
         <Campo rotulo="O que for definido à mão vale por" dica="Depois volta para o automático."><select className="inp" value={f.horas} onChange={(e) => setF({ ...f, horas: Number(e.target.value) })}>{[1, 2, 4, 8, 12, 24, 48].map((h) => <option key={h} value={h}>{h} hora(s)</option>)}</select></Campo></div>
       <div><BotaoAcao acao={async () => { await api('salvarStatusSistema', { ...f, componentes: Object.fromEntries(Object.entries(f.componentes).filter(([, v]) => v !== 'AUTO')) }); toast('Status publicado'); }}>Publicar</BotaoAcao></div>

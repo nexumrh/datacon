@@ -219,6 +219,7 @@ async function motorFila(cfg: ConfigSuporte) {
 
 /** Régua de cobrança: aviso, bloqueio de vendas e suspensão automáticos por atraso. */
 async function motorCobranca(cfg: ConfigSuporte) {
+  await import('./asaas').then((m) => m.rotinaAsaas()).catch(() => null);
   if (!cfg.cobranca.ligado) return 0;
   await gerarMensalidadesDoMes(cfg).catch(() => null);
   const abertas = await COB.where('situacao', '==', 'ABERTA').limit(500).get();
@@ -438,19 +439,8 @@ export const salvarCobranca = chamada('salvarCobranca', async (req) => {
   return { id: ref.id };
 });
 /** Baixa (pagamento) ou cancelamento. Pagou tudo: libera sozinho o que a cobrança automática bloqueou. */
-export const baixarCobranca = chamada('baixarCobranca', async (req) => {
-  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {}, ref = COB.doc(String(d.id || '')), cancelar = d.cancelar === true;
-  const forma = texto(d.forma, 40) || 'PIX', obs = texto(d.obs, 200);
-  if (cancelar && obs.length < 3) throw erro('invalid-argument', 'Informe o motivo do cancelamento.');
-  const tid = await db.runTransaction(async (tx) => {
-    const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Cobrança não encontrada.');
-    if (s.get('situacao') !== 'ABERTA') throw erro('failed-precondition', 'Esta cobrança não está em aberto.');
-    const a = await prepararAuditoria(db, tx, 'plataforma');
-    tx.update(ref, cancelar ? { situacao: 'CANCELADA', canceladaEm: agora(), canceladaPor: p.nome, obs } : { situacao: 'PAGA', pagoEm: Number(d.pagoEm) || agora(), forma, baixadaPor: p.nome, obs });
-    a.registrar({ operacao: cancelar ? 'Cobrança cancelada' : 'Pagamento de cobrança registrado', uid: p.uid, nome: p.nome, papel: p.papel, alvo: s.get('tid'), depois: { descricao: s.get('descricao'), valor: s.get('valor'), forma }, motivo: obs || undefined });
-    a.fechar();
-    return s.get('tid') as string;
-  });
+/** Depois de um pagamento: se não sobrou atraso, desfaz o bloqueio/suspensão automáticos e deixa a assinatura em dia. */
+export async function liberarAposPagamento(tid: string, p: { uid: string; nome: string; papel: string }) {
   // ainda tem atraso? se não, desfaz o que a cobrança automática fez
   const resto = (await COB.where('tid', '==', tid).get()).docs.filter((c) => c.get('situacao') === 'ABERTA' && Number(c.get('vencimento')) < agora());
   let liberou = false;
@@ -471,6 +461,22 @@ export const baixarCobranca = chamada('baixarCobranca', async (req) => {
       return vendasAuto || suspAuto;
     });
   }
+  return liberou;
+}
+export const baixarCobranca = chamada('baixarCobranca', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {}, ref = COB.doc(String(d.id || '')), cancelar = d.cancelar === true;
+  const forma = texto(d.forma, 40) || 'PIX', obs = texto(d.obs, 200);
+  if (cancelar && obs.length < 3) throw erro('invalid-argument', 'Informe o motivo do cancelamento.');
+  const tid = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Cobrança não encontrada.');
+    if (s.get('situacao') !== 'ABERTA') throw erro('failed-precondition', 'Esta cobrança não está em aberto.');
+    const a = await prepararAuditoria(db, tx, 'plataforma');
+    tx.update(ref, cancelar ? { situacao: 'CANCELADA', canceladaEm: agora(), canceladaPor: p.nome, obs } : { situacao: 'PAGA', pagoEm: Number(d.pagoEm) || agora(), forma, baixadaPor: p.nome, obs });
+    a.registrar({ operacao: cancelar ? 'Cobrança cancelada' : 'Pagamento de cobrança registrado', uid: p.uid, nome: p.nome, papel: p.papel, alvo: s.get('tid'), depois: { descricao: s.get('descricao'), valor: s.get('valor'), forma }, motivo: obs || undefined });
+    a.fechar();
+    return s.get('tid') as string;
+  });
+  const liberou = await liberarAposPagamento(tid, p);
   return { ok: true, liberou };
 });
 /** Cobranças de uma empresa (ficha do suporte) ou visão geral (Admin Master). */
@@ -487,8 +493,8 @@ const TIPOS_AVISO = ['INFO', 'NOVIDADE', 'ALERTA', 'MANUTENCAO'], PORTAIS = ['ad
 export const salvarAvisoPlataforma = chamada('salvarAvisoPlataforma', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']), d = req.data || {};
   const av = { titulo: texto(d.titulo, 80), texto: texto(d.texto, 400), tipo: TIPOS_AVISO.includes(d.tipo) ? d.tipo : 'INFO', inicio: Number(d.inicio) || agora(), fim: Number(d.fim) || agora() + 7 * DIA,
-    portais: (Array.isArray(d.portais) ? d.portais : PORTAIS).filter((x: string) => PORTAIS.includes(x)), ativo: d.ativo !== false, link: /^https:\/\//.test(String(d.link || '')) ? String(d.link).slice(0, 300) : null, atualizadoEm: agora(), por: p.nome };
-  if (av.titulo.length < 3) throw erro('invalid-argument', 'Escreva o título do aviso.');
+    portais: (Array.isArray(d.portais) ? d.portais : PORTAIS).filter((x: string) => PORTAIS.includes(x)), ativo: d.ativo !== false, link: /^https:\/\//.test(String(d.link || '')) ? String(d.link).slice(0, 300) : null, imagem: /^[a-z0-9]{6,40}$/.test(String(d.imagem?.id || '')) ? { id: String(d.imagem.id), nome: texto(d.imagem.nome, 120) } : null, popup: d.popup === true || !!d.imagem?.id, atualizadoEm: agora(), por: p.nome };
+  if (av.titulo.length < 3 && !av.imagem) throw erro('invalid-argument', 'Escreva o título do aviso ou anexe a imagem.');
   if (!av.portais.length) throw erro('invalid-argument', 'Escolha ao menos um portal.');
   if (av.fim <= av.inicio) throw erro('invalid-argument', 'O fim precisa ser depois do início.');
   const ref = d.id ? AVISOS.doc(String(d.id)) : AVISOS.doc();
@@ -497,8 +503,17 @@ export const salvarAvisoPlataforma = chamada('salvarAvisoPlataforma', async (req
 });
 export const excluirAvisoPlataforma = chamada('excluirAvisoPlataforma', async (req) => { await exigirPlataforma(req, ['OWNER']); await AVISOS.doc(String(req.data?.id || '')).delete(); return { ok: true }; });
 
-const COMP = ['servidor', 'caixa', 'fiscal', 'metas', 'email'];
-const NOME_COMP: Record<string, string> = { servidor: 'Sistema e acesso', caixa: 'Caixa e pagamentos', fiscal: 'Nota fiscal', metas: 'Minhas Metas', email: 'E-mails' };
+const COMP = ['servidor', 'caixa', 'fiscal', 'metas', 'email', 'ia', 'cobranca'];
+const NOME_COMP: Record<string, string> = { servidor: 'Sistema e acesso', caixa: 'Caixa e pagamentos', fiscal: 'Nota fiscal', metas: 'Minhas Metas', email: 'E-mails', ia: 'Inteligência artificial', cobranca: 'Boletos (Asaas)' };
+/** Robô: testa os serviços externos (Brevo, provedor de IA e Asaas) a cada 15 minutos. */
+async function testarExternos(): Promise<Record<string, { ok: boolean | null; ms: number; motivo: string }>> {
+  const r: Record<string, { ok: boolean | null; ms: number; motivo: string }> = {};
+  const medir = async (k: string, fn: () => Promise<boolean | null>) => { const t = Date.now(); try { const ok = await fn(); r[k] = { ok, ms: Date.now() - t, motivo: ok === false ? 'não respondeu como esperado' : '' }; } catch (e: any) { r[k] = { ok: false, ms: Date.now() - t, motivo: String(e?.message || e).slice(0, 80) }; } };
+  await medir('email', async () => { const k = process.env.BREVO_API_KEY; if (!k) return null; const x = await fetch('https://api.brevo.com/v3/account', { headers: { 'api-key': String(k) }, signal: AbortSignal.timeout(10000) }); return x.ok; });
+  await medir('ia', async () => { const m = await modelo().catch(() => null); if (!m) return null; const x = await fetch(m.url.replace(/\/chat\/completions\/?$/, '') + '/models', { headers: { Authorization: `Bearer ${m.chave}` }, signal: AbortSignal.timeout(10000) }); return x.ok; });
+  await medir('cobranca', async () => { const a = await db.collection('plataforma').doc('asaas').get(); if (!a.get('chave') || a.get('ativo') === false) return null; const { statusAsaasInterno } = await import('./asaas'); return statusAsaasInterno(); });
+  return r;
+}
 const NIVEL: Record<string, number> = { OK: 0, MANUTENCAO: 1, INSTAVEL: 2, FORA: 3 };
 /**
  * Status do sistema: automático. A cada verificação (motor do suporte) o servidor olha os erros internos dos últimos
@@ -510,6 +525,8 @@ export async function motorStatus() {
   const [st, erros, emails, inc] = await Promise.all([STATUS.get(), db.collection('plataforma').doc('tecnico').collection('erros').where('em', '>=', desde).limit(400).get(),
     db.collection('plataforma').doc('tecnico').collection('emails').where('em', '>=', agora() - 30 * MIN).limit(200).get(), INC.where('status', '==', 'ABERTO').get()]);
   const bancoMs = agora() - t0;
+  const ext = agora() - (Number(st.get('externosEm')) || 0) > 15 * MIN ? await testarExternos().catch(() => null) : null;
+  const externos = ext || st.get('externos') || {};
   const qtd: Record<string, number> = { servidor: erros.size, caixa: 0, fiscal: 0, metas: 0, email: 0 };
   for (const e of erros.docs) { const f = String(e.get('funcao') || ''); if (/caixa|pagament|receb|sangria|suprimento|maquin|cobrancapos|tef/i.test(f)) qtd.caixa++; else if (/fiscal|nfce|nota/i.test(f)) qtd.fiscal++; else if (/meta|comiss|ranking/i.test(f)) qtd.metas++; }
   const falhasEmail = emails.docs.filter((x) => !x.get('ok') && !/não configurado|inválido|sem e-mail/i.test(String(x.get('erro') || ''))).length;
@@ -520,6 +537,7 @@ export async function motorStatus() {
   if (qtd.servidor >= 15) marca('servidor', 'INSTAVEL', `${qtd.servidor} erros internos em 15 min`);
   for (const k of ['caixa', 'fiscal', 'metas']) if (qtd[k] >= 3) marca(k, 'INSTAVEL', `${qtd[k]} erros em 15 min`);
   if (falhasEmail >= 3 && falhasEmail >= emails.size / 2) marca('email', 'INSTAVEL', `${falhasEmail} e-mails falharam em 30 min`);
+  for (const [k, x] of Object.entries(externos as Record<string, any>)) if (x?.ok === false) marca(k, k === 'email' && qtd.email === 0 ? 'INSTAVEL' : 'INSTAVEL', `teste automático falhou${x.motivo ? `: ${x.motivo}` : ''}`);
   const TEMA_COMP: Record<string, string> = { caixa: 'caixa', pagamento: 'caixa', impressao: 'caixa', fiscal: 'fiscal', metas: 'metas', lentidao: 'servidor', acesso: 'servidor', vendas: 'servidor', estoque: 'servidor' };
   for (const i of inc.docs) { const k = TEMA_COMP[i.get('tema')]; if (k) marca(k, 'INSTAVEL', `vários chamados sobre ${String(i.get('rotulo')).toLowerCase()}`); }
   const manual: Record<string, any> = { ...(st.get('manual') || {}) };
@@ -531,7 +549,7 @@ export async function motorStatus() {
     hist.unshift({ em: agora(), por: 'Verificação automática', mensagem: comp[k] === 'OK' ? `${NOME_COMP[k]}: normalizado.` : `${NOME_COMP[k]}: instabilidade detectada (${auto[k].motivo}).`, componentes: { [k]: comp[k] } });
   const problemas = COMP.filter((k) => comp[k] !== 'OK' && origem[k] === 'auto');
   const mensagemAuto = problemas.length ? `Identificamos instabilidade em ${problemas.map((k) => NOME_COMP[k].toLowerCase()).join(', ')}. A nossa equipe já está verificando.` : '';
-  await STATUS.set({ componentes: comp, origem, auto, manual, mensagemAuto, verificadoEm: agora(), bancoMs, historico: hist.slice(0, 30) }, { merge: true });
+  await STATUS.set({ componentes: comp, origem, auto, manual, mensagemAuto, verificadoEm: agora(), bancoMs, historico: hist.slice(0, 30), externos, ...(ext ? { externosEm: agora() } : {}) }, { merge: true });
   return { comp, problemas: problemas.length };
 }
 

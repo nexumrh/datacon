@@ -195,12 +195,12 @@ const R = (c: string) => collection(db, 'plataforma', 'registro', c);
 export function CancelamentoAdm() {
   const { itens: empresas } = useLista(query(R('empresas'), orderBy('nomeFantasia'), limit(500)));
   const { itens: aud } = useLista(query(collection(db, 'plataforma', 'auditoria', 'registros'), orderBy('seq', 'desc'), limit(500)));
-  const [f, setF] = useState({ tenantId: '', protocolo: '', motivo: '', referencia: '', acao: 'CANCELAR' }), [o, setO] = useState<any>(null), [feito, setFeito] = useState<any>(null), [buscaEmp, setBuscaEmp] = useState(''), toast = useToast();
+  const [conf, setConf] = useState(''), [f, setF] = useState({ tenantId: '', protocolo: '', motivo: '', referencia: '', acao: 'CANCELAR' }), [o, setO] = useState<any>(null), [feito, setFeito] = useState<any>(null), [buscaEmp, setBuscaEmp] = useState(''), toast = useToast();
   const hist = (aud || []).filter((r: any) => /administrativ/i.test(r.operacao || ''));
   const passo = feito ? 4 : o && !o.motivoInelegivel ? 3 : f.tenantId ? 2 : 1;
   const emp = (empresas || []).find((e: any) => e.tenantId === f.tenantId);
   const emps = (empresas || []).filter((e: any) => !buscaEmp || `${e.nomeFantasia} ${e.razaoSocial} ${codigoEmpresa(e.tenantId, e.codigo)}`.toLowerCase().includes(buscaEmp.toLowerCase()));
-  const recomecar = () => { setF({ tenantId: '', protocolo: '', motivo: '', referencia: '', acao: 'CANCELAR' }); setO(null); setFeito(null); };
+  const recomecar = () => { setConf(''); setF({ tenantId: '', protocolo: '', motivo: '', referencia: '', acao: 'CANCELAR' }); setO(null); setFeito(null); };
   return <div className="col">
     <Topo titulo="Cancelamento administrativo de ordens" sub="Só para ordens abertas (sem pagamento confirmado e sem nota fiscal), a pedido da empresa. Você vê o mínimo necessário; tudo fica na auditoria da plataforma e da empresa, que é avisada na hora." />
     <div className="am-passos"><Passo n={1} t="Empresa" on={passo === 1} ok={passo > 1} /><Passo n={2} t="Ordem" on={passo === 2} ok={passo > 2} /><Passo n={3} t="Motivo e confirmação" on={passo === 3} ok={passo > 3} /><Passo n={4} t="Concluído" on={passo === 4} ok={false} /></div>
@@ -229,7 +229,9 @@ export function CancelamentoAdm() {
             <span className="peq mut">{f.acao === 'EXCLUIR' ? 'A ordem some das listas da empresa, mas o histórico fica guardado.' : 'A ordem fica como cancelada e a reserva do estoque é liberada.'}</span>
             <Campo rotulo="Referência do pedido da empresa (protocolo do chamado ou documento)"><input className="inp" value={f.referencia} onChange={(e) => setF({ ...f, referencia: e.target.value })} /></Campo>
             <Campo rotulo="Motivo (mínimo 10 letras)"><textarea className="inp" rows={3} value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} /></Campo>
-            <div className="linha fim"><BotaoAcao classe="btn perigo" desabilitado={f.motivo.trim().length < 10 || !f.referencia.trim()} confirmar={`${f.acao === 'EXCLUIR' ? 'Excluir' : 'Cancelar'} a ordem ${o.protocolo} e avisar a empresa?`} acao={async () => { const r = await api('cancelamentoAdministrativo', f); setFeito(r); toast('Feito. A empresa foi notificada.'); }}>{f.acao === 'EXCLUIR' ? 'Excluir a ordem' : 'Cancelar a ordem'}</BotaoAcao></div>
+            <Campo rotulo={`Para confirmar, digite o número da ordem (${o.protocolo})`}><input className="inp mono" value={conf} onChange={(e) => setConf(e.target.value.toUpperCase())} placeholder={o.protocolo} /></Campo>
+            <Aviso>Ao confirmar: a empresa é notificada, o <b>DATACON CAIXA da loja recebe um aviso na tela</b> para não receber esta ordem e o registro entra na auditoria das duas partes.</Aviso>
+            <div className="linha fim"><BotaoAcao classe="btn perigo" desabilitado={f.motivo.trim().length < 10 || !f.referencia.trim() || conf.replace(/\s/g, '') !== String(o.protocolo).toUpperCase()} confirmar={`${f.acao === 'EXCLUIR' ? 'Excluir' : 'Cancelar'} a ordem ${o.protocolo} e avisar a empresa?`} acao={async () => { const r = await api('cancelamentoAdministrativo', f); setFeito(r); toast('Feito. A empresa foi notificada.'); }}>{f.acao === 'EXCLUIR' ? 'Excluir a ordem' : 'Cancelar a ordem'}</BotaoAcao></div>
           </>}
         </>}
       </div>

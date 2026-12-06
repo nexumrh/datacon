@@ -1,3 +1,4 @@
+import { normMatricula } from './matriculas';
 /**
  * Entrada do DATACON CAIXA: CPF de quem está abrindo + loja + senha padrão do caixa (datacon123, ou a definida pelo
  * administrador). O servidor confere tudo e devolve um login do Firebase da própria pessoa (cada recebimento continua
@@ -28,8 +29,12 @@ export const lojasDoCaixa = chamada('lojasDoCaixa', async (req) => {
 });
 
 export const entrarCaixa = chamada('entrarCaixa', async (req) => {
-  const d = req.data || {}, tid = String(d.tenantId || '').slice(0, 60), lojaId = String(d.lojaId || '').slice(0, 60), cpf = soDigitos(d.cpf), senha = String(d.senha || '');
+  const d = req.data || {}, tid = String(d.tenantId || '').slice(0, 60), lojaId = String(d.lojaId || '').slice(0, 60), senha = String(d.senha || '');
   if (!tid || !lojaId) throw erro('invalid-argument', 'Escolha a loja.');
+  // entrada pela matrícula (M + 7 números): vira o CPF da pessoa nesta empresa
+  let cpf = soDigitos(d.cpf);
+  const mat = normMatricula(d.matricula || (soDigitos(d.cpf).length <= 8 ? d.cpf : ''));
+  if (mat) { const m = await db.collection('matriculas').doc(mat).get(); if (!m.exists || m.get('tid') !== tid) throw erro('permission-denied', 'Matrícula ou senha do caixa incorretas.'); const mb = await T(tid).collection('membros').doc(String(m.get('uid'))).get(); cpf = soDigitos(mb.get('cpf') || ''); }
   if (!cpfValido(cpf)) throw erro('invalid-argument', 'CPF inválido.');
   const tent = T(tid).collection('tentativasCaixa').doc(sha256(cpf)), tn = await tent.get();
   if ((Number(tn.get('erros')) || 0) >= MAX_ERROS && agora() - (Number(tn.get('em')) || 0) < ESPERA) throw erro('resource-exhausted', 'Muitas tentativas com este CPF. Aguarde 15 minutos.');

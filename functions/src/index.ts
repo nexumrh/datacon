@@ -39,3 +39,4 @@ export { minhaMatricula, gerarMatriculasTodas, entrarComMatricula } from './matr
 export { fichaEmpresaPlataforma, reenviarAcessoMembro, publicarSite, listarModelosIA } from './masterExtra';
 export { enviarFormularioChamado, iaTecnico, emailRetornoTecnico } from './centralSuporte';
 export { responderFormularioChamado } from './suporte';
+export { statusAsaas, salvarAsaas, gerarBoletoAsaas, conferirPagamentosAsaas, cancelarBoletoAsaas } from './asaas';

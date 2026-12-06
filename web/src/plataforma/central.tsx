@@ -128,7 +128,7 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
     </nav>}
     {vista in filtros ? <>
       <section className="cs-lista">
-        <IncidentesFaixa verChamados={(ids) => { setVista('abertos'); setSoIds(ids); setSel(null); }} irStatus={() => setVista('status')} motivos={cfg.motivos} />
+        {!embutido && <IncidentesFaixa verChamados={(ids) => { setVista('abertos'); setSoIds(ids); setSel(null); }} irStatus={() => setVista('status')} motivos={cfg.motivos} />}
         {soIds && <div className="cs-aviso" style={{ margin: '8px 12px 0' }}>Mostrando só os chamados do problema geral. <button className="btn sec sm" onClick={() => setSoIds(null)}>Ver todos</button></div>}
         {embutido && <div className="cs-abas-emb">{([['entrada', 'Fila', n('entrada')], ['meus', 'Meus', n('meus')], ['abertos', 'Em atendimento', n('abertos')], ['bot', 'Assistente', n('bot')], ['fim', 'Concluídos', 0]] as [Vista, string, number][]).map(([k, t, x]) => <button key={k} className={vista === k ? 'on' : ''} onClick={() => { setVista(k); setSel(null); setSoIds(null); }}>{t}{x ? <em>{x}</em> : null}</button>)}</div>}
         <header><h2>{{ entrada: 'Caixa de entrada', meus: 'Meus atendimentos', abertos: 'Todos em atendimento', bot: 'Com o assistente', fim: 'Concluídos' }[vista as 'entrada']}</h2>

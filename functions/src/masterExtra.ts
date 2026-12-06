@@ -74,7 +74,7 @@ export async function publicarPlanosSite() {
   const itens = s.docs.map((d) => ({ id: d.id, ...d.data() } as any)).filter((x) => x.ativo !== false && x.noSite !== false)
     .sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0) || (Number(a.valorMensal) || 0) - (Number(b.valorMensal) || 0))
     .map((x) => ({ id: x.id, nome: x.nome, valorMensal: Number(x.valorMensal) || 0, valorAnual: Number(x.valorAnual) || 0, descricao: x.descricao || '', recursos: Array.isArray(x.recursos) ? x.recursos : [], destaque: !!x.destaque, limiteLojas: x.limiteLojas || null, limiteUsuarios: x.limiteUsuarios || null, selo: x.selo || '' }));
-  await db.collection('statusSistema').doc('planosSite').set({ itens, atualizadoEm: agora(), cadastro: `${(() => { try { return new URL(APP_URL.value()).origin; } catch { return 'https://nexumrh.github.io'; } })()}/administrador/cadastrar` });
+  await db.collection('statusSistema').doc('planosSite').set({ itens, atualizadoEm: agora(), cadastro: `${(() => { try { return new URL(APP_URL.value()).origin; } catch { return 'https://nexumrh.github.io'; } })()}/administrador/cadastro` });
   return itens.length;
 }
 export const publicarSite = chamada('publicarSite', async (req) => { await exigirPlataforma(req, ['OWNER']); return { planos: await publicarPlanosSite() }; });
