@@ -964,23 +964,23 @@ var init_matriculas = __esm({
       if (!/^[A-Za-z0-9_-]{20,60}$/.test(chave)) throw erro("failed-precondition", "Entrada por matr\xEDcula indispon\xEDvel neste aplicativo.");
       const ref = MAT.doc(mat), s = await ref.get();
       if (Number(s.get("bloqueadoAte")) > agora()) throw erro("resource-exhausted", "Muitas tentativas erradas. Tente de novo em alguns minutos.");
-      const falha = async () => {
+      const falha2 = async () => {
         if (s.exists) {
           const f = (Number(s.get("falhas")) || 0) + 1;
           await ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 6e4 } : { falhas: f }).catch(() => null);
         }
         throw erro("permission-denied", "Matr\xEDcula ou senha incorreta.");
       };
-      if (!s.exists || !s.get("email")) return falha();
+      if (!s.exists || !s.get("email")) return falha2();
       if (d.portal === "suporte" || d.portal === "master") {
-        if (s.get("tipo") !== "SUPORTE") return falha();
-      } else if (s.get("tipo") !== "MEMBRO") return falha();
+        if (s.get("tipo") !== "SUPORTE") return falha2();
+      } else if (s.get("tipo") !== "MEMBRO") return falha2();
       const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: s.get("email"), password: senha, returnSecureToken: false }) });
       if (!r.ok) {
         const j = await r.json().catch(() => ({}));
         if (/USER_DISABLED/.test(j?.error?.message || "")) throw erro("permission-denied", "Acesso bloqueado. Fale com o administrador.");
         if (/TOO_MANY/.test(j?.error?.message || "")) throw erro("resource-exhausted", "Muitas tentativas. Tente de novo em alguns minutos.");
-        return falha();
+        return falha2();
       }
       if (s.get("falhas")) await ref.update({ falhas: 0 }).catch(() => null);
       const token = await auth2.createCustomToken(String(s.get("uid")));
@@ -2801,6 +2801,7 @@ __export(suporteMais_exports, {
   MODELOS_RESPOSTA: () => MODELOS_RESPOSTA,
   MOTIVOS_PADRAO: () => MOTIVOS_PADRAO,
   TEMAS: () => TEMAS,
+  aplicarAtrasoNexumPay: () => aplicarAtrasoNexumPay,
   artigosDaBase: () => artigosDaBase,
   assinatura: () => assinatura,
   avaliarArtigoBase: () => avaliarArtigoBase,
@@ -3007,6 +3008,7 @@ Conta pra gente como foi o atendimento?`, em: agora(), por: "Assistente DATACON"
   return mudou;
 }
 async function motorCobranca(cfg) {
+  if ((await P4.doc("nexumPay").get()).get("ligado") === true) return 0;
   await Promise.resolve().then(() => (init_asaas(), asaas_exports)).then((m) => m.rotinaAsaas()).catch(() => null);
   if (!cfg.cobranca.ligado) return 0;
   await gerarMensalidadesDoMes(cfg).catch(() => null);
@@ -3276,6 +3278,33 @@ async function motorIncidentes(cfg) {
     if (novos.length) await inc.ref.update({ avisados: [...avisados, ...novos.map((c) => c.id)].slice(-500), chamados: [.../* @__PURE__ */ new Set([...inc.get("chamados") || [], ...novos.map((c) => c.id)])].slice(-300) });
   }
   return n;
+}
+async function aplicarAtrasoNexumPay(tid, dias, total2, qtd) {
+  const cfg = await configSuporte();
+  const [t, e] = await Promise.all([T6(tid).get(), EMPRESAS4.doc(tid).get()]);
+  if (!t.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
+  const motivo = `Falta de pagamento: ${qtd} mensalidade(s) em atraso no Nexum Pay (${brl2(total2)}), h\xE1 ${dias} dia(s)`;
+  const passo = dias >= cfg.cobranca.suspenderDias ? "SUSPENDER" : dias >= cfg.cobranca.bloquearVendasDias ? "BLOQUEAR" : dias >= cfg.cobranca.avisarDias ? "AVISAR" : null;
+  if (!passo) return null;
+  if (passo === "AVISAR" && Number(e.get("nexumPayAvisoEm")) > agora() - 3 * DIA6) return "AVISAR";
+  if (passo === "BLOQUEAR" && t.get("bloqueioVendas")?.ativo) return passo;
+  if (passo === "SUSPENDER" && t.get("situacao") === "SUSPENSA") return passo;
+  await db.runTransaction(async (tx) => {
+    const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    if (passo === "BLOQUEAR" || passo === "SUSPENDER") tx.update(T6(tid), { bloqueioVendas: { ativo: true, motivo, categoria: "FALTA_PAGAMENTO", em: agora(), por: "Cobran\xE7a autom\xE1tica (Nexum Pay)", auto: true } });
+    if (passo === "SUSPENDER") {
+      tx.update(T6(tid), { situacao: "SUSPENSA" });
+      tx.update(EMPRESAS4.doc(tid), { situacao: "SUSPENSA", situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: true });
+    }
+    if (e.exists) tx.update(EMPRESAS4.doc(tid), { "assinatura.situacao": "ATRASADA", nexumPayAvisoEm: agora() });
+    const op = passo === "SUSPENDER" ? "Empresa suspensa pela cobran\xE7a autom\xE1tica" : passo === "BLOQUEAR" ? "Vendas bloqueadas pela cobran\xE7a autom\xE1tica" : "Aviso de mensalidade em atraso";
+    aP.registrar({ operacao: op, uid: "sistema", nome: "Nexum Pay", papel: "PLATAFORMA", alvo: tid, motivo });
+    aT.registrar({ operacao: op, uid: "sistema", nome: "Cobran\xE7a autom\xE1tica DATACON", papel: "PLATAFORMA", alvo: tid, motivo });
+    notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", passo === "AVISAR" ? `Mensalidade do DATACON em atraso (${brl2(total2)}). Pague pelo app Nexum Pay para evitar o bloqueio das vendas.` : passo === "BLOQUEAR" ? `As vendas foram bloqueadas por falta de pagamento (${brl2(total2)} em atraso). Pague pelo app Nexum Pay para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl2(total2)} em atraso). Pague pelo app Nexum Pay ou fale com o Suporte DATACON.`);
+    aP.fechar();
+    aT.fechar();
+  });
+  return passo;
 }
 var CH, P4, EQUIPE3, EMPRESAS4, CFG3, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T6, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte;
 var init_suporteMais = __esm({
@@ -9558,8 +9587,8 @@ ${primeiro4(a.nome)} \xB7 Suporte DATACON`;
 });
 var listarEmpresasSuporte = chamada("listarEmpresasSuporte", async (req) => {
   await atendente(req);
-  const P6 = db.collection("plataforma");
-  const [es, cobs] = await Promise.all([P6.doc("registro").collection("empresas").limit(1e3).get(), db.collection("cobrancas").where("situacao", "==", "ABERTA").limit(2e3).get()]);
+  const P7 = db.collection("plataforma");
+  const [es, cobs] = await Promise.all([P7.doc("registro").collection("empresas").limit(1e3).get(), db.collection("cobrancas").where("situacao", "==", "ABERTA").limit(2e3).get()]);
   const atraso = /* @__PURE__ */ new Map();
   for (const c of cobs.docs) {
     if (Number(c.get("vencimento")) >= agora()) continue;
@@ -10961,6 +10990,66 @@ async function comGatilhos(fn) {
   }
 }
 
+// ../functions/src/nexumPay.ts
+init_contexto();
+init_suporteMais();
+import { createHmac as createHmac5, timingSafeEqual } from "node:crypto";
+var P6 = db.collection("plataforma");
+var EMPRESAS6 = P6.doc("registro").collection("empresas");
+var COB3 = db.collection("cobrancas");
+var falha = (m, s = 400) => Object.assign(new Error(m), { status: s });
+function conferirNexumPay(ts, ass, corpo) {
+  const seg2 = String(process.env.NEXUM_PAY_SEGREDO || "");
+  if (seg2.length < 32) throw falha("Integra\xE7\xE3o com o Nexum Pay n\xE3o configurada no DATACON (segredo NEXUM_PAY_SEGREDO).", 503);
+  if (!/^\d{13}$/.test(ts) || Math.abs(Date.now() - Number(ts)) > 5 * 6e4) throw falha("Assinatura vencida.", 401);
+  const esp = createHmac5("sha256", seg2).update(`${ts}.${corpo}`).digest("hex");
+  if (ass.length !== esp.length || !timingSafeEqual(Buffer.from(ass), Buffer.from(esp))) throw falha("Assinatura inv\xE1lida.", 401);
+}
+async function integracaoNexumPay(b) {
+  const acao = String(b?.acao || "");
+  if (acao === "teste") return { ok: true, sistema: "DATACON", mensagem: "Servidor do DATACON conectado.", cobrancaPeloNexumPay: (await P6.doc("nexumPay").get()).get("ligado") === true };
+  if (acao === "clientes") {
+    const s = await EMPRESAS6.get();
+    return { itens: s.docs.map((d) => {
+      const e = d.data(), a = e.assinatura || {};
+      return {
+        id: d.id,
+        nome: e.nomeFantasia || e.nome || e.razaoSocial || d.id,
+        razao: e.razaoSocial || e.nome || "",
+        doc: String(e.cnpj || "").replace(/\D/g, ""),
+        email: e.responsavelEmail || "",
+        telefone: e.responsavelTelefone || "",
+        responsavel: e.responsavelNome || "",
+        plano: e.plano || "",
+        valor: a.situacao === "CORTESIA" ? 0 : Number(a.valor) || 0,
+        diaVencimento: Number(a.diaVencimento) || 10,
+        situacao: e.situacao || "",
+        ativo: e.situacao !== "CANCELADA" && a.situacao !== "CANCELADA" && a.situacao !== "CORTESIA",
+        matricula: e.nexumPayMatricula || ""
+      };
+    }) };
+  }
+  if (acao === "vincular") {
+    for (const it2 of (Array.isArray(b.itens) ? b.itens : []).slice(0, 500)) if (/^[\w-]{3,60}$/.test(String(it2.id)) && /^M\d{7}$/.test(String(it2.matricula))) await EMPRESAS6.doc(String(it2.id)).set({ nexumPayMatricula: it2.matricula }, { merge: true }).catch(() => null);
+    return { ok: true };
+  }
+  if (acao === "modo") {
+    await P6.doc("nexumPay").set({ ligado: !!b.ligado, em: agora() }, { merge: true });
+    return { ok: true };
+  }
+  const tid = String(b.id || "");
+  if (!/^[\w-]{3,60}$/.test(tid)) throw falha("Empresa inv\xE1lida.");
+  if (acao === "pagamento") {
+    const abertas = (await COB3.where("tid", "==", tid).get()).docs.filter((c) => c.get("situacao") === "ABERTA" && (!b.vencimento || Number(c.get("vencimento")) <= Date.parse(b.vencimento + "T23:59:59-03:00")));
+    for (const c of abertas) await c.ref.update({ situacao: "PAGA", pagoEm: agora(), forma: "Nexum Pay", obs: `Fatura ${b.faturaId || ""} paga no Nexum Pay` }).catch(() => null);
+    await EMPRESAS6.doc(tid).set({ nexumPayUltimoPagamento: { em: agora(), valor: Number(b.valor) || 0, competencia: String(b.competencia || "") } }, { merge: true });
+    const liberou = b.emDia === false ? false : await liberarAposPagamento(tid, { uid: "sistema", nome: "Nexum Pay", papel: "PLATAFORMA" });
+    return { ok: true, liberou };
+  }
+  if (acao === "atraso") return { ok: true, passo: await aplicarAtrasoNexumPay(tid, Math.max(0, Number(b.dias) || 0), Number(b.total) || 0, Number(b.qtd) || 1) };
+  throw falha("A\xE7\xE3o inv\xE1lida.");
+}
+
 // worker.js
 var cors = (origem) => {
   const permitidas = String(env("ORIGENS", "*")).split(",").map((s) => s.trim());
@@ -10990,6 +11079,18 @@ var worker_default = {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
     const nome = url.pathname.replace(/^\/+|\/+$/g, "").split("/").pop();
     if (req.method === "GET" && (!nome || nome === "saude")) return json({ ok: true, servidor: "DATACON", funcoes: Object.keys(CHAMADAS).length }, 200, h);
+    if (req.method === "POST" && nome === "nexumPay") {
+      const corpo2 = await req.text();
+      try {
+        conferirNexumPay(req.headers.get("X-NexumPay-Ts") || "", req.headers.get("X-NexumPay-Assinatura") || "", corpo2);
+        const escritas2 = [];
+        const r = await contexto.run({ escritas: escritas2 }, () => integracaoNexumPay(JSON.parse(corpo2 || "{}")));
+        ctx.waitUntil(gatilhos(escritas2));
+        return json(r, 200, h);
+      } catch (e) {
+        return json({ erro: e?.status ? e.message : "Erro interno." }, e?.status || 500, h);
+      }
+    }
     const fn = CHAMADAS[nome];
     if (req.method !== "POST" || !fn) return json({ error: { status: "NOT_FOUND", message: "Fun\xE7\xE3o n\xE3o encontrada." } }, 404, h);
     let corpo;

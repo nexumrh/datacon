@@ -10,6 +10,7 @@ import { getAuth } from './compat/auth.js';
 import { getFirestore } from './compat/firestore.js';
 import { STATUS_HTTP } from './compat/functions.js';
 import { CHAMADAS, ROTINAS, gatilhos, comGatilhos } from './nucleo.js';
+import { conferirNexumPay, integracaoNexumPay } from '../functions/src/nexumPay';
 
 const cors = (origem) => {
   const permitidas = String(env('ORIGENS', '*')).split(',').map((s) => s.trim());
@@ -41,6 +42,12 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     const nome = url.pathname.replace(/^\/+|\/+$/g, '').split('/').pop();
     if (req.method === 'GET' && (!nome || nome === 'saude')) return json({ ok: true, servidor: 'DATACON', funcoes: Object.keys(CHAMADAS).length }, 200, h);
+    // integração com o Nexum Pay (servidor a servidor, assinatura HMAC)
+    if (req.method === 'POST' && nome === 'nexumPay') {
+      const corpo = await req.text();
+      try { conferirNexumPay(req.headers.get('X-NexumPay-Ts') || '', req.headers.get('X-NexumPay-Assinatura') || '', corpo); const escritas = []; const r = await contexto.run({ escritas }, () => integracaoNexumPay(JSON.parse(corpo || '{}'))); ctx.waitUntil(gatilhos(escritas)); return json(r, 200, h); }
+      catch (e) { return json({ erro: e?.status ? e.message : 'Erro interno.' }, e?.status || 500, h); }
+    }
     const fn = CHAMADAS[nome];
     if (req.method !== 'POST' || !fn) return json({ error: { status: 'NOT_FOUND', message: 'Função não encontrada.' } }, 404, h);
     let corpo; try { corpo = await req.json(); } catch { return json({ error: { status: 'INVALID_ARGUMENT', message: 'Pedido inválido.' } }, 400, h); }

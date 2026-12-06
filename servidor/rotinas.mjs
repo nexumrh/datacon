@@ -2823,6 +2823,7 @@ __export(suporteMais_exports, {
   MODELOS_RESPOSTA: () => MODELOS_RESPOSTA,
   MOTIVOS_PADRAO: () => MOTIVOS_PADRAO,
   TEMAS: () => TEMAS,
+  aplicarAtrasoNexumPay: () => aplicarAtrasoNexumPay,
   artigosDaBase: () => artigosDaBase,
   assinatura: () => assinatura,
   avaliarArtigoBase: () => avaliarArtigoBase,
@@ -3029,6 +3030,7 @@ Conta pra gente como foi o atendimento?`, em: agora(), por: "Assistente DATACON"
   return mudou;
 }
 async function motorCobranca(cfg) {
+  if ((await P4.doc("nexumPay").get()).get("ligado") === true) return 0;
   await Promise.resolve().then(() => (init_asaas(), asaas_exports)).then((m) => m.rotinaAsaas()).catch(() => null);
   if (!cfg.cobranca.ligado) return 0;
   await gerarMensalidadesDoMes(cfg).catch(() => null);
@@ -3298,6 +3300,33 @@ async function motorIncidentes(cfg) {
     if (novos.length) await inc.ref.update({ avisados: [...avisados, ...novos.map((c) => c.id)].slice(-500), chamados: [.../* @__PURE__ */ new Set([...inc.get("chamados") || [], ...novos.map((c) => c.id)])].slice(-300) });
   }
   return n;
+}
+async function aplicarAtrasoNexumPay(tid, dias, total2, qtd) {
+  const cfg = await configSuporte();
+  const [t, e] = await Promise.all([T6(tid).get(), EMPRESAS4.doc(tid).get()]);
+  if (!t.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
+  const motivo = `Falta de pagamento: ${qtd} mensalidade(s) em atraso no Nexum Pay (${brl2(total2)}), h\xE1 ${dias} dia(s)`;
+  const passo = dias >= cfg.cobranca.suspenderDias ? "SUSPENDER" : dias >= cfg.cobranca.bloquearVendasDias ? "BLOQUEAR" : dias >= cfg.cobranca.avisarDias ? "AVISAR" : null;
+  if (!passo) return null;
+  if (passo === "AVISAR" && Number(e.get("nexumPayAvisoEm")) > agora() - 3 * DIA6) return "AVISAR";
+  if (passo === "BLOQUEAR" && t.get("bloqueioVendas")?.ativo) return passo;
+  if (passo === "SUSPENDER" && t.get("situacao") === "SUSPENSA") return passo;
+  await db.runTransaction(async (tx) => {
+    const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    if (passo === "BLOQUEAR" || passo === "SUSPENDER") tx.update(T6(tid), { bloqueioVendas: { ativo: true, motivo, categoria: "FALTA_PAGAMENTO", em: agora(), por: "Cobran\xE7a autom\xE1tica (Nexum Pay)", auto: true } });
+    if (passo === "SUSPENDER") {
+      tx.update(T6(tid), { situacao: "SUSPENSA" });
+      tx.update(EMPRESAS4.doc(tid), { situacao: "SUSPENSA", situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: true });
+    }
+    if (e.exists) tx.update(EMPRESAS4.doc(tid), { "assinatura.situacao": "ATRASADA", nexumPayAvisoEm: agora() });
+    const op = passo === "SUSPENDER" ? "Empresa suspensa pela cobran\xE7a autom\xE1tica" : passo === "BLOQUEAR" ? "Vendas bloqueadas pela cobran\xE7a autom\xE1tica" : "Aviso de mensalidade em atraso";
+    aP.registrar({ operacao: op, uid: "sistema", nome: "Nexum Pay", papel: "PLATAFORMA", alvo: tid, motivo });
+    aT.registrar({ operacao: op, uid: "sistema", nome: "Cobran\xE7a autom\xE1tica DATACON", papel: "PLATAFORMA", alvo: tid, motivo });
+    notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", passo === "AVISAR" ? `Mensalidade do DATACON em atraso (${brl2(total2)}). Pague pelo app Nexum Pay para evitar o bloqueio das vendas.` : passo === "BLOQUEAR" ? `As vendas foram bloqueadas por falta de pagamento (${brl2(total2)} em atraso). Pague pelo app Nexum Pay para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl2(total2)} em atraso). Pague pelo app Nexum Pay ou fale com o Suporte DATACON.`);
+    aP.fechar();
+    aT.fechar();
+  });
+  return passo;
 }
 var CH, P4, EQUIPE3, EMPRESAS4, CFG3, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T6, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte;
 var init_suporteMais = __esm({

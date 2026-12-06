@@ -219,6 +219,8 @@ async function motorFila(cfg: ConfigSuporte) {
 
 /** Régua de cobrança: aviso, bloqueio de vendas e suspensão automáticos por atraso. */
 async function motorCobranca(cfg: ConfigSuporte) {
+  // mensalidades cobradas pelo Nexum Pay: ele gera as faturas e avisa o atraso pela integração (nexumPay.ts)
+  if ((await P.doc('nexumPay').get()).get('ligado') === true) return 0;
   await import('./asaas').then((m) => m.rotinaAsaas()).catch(() => null);
   if (!cfg.cobranca.ligado) return 0;
   await gerarMensalidadesDoMes(cfg).catch(() => null);
@@ -813,3 +815,28 @@ export const concluirModuloSuporte = chamada('concluirModuloSuporte', async (req
   });
   return r;
 });
+
+/** Atraso informado pelo Nexum Pay: aplica a mesma régua (aviso → bloqueio de vendas → suspensão) com os dias configurados. */
+export async function aplicarAtrasoNexumPay(tid: string, dias: number, total: number, qtd: number) {
+  const cfg = await configSuporte();
+  const [t, e] = await Promise.all([T(tid).get(), EMPRESAS.doc(tid).get()]); if (!t.exists) throw erro('not-found', 'Empresa não encontrada.');
+  const motivo = `Falta de pagamento: ${qtd} mensalidade(s) em atraso no Nexum Pay (${brl(total)}), há ${dias} dia(s)`;
+  const passo = dias >= cfg.cobranca.suspenderDias ? 'SUSPENDER' : dias >= cfg.cobranca.bloquearVendasDias ? 'BLOQUEAR' : dias >= cfg.cobranca.avisarDias ? 'AVISAR' : null;
+  if (!passo) return null;
+  if (passo === 'AVISAR' && Number(e.get('nexumPayAvisoEm')) > agora() - 3 * DIA) return 'AVISAR';
+  if (passo === 'BLOQUEAR' && t.get('bloqueioVendas')?.ativo) return passo;
+  if (passo === 'SUSPENDER' && t.get('situacao') === 'SUSPENSA') return passo;
+  await db.runTransaction(async (tx) => {
+    const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    if (passo === 'BLOQUEAR' || passo === 'SUSPENDER') tx.update(T(tid), { bloqueioVendas: { ativo: true, motivo, categoria: 'FALTA_PAGAMENTO', em: agora(), por: 'Cobrança automática (Nexum Pay)', auto: true } });
+    if (passo === 'SUSPENDER') { tx.update(T(tid), { situacao: 'SUSPENSA' }); tx.update(EMPRESAS.doc(tid), { situacao: 'SUSPENSA', situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: true }); }
+    if (e.exists) tx.update(EMPRESAS.doc(tid), { 'assinatura.situacao': 'ATRASADA', nexumPayAvisoEm: agora() });
+    const op = passo === 'SUSPENDER' ? 'Empresa suspensa pela cobrança automática' : passo === 'BLOQUEAR' ? 'Vendas bloqueadas pela cobrança automática' : 'Aviso de mensalidade em atraso';
+    aP.registrar({ operacao: op, uid: 'sistema', nome: 'Nexum Pay', papel: 'PLATAFORMA', alvo: tid, motivo });
+    aT.registrar({ operacao: op, uid: 'sistema', nome: 'Cobrança automática DATACON', papel: 'PLATAFORMA', alvo: tid, motivo });
+    notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', passo === 'AVISAR' ? `Mensalidade do DATACON em atraso (${brl(total)}). Pague pelo app Nexum Pay para evitar o bloqueio das vendas.`
+      : passo === 'BLOQUEAR' ? `As vendas foram bloqueadas por falta de pagamento (${brl(total)} em atraso). Pague pelo app Nexum Pay para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl(total)} em atraso). Pague pelo app Nexum Pay ou fale com o Suporte DATACON.`);
+    aP.fechar(); aT.fechar();
+  });
+  return passo;
+}
