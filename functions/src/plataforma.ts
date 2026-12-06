@@ -1,3 +1,5 @@
+import { normMatricula } from './matriculas';
+import { publicarPlanosSite } from './masterExtra';
 /**
  * PARTE 1 — Administração SaaS. O proprietário só lida com dados administrativos mínimos:
  * identificação da empresa, situação cadastral, assinatura e situação de acesso (item 2).
@@ -149,6 +151,8 @@ export const salvarPlano = chamada('salvarPlano', async (req) => {
     limiteLojas: d.limiteLojas ? Math.max(1, Math.floor(Number(d.limiteLojas))) : null,
     limiteUsuarios: d.limiteUsuarios ? Math.max(1, Math.floor(Number(d.limiteUsuarios))) : null,
     descricao: texto(d.descricao, 300), ativo: d.ativo !== false, atualizadoEm: agora(),
+    valorAnual: Math.max(0, Math.round(Number(d.valorAnual) * 100) / 100 || 0), ordem: Math.floor(Number(d.ordem) || 0), destaque: d.destaque === true, noSite: d.noSite !== false, selo: texto(d.selo, 30),
+    recursos: (Array.isArray(d.recursos) ? d.recursos : String(d.recursos || '').split('\n')).map((x: any) => texto(x, 90)).filter(Boolean).slice(0, 14),
   };
   if (plano.nome.length < 2) throw erro('invalid-argument', 'Informe o nome do plano.');
   const ref = d.id ? PLANOS.doc(String(d.id)) : PLANOS.doc();
@@ -158,6 +162,7 @@ export const salvarPlano = chamada('salvarPlano', async (req) => {
     a.registrar({ operacao: ant.exists ? 'Plano alterado' : 'Plano criado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: ref.id, antes: ant.data() || null, depois: plano });
     a.fechar();
   });
+  await publicarPlanosSite().catch(() => null);
   return { id: ref.id };
 });
 
@@ -218,8 +223,10 @@ const CAT_BLOQUEIO: Record<string, string> = { FRAUDE: 'Suspeita de fraude', ABU
 const PAPEIS_EMP: Record<string, string> = { ADMIN: 'Administrador', GERENTE: 'Gerente', VENDEDOR: 'Vendedor', CAIXA: 'Caixa', FINANCEIRO: 'Financeiro', SUPORTE_INT: 'Suporte interno' };
 const mascarar = (login: string) => (login.includes('@') ? login.replace(/^(.{2}).*(@.*)$/, '$1•••$2') : `•••.${soDigitos(login).slice(3, 6)}.•••-${soDigitos(login).slice(9)}`);
 async function contaPorLogin(login: string) {
+  const mat = normMatricula(login);
+  if (mat && !/^\d{11}$/.test(login.replace(/\D/g, ''))) { const m = await db.collection('matriculas').doc(mat).get(); if (m.exists) return auth.getUser(String(m.get('uid'))); }
   const email = login.includes('@') ? login.toLowerCase() : emailDoCpf(login);
-  try { return await auth.getUserByEmail(email); } catch { throw erro('not-found', 'Nenhuma conta com este CPF ou e-mail.'); }
+  try { return await auth.getUserByEmail(email); } catch { throw erro('not-found', 'Nenhuma conta com este CPF, e-mail ou matrícula.'); }
 }
 
 /** Mostra de quem é a conta antes de bloquear (nome, perfil e empresa; nenhum dado de negócio). */

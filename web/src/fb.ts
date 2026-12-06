@@ -8,6 +8,7 @@ const cfg = {
   storageBucket: import.meta.env.VITE_FB_STORAGE_BUCKET, messagingSenderId: import.meta.env.VITE_FB_MESSAGING_SENDER_ID, appId: import.meta.env.VITE_FB_APP_ID,
 };
 export const configurado = Boolean(cfg.apiKey && cfg.projectId);
+export const CHAVE_WEB = String(cfg.apiKey || '');
 export const AMBIENTE = String(import.meta.env.VITE_AMBIENTE || '');
 
 // Cada portal (master, administrador, gerente, vendedor) tem o próprio nome de app no Firebase: como todos ficam em

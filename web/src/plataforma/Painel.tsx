@@ -3,7 +3,8 @@ import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRo
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
-import { SuportePlataforma, ProvedorIA, Bloqueios, Equipe, CancelamentoAdm, TecnicosPlataforma, BotaoTecnicos } from './admin2';
+import { MesaEmbutida } from './central';
+import { ProvedorIA, Bloqueios, Equipe, CancelamentoAdm, TecnicosPlataforma, BotaoTecnicos } from './admin2';
 import { LinksDatacon } from './links';
 import { IncidentesFaixa } from './central';
 import { Desempenho, BaseConhecimento, Mensalidades, ConfigSuporte, AvisosPlataforma, StatusSistemaEditor, NpsResultados } from './gestao';
@@ -45,8 +46,8 @@ export default function Painel() {
   return <Casca itens={itens} sub={owner ? 'Proprietário da plataforma' : 'Suporte da plataforma'}>
     {owner && <div style={{ margin: '-8px 0 12px' }}><IncidentesFaixa motivos={['Erro do sistema', 'Outro']} /></div>}
     <Routes>
-      {owner ? <Route index element={<Solicitacoes />} /> : <Route index element={<SuportePlataforma />} />}
-      <Route path="suporte" element={<SuportePlataforma />} /><Route path="delegacoes" element={<Delegacoes />} />
+      {owner ? <Route index element={<Solicitacoes />} /> : <Route index element={<MesaEmbutida />} />}
+      <Route path="suporte" element={<MesaEmbutida />} /><Route path="delegacoes" element={<Delegacoes />} />
       {owner && <>
         <Route path="empresas" element={<Empresas />} /><Route path="links" element={<LinksDatacon />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} />
         <Route path="planos" element={<Planos />} /><Route path="bloqueios" element={<Bloqueios />} /><Route path="equipe" element={<Equipe />} />

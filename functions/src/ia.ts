@@ -188,12 +188,18 @@ export async function modelo() {
   return { url: String(s.get('url')), modelo: String(s.get('modelo')), chave: decifrar<string>(await chaveDaPlataforma(), s.get('chave')) };
 }
 /** Modelos de reserva (Groq) quando o configurado foi desativado pelo provedor. */
-const RESERVA = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b'];
+const RESERVA = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant', 'meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3-32b'];
 async function chamarModelo(m: { url: string; modelo: string; chave: string }, modeloNome: string, sistema: string, usuario: string, json: boolean) {
   const r = await fetch(m.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${m.chave}` }, signal: AbortSignal.timeout(20000),
     body: JSON.stringify({ model: modeloNome, temperature: 0.1, max_tokens: 600, ...(json ? { response_format: { type: 'json_object' } } : {}), messages: [{ role: 'system', content: sistema }, { role: 'user', content: usuario }] }) });
   if (!r.ok) { const corpo = await r.text().catch(() => ''); const e: any = new Error(`HTTP ${r.status}${corpo ? `: ${corpo.slice(0, 160)}` : ''}`); e.status = r.status; e.corpo = corpo; throw e; }
   const j: any = await r.json(); return String(j.choices?.[0]?.message?.content || '');
+}
+/** Provedor da plataforma para uso interno (suporte): vale com a chave salva, mesmo sem oferecer às empresas. */
+export async function modeloPlataforma() {
+  const s = await CFG.get();
+  if (!s.get('chave') || !s.get('url')) return null;
+  return { url: String(s.get('url')), modelo: String(s.get('modelo') || 'llama-3.3-70b-versatile'), chave: decifrar<string>(await chaveDaPlataforma(), s.get('chave')) };
 }
 export async function chat(m: { url: string; modelo: string; chave: string }, sistema: string, usuario: string, json = false) {
   try { return await chamarModelo(m, m.modelo, sistema, usuario, json); }

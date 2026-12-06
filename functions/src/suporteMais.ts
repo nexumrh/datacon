@@ -18,7 +18,7 @@ import { Artigo, respostaAutomatica, ARTIGOS } from './lib/ajuda';
 import { getStorage } from 'firebase-admin/storage';
 import { exigirLogin } from './contexto';
 import { MODULOS_SUPORTE, corrigirModulo } from './lib/treinoSuporte';
-import { modelo, chat } from './ia';
+import { modeloPlataforma as modelo, chat } from './ia';
 import { enviarEmail, emailLigado } from './email';
 import { chaveDaEmpresa } from './chaves';
 import { decifrar } from './lib/cifra';
@@ -49,17 +49,19 @@ export interface ConfigSuporte {
   encerrarSemRespostaMin: number; exigirTreinamento: boolean; incidenteLimiar: number; incidenteJanelaMin: number;
   horario: { ativo: boolean; dias: Dia[]; plantao: string; mensagem: string };
   cobranca: { ligado: boolean; avisarDias: number; bloquearVendasDias: number; suspenderDias: number; diaGerar: number };
+  prazoRetornoHoras: number; prazoTecnicoHoras: number; iaNoChat: boolean; avisosFila: boolean; formularioAuto: boolean; saudacaoModelo: string; mensagemFinal: string; pesquisaSatisfacao: boolean; pedirOrdem: boolean;
 }
 const DIAS_PADRAO: Dia[] = [{ aberto: false, abre: '08:00', fecha: '12:00' }, ...Array.from({ length: 5 }, () => ({ aberto: true, abre: '08:00', fecha: '18:00' })), { aberto: true, abre: '08:00', fecha: '12:00' }];
 const PADRAO: ConfigSuporte = { slaPrimeiraMin: 15, slaResolverHoras: 4, autoDistribuir: true, maxPorAtendente: 6, motivos: MOTIVOS_PADRAO, encerrarSemRespostaMin: 3, exigirTreinamento: false, incidenteLimiar: 5, incidenteJanelaMin: 15,
-  horario: { ativo: false, dias: DIAS_PADRAO, plantao: '', mensagem: '' }, cobranca: { ligado: false, avisarDias: 1, bloquearVendasDias: 10, suspenderDias: 30, diaGerar: 1 } };
+  horario: { ativo: false, dias: DIAS_PADRAO, plantao: '', mensagem: '' }, cobranca: { ligado: false, avisarDias: 1, bloquearVendasDias: 10, suspenderDias: 30, diaGerar: 1 },
+  prazoRetornoHoras: 72, prazoTecnicoHoras: 72, iaNoChat: true, avisosFila: true, formularioAuto: false, saudacaoModelo: '', mensagemFinal: '', pesquisaSatisfacao: true, pedirOrdem: true };
 let cacheCfg: { em: number; c: ConfigSuporte } | null = null;
 export async function configSuporte(): Promise<ConfigSuporte> {
   if (cacheCfg && agora() - cacheCfg.em < 30e3) return cacheCfg.c;
   const s = await CFG.get(), d = s.data() || {};
   const c = { ...PADRAO, ...d, cobranca: { ...PADRAO.cobranca, ...(d.cobranca || {}) }, horario: { ...PADRAO.horario, ...(d.horario || {}), dias: Array.isArray(d.horario?.dias) && d.horario.dias.length === 7 ? d.horario.dias : DIAS_PADRAO },
     motivos: Array.isArray(d.motivos) && d.motivos.length ? d.motivos : MOTIVOS_PADRAO } as ConfigSuporte;
-  cacheCfg = { em: agora(), c }; return c;
+  cacheCfg = { em: agora(), c }; modeloSaudacao = c.saudacaoModelo || ''; return c;
 }
 
 // ------------------------------------------------------------------------------------------------- horário
@@ -96,7 +98,7 @@ export const lerConfigSuporte = chamada('lerConfigSuporte', async (req) => { awa
 export const salvarConfigSuporte = chamada('salvarConfigSuporte', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']), d = req.data || {}, n = (v: any, min: number, max: number, pad: number) => Math.min(max, Math.max(min, Math.round(Number(v)) || pad));
   const c = d.cobranca || {};
-  const cfg: ConfigSuporte = {
+  const cfg: ConfigSuporte = { ...PADRAO,
     slaPrimeiraMin: n(d.slaPrimeiraMin, 2, 240, 15), slaResolverHoras: n(d.slaResolverHoras, 1, 240, 4), autoDistribuir: d.autoDistribuir !== false, maxPorAtendente: n(d.maxPorAtendente, 1, 50, 6),
     motivos: (Array.isArray(d.motivos) ? d.motivos : MOTIVOS_PADRAO).map((x: any) => texto(x, 60)).filter(Boolean).slice(0, 30),
     cobranca: { ligado: c.ligado === true, avisarDias: n(c.avisarDias, 0, 60, 1), bloquearVendasDias: n(c.bloquearVendasDias, 1, 120, 10), suspenderDias: n(c.suspenderDias, 1, 180, 30), diaGerar: n(c.diaGerar, 1, 28, 1) },
@@ -106,11 +108,13 @@ export const salvarConfigSuporte = chamada('salvarConfigSuporte', async (req) =>
       dias: Array.from({ length: 7 }, (_, i) => { const x = d.horario?.dias?.[i] || DIAS_PADRAO[i], ok = (v: any) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)); return { aberto: x.aberto === true, abre: ok(x.abre) ? x.abre : '08:00', fecha: ok(x.fecha) ? x.fecha : '18:00' }; }) },
   };
   if (d.encerrarSemRespostaMin === undefined || d.encerrarSemRespostaMin === '') cfg.encerrarSemRespostaMin = 3;
+  Object.assign(cfg, { prazoRetornoHoras: n(d.prazoRetornoHoras, 1, 240, 72), prazoTecnicoHoras: n(d.prazoTecnicoHoras, 1, 240, 72), iaNoChat: d.iaNoChat !== false, avisosFila: d.avisosFila !== false, formularioAuto: d.formularioAuto === true,
+    saudacaoModelo: String(d.saudacaoModelo || '').slice(0, 400).trim(), mensagemFinal: String(d.mensagemFinal || '').slice(0, 400).trim(), pesquisaSatisfacao: d.pesquisaSatisfacao !== false, pedirOrdem: d.pedirOrdem !== false });
   if (cfg.cobranca.suspenderDias <= cfg.cobranca.bloquearVendasDias) throw erro('invalid-argument', 'A suspensão precisa vir depois do bloqueio de vendas.');
   await db.runTransaction(async (tx) => {
     const ant = await tx.get(CFG), a = await prepararAuditoria(db, tx, 'plataforma');
     tx.set(CFG, { ...cfg, atualizadoEm: agora(), atualizadoPor: p.nome });
-    tx.set(db.collection('statusSistema').doc('horario'), { ativo: cfg.horario.ativo, resumo: resumoHorario(cfg), plantao: cfg.horario.plantao, encerrarSemRespostaMin: cfg.encerrarSemRespostaMin, atualizadoEm: agora() });
+    tx.set(db.collection('statusSistema').doc('horario'), { ativo: cfg.horario.ativo, resumo: resumoHorario(cfg), plantao: cfg.horario.plantao, encerrarSemRespostaMin: cfg.encerrarSemRespostaMin, pedirOrdem: cfg.pedirOrdem, pesquisaSatisfacao: cfg.pesquisaSatisfacao, prazoRetornoHoras: cfg.prazoRetornoHoras, atualizadoEm: agora() });
     a.registrar({ operacao: 'Configuração do suporte e da cobrança alterada', uid: p.uid, nome: p.nome, papel: p.papel, antes: ant.data() || null, depois: cfg });
     a.fechar();
   });
@@ -125,7 +129,9 @@ export async function reservarProtocolo(tx: FirebaseFirestore.Transaction) {
   const ano = new Date(agora() - 3 * 3600e3).getUTCFullYear(), k = await tx.get(CONTADORES), n = (Number(k.get(`suporte_${ano}`)) || 0) + 1;
   return { p: `${ano}${String(n).padStart(6, '0')}`, gravar: () => tx.set(CONTADORES, { [`suporte_${ano}`]: n }, { merge: true }) };
 }
-export const saudacao = (nomeUsuario: string, a: { nome: string; matricula: string }, protocolo: string) =>
+let modeloSaudacao = '';
+export const saudacao = (nomeUsuario: string, a: { nome: string; matricula: string }, protocolo: string) => modeloSaudacao ? modeloSaudacao.replace(/\{nome\}/g, primeiro(nomeUsuario)).replace(/\{atendente\}/g, primeiro(a.nome) || a.nome).replace(/\{protocolo\}/g, protFmt(protocolo)) : saudacaoPadrao(nomeUsuario, a, protocolo);
+const saudacaoPadrao = (nomeUsuario: string, a: { nome: string; matricula: string }, protocolo: string) =>
   `Olá, ${primeiro(nomeUsuario)}! Meu nome é ${primeiro(a.nome) || a.nome}, do Suporte DATACON. Já estou com o seu atendimento e o número do seu protocolo é ${protFmt(protocolo)}. Anote para acompanhar. Como posso ajudar?`;
 export const assinatura = (a: { nome: string; matricula?: string }) => `${a.nome} · Suporte DATACON`;
 
@@ -181,7 +187,7 @@ async function motorFila(cfg: ConfigSuporte) {
     if (!at?.uid) {
       if (cfg.autoDistribuir) { destino = escolher(); motivo = 'distribuição automática'; }
       // ninguém livre: avisa a posição na fila (uma vez) e, depois de 10 min, que continua na fila
-      if (!destino) {
+      if (!destino && cfg.avisosFila !== false) {
         naFila++;
         const pos = naFila, espFila = agora() - Number(c.get('encaminhadoEm') || c.get('atualizadoEm'));
         if (!c.get('avisoFilaEm')) await avisar(c.ref, 'avisoFilaEm', pos > 1 ? `Todos os atendentes estão ocupados no momento. Você é o ${pos}º da fila e será atendido em seguida. Pode continuar escrevendo a sua dúvida por aqui.` : 'Você é o próximo da fila! Um atendente responde em instantes. Pode ir adiantando a sua dúvida por aqui.');
@@ -382,6 +388,7 @@ export const iaSuporte = chamada('iaSuporte', async (req) => {
 
 /** Assistente do chat (lado da empresa): quando nenhum artigo serve, a IA tenta responder só com o que está na base. "NAO_SEI" → atendente humano. */
 export async function respostaIAChat(pergunta: string): Promise<string | null> {
+  if ((await configSuporte()).iaNoChat === false) return null;
   const m = await modelo().catch(() => null); if (!m || pergunta.trim().length < 8) return null;
   const base = (await artigosDaBase()).slice(0, 60).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 400)}`).join('\n');
   const sis = `Você é o Assistente DATACON, que tira dúvidas de quem usa o sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, Minhas Metas). Responda em português do Brasil, em no máximo 6 linhas, com passo a passo numerado, USANDO SÓ as informações dos artigos abaixo. Se os artigos não respondem, se a pessoa relata erro, bloqueio, cobrança, cancelamento ou pede uma pessoa, responda exatamente NAO_SEI. Nunca peça senha nem dados de clientes.\n\nArtigos:\n${base || '(nenhum)'}`;

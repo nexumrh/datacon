@@ -69,6 +69,8 @@ export default function AppEmpresa() {
     { para: '/app/conta', rotulo: 'Minha conta', icone: <ShieldCheck /> },
     { para: '/empresas', rotulo: 'Trocar de empresa', icone: <Repeat /> },
   ];
+  // administrador da empresa: entra só com o Google Authenticator (verificação em duas etapas obrigatória)
+  if (s.membro?.papel === 'ADMIN' && !s.doisFatores) return <Casca itens={[]} sub={s.empresa.nome}><div className="col" style={{ maxWidth: 720 }}><Aviso tipo="alerta">Por segurança, o administrador da empresa entra no DATACON só com o <b>Google Authenticator</b>. Baixe o app no celular, toque em <b>+</b>, leia o QR Code abaixo e digite o código de 6 números. Nos próximos acessos o sistema pede o código.</Aviso><Seguranca obrigatorio /></div></Casca>;
   return <Casca itens={itens} sub={s.empresa.nome}>
     <AvisosFaixa /><GuiaTela />
     <Routes>

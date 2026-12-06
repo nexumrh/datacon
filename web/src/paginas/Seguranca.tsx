@@ -12,6 +12,8 @@ export default function Seguranca({ obrigatorio }: { obrigatorio?: boolean }) {
   const [segredo, setSegredo] = useState(''); const [qr, setQr] = useState(''); const [codigo, setCodigo] = useState(''); const [codDesl, setCodDesl] = useState('');
   const [atual, setAtual] = useState(''); const [nova, setNova] = useState(''); const [erro, setErro] = useState('');
   useEffect(() => { api<{ ativo: boolean }>('status2fa').then(setStatus).catch((e) => setErro(e.message)); }, []);
+  const [mat, setMat] = useState('');
+  useEffect(() => { if (!obrigatorio && (s.plat || s.tid)) api<{ matricula: string }>('minhaMatricula', { tid: s.tid }).then((r) => setMat(r.matricula)).catch(() => null); }, [s.tid, s.plat]);
 
   async function iniciar() {
     setErro('');
@@ -36,6 +38,7 @@ export default function Seguranca({ obrigatorio }: { obrigatorio?: boolean }) {
     await updatePassword(u, nova); setAtual(''); setNova(''); toast('Senha alterada.');
   }
   return <div className="col">
+    {mat && <div className="card linha entre" style={{ maxWidth: 720 }}><div><span className="peq mut">Sua matrícula</span><div className="mono" style={{ fontSize: 24, fontWeight: 800 }}>{mat}</div><span className="peq mut">Para entrar, digite só os números ({mat.replace(/^M/, '')}) no lugar do CPF ou do e-mail, com a sua senha.</span></div></div>}
     <Topo titulo="Minha conta e segurança" sub={s.user?.email?.endsWith('@cpf.datacon.app') ? 'Acesso por CPF' : s.user?.email || ''} />
     {s.empresa && <div className="card linha entre" style={{ flexWrap: 'wrap' }}><div className="col" style={{ gap: 2 }}><span className="peq mut">Empresa</span><b>{s.empresa.nome}</b></div><div className="col" style={{ gap: 2, textAlign: 'right' }}><span className="peq mut">Código da empresa</span><b className="mono" style={{ fontSize: 20, letterSpacing: 2 }}>{codigoEmpresa(s.tid, s.empresa.codigo)}</b></div></div>}
     {obrigatorio && <Aviso tipo="alerta">A administração da plataforma só funciona com a verificação em duas etapas. Cadastre o aplicativo autenticador para continuar.</Aviso>}

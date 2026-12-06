@@ -33,7 +33,7 @@ export function Bloqueios() {
     <div className="grade g2" style={{ alignItems: 'start' }}>
       <div className="card col">
         <b>1. Localizar a conta</b>
-        <div className="linha" style={{ flexWrap: 'nowrap' }}><input className="inp" placeholder="CPF ou e-mail da conta" value={login} onChange={(e) => { setLogin(e.target.value); setConta(null); }} onKeyDown={(e) => { if (e.key === 'Enter' && login.trim().length >= 5) api('consultarContaPlataforma', { login }).then(setConta).catch((x) => toast(x.message, true)); }} />
+        <div className="linha" style={{ flexWrap: 'nowrap' }}><input className="inp" placeholder="CPF, e-mail ou matrícula da conta" value={login} onChange={(e) => { setLogin(e.target.value); setConta(null); }} onKeyDown={(e) => { if (e.key === 'Enter' && login.trim().length >= 5) api('consultarContaPlataforma', { login }).then(setConta).catch((x) => toast(x.message, true)); }} />
           <BotaoAcao classe="btn sec" desabilitado={login.trim().length < 5} acao={async () => setConta(await api('consultarContaPlataforma', { login }))}>Localizar</BotaoAcao></div>
         {conta && <div className={'am-conta' + (conta.bloqueado ? ' bloq' : '')}>
           <Avatar nome={conta.nome} cor={conta.bloqueado ? '#DC2626' : '#1D4ED8'} />
@@ -75,7 +75,7 @@ export function Bloqueios() {
 // ====================================================================================================== Equipe de suporte
 export function Equipe() {
   const { itens } = useLista(query(collection(db, 'plataforma', 'equipe', 'usuarios')));
-  const [f, setF] = useState<any>(null), [acesso, setAcesso] = useState<any>(null), toast = useToast(), s = useSessao(), [busca, setBusca] = useState('');
+  const [f, setF] = useState<any>(null), [acesso, setAcesso] = useState<any>(null), toast = useToast(), s = useSessao(), [busca, setBusca] = useState(''), [ficha, setFicha] = useState<any>(null);
   const ativo = (u: any) => u.papel === 'OWNER' || u.ativo === true;
   const todos = itens || [], b = busca.trim().toLowerCase(), lista = todos.filter((u: any) => !b || `${u.nome} ${u.email} ${u.matricula || ''}`.toLowerCase().includes(b)).sort((a: any, c: any) => (a.papel === 'OWNER' ? -1 : c.papel === 'OWNER' ? 1 : Number(ativo(c)) - Number(ativo(a)) || String(a.nome).localeCompare(c.nome)));
   const pres = (u: any) => (u.presenca === 'disponivel' ? ['Disponível', '#16A34A'] : u.presenca === 'pausa' ? ['Em pausa', '#D97706'] : ['Offline', '#94A3B8']);
@@ -93,7 +93,7 @@ export function Equipe() {
           {u.criadoEm && <span className="peq mut">Na equipe desde {fmtData(u.criadoEm).slice(0, 10)}</span>}</div></div>
         {u.papel !== 'OWNER' && u.id !== s.user?.uid && <div className="am-acoes">
           <BotaoAcao classe={'btn sm ' + (ativo(u) ? 'perigo' : 'sec')} confirmar={ativo(u) ? `Desativar ${u.nome}? A pessoa sai na hora.` : undefined} acao={() => api('ativarAtendente', { uid: u.id, ativo: !ativo(u) })}>{ativo(u) ? 'Desativar' : 'Reativar'}</BotaoAcao>
-          {ativo(u) && <BotaoAcao classe="btn sec sm" confirmar={`Gerar uma senha provisória nova para ${u.nome}? A senha atual deixa de valer.`} acao={async () => setAcesso(await api('cadastrarAtendente', { uid: u.id }))}>Reenviar acesso</BotaoAcao>}</div>}
+          <button className="btn sec sm" onClick={() => setFicha(u)}>Ficha</button>{ativo(u) && <BotaoAcao classe="btn sec sm" confirmar={`Gerar uma senha provisória nova para ${u.nome} e enviar por e-mail? A senha atual deixa de valer.`} acao={async () => setAcesso(await api('cadastrarAtendente', { uid: u.id }))}>Reenviar acesso</BotaoAcao>}</div>}
       </div>)}</div>}
     </div>
     <div className="card col peq" style={{ gap: 4 }}><b>O que o atendente pode fazer no portal do suporte</b><span className="mut">Atender os chamados de todas as empresas (com saudação automática com o nome e a matrícula), enviar e receber arquivos, ver a ficha de quem abriu o chamado (nome, matrícula, CPF, telefone e e-mail — cada consulta fica na auditoria), bloquear vendas, suspender lojas, usuários ou empresas (com motivo) e abrir chamados para a equipe técnica (você responde em Chamados técnicos).</span></div>
@@ -102,6 +102,10 @@ export function Equipe() {
         <Campo rotulo="E-mail (é o login)"><input className="inp" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Campo><Campo rotulo="WhatsApp com DDD"><input className="inp" value={f.telefone} onChange={(e) => setF({ ...f, telefone: mascaraTel(e.target.value) })} placeholder="(45) 99999-9999" /></Campo></div>
         <span className="peq mut">Use um e-mail que não seja de usuário de empresa. O sistema cria a matrícula (SUP-0001…) e uma senha provisória. Você vê o acesso uma vez e manda por e-mail (automático) e WhatsApp.</span></div>
     </Modal>}
+    {ficha && <Modal titulo={`Ficha · ${ficha.nome}`} aoFechar={() => setFicha(null)} rodape={ficha.papel !== 'OWNER' && <BotaoAcao confirmar={`Gerar uma senha provisória nova para ${ficha.nome} e enviar por e-mail?`} acao={async () => { setAcesso(await api('cadastrarAtendente', { uid: ficha.id })); setFicha(null); }}>Reenviar acesso por e-mail</BotaoAcao>}>
+      <div className="col"><div className="m2-ficha-top"><Avatar nome={ficha.nome} cor="#1D4ED8" /><div className="col" style={{ gap: 2 }}><b style={{ fontSize: 17 }}>{ficha.nome}</b><span className="peq mut">{ficha.papel === 'OWNER' ? 'Admin Master' : 'Atendente do Suporte DATACON'}</span></div></div>
+        <div className="m2-sec">{[['Matrícula', ficha.matricula || '—'], ['Entrada no portal', ficha.matricula ? `matrícula (só os números: ${String(ficha.matricula).replace(/^M/, '')}) ou e-mail` : 'e-mail'], ['E-mail', ficha.email], ['WhatsApp', ficha.telefone ? fmtTel(ficha.telefone) : '—'], ['CPF', ficha.cpf ? mascaraCpf(ficha.cpf) : '—'], ['Situação', ficha.ativo || ficha.papel === 'OWNER' ? 'Ativo' : 'Desativado'], ['Primeiro acesso', ficha.trocarSenha ? 'Ainda não fez (senha provisória)' : 'Feito'], ['Acesso enviado em', ficha.acessoEnviadoEm ? fmtData(ficha.acessoEnviadoEm) : '—'], ['Na equipe desde', ficha.criadoEm ? fmtData(ficha.criadoEm).slice(0, 10) : '—'], ['Treinamento', `${MODULOS_SUPORTE.filter((m) => ficha.treino?.[m.id]?.aprovado).length}/${MODULOS_SUPORTE.length} módulos`]].map(([k, v]) => <div key={k} className="m2-kv"><span>{k}</span><b>{v}</b></div>)}</div>
+        <span className="peq mut">A senha não aparece. “Reenviar acesso” gera uma senha provisória nova e manda por e-mail (e o texto para o WhatsApp); no primeiro acesso a pessoa troca a senha e ativa o Google Authenticator.</span></div></Modal>}
     {acesso && <Modal titulo="Acesso do atendente" aoFechar={() => setAcesso(null)}>
       <div className="col">
         {acesso.emailEnviado ? <Aviso tipo="ok">Enviamos o acesso para <b>{acesso.login}</b>. Mande também pelo WhatsApp.</Aviso> : <Aviso tipo="alerta">O e-mail automático não foi enviado ({acesso.emailErro || 'sem detalhes'}). Mande pelo WhatsApp ou copie a mensagem.</Aviso>}
@@ -244,14 +248,14 @@ export function CancelamentoAdm() {
 
 // ====================================================================================================== Provedor de IA
 const PRESETS: { nome: string; url: string; modelos: string[]; site: string }[] = [
-  { nome: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', modelos: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'], site: 'console.groq.com' },
+  { nome: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', modelos: ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant', 'meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3-32b'], site: 'console.groq.com' },
   { nome: 'OpenAI', url: 'https://api.openai.com/v1/chat/completions', modelos: ['gpt-4o-mini', 'gpt-4o'], site: 'platform.openai.com' },
   { nome: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', modelos: ['meta-llama/llama-3.3-70b-instruct'], site: 'openrouter.ai' },
   { nome: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', modelos: ['gemini-2.0-flash'], site: 'aistudio.google.com' },
 ];
 
 export function ProvedorIA() {
-  const toast = useToast(), [f, setF] = useState<any>(null), [n, setN] = useState(0), [teste, setTeste] = useState<any>(null);
+  const toast = useToast(), [f, setF] = useState<any>(null), [n, setN] = useState(0), [teste, setTeste] = useState<any>(null), [mods, setMods] = useState<string[]>([]);
   useEffect(() => { api('statusProvedorIA').then((x) => { setF({ ...x, chave: '' }); setTeste(x.ultimoTeste || null); }); }, [n]);
   if (!f) return <Carregando />;
   const preset = PRESETS.find((p) => p.url === f.url);
@@ -270,13 +274,13 @@ export function ProvedorIA() {
           <button className={!preset ? 'on' : ''} onClick={() => setF({ ...f, nomeProvedor: '', url: '', modelo: '' })}><b>Outro</b><span className="peq mut">compatível com chat/completions</span></button></div>
         <div className="grade g2">
           <Campo rotulo="Nome do provedor"><input className="inp" value={f.nomeProvedor} onChange={(e) => setF({ ...f, nomeProvedor: e.target.value })} placeholder="Groq" /></Campo>
-          <Campo rotulo="Modelo">{preset ? <select className="inp" value={f.modelo} onChange={(e) => setF({ ...f, modelo: e.target.value })}>{[...new Set([f.modelo, ...preset.modelos].filter(Boolean))].map((m) => <option key={m}>{m}</option>)}</select> : <input className="inp" value={f.modelo} onChange={(e) => setF({ ...f, modelo: e.target.value })} />}</Campo>
+          <Campo rotulo="Modelo">{preset || mods.length ? <select className="inp" value={f.modelo} onChange={(e) => setF({ ...f, modelo: e.target.value })}>{[...new Set([f.modelo, ...mods, ...(preset?.modelos || [])].filter(Boolean))].map((m) => <option key={m}>{m}</option>)}</select> : <input className="inp" value={f.modelo} onChange={(e) => setF({ ...f, modelo: e.target.value })} />}</Campo>
         </div>
         <Campo rotulo="Endereço (chat/completions)"><input className="inp mono" style={{ fontSize: 13 }} value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></Campo>
         <Campo rotulo={f.temChave ? 'Chave de API (já salva — deixe vazio para manter)' : 'Chave de API'}><input className="inp" type="password" autoComplete="new-password" placeholder={f.temChave ? '••••••••••••••••' : ''} value={f.chave} onChange={(e) => setF({ ...f, chave: e.target.value })} /></Campo>
         <label className="am-liga"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /><span><b>Oferecer às empresas</b><br /><span className="peq mut">Cada empresa ainda precisa autorizar no DATACON Intelligence antes de usar.</span></span></label>
         {teste && <Aviso tipo={teste.ok ? 'ok' : 'erro'}>{teste.ok ? `Conexão funcionando: respondeu em ${(teste.ms / 1000).toFixed(1).replace('.', ',')} s.` : `O teste falhou: ${teste.erro}`} <span className="peq mut">({fmtData(teste.em)})</span></Aviso>}
-        <div className="linha fim"><BotaoAcao classe="btn sec" desabilitado={!f.url || !f.modelo || (!f.chave && !f.temChave)} acao={async () => setTeste(await api('testarProvedorIA', { url: f.url, modelo: f.modelo, chave: f.chave }))}>Testar conexão</BotaoAcao>
+        <div className="linha fim"><BotaoAcao classe="btn sec" desabilitado={!f.url || (!f.chave && !f.temChave)} acao={async () => { const r: any = await api('listarModelosIA', { url: f.url, chave: f.chave }); setMods(r.itens.map((x: any) => x.id)); toast(`${r.itens.length} modelo(s) ativos no provedor`); if (r.itens.length && !r.itens.some((x: any) => x.id === f.modelo)) { setF({ ...f, modelo: r.itens.find((x: any) => /gpt-oss-120b|llama-3.3-70b/.test(x.id))?.id || r.itens[0].id }); toast('O modelo escolhido não está mais ativo: escolhemos outro. Salve.', true); } }}>Buscar modelos ativos</BotaoAcao><BotaoAcao classe="btn sec" desabilitado={!f.url || !f.modelo || (!f.chave && !f.temChave)} acao={async () => setTeste(await api('testarProvedorIA', { url: f.url, modelo: f.modelo, chave: f.chave }))}>Testar conexão</BotaoAcao>
           <BotaoAcao acao={async () => { await api('salvarProvedorIA', f); toast('Provedor salvo'); setN(n + 1); }}>Salvar</BotaoAcao></div>
         {f.atualizadoEm && <span className="peq mut">Última alteração em {fmtData(f.atualizadoEm)}{f.atualizadoPor ? ` por ${f.atualizadoPor}` : ''}.</span>}
       </div>

@@ -53,25 +53,24 @@ export function EnviarMensagem({ modelo, destino = {}, aoFechar }: { modelo: Mod
 
 /** Página do proprietário: todos os links do DATACON com mensagens prontas. */
 export function LinksDatacon() {
-  const toast = useToast(), L = LINKS(); const [env, setEnv] = useState<Modelo | null>(null);
-  const itens: [Modelo, string, string, string][] = [
-    ['cadastro', 'Cadastro de empresas', L.cadastro, 'Para a empresa nova se cadastrar. O pedido aparece em Solicitações de empresas.'],
-    ['sistema', 'Sistema DATACON', L.sistema, 'Entrada do administrador (e-mail) e de gerentes e vendedores (CPF).'],
-    ['caixa', 'Portal do caixa', L.caixa, 'Entrada dos operadores de caixa (CPF), com a loja guardada no aparelho.'],
-    ['aprovada', 'Boas-vindas (empresa aprovada)', L.sistema, 'Mensagem completa com o sistema, o portal do caixa e os primeiros passos.'],
+  const toast = useToast(), L = LINKS(); const [env, setEnv] = useState<Modelo | null>(null), [q, setQ] = useState('');
+  const raiz = location.origin;
+  const grupos: [string, [Modelo | null, string, string, string, string][]][] = [
+    ['Para vender e cadastrar empresas', [[null, 'Site de vendas do DATACON', `${raiz}/nexum-hub/datacon/`, 'Página com os planos e os preços. Mande para quem quer conhecer o DATACON.', '🛒'], ['cadastro', 'Cadastro de empresas', L.cadastro, 'A empresa nova preenche os dados e o pedido aparece em Solicitações de empresas.', '📝'], ['aprovada', 'Boas-vindas (empresa aprovada)', L.sistema, 'Mensagem completa com o sistema, o portal do caixa e os primeiros passos.', '🎉']]],
+    ['Para as empresas usarem', [['sistema', 'Sistema DATACON', L.sistema, 'Entrada do administrador, gerentes e vendedores (matrícula, CPF ou e-mail).', '💻'], ['caixa', 'DATACON CAIXA', L.caixa, 'Entrada dos operadores de caixa, com a loja guardada no aparelho.', '🧾'], [null, 'Minhas Metas', `${raiz}/metas/`, 'Metas, comissões e ranking (entrada com o CPF).', '🎯']]],
+    ['Para a sua equipe', [[null, 'Portal do suporte', `${raiz}/suporte-datacon/`, 'Central de atendimento da equipe do Suporte DATACON.', '🎧'], [null, 'Admin Master', `${raiz}/admin-master/`, 'Este painel.', '🛡️'], [null, 'NEXUM HUB', `${raiz}/nexum-hub/`, 'Página com todos os sistemas.', '🧭']]],
   ];
+  const k = q.trim().toLowerCase();
   return <div className="col">
-    <Topo titulo="Links e mensagens" sub="Todos os endereços do DATACON com mensagens prontas para mandar aos clientes pelo WhatsApp ou e-mail." />
+    <Topo titulo="Links e mensagens" sub="Todos os endereços do DATACON, com mensagens prontas para mandar pelo WhatsApp ou e-mail." />
     <StatusEmail />
-    {itens.map(([m, t, url, d]) => <div key={m} className="card col">
-      <div className="linha entre" style={{ flexWrap: 'wrap', gap: 8 }}><b><Link2 size={16} /> {t}</b>
-        <div className="linha" style={{ gap: 8 }}>
-          <button className="btn sec sm" onClick={() => navigator.clipboard.writeText(url).then(() => toast('Link copiado'))}><Copy size={14} /> Copiar link</button>
-          <button className="btn sm" onClick={() => setEnv(m)}><MessageCircle size={14} /> Enviar mensagem</button>
-        </div></div>
-      <span className="mono peq" style={{ wordBreak: 'break-all' }}>{url}</span>
-      <span className="peq mut">{d}</span>
-    </div>)}
+    <input className="inp" style={{ maxWidth: 420 }} placeholder="Procurar link" value={q} onChange={(e) => setQ(e.target.value)} />
+    {grupos.map(([g, itens]) => { const l = itens.filter(([, t, , d]) => !k || `${t} ${d}`.toLowerCase().includes(k)); if (!l.length) return null;
+      return <div key={g} className="col" style={{ gap: 8 }}><b className="peq" style={{ textTransform: 'uppercase', letterSpacing: '.06em', color: '#475569' }}>{g}</b>
+        <div className="m2-links">{l.map(([m, t, url, d, ic]) => <div key={t} className="card m2-link"><div className="linha" style={{ gap: 12, flexWrap: 'nowrap', alignItems: 'flex-start' }}><span className="m2-link-ic">{ic}</span><div className="col" style={{ gap: 3, minWidth: 0 }}><b>{t}</b><span className="peq mut">{d}</span><a className="mono peq" href={url} target="_blank" rel="noopener" style={{ wordBreak: 'break-all' }}>{url}</a></div></div>
+          <div className="linha" style={{ gap: 6 }}><button className="btn sec sm" onClick={() => navigator.clipboard.writeText(url).then(() => toast('Link copiado'))}><Copy size={14} /> Copiar</button>
+            <a className="btn sec sm" href={url} target="_blank" rel="noopener"><Link2 size={14} /> Abrir</a>
+            {m ? <button className="btn sm" onClick={() => setEnv(m)}><MessageCircle size={14} /> Enviar mensagem</button> : <a className="btn sm" target="_blank" rel="noopener" href={linkWhats('', `${t}: ${url}`)}><MessageCircle size={14} /> WhatsApp</a>}</div></div>)}</div></div>; })}
     {env && <EnviarMensagem modelo={env} aoFechar={() => setEnv(null)} />}
   </div>;
 }

@@ -15,7 +15,7 @@ import { pode } from './lib/perms';
 import { respostaAutomatica, CATEGORIAS_SUPORTE, ARTIGOS } from './lib/ajuda';
 import { codigoEmpresa } from './lib/valida';
 import { salvarAnexo, Arquivo } from './centralSuporte';
-import { artigosDaBase, avisoForaDoHorario, respostaIAChat } from './suporteMais';
+import { artigosDaBase, avisoForaDoHorario, respostaIAChat, configSuporte } from './suporteMais';
 import { normOrdem } from './suporteExtra';
 const ordemNoTexto = (t: string) => { const m = String(t || '').match(/\bVEN[\s-]?\d{1,6}\b/i); return m ? normOrdem(m[0]) : ''; };
 
@@ -42,7 +42,8 @@ const OPCOES: Record<string, { categoria: string; artigo?: string; pede?: string
 const BOTOES_AJUDA: Botao[] = [{ id: 'resolvido', t: 'Resolveu' }, { id: 'atendente', t: 'Não resolveu, falar com um atendente' }, { id: 'menu', t: 'Outro assunto' }];
 const FRASE_HUMANO = 'Sua solicitação precisa de detalhamentos mais precisos, então vou chamar um atendente.';
 const ASSISTENTE = 'Assistente DATACON';
-const msgHumano = (_protocolo?: string | null, fora?: string | null): Msg => ({ de: 'bot', t: `${FRASE_HUMANO}\n\nO atendente vai te passar o número do protocolo assim que assumir. Ele responde por aqui, mesmo se você fechar e abrir o chat.${fora ? `\n\n${fora}` : ''}`, em: agora() + 1, por: ASSISTENTE });
+let PRAZO_RET = 72;
+const msgHumano = (_protocolo?: string | null, fora?: string | null): Msg => ({ de: 'bot', t: `${FRASE_HUMANO}\n\nO atendente vai te passar o número do protocolo assim que assumir. Ele responde por aqui, mesmo se você fechar e abrir o chat. O prazo de retorno é de até ${PRAZO_RET} horas (normalmente bem antes).${fora ? `\n\n${fora}` : ''}`, em: agora() + 1, por: ASSISTENTE });
 const pedeHumano = (t: string) => /(falar|chamar|quero|preciso).{0,15}(atendente|humano|pessoa|suporte)/.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
 
 const ehDono = (c: CtxEmpresa, ch: FirebaseFirestore.DocumentSnapshot) => ch.get('uid') === c.uid;
@@ -56,6 +57,7 @@ function exigirChamado(c: CtxEmpresa, ch: FirebaseFirestore.DocumentSnapshot) {
 
 export const abrirChamado = chamada('abrirChamado', async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {};
+  PRAZO_RET = (await configSuporte()).prazoRetornoHoras || 72;
   exigirPermissao(c, 'suporte.cadastrar');
   const inicio = d.inicio === true;
   const categoria = d.categoria in CATEGORIAS_SUPORTE ? d.categoria : 'OUTRO', assunto = inicio ? 'Atendimento pelo chat' : texto(d.assunto, 120), msg = inicio ? '' : texto(d.mensagem, 4000);
@@ -195,3 +197,24 @@ export const atualizarChamado = chamada('atualizarChamado', async (req) => {
 });
 
 // As funções da equipe (assumir, responder, notas, ações, equipe técnica) ficam em centralSuporte.ts.
+
+/** Formulário de identificação (bolha de perguntas) respondido pela pessoa no chat. */
+export const responderFormularioChamado = chamada('responderFormularioChamado', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {}, ref = CH.doc(String(d.id || ''));
+  const v: Record<string, string> = {}; for (const [k, x] of Object.entries(d.valores || {})) v[texto(k, 30)] = texto(x, 200);
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref); exigirChamado(c, s);
+    if (!ehDono(c, s)) throw erro('permission-denied', 'Só quem abriu responde o formulário.');
+    if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento foi encerrado. Para continuar, inicie um novo chat.');
+    const ms: any[] = [...(s.get('msgs') || [])], i = ms.map((m) => !!m.formulario && !m.formulario.respondido).lastIndexOf(true);
+    if (i < 0) throw erro('failed-precondition', 'Não há formulário para responder.');
+    const campos: any[] = ms[i].formulario.campos || [];
+    for (const f of campos) if (f.obrig && !String(v[f.k] ?? f.v ?? '').trim()) throw erro('invalid-argument', `Preencha: ${f.rot}.`);
+    const valores = Object.fromEntries(campos.map((f) => [f.k, String(v[f.k] ?? f.v ?? '').trim()]));
+    ms[i] = { ...ms[i], formulario: { ...ms[i].formulario, respondido: true, respondidoEm: agora(), valores } };
+    ms.push({ de: 'user', t: campos.map((f) => `${f.rot}: ${valores[f.k] || '—'}`).join('\n'), em: agora(), por: c.nome, formularioResposta: true });
+    const ord = ordemNoTexto(valores.ordem || '');
+    tx.update(ref, { msgs: ms.slice(-MAX_MSGS), identificacao: valores, atualizadoEm: agora(), naoLidoEquipe: true, ...(ord && !s.get('ordemProtocolo') ? { ordemProtocolo: ord } : {}) });
+  });
+  return { ok: true };
+});

@@ -25,6 +25,7 @@ import { prepararAuditoria } from './lib/auditoria';
 import { texto, soDigitos, emailValido, codigoEmpresa } from './lib/valida';
 import { pode } from './lib/perms';
 import { enviarEmail, emailLigado } from './email';
+import { garantirMatriculaSuporte, garantirMatriculaMembro } from './matriculas';
 import { saudacao, assinatura, rodarMotor, configSuporte, financeiroEmpresa, reservarProtocolo } from './suporteMais';
 
 const CH = db.collection('suporteChamados');
@@ -107,6 +108,7 @@ export async function atendente(req: any): Promise<CtxPlataforma & { matricula: 
 /** Atendente assume o chamado: a saudação dele vai automaticamente para a pessoa. */
 export const assumirChamado = chamada('assumirChamado', async (req) => {
   const a = await atendente(req), ref = CH.doc(String(req.data?.id || ''));
+  const form = (await configSuporte()).formularioAuto ? await ref.get().then((x) => (x.exists && !x.get('identificacao') ? montarFormulario(x) : null)).catch(() => null) : null;
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado não encontrado.');
     const atual = s.get('atendente');
@@ -116,8 +118,9 @@ export const assumirChamado = chamada('assumirChamado', async (req) => {
     const aP = await prepararAuditoria(db, tx, 'plataforma');
     novo?.gravar();
     const msg = { de: 'atendente', t: saudacao(s.get('nome'), a, prot), em: agora(), por: assinatura(a), auto: true };
+    const extraForm = form ? [{ de: 'atendente', t: 'Para agilizar o seu atendimento, confira e complete os dados abaixo e toque em Enviar.', em: agora() + 1, por: assinatura(a), formulario: { ...form, campos: form.campos.map((c: any) => (c.k === 'protocolo' ? { ...c, v: protFmt(prot) } : c)) } }] : [];
     tx.update(ref, { protocolo: prot, atendente: { uid: a.uid, nome: a.nome, matricula: a.matricula, em: agora() }, status: 'HUMANO', naoLidoEquipe: false, naoLidoUsuario: true, atualizadoEm: agora(),
-      ...(s.get('status') !== 'HUMANO' ? { encaminhadoEm: s.get('encaminhadoEm') || agora(), concluidoEm: null } : {}), assumidoEm: s.get('assumidoEm') || agora(), msgs: [...(s.get('msgs') || []), msg].slice(-MAX_MSGS) });
+      ...(s.get('status') !== 'HUMANO' ? { encaminhadoEm: s.get('encaminhadoEm') || agora(), concluidoEm: null } : {}), assumidoEm: s.get('assumidoEm') || agora(), msgs: [...(s.get('msgs') || []), msg, ...extraForm].slice(-MAX_MSGS) });
     notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `${primeiro(a.nome)} (Suporte DATACON) assumiu o seu atendimento. Protocolo ${protFmt(prot)}.`, ref.id);
     aP.registrar({ operacao: atual?.uid ? 'Chamado assumido (estava com outro atendente)' : 'Chamado assumido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: prot, antes: atual ? { atendente: atual.nome } : null });
     aP.fechar();
@@ -214,15 +217,7 @@ export const presencaSuporte = chamada('presencaSuporte', async (req) => {
 // ================================================================================================= ficha da pessoa
 /** Matrícula dos usuários da empresa: código da empresa + sequência (1001-0001), criada na primeira consulta. */
 async function garantirMatriculas(tid: string, uids: string[]) {
-  const refs = uids.map((u) => T(tid).collection('membros').doc(u));
-  const sem = (await Promise.all(refs.map((r) => r.get()))).filter((m) => m.exists && !m.get('matricula'));
-  if (!sem.length) return;
-  await db.runTransaction(async (tx) => {
-    const t = await tx.get(T(tid)), ms = await Promise.all(sem.map((m) => tx.get(m.ref)));
-    let n = Number(t.get('seqMatricula')) || 0;
-    for (const m of ms) if (m.exists && !m.get('matricula')) { n++; tx.update(m.ref, { matricula: `${codigoEmpresa(tid)}-${String(n).padStart(4, '0')}` }); }
-    tx.update(T(tid), { seqMatricula: n });
-  });
+  for (const u of uids) await garantirMatriculaMembro(tid, u).catch(() => null);
 }
 const pessoa = (m: FirebaseFirestore.DocumentSnapshot, ultimoAcesso: number | null = null) => ({
   uid: m.id, nome: String(m.get('nome') || ''), matricula: m.get('matricula') || '', cpf: fmtCpf(m.get('cpf') || ''), telefone: soDigitos(m.get('telefone') || ''), email: m.get('email') || '',
@@ -352,13 +347,13 @@ export const abrirChamadoTecnico = chamada('abrirChamadoTecnico', async (req) =>
   if (assunto.length < 3 || (!t && !d.anexo)) throw erro('invalid-argument', 'Escreva o assunto e a dúvida.');
   const ref = TEC.doc();
   const arquivo = d.anexo ? await salvarAnexo(`tecnico/${ref.id}`, d.anexo, a.uid) : null;
-  const ch = d.chamado ? await CH.doc(String(d.chamado)).get() : null;
+  const ch = d.chamado ? await CH.doc(String(d.chamado)).get() : null, prazoTec = ((await configSuporte()).prazoTecnicoHoras || 72) * 3600e3;
   const numero = await db.runTransaction(async (tx) => {
     const k = await tx.get(CONTADORES), n = (Number(k.get('tecnico')) || 0) + 1, num = `TEC-${String(n).padStart(5, '0')}`;
     tx.set(CONTADORES, { tecnico: n }, { merge: true });
-    tx.create(ref, { numero: num, assunto, prioridade, status: 'ABERTO', prazoEm: agora() + PRAZO_TECNICO, avisarPessoa: d.avisarPessoa !== false, criadoPor: { uid: a.uid, nome: a.nome, matricula: a.matricula }, criadoEm: agora(), atualizadoEm: agora(), naoLidoTecnico: true, naoLidoSuporte: false,
+    tx.create(ref, { numero: num, assunto, prioridade, status: 'ABERTO', prazoEm: agora() + prazoTec, avisarPessoa: d.avisarPessoa !== false, criadoPor: { uid: a.uid, nome: a.nome, matricula: a.matricula }, criadoEm: agora(), atualizadoEm: agora(), naoLidoTecnico: true, naoLidoSuporte: false,
       chamadoId: ch?.exists ? ch.id : null, protocolo: ch?.exists ? ch.get('protocolo') : null, empresaNome: ch?.exists ? ch.get('empresaNome') : null, empresaCodigo: ch?.exists ? ch.get('empresaCodigo') || codigoEmpresa(ch.get('tid')) : null,
-      msgs: [{ de: 'suporte', t: t || `Arquivo: ${arquivo!.nome}`, em: agora(), por: assinatura(a), uid: a.uid, ...(arquivo ? { arquivo } : {}) }] });
+      msgs: [{ de: 'suporte', t: t || `Arquivo: ${arquivo!.nome}`, em: agora(), por: assinatura(a), uid: a.uid, ...(arquivo ? { arquivo } : {}) }, { de: 'sistema', t: `Chamado técnico ${num} recebido. Prioridade ${prioridade.toLowerCase()}. A equipe técnica responde em até ${Math.round(prazoTec / 3600e3)} horas (até ${new Date(agora() + prazoTec - 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4})-(\d\d)-(\d\d)/, '$3/$2/$1')}). Você recebe a resposta aqui e por e-mail.`, em: agora() + 1, por: 'Sistema' }] });
     return num;
   });
   if (ch?.exists) {
@@ -366,9 +361,9 @@ export const abrirChamadoTecnico = chamada('abrirChamadoTecnico', async (req) =>
     await db.runTransaction(async (tx) => {
       const [n, c2] = await Promise.all([tx.get(nRef), tx.get(ch.ref)]);
       tx.set(nRef, { itens: [...(n.get('itens') || []), { t: `Chamado técnico ${numero} aberto para a equipe técnica: ${assunto}`, em: agora(), por: assinatura(a), uid: a.uid, tecnico: ref.id }].slice(-200) });
-      const up: any = { tecnicoId: ref.id, tecnicoNumero: numero, tecnicoPrazoEm: agora() + PRAZO_TECNICO };
+      const up: any = { tecnicoId: ref.id, tecnicoNumero: numero, tecnicoPrazoEm: agora() + prazoTec };
       // avisa a pessoa no chat (aviso automático: não conta para o encerramento por falta de resposta)
-      if (d.avisarPessoa !== false && c2.get('status') !== 'CONCLUIDO') Object.assign(up, { naoLidoUsuario: true, atualizadoEm: agora(), msgs: [...(c2.get('msgs') || []), { de: 'atendente', t: `Encaminhei a sua dúvida para a nossa equipe técnica. O prazo de resposta é de até 72 horas e a resposta chega no seu e-mail cadastrado (protocolo ${protFmt(c2.get('protocolo'))}). Você também é avisado aqui no sistema.`, em: agora(), por: assinatura(a), auto: true }].slice(-MAX_MSGS) });
+      if (d.avisarPessoa !== false && c2.get('status') !== 'CONCLUIDO') Object.assign(up, { naoLidoUsuario: true, atualizadoEm: agora(), msgs: [...(c2.get('msgs') || []), { de: 'atendente', t: `Encaminhei a sua dúvida para a nossa equipe técnica. O prazo de resposta é de até ${Math.round(prazoTec / 3600e3)} horas e a resposta chega no seu e-mail cadastrado (protocolo ${protFmt(c2.get('protocolo'))}). Você também é avisado aqui no sistema.`, em: agora(), por: assinatura(a), auto: true }].slice(-MAX_MSGS) });
       tx.update(ch.ref, up);
     }).catch(() => null);
   }
@@ -386,7 +381,9 @@ export const responderChamadoTecnico = chamada('responderChamadoTecnico', async 
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
     if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este chamado técnico foi concluído. Para outra dúvida, abra um novo chamado técnico.');
     const msgs = t || arquivo ? [{ de: tecnico ? 'tecnico' : 'suporte', t: t || `Arquivo: ${arquivo!.nome}`, em: agora(), por: tecnico ? `${a.nome} · Equipe técnica` : assinatura(a), uid: a.uid, ...(arquivo ? { arquivo } : {}) }] : [];
-    const status = d.concluir ? 'CONCLUIDO' : msgs.length ? (tecnico ? 'RESPONDIDO' : 'ABERTO') : s.get('status');
+    if (tecnico && msgs.length && !s.get('respondidoTecnicoEm')) msgs.push({ de: 'sistema', t: 'A equipe técnica respondeu. Atendente: confira e encaminhe a resposta para a pessoa (Encaminhar resposta por e-mail).', em: agora() + 1, por: 'Sistema' } as any);
+    if (d.concluir) msgs.push({ de: 'sistema', t: `Chamado técnico concluído por ${a.nome}. Ele não recebe mais mensagens: para outra dúvida, abra um novo chamado técnico.`, em: agora() + 2, por: 'Sistema' } as any);
+    const status = d.concluir ? 'CONCLUIDO' : msgs.some((m: any) => m.de !== 'sistema') ? (tecnico ? 'RESPONDIDO' : 'ABERTO') : s.get('status');
     tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(d.concluir ? { concluidoEm: agora(), concluidoPor: a.nome } : {}), ...(tecnico && msgs.length && !s.get('respondidoTecnicoEm') ? { respondidoTecnicoEm: agora(), noPrazo: agora() <= (Number(s.get('prazoEm')) || Infinity) } : {}),
       ...(msgs.length ? (tecnico ? { naoLidoSuporte: true, naoLidoTecnico: false } : { naoLidoTecnico: true, naoLidoSuporte: false }) : {}) });
   });
@@ -408,7 +405,7 @@ function senhaProvisoria() {
   return base.join('');
 }
 const textoAcesso = (nome: string, matricula: string, email: string, senha: string, url: string) =>
-  `Olá, ${primeiro(nome)}! Você foi cadastrado(a) na equipe do Suporte DATACON.\n\nMatrícula: ${matricula}\nPortal: ${url}\nLogin: ${email}\nSenha provisória: ${senha}\n\nNo primeiro acesso:\n1. Entre com o login e a senha provisória.\n2. Crie a sua senha nova (a provisória deixa de valer).\n3. Ative a verificação em duas etapas com o Google Authenticator (baixe na loja do celular e leia o QR Code que aparece na tela).\n\nSem o código do Google Authenticator o portal não abre. Não compartilhe a sua senha com ninguém.`;
+  `Olá, ${primeiro(nome)}! Você foi cadastrado(a) na equipe do Suporte DATACON.\n\nMatrícula: ${matricula}\nPortal: ${url}\nLogin: a sua matrícula (só os números: ${String(matricula).replace(/^M/, '')}) ou o e-mail ${email}\nSenha provisória: ${senha}\n\nNo primeiro acesso:\n1. Entre com o login e a senha provisória.\n2. Crie a sua senha nova (a provisória deixa de valer).\n3. Ative a verificação em duas etapas com o Google Authenticator (baixe na loja do celular e leia o QR Code que aparece na tela).\n\nSem o código do Google Authenticator o portal não abre. Não compartilhe a sua senha com ninguém.`;
 
 /**
  * Admin Master cadastra (ou reenvia o acesso de) um atendente: matrícula SUP-0001…, senha provisória, e-mail com o
@@ -446,6 +443,7 @@ export const cadastrarAtendente = chamada('cadastrarAtendente', async (req) => {
       return mat;
     });
   }
+  matricula = await garantirMatriculaSuporte(uid);
   const senha = senhaProvisoria();
   await auth.updateUser(uid, { password: senha, displayName: destino.nome });
   await auth.revokeRefreshTokens(uid);
@@ -476,4 +474,61 @@ export const senhaTrocadaSuporte = chamada('senhaTrocadaSuporte', async (req) =>
   const uid = req.auth?.uid; if (!uid || !req.auth?.token.plat) throw erro('permission-denied', 'Só para a equipe da plataforma.');
   await EQUIPE.doc(uid).update({ trocarSenha: false, senhaTrocadaEm: agora() });
   return { ok: true };
+});
+
+// ================================================================================================= formulário de identificação
+/** Monta a bolha de perguntas (empresa, e-mail, matrícula, protocolo, motivo, data e ordem) já preenchida com o que se sabe. */
+export async function montarFormulario(s: FirebaseFirestore.DocumentSnapshot) {
+  const tid = String(s.get('tid')), uid = String(s.get('uid'));
+  const [e, mat] = await Promise.all([EMPRESAS.doc(tid).get(), garantirMatriculaMembro(tid, uid).catch(() => '')]);
+  const hoje = new Date(agora() - 3 * 3600e3).toISOString().slice(0, 10).split('-').reverse().join('/');
+  return { respondido: false, campos: [
+    { k: 'empresa', rot: 'Nome da empresa', v: String(s.get('empresaNome') || ''), obrig: true },
+    { k: 'email', rot: 'E-mail da empresa', v: String(e.get('responsavelEmail') || ''), obrig: true },
+    { k: 'matricula', rot: 'Matrícula', v: String(mat || ''), obrig: false },
+    { k: 'protocolo', rot: 'Protocolo do atendimento', v: protFmt(s.get('protocolo')), obrig: false, fixo: true },
+    { k: 'motivo', rot: 'Motivo do atendimento', v: '', obrig: true },
+    { k: 'data', rot: 'Data', v: hoje, obrig: false, fixo: true },
+    { k: 'ordem', rot: 'Número da ordem', v: String(s.get('ordemProtocolo') || ''), obrig: false, dica: 'VEN-000123 (se for sobre uma venda)' },
+  ] };
+}
+export const enviarFormularioChamado = chamada('enviarFormularioChamado', async (req) => {
+  const a = await atendente(req), ref = CH.doc(String(req.data?.id || ''));
+  const s0 = await ref.get(); if (!s0.exists) throw erro('not-found', 'Chamado não encontrado.');
+  if (s0.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento já foi encerrado.');
+  const form = await montarFormulario(s0);
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    tx.update(ref, { naoLidoUsuario: true, atualizadoEm: agora(), msgs: [...(s.get('msgs') || []), { de: 'atendente', t: 'Para agilizar o seu atendimento, confira e complete os dados abaixo e toque em Enviar.', em: agora(), por: assinatura(a), formulario: form }].slice(-MAX_MSGS) });
+  });
+  return { ok: true };
+});
+
+// ================================================================================================= equipe técnica: IA e retorno por e-mail
+/** Sugestão de resposta da IA para o Admin Master no chamado técnico (sem IA: aviso). */
+export const iaTecnico = chamada('iaTecnico', async (req) => {
+  await exigirPlataforma(req, ['OWNER']);
+  const t = await TEC.doc(String(req.data?.id || '')).get(); if (!t.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
+  const { modeloPlataforma, chat } = await import('./ia');
+  const m = await modeloPlataforma().catch(() => null);
+  if (!m) return { texto: '', aviso: 'Provedor de IA não configurado (Admin Master → Provedor de IA).' };
+  const conversa = (t.get('msgs') || []).slice(-30).map((x: any) => `${x.de === 'tecnico' ? 'EQUIPE TÉCNICA' : x.de === 'sistema' ? 'SISTEMA' : 'ATENDENTE'}: ${String(x.t || '').slice(0, 1200)}`).join('\n');
+  try {
+    const r = (await chat(m, 'Você ajuda a equipe técnica do DATACON (sistema de lojas de celular: vendas, caixa, estoque com IMEI, nota fiscal, Minhas Metas) a responder dúvidas que o atendente do suporte não soube responder. Escreva em português do Brasil, de forma clara e objetiva, com passo a passo numerado quando for instrução e indicando o que o atendente deve dizer ao cliente. Não invente funções que não existem; se faltar informação, diga o que precisa ser verificado.', `Assunto: ${t.get('assunto')}\n\n${conversa}`)).trim();
+    return { texto: r };
+  } catch (e: any) { return { texto: '', aviso: `A IA não respondeu (${String(e?.message || e).slice(0, 80)}).` }; }
+});
+/** Admin Master manda a resposta do chamado técnico por e-mail para o atendente que abriu (e, se pedir, para a empresa). */
+export const emailRetornoTecnico = chamada('emailRetornoTecnico', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']), d = req.data || {}, ref = TEC.doc(String(d.id || ''));
+  const t = await ref.get(); if (!t.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
+  const resp = String(d.texto || [...(t.get('msgs') || [])].reverse().find((m: any) => m.de === 'tecnico')?.t || '').trim();
+  if (resp.length < 3) throw erro('failed-precondition', 'Responda o chamado antes de mandar o retorno.');
+  if (!emailLigado()) throw erro('failed-precondition', 'E-mail automático desligado (Brevo não configurado).');
+  const u = await EQUIPE.doc(String(t.get('criadoPor')?.uid || '')).get(), email = String(u.get('email') || '');
+  if (!email) throw erro('failed-precondition', 'O atendente não tem e-mail cadastrado.');
+  const r = await enviarEmail(email, `Retorno do chamado técnico ${t.get('numero')} · ${t.get('assunto')}`, `Olá, ${primeiro(u.get('nome'))}!\n\nA equipe técnica respondeu o chamado ${t.get('numero')}${t.get('protocolo') ? ` (atendimento ${protFmt(t.get('protocolo'))}, ${t.get('empresaNome') || ''})` : ''}:\n\n${resp}\n\n${t.get('chamadoId') ? 'Encaminhe a resposta para a pessoa pelo portal do suporte (Equipe técnica → Encaminhar resposta por e-mail).' : ''}\n\n${primeiro(p.nome)} · Equipe técnica DATACON`, 'retorno-tecnico');
+  if (!r.ok) throw erro('failed-precondition', `Não foi possível enviar: ${r.erro || 'falha'}`);
+  await ref.update({ retornoEmailEm: agora(), msgs: [...(t.get('msgs') || []), { de: 'sistema', t: `Retorno enviado por e-mail para ${email}.`, em: agora(), por: 'Sistema' }].slice(-MAX_MSGS) });
+  return { ok: true, email };
 });

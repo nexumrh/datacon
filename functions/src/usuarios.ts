@@ -1,3 +1,4 @@
+import { garantirMatriculaMembro } from './matriculas';
 /**
  * PARTE 2 — Usuários das empresas. Fluxo (item 5, passos 8-11): empresa cadastra gerentes; gerentes cadastram vendedores;
  * o cadastro passa pela aprovação definida (administrador da empresa e, se ligada, a plataforma); depois a pessoa ativa
@@ -244,7 +245,8 @@ export const ativarConta = chamada('ativarConta', async (req: CallableRequest) =
     a.registrar({ operacao: 'Conta ativada', uid, nome, papel, loja: (cv.get('lojas') || [])[0] || null, alvo: uid });
     a.fechar();
   });
-  return { ok: true, login: loginPorEmail(papel) ? login : null };
+  const matricula = await garantirMatriculaMembro(tid, uid).catch(() => null);
+  return { ok: true, login: loginPorEmail(papel) ? login : null, matricula };
 });
 
 /** Altera perfil, lojas ou nome. Mantém sempre ao menos um administrador ativo. */

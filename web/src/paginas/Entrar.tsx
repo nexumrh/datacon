@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
+import { signInWithEmailAndPassword, sendPasswordResetEmail, signInWithCustomToken } from 'firebase/auth';
 import { User, Lock, Eye, EyeOff, IdCard, ChevronDown, ArrowRight, ShieldCheck, Handshake, ChartNoAxesColumnIncreasing, Calculator, KeyRound } from 'lucide-react';
-import { auth, msgAuth, configurado, api } from '../fb';
+import { auth, msgAuth, configurado, api, CHAVE_WEB } from '../fb';
 import { useSessao } from '../sessao';
 import { emailDoCpf, cpfValido } from '@nucleo/valida';
 import { mascaraCpf } from '../ui';
@@ -64,9 +64,13 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
     e.preventDefault(); setErro(''); setInfo(''); setOcupado(true);
     try {
       if (etapa === 'senha') {
-        if (SO_EMAIL && !email) throw new Error('Entre com o seu e-mail.');
-        if (!email && !cpfValido(login)) throw new Error('CPF inválido. Administrador: entre com o e-mail.');
-        try { await signInWithEmailAndPassword(auth, email ? login.trim() : emailDoCpf(login), senha); } catch (er) { throw new Error(msgAuth(er)); }
+        const mat = !email && /^M?\d{7,8}$/i.test(login.replace(/[\s.\-]/g, ''));
+        if (mat) { const r = await api<{ token: string }>('entrarComMatricula', { matricula: login, senha, chaveWeb: CHAVE_WEB, portal: PORTAL }); await signInWithCustomToken(auth, r.token); }
+        else {
+          if (SO_EMAIL && !email) throw new Error('Entre com o seu e-mail ou a sua matrícula.');
+          if (!email && !cpfValido(login)) throw new Error('CPF inválido. Entre com o CPF, a matrícula (só os números) ou o e-mail.');
+          try { await signInWithEmailAndPassword(auth, email ? login.trim() : emailDoCpf(login), senha); } catch (er) { throw new Error(msgAuth(er)); }
+        }
         await aposLogin();
       } else if (etapa === 'codigo') {
         await api('verificar2fa', { codigo }); await auth.currentUser!.getIdToken(true); setCodigo(''); await aposLogin();
@@ -105,7 +109,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
         {caixa && campoLoja}
         {etapa !== 'codigo' ? <>
           <label className="en-campo"><User size={22} />
-            <input value={login} onChange={(e) => setLogin(e.target.value.includes('@') || /[a-z]/i.test(e.target.value) ? e.target.value.trim() : mascaraCpf(e.target.value))} placeholder={SO_EMAIL ? 'E-mail' : 'CPF'} autoComplete="username" inputMode={email ? 'email' : 'text'} disabled={travado} required aria-label="CPF ou e-mail do administrador" />
+            <input value={login} onChange={(e) => { const v = e.target.value; setLogin(v.includes('@') || /[a-ln-z]/i.test(v) ? v.trim() : /^m/i.test(v.trim()) ? 'M' + v.replace(/\D/g, '').slice(0, 8) : v.replace(/\D/g, '').length <= 8 ? v.replace(/\D/g, '') : mascaraCpf(v)); }} placeholder={SO_EMAIL ? 'E-mail ou matrícula' : 'CPF ou matrícula'} autoComplete="username" inputMode={email ? 'email' : 'text'} disabled={travado} required aria-label="CPF ou e-mail do administrador" />
           </label>
           <label className="en-campo"><Lock size={22} />
             <input type={ver ? 'text' : 'password'} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="Senha" autoComplete="current-password" disabled={travado} required aria-label="Senha" />

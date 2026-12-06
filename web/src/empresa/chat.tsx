@@ -20,7 +20,7 @@ const negrito = (t: string) => t.split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? 
 export default function ChatSuporte() {
   const s = useSessao(), toast = useToast();
   const [aberto, setAberto] = useState(false), [tela, setTela] = useState<'inicio' | 'lista' | 'chat'>('inicio'), [id, setId] = useState<string | null>(null);
-  const [verArt, setVerArt] = useState<string | null>(null), [busca, setBusca] = useState('');
+  const [verArt, setVerArt] = useState<string | null>(null), [busca, setBusca] = useState(''), [ordem, setOrdem] = useState(''), [form, setForm] = useState<Record<string, string>>({});
   const [t, setT] = useState(''), [ocupado, setOcupado] = useState(false), [anexo, setAnexo] = useState<File | null>(null), arq = useRef<HTMLInputElement>(null);
   const q = useMemo(() => query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(30)), [s.tid, s.user?.uid]);
   const lista = useLista(q, [q]).itens || [];
@@ -56,7 +56,7 @@ export default function ChatSuporte() {
   useEffect(() => { if (aberto && !id) { const a: any = lista.find((c: any) => c.status !== 'CONCLUIDO' && c.origemChat) || lista.find((c: any) => c.naoLidoUsuario); if (a) { setId(a.id); setTela('chat'); } } }, [aberto]);
 
   const fazer = async (fn: () => Promise<unknown>) => { if (ocupado) return; setOcupado(true); try { await fn(); } catch (e: any) { toast(e.message || 'Não foi possível', true); } finally { setOcupado(false); } };
-  const iniciar = () => fazer(async () => { const r = await api<{ id: string }>('abrirChamado', { inicio: true }); setId(r.id); setTela('chat'); });
+  const iniciar = () => fazer(async () => { const r = await api<{ id: string }>('abrirChamado', { inicio: true, referencia: ordem.trim() }); setOrdem(''); setId(r.id); setTela('chat'); });
   const enviar = () => { const x = t.trim(), f = anexo; if ((!x && !f) || !id) return; setT(''); setAnexo(null); fazer(async () => api('mensagemChamado', { id, texto: x, ...(f ? { anexo: await lerArquivo(f) } : {}) })); };
   const botao = (b: string) => {
     if (!id) return;
@@ -71,7 +71,7 @@ export default function ChatSuporte() {
   return <>
     {aberto && <div className="dc-chat" role="dialog" aria-label="Atendimento DATACON">
       <div className="h">
-        <b>Atendimento DATACON<small>{tela === 'lista' ? 'Meus atendimentos' : tela === 'chat' && ch ? `${ch.protocolo ? `Protocolo ${ch.protocolo}` : 'Atendimento'} · ${ST[ch.status]}` : 'Tire suas dúvidas a qualquer hora'}</small></b>
+        <b>Atendimento DATACON<small>{tela === 'lista' ? 'Meus atendimentos' : tela === 'chat' && ch ? `${ch.protocolo ? `Protocolo ${ch.protocolo}` : 'Atendimento'}${ch.ordemProtocolo ? ` · Ordem ${ch.ordemProtocolo}` : ''} · ${ST[ch.status]}` : 'Tire suas dúvidas a qualquer hora'}</small></b>
         <button title="Meus atendimentos" aria-label="Meus atendimentos" onClick={() => setTela('lista')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
         <button title="Fechar" aria-label="Fechar" onClick={() => setAberto(false)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
       </div>
@@ -83,18 +83,22 @@ export default function ChatSuporte() {
           <button className="ini" onClick={iniciar} disabled={ocupado}>Iniciar novo chat</button>
         </div> : tela === 'inicio' || !ch ? <>
           <div className="m bot"><div className="bb">Olá, {(s.membro?.nome || '').split(' ')[0]}! Sou o assistente do DATACON. Resolvo na hora dúvidas sobre <b>vendas</b>, <b>caixa</b>, <b>estoque</b>, <b>acesso</b> e <b>Minhas Metas</b>. Se precisar, chamo um atendente.{hor?.ativo && <><br /><br /><span style={{ fontSize: 12.5, opacity: .8 }}>Atendimento humano: {hor.resumo}.</span></>}</div></div>
+          {hor?.pedirOrdem !== false && <label className="ord">Se for sobre uma venda, informe o número da ordem (opcional)<input value={ordem} onChange={(e) => setOrdem(e.target.value.toUpperCase())} placeholder="VEN-000123" maxLength={12} /></label>}
           <button className="ini" onClick={iniciar} disabled={ocupado}>Iniciar chat</button>
           {lista.length > 0 && <button className="ini sec" onClick={() => setTela('lista')}>Meus atendimentos</button>}
         </> : <>
           {msgs.map((m, i) => { const dd = dia(m.em), mostraDia = dd !== d0; d0 = dd; const lado = m.de === 'user' ? 'user' : m.de === 'atendente' || m.de === 'interno' ? 'atendente' : 'bot';
             return <div key={i}>{mostraDia && <div className="dia">{dd}</div>}
-              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">{m.por || 'Suporte DATACON'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}{m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}>📘 Passo a passo com imagens</button>}</div></div>
+              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">{m.por || 'Suporte DATACON'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}{m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}>📘 Passo a passo com imagens</button>}
+                {m.formulario && (m.formulario.respondido ? <div className="frm ok">{m.formulario.campos.map((f: any) => <div key={f.k}><span>{f.rot}</span><b>{m.formulario.valores?.[f.k] || '—'}</b></div>)}<small>✓ Enviado</small></div>
+                  : <div className="frm">{m.formulario.campos.map((f: any) => <label key={f.k}><span>{f.rot}{f.obrig ? ' *' : ''}</span><input value={form[f.k] ?? f.v ?? ''} readOnly={!!f.fixo} placeholder={f.dica || ''} onChange={(e) => setForm({ ...form, [f.k]: e.target.value })} /></label>)}
+                    <button disabled={ocupado || ch.status === 'CONCLUIDO'} onClick={() => fazer(async () => { await api('responderFormularioChamado', { id: ch.id, valores: Object.fromEntries(m.formulario.campos.map((f: any) => [f.k, form[f.k] ?? f.v ?? ''])) }); setForm({}); toast('Dados enviados'); })}>Enviar</button></div>)}</div></div>
               <div className={'hr ' + lado}>{hora(m.em)}</div>
               {m === ultimo && m.botoes && ch.status === 'BOT' && !ocupado && <div className="ops">{m.botoes.map((b: any) => <button key={b.id} onClick={() => botao(b.id)}>{b.t}</button>)}</div>}</div>; })}
           {ocupado && <div className="m bot"><div className="bb dig"><i /><i /><i /></div></div>}
           {ch.status === 'CONCLUIDO' && <>
             <div className="dia">Atendimento concluído.</div>
-            {ch.avaliacao ? <div className="dia">Sua avaliação: {'★'.repeat(ch.avaliacao.nota)}{'☆'.repeat(5 - ch.avaliacao.nota)} · obrigado!</div>
+            {hor?.pesquisaSatisfacao === false ? null : ch.avaliacao ? <div className="dia">Sua avaliação: {'★'.repeat(ch.avaliacao.nota)}{'☆'.repeat(5 - ch.avaliacao.nota)} · obrigado!</div>
               : <><div className="m bot"><div className="bb"><b>Pesquisa de satisfação</b>{'\n'}Como você avalia este atendimento?</div></div>
                 <div className="ops" style={{ justifyContent: 'center' }}>{[1, 2, 3, 4, 5].map((n) => <button key={n} title={`${n} de 5`} onClick={() => botao('nota:' + n)}>{'★'.repeat(n)}</button>)}</div></>}
             <button className="ini" onClick={iniciar} disabled={ocupado}>Iniciar novo chat</button>
