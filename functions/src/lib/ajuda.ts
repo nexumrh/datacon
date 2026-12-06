@@ -3,7 +3,7 @@
  * É uma busca por palavras-chave sobre textos escritos à mão — não inventa nada. Se nenhuma resposta servir,
  * o chamado vai para o atendimento humano.
  */
-export interface Artigo { id: string; titulo: string; palavras: string[]; texto: string }
+export interface Artigo { id: string; titulo: string; palavras: string[]; texto: string; substitui?: string | null; imagens?: number }
 
 export const ARTIGOS: Artigo[] = [
   { id: 'login', titulo: 'Não consigo entrar', palavras: ['entrar', 'login', 'logar', 'acesso', 'acessar', 'senha incorreta', 'nao entra', 'bloqueado'],
@@ -61,7 +61,8 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 /** Artigos que respondem à pergunta, do mais para o menos provável. Expressão de 2+ palavras vale mais. */
 export function buscarAjuda(pergunta: string, max = 3, extras: Artigo[] = []): { artigo: Artigo; pontos: number }[] {
   const q = ` ${norm(pergunta)} `;
-  return [...extras, ...ARTIGOS].map((a) => ({ artigo: a, pontos: a.palavras.reduce((p, w) => p + (q.includes(` ${norm(w)} `) || (w.length > 5 && q.includes(norm(w))) ? (w.includes(' ') ? 3 : 2) : 0), 0) + (q.includes(norm(a.titulo)) ? 3 : 0) }))
+  const sub = new Set(extras.map((e) => e.substitui).filter(Boolean));
+  return [...extras, ...ARTIGOS.filter((a) => !sub.has(a.id))].map((a) => ({ artigo: a, pontos: a.palavras.reduce((p, w) => p + (q.includes(` ${norm(w)} `) || (w.length > 5 && q.includes(norm(w))) ? (w.includes(' ') ? 3 : 2) : 0), 0) + (q.includes(norm(a.titulo)) ? 3 : 0) }))
     .filter((x) => x.pontos >= 2).sort((a, b) => b.pontos - a.pontos).slice(0, max);
 }
 

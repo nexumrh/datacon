@@ -25,7 +25,7 @@ import { prepararAuditoria } from './lib/auditoria';
 import { texto, soDigitos, emailValido, codigoEmpresa } from './lib/valida';
 import { pode } from './lib/perms';
 import { enviarEmail, emailLigado } from './email';
-import { saudacao, assinatura, rodarMotor, configSuporte, financeiroEmpresa } from './suporteMais';
+import { saudacao, assinatura, rodarMotor, configSuporte, financeiroEmpresa, reservarProtocolo } from './suporteMais';
 
 const CH = db.collection('suporteChamados');
 const TEC = db.collection('chamadosTecnicos');
@@ -37,7 +37,7 @@ const T = (tid: string) => db.collection('tenants').doc(tid);
 const MAX_MSGS = 300, MAX_ARQ = 5 * 1024 * 1024;
 export const PRAZO_TECNICO = 72 * 3600e3; // a equipe técnica (Admin Master) responde em até 72 h
 const PAPEL: Record<string, string> = { ADMIN: 'Administrador', GERENTE: 'Gerente', VENDEDOR: 'Vendedor', CAIXA: 'Caixa', FINANCEIRO: 'Financeiro', SUPORTE_INT: 'Suporte interno' };
-const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p);
+const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p || '(sem protocolo)');
 const primeiro = (n: string) => String(n || '').trim().split(/\s+/)[0] || '';
 const fmtCpf = (c: string) => { const d = soDigitos(c); return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : d; };
 const urlSuporte = () => { try { return new URL(APP_URL.value()).origin + '/suporte-datacon/'; } catch { return 'https://nexumrh.github.io/suporte-datacon/'; } };
@@ -112,12 +112,14 @@ export const assumirChamado = chamada('assumirChamado', async (req) => {
     const atual = s.get('atendente');
     if (atual?.uid === a.uid) return;
     if (atual?.uid && a.papel !== 'OWNER' && !req.data?.forcar) throw erro('failed-precondition', `Este chamado já está com ${atual.nome} (matrícula ${atual.matricula}). Peça a transferência.`);
+    const novo = s.get('protocolo') ? null : await reservarProtocolo(tx), prot = s.get('protocolo') || novo!.p;
     const aP = await prepararAuditoria(db, tx, 'plataforma');
-    const msg = { de: 'atendente', t: saudacao(s.get('nome'), a, s.get('protocolo')), em: agora(), por: assinatura(a), auto: true };
-    tx.update(ref, { atendente: { uid: a.uid, nome: a.nome, matricula: a.matricula, em: agora() }, status: 'HUMANO', naoLidoEquipe: false, naoLidoUsuario: true, atualizadoEm: agora(),
+    novo?.gravar();
+    const msg = { de: 'atendente', t: saudacao(s.get('nome'), a, prot), em: agora(), por: assinatura(a), auto: true };
+    tx.update(ref, { protocolo: prot, atendente: { uid: a.uid, nome: a.nome, matricula: a.matricula, em: agora() }, status: 'HUMANO', naoLidoEquipe: false, naoLidoUsuario: true, atualizadoEm: agora(),
       ...(s.get('status') !== 'HUMANO' ? { encaminhadoEm: s.get('encaminhadoEm') || agora(), concluidoEm: null } : {}), assumidoEm: s.get('assumidoEm') || agora(), msgs: [...(s.get('msgs') || []), msg].slice(-MAX_MSGS) });
-    notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `${a.nome} (Suporte DATACON) assumiu o seu chamado ${protFmt(s.get('protocolo'))}.`, ref.id);
-    aP.registrar({ operacao: atual?.uid ? 'Chamado assumido (estava com outro atendente)' : 'Chamado assumido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo'), antes: atual ? { atendente: atual.nome } : null });
+    notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `${primeiro(a.nome)} (Suporte DATACON) assumiu o seu atendimento. Protocolo ${protFmt(prot)}.`, ref.id);
+    aP.registrar({ operacao: atual?.uid ? 'Chamado assumido (estava com outro atendente)' : 'Chamado assumido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: prot, antes: atual ? { atendente: atual.nome } : null });
     aP.fechar();
   });
   return { ok: true };
@@ -137,16 +139,19 @@ export const responderChamadoPlataforma = chamada('responderChamadoPlataforma', 
     const atual = s.get('atendente');
     if (atual?.uid && atual.uid !== a.uid && a.papel !== 'OWNER') throw erro('failed-precondition', `Este chamado está com ${atual.nome}. Peça a transferência para responder.`);
     if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento já foi encerrado. A pessoa precisa iniciar um novo chat.');
+    const novo = s.get('protocolo') ? null : await reservarProtocolo(tx), prot = s.get('protocolo') || novo!.p;
     const aP = await prepararAuditoria(db, tx, 'plataforma');
+    novo?.gravar();
     const msgs: any[] = [];
-    if (!atual?.uid && (t || arquivo)) msgs.push({ de: 'atendente', t: saudacao(s.get('nome'), a, s.get('protocolo')), em: agora(), por: assinatura(a), auto: true });
-    if (t || arquivo) msgs.push({ de: 'atendente', t: t || `Arquivo: ${arquivo!.nome}`, em: agora() + 1, por: assinatura(a), ...(arquivo ? { arquivo } : {}) });
-    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), naoLidoEquipe: false, atualizadoEm: agora(), ...(msgs.length ? { naoLidoUsuario: true, respondidoEm: agora(), prazoRespostaMin: prazo } : {}),
+    if (!atual?.uid && (t || arquivo)) msgs.push({ de: 'atendente', t: saudacao(s.get('nome'), a, prot), em: agora(), por: assinatura(a), auto: true });
+    else if (novo && (t || arquivo)) msgs.push({ de: 'atendente', t: `O número do seu protocolo é ${protFmt(prot)}.`, em: agora(), por: assinatura(a), auto: true });
+    if (t || arquivo) msgs.push({ de: 'atendente', t: t || `Arquivo: ${arquivo!.nome}`, em: agora() + 1, por: assinatura(a), ...(arquivo ? { arquivo } : {}), ...(/^[A-Za-z0-9]{10,40}$/.test(String(d.artigo || '')) ? { artigo: String(d.artigo) } : {}) });
+    tx.update(ref, { protocolo: prot, msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), naoLidoEquipe: false, atualizadoEm: agora(), ...(msgs.length ? { naoLidoUsuario: true, respondidoEm: agora(), prazoRespostaMin: prazo } : {}),
       ...(!atual?.uid && msgs.length ? { atendente: { uid: a.uid, nome: a.nome, matricula: a.matricula, em: agora() }, assumidoEm: agora() } : {}),
       ...(!s.get('primeiraRespostaEm') && msgs.length ? { primeiraRespostaEm: agora() } : {}),
       ...(d.concluir ? { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: assinatura(a), concluidoUid: a.uid, motivoConclusao: motivo || 'Não informado' } : { status: s.get('status') === 'BOT' || s.get('status') === 'CONCLUIDO' ? 'HUMANO' : s.get('status') }) });
-    notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Chamado ${protFmt(s.get('protocolo'))} ${d.concluir && !t && !arquivo ? 'concluído' : 'respondido'} pelo Suporte DATACON.${d.concluir ? ' Avalie o atendimento.' : ''}`, ref.id);
-    aP.registrar({ operacao: d.concluir ? 'Chamado respondido e concluído' : 'Chamado respondido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo'), depois: { empresa: s.get('empresaNome'), arquivo: arquivo?.nome || null } });
+    notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Atendimento ${protFmt(prot)} ${d.concluir && !t && !arquivo ? 'concluído' : 'respondido'} pelo Suporte DATACON.${d.concluir ? ' Avalie o atendimento.' : ''}`, ref.id);
+    aP.registrar({ operacao: d.concluir ? 'Chamado respondido e concluído' : 'Chamado respondido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: prot, depois: { empresa: s.get('empresaNome'), arquivo: arquivo?.nome || null } });
     aP.fechar();
   });
   return { ok: true };
@@ -343,7 +348,7 @@ export const acaoSuporte = chamada('acaoSuporte', async (req) => {
 // ================================================================================================= equipe técnica
 /** O atendente abre um chamado técnico (dúvida que não sabe responder) para o Admin Master. */
 export const abrirChamadoTecnico = chamada('abrirChamadoTecnico', async (req) => {
-  const a = await atendente(req), d = req.data || {}, assunto = texto(d.assunto, 140), t = texto(d.texto, 4000), prioridade = ['BAIXA', 'NORMAL', 'ALTA', 'URGENTE'].includes(d.prioridade) ? d.prioridade : 'NORMAL';
+  const a = await atendente(req), d = req.data || {}, assunto = [texto(d.tipo, 60), texto(d.assunto, 140)].filter(Boolean).join(' · '), t = texto(d.texto, 4000), prioridade = ['BAIXA', 'NORMAL', 'ALTA', 'URGENTE'].includes(d.prioridade) ? d.prioridade : 'NORMAL';
   if (assunto.length < 3 || (!t && !d.anexo)) throw erro('invalid-argument', 'Escreva o assunto e a dúvida.');
   const ref = TEC.doc();
   const arquivo = d.anexo ? await salvarAnexo(`tecnico/${ref.id}`, d.anexo, a.uid) : null;
@@ -373,13 +378,15 @@ export const abrirChamadoTecnico = chamada('abrirChamadoTecnico', async (req) =>
 /** Resposta no chamado técnico: o Admin Master responde como equipe técnica; o suporte complementa. */
 export const responderChamadoTecnico = chamada('responderChamadoTecnico', async (req) => {
   const a = await atendente(req), d = req.data || {}, ref = TEC.doc(String(d.id || '')), t = texto(d.texto, 4000);
-  if (!t && !d.anexo && !d.concluir && !d.reabrir) throw erro('invalid-argument', 'Escreva a resposta.');
+  if (!t && !d.anexo && !d.concluir) throw erro('invalid-argument', 'Escreva a resposta.');
+  { const s0 = await ref.get(); if (s0.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este chamado técnico foi concluído. Para outra dúvida, abra um novo chamado técnico.'); }
   const arquivo = d.anexo ? await salvarAnexo(`tecnico/${ref.id}`, d.anexo, a.uid) : null;
   const tecnico = a.papel === 'OWNER';
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
+    if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este chamado técnico foi concluído. Para outra dúvida, abra um novo chamado técnico.');
     const msgs = t || arquivo ? [{ de: tecnico ? 'tecnico' : 'suporte', t: t || `Arquivo: ${arquivo!.nome}`, em: agora(), por: tecnico ? `${a.nome} · Equipe técnica` : assinatura(a), uid: a.uid, ...(arquivo ? { arquivo } : {}) }] : [];
-    const status = d.concluir ? 'CONCLUIDO' : d.reabrir || (!tecnico && s.get('status') === 'CONCLUIDO') ? 'ABERTO' : msgs.length ? (tecnico ? 'RESPONDIDO' : 'ABERTO') : s.get('status');
+    const status = d.concluir ? 'CONCLUIDO' : msgs.length ? (tecnico ? 'RESPONDIDO' : 'ABERTO') : s.get('status');
     tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(d.concluir ? { concluidoEm: agora(), concluidoPor: a.nome } : {}), ...(tecnico && msgs.length && !s.get('respondidoTecnicoEm') ? { respondidoTecnicoEm: agora(), noPrazo: agora() <= (Number(s.get('prazoEm')) || Infinity) } : {}),
       ...(msgs.length ? (tecnico ? { naoLidoSuporte: true, naoLidoTecnico: false } : { naoLidoTecnico: true, naoLidoSuporte: false }) : {}) });
   });

@@ -187,11 +187,22 @@ export async function modelo() {
   if (!s.get('ativo') || !s.get('chave')) return null;
   return { url: String(s.get('url')), modelo: String(s.get('modelo')), chave: decifrar<string>(await chaveDaPlataforma(), s.get('chave')) };
 }
-export async function chat(m: { url: string; modelo: string; chave: string }, sistema: string, usuario: string, json = false) {
+/** Modelos de reserva (Groq) quando o configurado foi desativado pelo provedor. */
+const RESERVA = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b'];
+async function chamarModelo(m: { url: string; modelo: string; chave: string }, modeloNome: string, sistema: string, usuario: string, json: boolean) {
   const r = await fetch(m.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${m.chave}` }, signal: AbortSignal.timeout(20000),
-    body: JSON.stringify({ model: m.modelo, temperature: 0.1, max_tokens: 500, ...(json ? { response_format: { type: 'json_object' } } : {}), messages: [{ role: 'system', content: sistema }, { role: 'user', content: usuario }] }) });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    body: JSON.stringify({ model: modeloNome, temperature: 0.1, max_tokens: 600, ...(json ? { response_format: { type: 'json_object' } } : {}), messages: [{ role: 'system', content: sistema }, { role: 'user', content: usuario }] }) });
+  if (!r.ok) { const corpo = await r.text().catch(() => ''); const e: any = new Error(`HTTP ${r.status}${corpo ? `: ${corpo.slice(0, 160)}` : ''}`); e.status = r.status; e.corpo = corpo; throw e; }
   const j: any = await r.json(); return String(j.choices?.[0]?.message?.content || '');
+}
+export async function chat(m: { url: string; modelo: string; chave: string }, sistema: string, usuario: string, json = false) {
+  try { return await chamarModelo(m, m.modelo, sistema, usuario, json); }
+  catch (e: any) {
+    // modelo desativado/inexistente: tenta os de reserva do mesmo provedor
+    if (!((e?.status === 400 || e?.status === 404) && /model/i.test(String(e?.corpo || '')))) throw e;
+    for (const alt of RESERVA.filter((x) => x !== m.modelo)) { try { return await chamarModelo(m, alt, sistema, usuario, json); } catch { /* próximo */ } }
+    throw e;
+  }
 }
 const LISTA = (Object.keys(INTENCOES) as Intencao[]).map((k) => `${k}: ${INTENCOES[k]}`).join('\n');
 

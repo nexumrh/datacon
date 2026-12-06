@@ -9,6 +9,7 @@ import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
 import { Modal, Campo, Aviso, BotaoAcao, fmtData, brl, useToast } from '../ui';
+import { ArtigoVisor, ImagemBase, prepararImagem } from '../artigoVisor';
 
 const DIA = 864e5;
 const Kpi = ({ r, v, cor, sub }: { r: string; v: any; cor?: string; sub?: string }) => <div className="card col am-kpi"><span className="peq mut">{r}</span><b style={{ color: cor }}>{v}</b>{sub && <span className="peq mut">{sub}</span>}</div>;
@@ -50,30 +51,76 @@ export function Desempenho() {
 }
 
 // ================================================================================================= base de conhecimento
-const CATS: Record<string, string> = { LOGIN: 'Login e acesso', CADASTRO: 'Cadastro', FUNCIONALIDADE: 'Dúvida sobre o sistema', PROBLEMA: 'Problema técnico', CANCELAMENTO: 'Cancelamento', OUTRO: 'Outro assunto' };
-export function BaseConhecimento({ aoUsar }: { aoUsar?: (texto: string) => void }) {
+const CATS: Record<string, string> = { VENDAS: 'Vendas', CAIXA: 'Caixa e pagamento', ESTOQUE: 'Estoque e IMEI', IMPRESSORA: 'Impressora e etiquetas', FISCAL: 'Nota fiscal', FINANCEIRO: 'Financeiro', METAS: 'Metas e comissões', LOGIN: 'Login e acesso', CADASTRO: 'Cadastro', FUNCIONALIDADE: 'Dúvida sobre o sistema', PROBLEMA: 'Problema técnico', CANCELAMENTO: 'Cancelamento', OUTRO: 'Outro assunto' };
+const novoArtigo = () => ({ titulo: '', resumo: '', passos: [{ texto: '', imagem: null }], palavras: '', categoria: 'VENDAS', ativo: true });
+
+/** Base de conhecimento: artigos com passo a passo e imagens. O assistente do chat usa; a equipe manda na conversa. */
+export function BaseConhecimento({ aoUsar, aoEnviar }: { aoUsar?: (texto: string) => void; aoEnviar?: (a: any) => void }) {
   const s = useSessao(), toast = useToast(), cons = useMemo(() => query(collection(db, 'baseConhecimento'), orderBy('titulo'), limit(500)), []);
-  const itens: any[] = useLista(cons, [cons]).itens || [], [q, setQ] = useState(''), [f, setF] = useState<any>(null);
-  const b = q.trim().toLowerCase(), l = itens.filter((a) => !b || `${a.titulo} ${a.texto} ${(a.palavras || []).join(' ')}`.toLowerCase().includes(b));
-  return <div className="col" style={{ maxWidth: aoUsar ? undefined : 1000 }}>
-    {!aoUsar && <div className="linha entre"><div><h1>Base de conhecimento</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Artigos que o assistente do chat usa para responder antes de chamar um atendente. A equipe também manda o artigo pronto na conversa.</p></div><button className="btn" onClick={() => setF({ titulo: '', texto: '', palavras: '', categoria: 'FUNCIONALIDADE', ativo: true })}>Novo artigo</button></div>}
-    <input className="inp" placeholder="Buscar artigo" value={q} onChange={(e) => setQ(e.target.value)} />
-    {!l.length ? <div className="vazio card">{itens.length ? 'Nenhum artigo encontrado.' : 'Nenhum artigo ainda. Escreva os passo a passo que a equipe mais repete.'}</div> : l.map((a) => <div key={a.id} className="card col" style={{ gap: 6, opacity: a.ativo === false ? .55 : 1 }}>
-      <div className="linha entre"><b>{a.titulo}</b><span className="linha" style={{ gap: 6 }}><span className="selo">{CATS[a.categoria] || a.categoria}</span>{a.ativo === false && <span className="selo alerta">Desativado</span>}</span></div>
-      <div style={{ whiteSpace: 'pre-wrap', fontSize: 13.5 }}>{a.texto}</div>
-      <span className="peq mut">Palavras-chave: {(a.palavras || []).join(', ')} · atualizado por {a.atualizadoPor} em {fmtData(a.atualizadoEm)}</span>
-      <div className="linha">{aoUsar && <button className="btn sm" onClick={() => aoUsar(`${a.titulo}\n${a.texto}`)}>Usar na resposta</button>}
-        <button className="btn sec sm" onClick={() => setF({ ...a, palavras: (a.palavras || []).join(', ') })}>Editar</button>
-        {s.plat === 'OWNER' && <BotaoAcao classe="btn perigo sm" confirmar="Excluir este artigo?" acao={() => api('excluirArtigoBase', { id: a.id })}>Excluir</BotaoAcao>}</div></div>)}
-    {aoUsar && <button className="btn sec" onClick={() => setF({ titulo: '', texto: '', palavras: '', categoria: 'FUNCIONALIDADE', ativo: true })}>Novo artigo</button>}
-    {f && <Modal titulo={f.id ? 'Editar artigo' : 'Novo artigo'} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => { await api('salvarArtigoBase', f); toast('Artigo salvo'); setF(null); }}>Salvar</BotaoAcao>}>
-      <div className="col"><Campo rotulo="Título"><input className="inp" value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} placeholder="Ex.: Como reimprimir o comprovante" /></Campo>
-        <Campo rotulo="Texto (passo a passo)"><textarea className="inp" rows={8} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} placeholder={'1. Abra …\n2. Toque em …\n3. …'} /></Campo>
-        <Campo rotulo="Palavras-chave" dica="Separadas por vírgula. São as palavras que as pessoas escrevem no chat (ex.: comprovante, reimprimir, segunda via)."><input className="inp" value={f.palavras} onChange={(e) => setF({ ...f, palavras: e.target.value })} /></Campo>
-        <div className="grade g2"><Campo rotulo="Categoria"><select className="inp" value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })}>{Object.entries(CATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Campo>
-          <label className="linha" style={{ marginTop: 22 }}><input type="checkbox" checked={f.ativo !== false} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Ativo (o assistente usa)</label></div></div>
-    </Modal>}
+  const itens: any[] = useLista(cons, [cons]).itens || [], [q, setQ] = useState(''), [cat, setCat] = useState(''), [f, setF] = useState<any>(null), [ver, setVer] = useState<string | null>(null), [ord, setOrd] = useState<'titulo' | 'uso' | 'ruim'>('titulo');
+  const norm = (t: string) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const b = norm(q.trim()), l = itens.filter((a) => (!cat || a.categoria === cat) && (!b || norm(`${a.titulo} ${a.resumo || ''} ${a.texto} ${(a.palavras || []).join(' ')}`).includes(b)))
+    .sort((x, y) => ord === 'uso' ? (y.util || 0) + (y.naoUtil || 0) - ((x.util || 0) + (x.naoUtil || 0)) : ord === 'ruim' ? (y.naoUtil || 0) - (x.naoUtil || 0) : String(x.titulo).localeCompare(String(y.titulo)));
+  const comImg = itens.filter((a) => (a.passos || []).some((p: any) => p.imagem)).length, semImg = itens.length - comImg;
+  const contar = (k: string) => itens.filter((a) => a.categoria === k).length;
+  return <div className="col" style={{ maxWidth: aoUsar || aoEnviar ? undefined : 1060 }}>
+    {!aoUsar && !aoEnviar && <div className="linha entre"><div><h1>Base de conhecimento</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Passo a passo com imagens. O assistente do chat mostra o artigo antes de chamar um atendente, e a equipe manda o artigo pronto na conversa.</p></div>
+      <div className="linha"><BotaoAcao classe="btn sec" acao={async () => { const r: any = await api('importarArtigosPadrao'); toast(r.criados ? `${r.criados} artigo(s) importado(s): coloque as imagens` : 'Os artigos prontos já foram importados'); }}>Importar artigos prontos</BotaoAcao><button className="btn" onClick={() => setF(novoArtigo())}>Novo artigo</button></div></div>}
+    {!aoUsar && !aoEnviar && itens.length > 0 && <div className="grade g4">
+      <div className="card"><span className="peq mut">Artigos</span><b style={{ fontSize: 24, display: 'block' }}>{itens.length}</b></div>
+      <div className="card"><span className="peq mut">Com imagens</span><b style={{ fontSize: 24, display: 'block', color: '#15803D' }}>{comImg}</b></div>
+      <div className="card"><span className="peq mut">Sem imagens</span><b style={{ fontSize: 24, display: 'block', color: semImg ? '#B45309' : undefined }}>{semImg}</b></div>
+      <div className="card"><span className="peq mut">“Ajudou” nas avaliações</span><b style={{ fontSize: 24, display: 'block' }}>{(() => { const u = itens.reduce((t, a) => t + (a.util || 0), 0), n = itens.reduce((t, a) => t + (a.naoUtil || 0), 0); return u + n ? `${Math.round((u / (u + n)) * 100)}%` : '—'; })()}</b></div></div>}
+    <div className="linha"><input className="inp" style={{ flex: 1 }} placeholder="Buscar artigo (título, passo ou palavra-chave)" value={q} onChange={(e) => setQ(e.target.value)} />
+      <select className="inp" style={{ width: 180 }} value={ord} onChange={(e) => setOrd(e.target.value as any)}><option value="titulo">Ordem alfabética</option><option value="uso">Mais avaliados</option><option value="ruim">Mais “não ajudou”</option></select></div>
+    <div className="kb-cats"><button className={!cat ? 'on' : ''} onClick={() => setCat('')}>Todos ({itens.length})</button>{Object.entries(CATS).filter(([k]) => contar(k)).map(([k, v]) => <button key={k} className={cat === k ? 'on' : ''} onClick={() => setCat(k)}>{v} ({contar(k)})</button>)}</div>
+    {!l.length ? <div className="vazio card">{itens.length ? 'Nenhum artigo encontrado.' : <>Nenhum artigo ainda. Toque em <b>Importar artigos prontos</b> para começar com os passo a passo do sistema e depois coloque as imagens.</>}</div> : l.map((a) => { const ps: any[] = a.passos || [], imgs = ps.filter((p) => p.imagem?.id);
+      return <div key={a.id} className="card kb-card" style={{ opacity: a.ativo === false ? .55 : 1 }}>
+        <div className="col" style={{ gap: 6, minWidth: 0 }}>
+          <div className="linha" style={{ gap: 6 }}><b style={{ fontSize: 15.5 }}>{a.titulo}</b><span className="selo">{CATS[a.categoria] || a.categoria}</span>{a.ativo === false && <span className="selo alerta">Desativado</span>}{imgs.length > 0 ? <span className="selo ok">{imgs.length} imagem(ns)</span> : <span className="selo alerta">Sem imagens</span>}</div>
+          {a.resumo && <span className="peq">{a.resumo}</span>}
+          <div className="peq" style={{ whiteSpace: 'pre-wrap', color: '#334155' }}>{ps.length ? ps.slice(0, 4).map((p, i) => `${i + 1}. ${p.texto}`).join('\n') + (ps.length > 4 ? `\n… +${ps.length - 4} passo(s)` : '') : a.texto}</div>
+          {imgs.length > 0 && <div className="kb-thumbs">{imgs.slice(0, 5).map((p, i) => <ImagemBase key={i} id={p.imagem.id} onClick={() => setVer(a.id)} />)}</div>}
+          <span className="peq mut">{(a.palavras || []).length ? `Palavras-chave: ${(a.palavras || []).join(', ')} · ` : ''}👍 {a.util || 0} · 👎 {a.naoUtil || 0} · atualizado por {a.atualizadoPor} em {fmtData(a.atualizadoEm).slice(0, 10)}</span>
+        </div>
+        <div className="col" style={{ gap: 6, alignItems: 'stretch' }}>
+          <button className="btn sec sm" onClick={() => setVer(a.id)}>Ver como a pessoa vê</button>
+          {aoEnviar && <button className="btn sm" onClick={() => aoEnviar(a)}>Enviar na conversa</button>}
+          {aoUsar && <button className="btn sec sm" onClick={() => aoUsar(`${a.titulo}\n${a.texto}`)}>Copiar o texto</button>}
+          <button className="btn sec sm" onClick={() => setF({ ...a, palavras: (a.palavras || []).join(', '), passos: ps.length ? ps : String(a.texto || '').split('\n').filter(Boolean).map((t: string) => ({ texto: t.replace(/^\s*\d+[.)]\s*/, ''), imagem: null })) })}>Editar</button>
+          {s.plat === 'OWNER' && !aoUsar && !aoEnviar && <BotaoAcao classe="btn perigo sm" confirmar="Excluir este artigo?" acao={() => api('excluirArtigoBase', { id: a.id })}>Excluir</BotaoAcao>}
+        </div></div>; })}
+    {(aoUsar || aoEnviar) && <button className="btn sec" onClick={() => setF(novoArtigo())}>Novo artigo</button>}
+    {ver && <ArtigoVisor id={ver} avaliar={false} aoFechar={() => setVer(null)} />}
+    {f && <EditorArtigo f={f} setF={setF} />}
   </div>;
+}
+
+function EditorArtigo({ f, setF }: { f: any; setF: (x: any) => void }) {
+  const toast = useToast(), [sobe, setSobe] = useState<number | null>(null);
+  const passo = (i: number, m: any) => setF({ ...f, passos: f.passos.map((p: any, k: number) => (k === i ? { ...p, ...m } : p)) });
+  const mover = (i: number, d: number) => { const l = [...f.passos], j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; setF({ ...f, passos: l }); };
+  const imagem = async (i: number, arq?: File | null) => { if (!arq) return; setSobe(i); try { const img: any = await api('enviarImagemBase', { anexo: await prepararImagem(arq) }); passo(i, { imagem: img }); } catch (e: any) { toast(e?.message || 'Erro ao enviar a imagem', true); } finally { setSobe(null); } };
+  const colar = (i: number) => async (e: React.ClipboardEvent) => { const it = [...e.clipboardData.items].find((x) => x.type.startsWith('image/')); if (it) { e.preventDefault(); await imagem(i, it.getAsFile()); } };
+  return <Modal larga titulo={f.id ? 'Editar artigo' : 'Novo artigo'} aoFechar={() => setF(null)} rodape={<BotaoAcao desabilitado={sobe !== null} acao={async () => { await api('salvarArtigoBase', f); toast('Artigo salvo'); setF(null); }}>Salvar</BotaoAcao>}>
+    <div className="col">
+      <div className="grade g2"><Campo rotulo="Título"><input className="inp" value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} placeholder="Ex.: Como reimprimir o comprovante" /></Campo>
+        <Campo rotulo="Categoria"><select className="inp" value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })}>{Object.entries(CATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Campo></div>
+      <Campo rotulo="Resumo (opcional)" dica="Uma frase dizendo quando usar este passo a passo."><input className="inp" value={f.resumo || ''} onChange={(e) => setF({ ...f, resumo: e.target.value })} /></Campo>
+      <b className="peq">Passo a passo</b>
+      <span className="peq mut">Um passo por bloco. Coloque um print da tela em cada passo: clique em “Imagem” ou cole o print (Ctrl+V) no texto do passo. Não use prints com dados de clientes.</span>
+      {f.passos.map((p: any, i: number) => <div key={i} className="kb-passo-ed">
+        <div className="linha entre"><b className="peq">Passo {i + 1}</b><span className="linha" style={{ gap: 4 }}>
+          <button className="btn sec sm" disabled={i === 0} onClick={() => mover(i, -1)}>↑</button><button className="btn sec sm" disabled={i === f.passos.length - 1} onClick={() => mover(i, 1)}>↓</button>
+          <button className="btn sec sm" onClick={() => setF({ ...f, passos: f.passos.filter((_: any, k: number) => k !== i) })}>Remover</button></span></div>
+        <textarea className="inp" rows={2} value={p.texto} onPaste={colar(i)} onChange={(e) => passo(i, { texto: e.target.value })} placeholder="Ex.: Em Ordens e protocolos, toque na venda e em Imprimir." />
+        {p.imagem?.id ? <div className="linha" style={{ alignItems: 'flex-start' }}><ImagemBase id={p.imagem.id} /><button className="btn sec sm" onClick={() => passo(i, { imagem: null })}>Tirar a imagem</button></div>
+          : <label className="btn sec sm" style={{ alignSelf: 'flex-start' }}>{sobe === i ? 'Enviando…' : '🖼 Imagem'}<input type="file" hidden accept="image/*" onChange={(e) => { imagem(i, e.target.files?.[0]); e.target.value = ''; }} /></label>}
+      </div>)}
+      {f.passos.length < 15 && <button className="btn sec sm" style={{ alignSelf: 'flex-start' }} onClick={() => setF({ ...f, passos: [...f.passos, { texto: '', imagem: null }] })}>+ Adicionar passo</button>}
+      <Campo rotulo="Palavras-chave" dica="Separadas por vírgula. São as palavras que as pessoas escrevem no chat (ex.: comprovante, reimprimir, segunda via)."><input className="inp" value={f.palavras} onChange={(e) => setF({ ...f, palavras: e.target.value })} /></Campo>
+      <label className="linha"><input type="checkbox" checked={f.ativo !== false} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Ativo (o assistente do chat usa este artigo)</label>
+    </div></Modal>;
 }
 
 // ================================================================================================= mensalidades
@@ -179,16 +226,28 @@ export function AvisosPlataforma() {
 // ================================================================================================= status do sistema
 export const COMPONENTES: Record<string, string> = { servidor: 'Servidor e banco de dados', caixa: 'DATACON CAIXA', fiscal: 'Emissão de nota fiscal', metas: 'Minhas Metas', email: 'E-mails automáticos' };
 export const ST_SIS: Record<string, [string, string]> = { OK: ['Funcionando', '#15803D'], INSTAVEL: ['Instável', '#B45309'], FORA: ['Fora do ar', '#B91C1C'], MANUTENCAO: ['Em manutenção', '#1D4ED8'] };
+const NOME_COMP_ST: Record<string, string> = { servidor: 'Sistema e acesso', caixa: 'Caixa e pagamentos', fiscal: 'Nota fiscal', metas: 'Minhas Metas', email: 'E-mails' };
 export function StatusSistemaEditor() {
   const toast = useToast(), st = useDoc(doc(db, 'statusSistema', 'atual'), []), [f, setF] = useState<any>(null);
-  useEffect(() => { if (st !== undefined && !f) setF({ componentes: { ...Object.fromEntries(Object.keys(COMPONENTES).map((k) => [k, 'OK'])), ...(st?.componentes || {}) }, mensagem: st?.mensagem || '' }); }, [st]);
+  useEffect(() => { if (st !== undefined && !f) setF({ componentes: Object.fromEntries(Object.keys(NOME_COMP_ST).map((k) => [k, st?.manual?.[k]?.status || 'AUTO'])), mensagem: st?.mensagem || '', horas: 4 }); }, [st]);
   if (!f) return <p className="mut">Carregando…</p>;
-  return <div className="col" style={{ maxWidth: 820 }}>
-    <div><h1>Status do sistema</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>O que as empresas veem em Suporte DATACON → Status do sistema. Atualize quando algo estiver instável: evita uma enxurrada de chamados.</p></div>
-    <div className="card col">{Object.entries(COMPONENTES).map(([k, n]) => <div key={k} className="linha entre"><b>{n}</b><div className="cs-tabs inline">{Object.entries(ST_SIS).map(([s2, [t, c]]) => <button key={s2} className={f.componentes[k] === s2 ? 'on' : ''} style={f.componentes[k] === s2 ? { color: c } : undefined} onClick={() => setF({ ...f, componentes: { ...f.componentes, [k]: s2 } })}>{t}</button>)}</div></div>)}
-      <Campo rotulo="Mensagem para as empresas (opcional)"><textarea className="inp" rows={3} value={f.mensagem} onChange={(e) => setF({ ...f, mensagem: e.target.value })} placeholder="Ex.: A emissão de NFC-e está lenta por instabilidade na SEFAZ-PR. Já estamos acompanhando." /></Campo>
-      <div><BotaoAcao acao={async () => { await api('salvarStatusSistema', f); toast('Status atualizado'); }}>Publicar status</BotaoAcao></div>
-      {st?.atualizadoEm && <span className="peq mut">Última atualização: {fmtData(st.atualizadoEm)} por {st.por}</span>}</div>
+  const comp = st?.componentes || {}, auto = st?.auto || {}, problemas = Object.keys(NOME_COMP_ST).filter((k) => (comp[k] || 'OK') !== 'OK');
+  return <div className="col" style={{ maxWidth: 900 }}>
+    <div className="linha entre"><div><h1>Status do sistema</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Automático: o servidor confere a cada 2 minutos os erros por serviço, os e-mails e os problemas gerais do suporte. As empresas veem em Suporte DATACON → Status do sistema.</p></div>
+      <BotaoAcao classe="btn sec" acao={async () => { await api('verificarStatusSistema'); toast('Verificado agora'); }}>Verificar agora</BotaoAcao></div>
+    <div className="card col">
+      <div className="linha entre"><b style={{ fontSize: 16 }}>{problemas.length ? `${problemas.length} serviço(s) com problema` : 'Tudo funcionando'}</b><span className="peq mut">{st?.verificadoEm ? `Última verificação: ${fmtData(st.verificadoEm)}${st.bancoMs ? ` · banco ${st.bancoMs} ms` : ''}` : 'Ainda não verificado'}</span></div>
+      {st?.mensagemAuto && <Aviso tipo="alerta">{st.mensagemAuto}</Aviso>}
+      <div className="rolagem"><table className="tab"><thead><tr><th>Serviço</th><th>Agora</th><th>Verificação automática</th><th>Definir à mão</th></tr></thead><tbody>
+        {Object.entries(NOME_COMP_ST).map(([k, n]) => { const v = comp[k] || 'OK', a = auto[k] || { status: 'OK' };
+          return <tr key={k}><td><b>{n}</b></td><td><span style={{ color: ST_SIS[v]?.[1], fontWeight: 700 }}>● {ST_SIS[v]?.[0] || v}</span>{st?.origem?.[k] === 'manual' && <div className="peq mut">à mão até {fmtData(st.manual[k].ate).slice(0, 16)}</div>}</td>
+            <td className="peq">{ST_SIS[a.status]?.[0] || a.status}{a.motivo ? ` · ${a.motivo}` : ''}</td>
+            <td><select className="inp" style={{ width: 170 }} value={f.componentes[k]} onChange={(e) => setF({ ...f, componentes: { ...f.componentes, [k]: e.target.value } })}><option value="AUTO">Automático</option>{Object.entries(ST_SIS).map(([s2, [t]]) => <option key={s2} value={s2}>{t}</option>)}</select></td></tr>; })}
+      </tbody></table></div>
+      <div className="grade g2"><Campo rotulo="Mensagem para as empresas (opcional)"><textarea className="inp" rows={3} value={f.mensagem} onChange={(e) => setF({ ...f, mensagem: e.target.value })} placeholder="Ex.: A emissão de NFC-e está lenta por instabilidade na SEFAZ-PR. Já estamos acompanhando." /></Campo>
+        <Campo rotulo="O que for definido à mão vale por" dica="Depois volta para o automático."><select className="inp" value={f.horas} onChange={(e) => setF({ ...f, horas: Number(e.target.value) })}>{[1, 2, 4, 8, 12, 24, 48].map((h) => <option key={h} value={h}>{h} hora(s)</option>)}</select></Campo></div>
+      <div><BotaoAcao acao={async () => { await api('salvarStatusSistema', { ...f, componentes: Object.fromEntries(Object.entries(f.componentes).filter(([, v]) => v !== 'AUTO')) }); toast('Status publicado'); }}>Publicar</BotaoAcao></div>
+      {st?.atualizadoEm && <span className="peq mut">Última publicação à mão: {fmtData(st.atualizadoEm)} por {st.por}</span>}</div>
     {(st?.historico || []).length > 0 && <div className="card col"><b>Histórico</b>{st!.historico.map((h: any, i: number) => <div key={i} className="peq" style={{ borderBottom: '1px solid var(--linha2)', paddingBottom: 5 }}><b>{fmtData(h.em)}</b> · {h.mensagem} <span className="mut">({h.por})</span></div>)}</div>}
   </div>;
 }

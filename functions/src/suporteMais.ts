@@ -14,7 +14,9 @@ import { db, erro, exigirEmpresa, exigirPlataforma, agora, REGIAO } from './cont
 import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { texto, codigoEmpresa } from './lib/valida';
-import { Artigo, CATEGORIAS_SUPORTE } from './lib/ajuda';
+import { Artigo, respostaAutomatica, ARTIGOS } from './lib/ajuda';
+import { getStorage } from 'firebase-admin/storage';
+import { exigirLogin } from './contexto';
 import { MODULOS_SUPORTE, corrigirModulo } from './lib/treinoSuporte';
 import { modelo, chat } from './ia';
 import { enviarEmail, emailLigado } from './email';
@@ -34,7 +36,7 @@ const STATUS = db.collection('statusSistema').doc('atual');
 const NPS = db.collection('nps');
 const T = (tid: string) => db.collection('tenants').doc(tid);
 const MAX_MSGS = 300, DIA = 864e5, MIN = 60e3;
-const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p);
+const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p || '(sem protocolo)');
 const primeiro = (n: string) => String(n || '').trim().split(/\s+/)[0] || '';
 const brl = (v: number) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataBR = (ms: number) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 10).split('-').reverse().join('/');
@@ -117,8 +119,14 @@ export const salvarConfigSuporte = chamada('salvarConfigSuporte', async (req) =>
 });
 
 // ================================================================================================= atribuição
+const CONTADORES = db.collection('plataforma').doc('contadores');
+/** Protocolo do atendimento: quem gera é o atendente (ao assumir ou responder), não o chat. Ler dentro da transação, antes das escritas. */
+export async function reservarProtocolo(tx: FirebaseFirestore.Transaction) {
+  const ano = new Date(agora() - 3 * 3600e3).getUTCFullYear(), k = await tx.get(CONTADORES), n = (Number(k.get(`suporte_${ano}`)) || 0) + 1;
+  return { p: `${ano}${String(n).padStart(6, '0')}`, gravar: () => tx.set(CONTADORES, { [`suporte_${ano}`]: n }, { merge: true }) };
+}
 export const saudacao = (nomeUsuario: string, a: { nome: string; matricula: string }, protocolo: string) =>
-  `Olá, ${primeiro(nomeUsuario)}! Meu nome é ${primeiro(a.nome) || a.nome}, do Suporte DATACON. Já estou com o seu atendimento (protocolo ${protFmt(protocolo)}). Como posso ajudar?`;
+  `Olá, ${primeiro(nomeUsuario)}! Meu nome é ${primeiro(a.nome) || a.nome}, do Suporte DATACON. Já estou com o seu atendimento e o número do seu protocolo é ${protFmt(protocolo)}. Anote para acompanhar. Como posso ajudar?`;
 export const assinatura = (a: { nome: string; matricula?: string }) => `${a.nome} · Suporte DATACON`;
 
 // ================================================================================================= motor do suporte
@@ -128,6 +136,17 @@ const ultimaDoUsuario = (msgs: any[]) => { const u = [...(msgs || [])].reverse()
 /** Distribui a fila e redistribui o que passou do prazo. Retorna quantos chamados mudaram de mãos. */
 /** Minutos sem resposta da pessoa para encerrar: o chamado aberto pelo suporte espera a 1ª resposta por até 48 h. */
 export const limiteEncerrarMin = (ms: any[], abertoPeloSuporte: boolean, cfg: ConfigSuporte) => (abertoPeloSuporte && !(ms || []).some((m) => m?.de === 'user') ? 48 * 60 : cfg.encerrarSemRespostaMin);
+/** Última mensagem que conta para o encerramento (os avisos automáticos do sistema não contam). */
+export const ultimaReal = (ms: any[]) => [...(ms || [])].reverse().find((m) => !m?.aviso);
+const avisoBot = (t: string) => ({ de: 'bot', t, em: agora(), por: 'Assistente DATACON', aviso: true });
+/** Mensagens automáticas da fila: posição na fila, demora do atendente e "ainda está aí?" antes de encerrar. */
+async function avisar(ref: FirebaseFirestore.DocumentReference, campo: string, t: string, confere: (s: FirebaseFirestore.DocumentSnapshot) => boolean = (s) => !s.get(campo)) {
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref); if (!s.exists || s.get('status') !== 'HUMANO' || !confere(s)) return false;
+    tx.update(ref, { [campo]: agora(), naoLidoUsuario: true, msgs: [...(s.get('msgs') || []), avisoBot(t)].slice(-MAX_MSGS) });
+    return true;
+  }).catch(() => false);
+}
 async function motorFila(cfg: ConfigSuporte) {
   const [eq, abertos] = await Promise.all([EQUIPE.where('ativo', '==', true).get(), CH.where('status', '==', 'HUMANO').limit(300).get()]);
   const treinado = (u: FirebaseFirestore.DocumentSnapshot) => !cfg.exigirTreinamento || u.get('papel') === 'OWNER' || MODULOS_SUPORTE.every((m) => u.get(`treino.${m.id}.aprovado`) === true);
@@ -136,16 +155,16 @@ async function motorFila(cfg: ConfigSuporte) {
   for (const c of abertos.docs) { const uid = c.get('atendente.uid'); if (uid && carga.has(uid)) carga.set(uid, carga.get(uid)! + 1); }
   const escolher = (exceto?: string) => [...carga.entries()].filter(([uid, n]) => uid !== exceto && n < cfg.maxPorAtendente).sort((a, b) => a[1] - b[1])[0]?.[0] || null;
   const lim = cfg.slaPrimeiraMin * MIN;
-  let mudou = 0;
+  let mudou = 0, naFila = 0;
   const fila = abertos.docs.sort((a, b) => (a.get('encaminhadoEm') || a.get('atualizadoEm')) - (b.get('encaminhadoEm') || b.get('atualizadoEm')));
   for (const c of fila) {
     // a pessoa não respondeu a tempo depois da resposta do atendente: encerra com a pesquisa de satisfação
-    const ms0: any[] = c.get('msgs') || [], ult = ms0[ms0.length - 1];
+    const ms0: any[] = c.get('msgs') || [], ult = ultimaReal(ms0);
     const limE = limiteEncerrarMin(ms0, !!c.get('abertoPeloSuporte'), cfg);
     if (cfg.encerrarSemRespostaMin > 0 && ult?.de === 'atendente' && !ult.auto && agora() - Number(ult.em) > limE * MIN) {
       const fechou = await db.runTransaction(async (tx) => {
         const s = await tx.get(c.ref); if (!s.exists || s.get('status') !== 'HUMANO') return false;
-        const ms = s.get('msgs') || [], u = ms[ms.length - 1]; if (u?.de !== 'atendente' || u.auto || agora() - Number(u.em) <= limE * MIN) return false;
+        const ms = s.get('msgs') || [], u = ultimaReal(ms); if (u?.de !== 'atendente' || u.auto || agora() - Number(u.em) <= limE * MIN) return false;
         tx.update(c.ref, { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: 'Encerrado automaticamente (sem resposta)', concluidoUid: s.get('atendente.uid') || null, motivoConclusao: 'Encerrado por falta de resposta', encerradoAuto: true, naoLidoUsuario: true, atualizadoEm: agora(),
           msgs: [...ms, { de: 'bot', t: `Como não recebemos resposta ${limE >= 120 ? `em ${Math.round(limE / 60)} horas` : `em ${limE} minuto(s)`}, este atendimento foi encerrado automaticamente. Se ainda precisar de ajuda, é só iniciar um novo chat.\n\nConta pra gente como foi o atendimento?`, em: agora(), por: 'Assistente DATACON' }].slice(-MAX_MSGS) });
         notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Atendimento ${protFmt(s.get('protocolo'))} encerrado por falta de resposta. Avalie o atendimento.`, c.ref.id);
@@ -153,23 +172,37 @@ async function motorFila(cfg: ConfigSuporte) {
       });
       if (fechou) { const uid = c.get('atendente.uid'); if (uid && carga.has(uid)) carga.set(uid, Math.max(0, carga.get(uid)! - 1)); mudou++; continue; }
     }
+    // "ainda está aí?": 1 minuto antes de encerrar (só quando o prazo é de 3 minutos ou mais)
+    if (cfg.encerrarSemRespostaMin >= 3 && ult?.de === 'atendente' && !ult.auto && agora() - Number(ult.em) > (limE - 1) * MIN && Number(c.get('avisoEncerrarEm') || 0) < Number(ult.em))
+      await avisar(c.ref, 'avisoEncerrarEm', `${primeiro(c.get('nome'))}, ainda está por aí? Se não responder ${limE >= 120 ? 'em breve' : 'em 1 minuto'}, o atendimento será encerrado.`, (s) => Number(s.get('avisoEncerrarEm') || 0) < Number(ult.em));
     const at = c.get('atendente'), esperando = ultimaDoUsuario(c.get('msgs')), espera = esperando && noHorario ? agora() - esperando : 0;
     const atual = at?.uid ? eq.docs.find((u) => u.id === at.uid) : null;
     let destino: string | null = null, motivo = '';
-    if (!at?.uid) { if (cfg.autoDistribuir) { destino = escolher(); motivo = 'distribuição automática'; } }
+    if (!at?.uid) {
+      if (cfg.autoDistribuir) { destino = escolher(); motivo = 'distribuição automática'; }
+      // ninguém livre: avisa a posição na fila (uma vez) e, depois de 10 min, que continua na fila
+      if (!destino) {
+        naFila++;
+        const pos = naFila, espFila = agora() - Number(c.get('encaminhadoEm') || c.get('atualizadoEm'));
+        if (!c.get('avisoFilaEm')) await avisar(c.ref, 'avisoFilaEm', pos > 1 ? `Todos os atendentes estão ocupados no momento. Você é o ${pos}º da fila e será atendido em seguida. Pode continuar escrevendo a sua dúvida por aqui.` : 'Você é o próximo da fila! Um atendente responde em instantes. Pode ir adiantando a sua dúvida por aqui.');
+        else if (espFila > 10 * MIN && !c.get('avisoFila2Em') && noHorario) await avisar(c.ref, 'avisoFila2Em', `Obrigado pela paciência! Você continua na fila (${pos}º). Não precisa abrir outro chat: assim que um atendente ficar livre, ele responde aqui.`);
+      }
+    }
     else if (espera > lim && (!atual || !disponivel(atual))) { destino = escolher(at.uid); motivo = `passou do prazo (${cfg.slaPrimeiraMin} min) e ${atual?.get('nome') || 'o atendente'} não está disponível`; }
     else if (espera > 2 * lim) { destino = escolher(at.uid); motivo = `passou do dobro do prazo sem resposta de ${at.nome}`; }
     // marca o prazo estourado (aparece em vermelho e no Admin Master)
     if (esperando && espera > lim && !c.get('slaEstouradoEm')) await c.ref.update({ slaEstouradoEm: agora() }).catch(() => null);
+    if (at?.uid && esperando && espera > lim && Number(c.get('avisoDemoraEm') || 0) < esperando) await avisar(c.ref, 'avisoDemoraEm', `Desculpe a demora, ${primeiro(c.get('nome'))}! O seu atendente já foi avisado e responde em instantes.`, (s) => Number(s.get('avisoDemoraEm') || 0) < esperando);
     if (!destino) continue;
     const u = eq.docs.find((x) => x.id === destino)!, ag = { uid: u.id, nome: String(u.get('nome') || ''), matricula: String(u.get('matricula') || 'SUP') };
     const ok = await db.runTransaction(async (tx) => {
       const s = await tx.get(c.ref); if (!s.exists || s.get('status') !== 'HUMANO') return false;
       if ((s.get('atendente.uid') || null) !== (at?.uid || null)) return false; // alguém mexeu no meio
       const msgs = [...(s.get('msgs') || [])], nRef = c.ref.collection('interno').doc('notas'), n = await tx.get(nRef);
-      if (at?.uid) msgs.push({ de: 'atendente', t: `Para agilizar, o seu atendimento passou para ${ag.nome}, matrícula ${ag.matricula}.`, em: agora(), por: 'Suporte DATACON', auto: true });
-      msgs.push({ de: 'atendente', t: saudacao(s.get('nome'), ag, s.get('protocolo')), em: agora() + 1, por: assinatura(ag), auto: true });
-      tx.update(c.ref, { atendente: { ...ag, em: agora() }, assumidoEm: s.get('assumidoEm') || agora(), naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), msgs: msgs.slice(-MAX_MSGS), ...(at?.uid ? { redistribuidoEm: agora() } : {}) });
+      const novo = s.get('protocolo') ? null : await reservarProtocolo(tx), prot = s.get('protocolo') || novo!.p; novo?.gravar();
+      if (at?.uid) msgs.push({ de: 'atendente', t: `Para agilizar, o seu atendimento passou para ${primeiro(ag.nome)}, do Suporte DATACON.`, em: agora(), por: 'Suporte DATACON', auto: true });
+      msgs.push({ de: 'atendente', t: saudacao(s.get('nome'), ag, prot), em: agora() + 1, por: assinatura(ag), auto: true });
+      tx.update(c.ref, { protocolo: prot, atendente: { ...ag, em: agora() }, assumidoEm: s.get('assumidoEm') || agora(), naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), msgs: msgs.slice(-MAX_MSGS), ...(at?.uid ? { redistribuidoEm: agora() } : {}) });
       tx.set(nRef, { itens: [...(n.get('itens') || []), { t: `Atribuído a ${ag.nome} (${ag.matricula}) pelo sistema: ${motivo}.`, em: agora(), por: 'Sistema', acao: true }].slice(-200) });
       return true;
     });
@@ -220,6 +253,7 @@ async function motorCobranca(cfg: ConfigSuporte) {
 export async function rodarMotor(forcar = false) {
   const m = await MOTOR.get(), cfg = await configSuporte(), r: any = {};
   if (forcar || agora() - (Number(m.get('filaEm')) || 0) > 50e3) { await MOTOR.set({ filaEm: agora() }, { merge: true }); r.fila = await motorFila(cfg).catch((e) => String(e?.message || e)); r.incidentes = await motorIncidentes(cfg).catch((e) => String(e?.message || e)); }
+  if (forcar || agora() - (Number(m.get('statusEm')) || 0) > 120e3) { await MOTOR.set({ statusEm: agora() }, { merge: true }); r.status = await motorStatus().catch((e) => String(e?.message || e)); }
   if (forcar || agora() - (Number(m.get('cobrancaEm')) || 0) > 3600e3) { await MOTOR.set({ cobrancaEm: agora() }, { merge: true }); r.cobranca = await motorCobranca(cfg).catch((e) => String(e?.message || e)); }
   return r;
 }
@@ -241,18 +275,25 @@ export async function artigosDaBase(): Promise<Artigo[]> {
   if (cacheBase && agora() - cacheBase.em < 5 * MIN) return cacheBase.itens;
   try {
     const s = await BASE.where('ativo', '==', true).limit(300).get();
-    cacheBase = { em: agora(), itens: s.docs.map((d) => ({ id: 'kb_' + d.id, titulo: String(d.get('titulo') || ''), texto: String(d.get('texto') || ''), palavras: (d.get('palavras') || []) as string[] })) };
+    cacheBase = { em: agora(), itens: s.docs.map((d) => ({ id: 'kb_' + d.id, titulo: String(d.get('titulo') || ''), texto: String(d.get('texto') || ''), palavras: (d.get('palavras') || []) as string[], substitui: d.get('origem') || null, imagens: (d.get('passos') || []).filter((x: any) => x?.imagem).length })) };
   } catch { cacheBase = { em: agora(), itens: [] }; }
   return cacheBase.itens;
 }
+const CAT_BASE = ['LOGIN', 'CADASTRO', 'FUNCIONALIDADE', 'PROBLEMA', 'CANCELAMENTO', 'OUTRO', 'VENDAS', 'CAIXA', 'ESTOQUE', 'FINANCEIRO', 'FISCAL', 'IMPRESSORA', 'METAS'];
+type Imagem = { id: string; nome: string; tipo: string; tamanho: number };
+/** Artigo com passo a passo e imagens: o texto (usado pelo assistente e pela IA) é montado dos passos. */
 export const salvarArtigoBase = chamada('salvarArtigoBase', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {};
-  const art = { titulo: texto(d.titulo, 120), texto: String(d.texto || '').slice(0, 6000).trim(), categoria: d.categoria in CATEGORIAS_SUPORTE ? d.categoria : 'FUNCIONALIDADE', ativo: d.ativo !== false,
+  const passos = (Array.isArray(d.passos) ? d.passos : []).slice(0, 15).map((x: any) => ({ texto: String(x?.texto || '').slice(0, 800).trim(),
+    imagem: x?.imagem?.id && /^[a-z0-9]+$/.test(String(x.imagem.id)) ? { id: String(x.imagem.id), nome: texto(x.imagem.nome, 120), tipo: String(x.imagem.tipo || 'image/jpeg'), tamanho: Number(x.imagem.tamanho) || 0 } as Imagem : null })).filter((x: any) => x.texto || x.imagem);
+  const resumo = String(d.resumo || '').slice(0, 600).trim();
+  const textoArt = passos.length ? `${resumo ? `${resumo}\n` : ''}${passos.filter((x: any) => x.texto).map((x: any, i: number) => `${i + 1}. ${x.texto}`).join('\n')}` : String(d.texto || '').slice(0, 6000).trim();
+  const art = { titulo: texto(d.titulo, 120), resumo, passos, texto: textoArt, categoria: CAT_BASE.includes(d.categoria) ? d.categoria : 'FUNCIONALIDADE', ativo: d.ativo !== false, publico: d.publico !== false,
     palavras: (Array.isArray(d.palavras) ? d.palavras : String(d.palavras || '').split(',')).map((x: any) => texto(x, 40).toLowerCase()).filter((x: string) => x.length >= 3).slice(0, 25), atualizadoEm: agora(), atualizadoPor: p.nome };
-  if (art.titulo.length < 4 || art.texto.length < 10) throw erro('invalid-argument', 'Escreva o título e o texto do artigo.');
+  if (art.titulo.length < 4 || art.texto.length < 10) throw erro('invalid-argument', 'Escreva o título e pelo menos um passo do artigo.');
   if (!art.palavras.length) throw erro('invalid-argument', 'Informe palavras-chave (separadas por vírgula) para o assistente achar o artigo.');
   const ref = d.id ? BASE.doc(String(d.id)) : BASE.doc();
-  await ref.set(d.id ? art : { ...art, criadoEm: agora(), criadoPor: p.nome, usos: 0 }, { merge: true });
+  await ref.set(d.id ? art : { ...art, criadoEm: agora(), criadoPor: p.nome, usos: 0, util: 0, naoUtil: 0, ...(d.origem ? { origem: texto(d.origem, 40) } : {}) }, { merge: true });
   cacheBase = null;
   return { id: ref.id };
 });
@@ -261,25 +302,91 @@ export const excluirArtigoBase = chamada('excluirArtigoBase', async (req) => {
   await BASE.doc(String(req.data?.id || '')).delete(); cacheBase = null;
   return { ok: true };
 });
+/** Imagem de um passo do artigo (só imagem, até 5 MB). */
+export const enviarImagemBase = chamada('enviarImagemBase', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
+  const { salvarAnexo } = await import('./centralSuporte');
+  const a = await salvarAnexo('base', req.data?.anexo, p.uid);
+  if (!a.tipo.startsWith('image/')) { await getStorage().bucket().file(`base/${a.id}`).delete().catch(() => null); throw erro('invalid-argument', 'Envie uma imagem (JPG, PNG, WEBP ou GIF).'); }
+  return a;
+});
+/** Qualquer pessoa logada (empresa ou plataforma) vê as imagens da base. */
+export const imagemBase = chamada('imagemBase', async (req) => {
+  exigirLogin(req);
+  const id = String(req.data?.id || '');
+  if (!/^[a-z0-9]{6,40}$/.test(id)) throw erro('invalid-argument', 'Imagem inválida.');
+  const f = getStorage().bucket().file(`base/${id}`), [b] = await f.download().catch(() => { throw erro('not-found', 'Imagem não encontrada.'); });
+  return { id, base64: b.toString('base64'), tipo: 'image/jpeg' };
+});
+/** "Isso ajudou?" no artigo. */
+export const avaliarArtigoBase = chamada('avaliarArtigoBase', async (req) => {
+  exigirLogin(req);
+  const ref = BASE.doc(String(req.data?.id || '')), util = req.data?.util === true;
+  await db.runTransaction(async (tx) => { const s = await tx.get(ref); if (s.exists) tx.update(ref, util ? { util: (Number(s.get('util')) || 0) + 1 } : { naoUtil: (Number(s.get('naoUtil')) || 0) + 1 }); });
+  return { ok: true };
+});
+/** Copia os artigos fixos do assistente para a base, para a equipe colocar imagens e editar (o fixo deixa de valer). */
+export const importarArtigosPadrao = chamada('importarArtigosPadrao', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
+  const ja = new Set((await BASE.select('origem').get()).docs.map((x) => x.get('origem')).filter(Boolean));
+  const cat: Record<string, string> = { login: 'LOGIN', senha: 'LOGIN', doisfatores: 'LOGIN', 'cadastro-empresa': 'CADASTRO', usuarios: 'CADASTRO', venda: 'VENDAS', pagamento: 'CAIXA', caixa: 'CAIXA', estoque: 'ESTOQUE', acessorios: 'ESTOQUE', transferencia: 'ESTOQUE', inventario: 'ESTOQUE', etiquetas: 'IMPRESSORA', devolucao: 'VENDAS', cancelamento: 'CANCELAMENTO', garantia: 'VENDAS', financeiro: 'FINANCEIRO', conciliacao: 'FINANCEIRO', nota: 'FISCAL', compras: 'ESTOQUE', metas: 'METAS', relatorios: 'FUNCIONALIDADE', documentos: 'FUNCIONALIDADE', lento: 'PROBLEMA' };
+  const novos = ARTIGOS.filter((a) => !ja.has(a.id)), b = db.batch();
+  for (const a of novos) {
+    const passos = a.texto.split('\n').map((l) => l.replace(/^\s*\d+[.)]\s*/, '').trim()).filter(Boolean).map((t) => ({ texto: t, imagem: null }));
+    b.set(BASE.doc(), { titulo: a.titulo, resumo: '', passos, texto: a.texto, categoria: cat[a.id] || 'FUNCIONALIDADE', ativo: true, publico: true, palavras: a.palavras.slice(0, 25), origem: a.id, criadoEm: agora(), criadoPor: p.nome, atualizadoEm: agora(), atualizadoPor: p.nome, usos: 0, util: 0, naoUtil: 0 });
+  }
+  if (novos.length) await b.commit();
+  cacheBase = null;
+  return { criados: novos.length };
+});
 
 // ================================================================================================= IA do atendente
 /** Resumo da conversa ou sugestão de resposta, pelo provedor de IA da plataforma. Não manda CPF nem telefone. */
+const semAcento = (t: string) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Sem provedor de IA (ou com ele fora do ar): resumo e sugestão montados pela base de conhecimento e pelas respostas prontas. */
+async function iaLocal(s: FirebaseFirestore.DocumentSnapshot, modo: 'resumo' | 'sugestao') {
+  const ms: any[] = (s.get('msgs') || []).filter((m: any) => !m.aviso), dele = ms.filter((m) => m.de === 'user'), ult = dele[dele.length - 1]?.t || s.get('assunto') || '';
+  if (modo === 'sugestao') {
+    const base = await artigosDaBase(), r = respostaAutomatica(ult, base);
+    if (r) return r.texto.replace(/\n\nIsso resolveu\?.*$/s, '\n\nConseguiu fazer? Se aparecer alguma mensagem, me mande aqui.');
+    const rp = await RP.where('ativo', '==', true).limit(200).get().catch(() => null), k = semAcento(ult).split(/\W+/).filter((x) => x.length >= 4);
+    const melhor = rp?.docs.map((d) => ({ t: String(d.get('texto') || ''), n: k.filter((w) => semAcento(`${d.get('titulo')} ${d.get('texto')} ${(d.get('etiquetas') || []).join(' ')}`).includes(w)).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n)[0];
+    if (melhor) return melhor.t.replace(/\{nome\}/g, primeiro(s.get('nome'))).replace(/\{empresa\}/g, s.get('empresaNome') || '').replace(/\{protocolo\}/g, protFmt(s.get('protocolo'))).replace(/\{codigoEmpresa\}/g, s.get('empresaCodigo') || '').replace(/\{ordem\}/g, s.get('ordemProtocolo') || 'a ordem').replace(/\{\w+\}/g, '');
+    return `Entendi, ${primeiro(s.get('nome'))}. Pode me contar com mais detalhes em qual tela você estava e qual mensagem apareceu? Se puder, mande um print pelo clipe aqui do chat.`;
+  }
+  const tudo = semAcento(dele.map((m) => m.t).join(' ')), irritado = /absurd|pessim|horrivel|ridicul|vergonha|cansad|!!|nao aguento|descaso|procon|reclame aqui/.test(tudo), cancelar = /cancel|desistir|sair do sistema|rescind/.test(tudo);
+  return [`1) Pedido: ${String(dele[0]?.t || s.get('assunto') || '').slice(0, 160)}${dele.length > 1 ? ` · última mensagem: ${String(ult).slice(0, 120)}` : ''}`,
+    `2) Andamento: ${ms.filter((m) => m.de === 'atendente' && !m.auto).length} resposta(s) do suporte, ${dele.length} mensagem(ns) da pessoa${ms.some((m) => m.arquivo) ? ', com arquivo anexado' : ''}${s.get('ordemProtocolo') ? `, ordem ${s.get('ordemProtocolo')}` : ''}${s.get('tecnicoNumero') ? `, chamado técnico ${s.get('tecnicoNumero')}` : ''}.`,
+    `3) Humor: ${irritado ? 'irritada/impaciente' : 'calma'}${cancelar ? ' · falou em cancelar' : ''}.`,
+    `4) Próximo passo: ${s.get('status') === 'CONCLUIDO' ? 'atendimento concluído' : ms[ms.length - 1]?.de === 'user' ? 'responder a última mensagem da pessoa' : 'aguardar o retorno da pessoa'}.`].join('\n');
+}
+
 export const iaSuporte = chamada('iaSuporte', async (req) => {
   await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
   const s = await CH.doc(String(req.data?.id || '')).get(); if (!s.exists) throw erro('not-found', 'Chamado não encontrado.');
-  const m = await modelo(); if (!m) throw erro('failed-precondition', 'O provedor de IA não está configurado (Admin Master → Provedor de IA).');
-  const limpa = (t: string) => String(t || '').replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g, '[CPF]').replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, '[telefone]').slice(0, 1200);
-  const conversa = (s.get('msgs') || []).slice(-40).map((x: any) => `${x.de === 'user' ? 'USUÁRIO' : x.de === 'bot' ? 'ASSISTENTE' : 'ATENDENTE'}: ${limpa(x.t)}`).join('\n');
-  const base = (await artigosDaBase()).slice(0, 40).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 300)}`).join('\n');
-  const contexto = `Sistema: DATACON (vendas de celulares, caixa, estoque com IMEI, clientes, notas fiscais, Minhas Metas). Usuário: ${s.get('nome')} (${s.get('papel')}) da empresa ${s.get('empresaNome')}. Assunto: ${s.get('assunto')}.`;
   const modo = req.data?.modo === 'sugestao' ? 'sugestao' : 'resumo';
+  const m = await modelo().catch(() => null);
+  if (!m) return { texto: await iaLocal(s, modo), modo, semIA: true, aviso: 'Provedor de IA não configurado (Admin Master → Provedor de IA): texto montado pela base de conhecimento.' };
+  const limpa = (t: string) => String(t || '').replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g, '[CPF]').replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, '[telefone]').slice(0, 1200);
+  const conversa = (s.get('msgs') || []).filter((x: any) => !x.aviso).slice(-40).map((x: any) => `${x.de === 'user' ? 'USUÁRIO' : x.de === 'bot' ? 'ASSISTENTE' : 'ATENDENTE'}: ${limpa(x.t)}`).join('\n');
+  const base = (await artigosDaBase()).slice(0, 40).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 300)}`).join('\n');
+  const contexto = `Sistema: DATACON (vendas de celulares, caixa, estoque com IMEI, clientes, notas fiscais, Minhas Metas). Usuário: ${primeiro(s.get('nome'))} (${s.get('papel')}) da empresa ${s.get('empresaNome')}. Assunto: ${s.get('assunto')}.`;
   const sistema = modo === 'resumo'
     ? 'Você ajuda a equipe do Suporte DATACON. Resuma o atendimento em português do Brasil, em até 6 linhas: 1) o que a pessoa precisa; 2) o que já foi feito; 3) humor da pessoa (calma, impaciente ou irritada) e se falou em cancelar; 4) próximo passo sugerido. Não invente fatos.'
-    : `Você escreve respostas para o atendente do Suporte DATACON mandar ao usuário. Português do Brasil, educado, direto, no máximo 6 linhas, com passo a passo numerado quando for instrução. Use os artigos da base quando servirem. Não prometa prazos nem devoluções de dinheiro. Não peça senha. Se não souber, sugira encaminhar à equipe técnica.\n\nArtigos da base:\n${base || '(nenhum)'}`;
-  let t: string;
-  try { t = (await chat(m, sistema, `${contexto}\n\nConversa:\n${conversa}`)).trim(); } catch (e: any) { throw erro('failed-precondition', `A IA não respondeu (${e?.message || e}). Tente de novo.`); }
-  return { texto: t, modo };
+    : `Você escreve respostas para o atendente do Suporte DATACON mandar ao usuário. Português do Brasil, educado, direto, no máximo 6 linhas, com passo a passo numerado quando for instrução. Use os artigos da base quando servirem. Não prometa prazos nem devoluções de dinheiro. Não peça senha. Se não souber, sugira encaminhar à equipe técnica. Responda só com o texto da mensagem.\n\nArtigos da base:\n${base || '(nenhum)'}`;
+  try { const t = (await chat(m, sistema, `${contexto}\n\nConversa:\n${conversa}`)).trim(); if (t) return { texto: t, modo }; } catch (e: any) {
+    return { texto: await iaLocal(s, modo), modo, semIA: true, aviso: `A IA não respondeu (${/401|403/.test(String(e?.message)) ? 'chave recusada pelo provedor' : /429/.test(String(e?.message)) ? 'limite de uso atingido' : e?.name === 'TimeoutError' ? 'demorou demais' : String(e?.message || e).slice(0, 80)}): texto montado pela base de conhecimento.` };
+  }
+  return { texto: await iaLocal(s, modo), modo, semIA: true, aviso: 'A IA respondeu vazio: texto montado pela base de conhecimento.' };
 });
+
+/** Assistente do chat (lado da empresa): quando nenhum artigo serve, a IA tenta responder só com o que está na base. "NAO_SEI" → atendente humano. */
+export async function respostaIAChat(pergunta: string): Promise<string | null> {
+  const m = await modelo().catch(() => null); if (!m || pergunta.trim().length < 8) return null;
+  const base = (await artigosDaBase()).slice(0, 60).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 400)}`).join('\n');
+  const sis = `Você é o Assistente DATACON, que tira dúvidas de quem usa o sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, Minhas Metas). Responda em português do Brasil, em no máximo 6 linhas, com passo a passo numerado, USANDO SÓ as informações dos artigos abaixo. Se os artigos não respondem, se a pessoa relata erro, bloqueio, cobrança, cancelamento ou pede uma pessoa, responda exatamente NAO_SEI. Nunca peça senha nem dados de clientes.\n\nArtigos:\n${base || '(nenhum)'}`;
+  try { const t = (await chat(m, sis, pergunta.slice(0, 800))).trim(); return !t || /NAO_SEI|NÃO_SEI/i.test(t) ? null : t.slice(0, 1500); } catch { return null; }
+}
 
 // ================================================================================================= mensalidades (cobranças)
 const competenciaDe = (ms: number) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 7);
@@ -384,15 +491,55 @@ export const salvarAvisoPlataforma = chamada('salvarAvisoPlataforma', async (req
 export const excluirAvisoPlataforma = chamada('excluirAvisoPlataforma', async (req) => { await exigirPlataforma(req, ['OWNER']); await AVISOS.doc(String(req.data?.id || '')).delete(); return { ok: true }; });
 
 const COMP = ['servidor', 'caixa', 'fiscal', 'metas', 'email'];
+const NOME_COMP: Record<string, string> = { servidor: 'Sistema e acesso', caixa: 'Caixa e pagamentos', fiscal: 'Nota fiscal', metas: 'Minhas Metas', email: 'E-mails' };
+const NIVEL: Record<string, number> = { OK: 0, MANUTENCAO: 1, INSTAVEL: 2, FORA: 3 };
+/**
+ * Status do sistema: automático. A cada verificação (motor do suporte) o servidor olha os erros internos dos últimos
+ * 15 minutos por serviço, os e-mails que falharam e os problemas gerais abertos no suporte. O Admin Master/suporte
+ * pode fixar um serviço à mão (ex.: manutenção) por algumas horas; depois volta ao automático.
+ */
+export async function motorStatus() {
+  const desde = agora() - 15 * MIN, t0 = agora();
+  const [st, erros, emails, inc] = await Promise.all([STATUS.get(), db.collection('plataforma').doc('tecnico').collection('erros').where('em', '>=', desde).limit(400).get(),
+    db.collection('plataforma').doc('tecnico').collection('emails').where('em', '>=', agora() - 30 * MIN).limit(200).get(), INC.where('status', '==', 'ABERTO').get()]);
+  const bancoMs = agora() - t0;
+  const qtd: Record<string, number> = { servidor: erros.size, caixa: 0, fiscal: 0, metas: 0, email: 0 };
+  for (const e of erros.docs) { const f = String(e.get('funcao') || ''); if (/caixa|pagament|receb|sangria|suprimento|maquin|cobrancapos|tef/i.test(f)) qtd.caixa++; else if (/fiscal|nfce|nota/i.test(f)) qtd.fiscal++; else if (/meta|comiss|ranking/i.test(f)) qtd.metas++; }
+  const falhasEmail = emails.docs.filter((x) => !x.get('ok') && !/não configurado|inválido|sem e-mail/i.test(String(x.get('erro') || ''))).length;
+  const auto: Record<string, { status: string; motivo: string }> = {};
+  for (const k of COMP) auto[k] = { status: 'OK', motivo: '' };
+  const marca = (k: string, status: string, motivo: string) => { if (NIVEL[status] > NIVEL[auto[k].status]) auto[k] = { status, motivo }; };
+  if (bancoMs > 3000) marca('servidor', 'INSTAVEL', `banco de dados lento (${bancoMs} ms)`);
+  if (qtd.servidor >= 15) marca('servidor', 'INSTAVEL', `${qtd.servidor} erros internos em 15 min`);
+  for (const k of ['caixa', 'fiscal', 'metas']) if (qtd[k] >= 3) marca(k, 'INSTAVEL', `${qtd[k]} erros em 15 min`);
+  if (falhasEmail >= 3 && falhasEmail >= emails.size / 2) marca('email', 'INSTAVEL', `${falhasEmail} e-mails falharam em 30 min`);
+  const TEMA_COMP: Record<string, string> = { caixa: 'caixa', pagamento: 'caixa', impressao: 'caixa', fiscal: 'fiscal', metas: 'metas', lentidao: 'servidor', acesso: 'servidor', vendas: 'servidor', estoque: 'servidor' };
+  for (const i of inc.docs) { const k = TEMA_COMP[i.get('tema')]; if (k) marca(k, 'INSTAVEL', `vários chamados sobre ${String(i.get('rotulo')).toLowerCase()}`); }
+  const manual: Record<string, any> = { ...(st.get('manual') || {}) };
+  for (const k of Object.keys(manual)) if (!manual[k]?.status || Number(manual[k].ate) < agora()) delete manual[k];
+  const comp: Record<string, string> = {}, origem: Record<string, string> = {};
+  for (const k of COMP) { comp[k] = manual[k]?.status || auto[k].status; origem[k] = manual[k] ? 'manual' : 'auto'; }
+  const ant: Record<string, string> = st.get('componentes') || {}, hist = [...(st.get('historico') || [])];
+  for (const k of COMP) if ((ant[k] || 'OK') !== comp[k] && origem[k] === 'auto')
+    hist.unshift({ em: agora(), por: 'Verificação automática', mensagem: comp[k] === 'OK' ? `${NOME_COMP[k]}: normalizado.` : `${NOME_COMP[k]}: instabilidade detectada (${auto[k].motivo}).`, componentes: { [k]: comp[k] } });
+  const problemas = COMP.filter((k) => comp[k] !== 'OK' && origem[k] === 'auto');
+  const mensagemAuto = problemas.length ? `Identificamos instabilidade em ${problemas.map((k) => NOME_COMP[k].toLowerCase()).join(', ')}. A nossa equipe já está verificando.` : '';
+  await STATUS.set({ componentes: comp, origem, auto, manual, mensagemAuto, verificadoEm: agora(), bancoMs, historico: hist.slice(0, 30) }, { merge: true });
+  return { comp, problemas: problemas.length };
+}
+
 export const salvarStatusSistema = chamada('salvarStatusSistema', async (req) => {
-  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {}, comp: Record<string, string> = {};
-  for (const k of COMP) comp[k] = ['OK', 'INSTAVEL', 'FORA', 'MANUTENCAO'].includes(d.componentes?.[k]) ? d.componentes[k] : 'OK';
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {};
+  const horas = Math.min(72, Math.max(1, Number(d.horas) || 4)), manual: Record<string, any> = {};
+  for (const k of COMP) { const v = d.componentes?.[k]; if (['OK', 'INSTAVEL', 'FORA', 'MANUTENCAO'].includes(v)) manual[k] = { status: v, ate: agora() + horas * 3600e3, por: p.nome }; }
   const ant = await STATUS.get(), incidente = texto(d.mensagem, 300);
   const hist = [...(ant.get('historico') || [])];
-  if (incidente && incidente !== ant.get('mensagem')) hist.unshift({ em: agora(), mensagem: incidente, por: p.nome, componentes: comp });
-  await STATUS.set({ componentes: comp, mensagem: incidente, atualizadoEm: agora(), por: p.nome, historico: hist.slice(0, 20) });
+  if (incidente && incidente !== ant.get('mensagem')) hist.unshift({ em: agora(), mensagem: incidente, por: p.nome, componentes: Object.fromEntries(Object.entries(manual).map(([k, v]) => [k, v.status])) });
+  await STATUS.set({ manual, mensagem: incidente, atualizadoEm: agora(), por: p.nome, historico: hist.slice(0, 30) }, { merge: true });
+  await motorStatus();
   return { ok: true };
 });
+export const verificarStatusSistema = chamada('verificarStatusSistema', async (req) => { await exigirPlataforma(req, ['OWNER', 'SUPORTE']); return motorStatus(); });
 /** Teste rápido do servidor e do banco (para a página de status). Não precisa de login. */
 export const pingSistema = chamada('pingSistema', async () => {
   const t0 = agora(); await STATUS.get();

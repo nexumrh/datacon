@@ -38,9 +38,10 @@ export function StatusSistema() {
   return <div className="card col">
     <div className="linha entre"><b>Status do sistema</b><span className={'selo ' + (problemas ? 'alerta' : 'ok')}>{problemas ? `${problemas} serviço(s) com problema` : 'Tudo funcionando'}</span></div>
     {st?.mensagem && <Aviso tipo={problemas ? 'alerta' : 'info'}>{st.mensagem}</Aviso>}
+    {!st?.mensagem && st?.mensagemAuto && <Aviso tipo="alerta">{st.mensagemAuto}</Aviso>}
     <div className="grade g3">{Object.entries(COMP).map(([k, n]) => { const v = comp[k] || 'OK'; return <div key={k} className="linha" style={{ gap: 8 }}><i style={{ width: 10, height: 10, borderRadius: 9, background: ST[v][1], display: 'inline-block' }} /><span className="peq"><b>{n}</b><br /><span style={{ color: ST[v][1] }}>{ST[v][0]}</span></span></div>; })}</div>
     <div className="linha entre peq mut"><span>Sua conexão com o servidor agora: {ping === null ? 'testando…' : ping.ok ? `${ping.ms} ms ${ping.ms < 800 ? '(boa)' : ping.ms < 2500 ? '(lenta)' : '(muito lenta)'}` : 'sem resposta — confira a internet da loja'}</span><button className="btn sec sm" onClick={testar}>Testar de novo</button></div>
-    {st?.atualizadoEm && <span className="peq mut">Atualizado em {fmtData(st.atualizadoEm)}.</span>}
+    {(st?.verificadoEm || st?.atualizadoEm) && <span className="peq mut">Verificado automaticamente em {fmtData(Math.max(st.verificadoEm || 0, st.atualizadoEm || 0))}.</span>}
   </div>;
 }
 

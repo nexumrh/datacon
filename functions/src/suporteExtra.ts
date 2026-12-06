@@ -18,7 +18,7 @@ const CH = db.collection('suporteChamados');
 const TEC = db.collection('chamadosTecnicos');
 const T = (tid: string) => db.collection('tenants').doc(tid);
 const MAX_MSGS = 300;
-const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p);
+const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p || '(sem protocolo)');
 const primeiro = (n: string) => String(n || '').trim().split(/\s+/)[0] || '';
 const PRIORIDADES = ['BAIXA', 'NORMAL', 'ALTA', 'URGENTE'];
 const ST_VENDA: Record<string, string> = { ORCAMENTO: 'Orçamento', DESCONTO_PENDENTE: 'Desconto pendente', AGUARDANDO_PAGAMENTO: 'Aguardando pagamento', PARCIAL: 'Pagamento parcial', PAGA: 'Paga', CANCELADA: 'Cancelada', PERDIDA: 'Perdida', DEVOLVIDA: 'Devolvida' };
@@ -201,4 +201,54 @@ export const encaminharRespostaTecnico = chamada('encaminharRespostaTecnico', as
     notificar(tx, ch.get('tid'), ch.get('uid'), 'CHAMADO_RESPONDIDO', `Resposta do atendimento ${prot}: ${msg.slice(0, 160)}${msg.length > 160 ? '…' : ''}`, ch.id);
   });
   return { ok: true, emailEnviado, emailErro, email: email || null, prazoEstourado: agora() > (Number(t.get('prazoEm')) || Infinity) && !t.get('respondidoTecnicoEm') ? PRAZO_TECNICO : null };
+});
+
+// ================================================================================================= mensalidade: só para administrador e gerente
+/** O suporte manda a cobrança da mensalidade só para quem responde pela empresa (administrador ou gerente). */
+export const enviarCobrancaPessoa = chamada('enviarCobrancaPessoa', async (req) => {
+  const a = await atendente(req), d = req.data || {}, tid = String(d.tid || ''), uid = String(d.uid || '');
+  const m = await T(tid).collection('membros').doc(uid).get();
+  if (!m.exists) throw erro('not-found', 'Pessoa não encontrada nesta empresa.');
+  if (!['ADMIN', 'GERENTE'].includes(String(m.get('papel')))) throw erro('permission-denied', 'Assuntos de mensalidade só podem ser tratados com o administrador ou o gerente da empresa.');
+  const { financeiroEmpresa } = await import('./suporteMais');
+  const f: any = await financeiroEmpresa(tid), abertas = (f?.abertas || []) as any[];
+  if (!abertas.length) throw erro('failed-precondition', 'A empresa não tem mensalidade em aberto.');
+  const email = String(m.get('email') || ''), nome = String(m.get('nome') || '');
+  const brl = (v: number) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
+  const dt = (ms: number) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 10).split('-').reverse().join('/');
+  const total = abertas.reduce((s, x) => s + (Number(x.valor) || 0), 0);
+  const corpo = `Olá, ${primeiro(nome)}!\n\nConsta em aberto na ${String((await T(tid).get()).get('nome') || 'sua empresa')} (código ${codigoEmpresa(tid)}):\n\n${abertas.map((x) => `• ${x.descricao}: ${brl(x.valor)}, vencimento ${dt(x.vencimento)}${x.diasAtraso ? ` (${x.diasAtraso} dia(s) de atraso)` : ''}`).join('\n')}\n\nTotal: ${brl(total)}\n\nAssim que o pagamento for confirmado, a baixa é feita na hora. Dúvidas: chat do Suporte DATACON, dentro do sistema.\n\n${primeiro(a.nome)} · Suporte DATACON`;
+  let ok = false, motivo: string | null = null;
+  if (!email) motivo = 'A pessoa não tem e-mail cadastrado: o aviso foi só no sistema.';
+  else if (!emailLigado()) motivo = 'E-mail automático desligado (Brevo não configurado): o aviso foi só no sistema.';
+  else { const r = await enviarEmail(email, 'Mensalidade do DATACON em aberto', corpo, 'suporte-cobranca'); ok = r.ok; motivo = r.ok ? null : r.erro || 'Falha no envio'; }
+  await db.runTransaction(async (tx) => {
+    const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    notificar(tx, tid, uid, 'SITUACAO_EMPRESA', `Mensalidade do DATACON em aberto: ${brl(total)}. Regularize para evitar bloqueios.`);
+    aT.registrar({ operacao: 'Suporte DATACON enviou a cobrança da mensalidade', uid: a.uid, nome: `${a.nome} (Suporte DATACON)`, papel: 'PLATAFORMA', alvo: uid, motivo: `${abertas.length} mensalidade(s), ${brl(total)}` });
+    aT.fechar();
+  });
+  return { ok: true, emailEnviado: ok, email: email || null, aviso: motivo, texto: corpo, telefone: soDigitos(m.get('telefone') || '') };
+});
+
+// ================================================================================================= empresas (lista para o suporte)
+/** Todas as empresas com a situação, vendas, plano, lojas e mensalidade em atraso (para filtrar e agir). */
+export const listarEmpresasSuporte = chamada('listarEmpresasSuporte', async (req) => {
+  await atendente(req);
+  const P = db.collection('plataforma');
+  const [es, cobs] = await Promise.all([P.doc('registro').collection('empresas').limit(1000).get(), db.collection('cobrancas').where('situacao', '==', 'ABERTA').limit(2000).get()]);
+  const atraso = new Map<string, { valor: number; dias: number; qtd: number }>();
+  for (const c of cobs.docs) {
+    if (Number(c.get('vencimento')) >= agora()) continue;
+    const x = atraso.get(c.get('tid')) || { valor: 0, dias: 0, qtd: 0 };
+    x.valor += Number(c.get('valor')) || 0; x.qtd++; x.dias = Math.max(x.dias, Math.floor((agora() - Number(c.get('vencimento'))) / 864e5)); atraso.set(c.get('tid'), x);
+  }
+  const ts = await Promise.all(es.docs.map((e) => T(e.id).get()));
+  const itens = es.docs.map((e, i) => { const t = ts[i]; if (!t.exists) return null; const at = atraso.get(e.id);
+    return { tid: e.id, codigo: t.get('codigo') || codigoEmpresa(e.id), nome: String(t.get('nome') || e.get('nomeFantasia') || ''), razaoSocial: e.get('razaoSocial') || '', cnpj: e.get('cnpj') || '', cidade: [e.get('cidade'), e.get('uf')].filter(Boolean).join('/'),
+      situacao: t.get('situacao') || 'ATIVA', situacaoMotivo: e.get('situacaoMotivo') || '', vendasBloqueadas: !!t.get('bloqueioVendas')?.ativo, bloqueioMotivo: t.get('bloqueioVendas')?.motivo || '',
+      plano: e.get('plano') || null, assinatura: e.get('assinatura')?.situacao || null, valorMensal: Number(e.get('assinatura')?.valor) || 0, responsavel: e.get('responsavelNome') || '', telefone: soDigitos(e.get('responsavelTelefone') || ''),
+      emAtraso: at ? Math.round(at.valor * 100) / 100 : 0, diasAtraso: at?.dias || 0, qtdAtraso: at?.qtd || 0, criadoEm: e.get('criadoEm') || null };
+  }).filter(Boolean);
+  return { itens: (itens as any[]).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo))) };
 });

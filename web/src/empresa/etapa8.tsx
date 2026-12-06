@@ -190,7 +190,7 @@ const CAT_SUP: Record<string, string> = { LOGIN: 'Login e acesso', CADASTRO: 'Ca
 const ST_SUP: Record<string, [string, string]> = { BOT: ['Com o assistente', ''], HUMANO: ['Com o atendente', 'azul'], CONCLUIDO: ['Concluído', 'ok'] };
 
 const ST_COR: Record<string, string> = { BOT: '#7C3AED', HUMANO: '#D97706', CONCLUIDO: '#16A34A' };
-const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p);
+const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p || '—');
 const abrirChat = () => window.dispatchEvent(new Event('dc-abrir-chat'));
 
 export function Suporte() {
@@ -211,7 +211,7 @@ export function Suporte() {
     <div className="sup-hero">
       <div className="col" style={{ gap: 6, flex: 1, minWidth: 260 }}>
         <b style={{ fontSize: 20 }}>Como podemos ajudar, {(s.membro?.nome || '').split(' ')[0]}?</b>
-        <span style={{ opacity: .85 }}>O assistente responde na hora sobre vendas, caixa, estoque, acesso e Minhas Metas. Se não resolver, um atendente do Suporte DATACON assume a conversa com o mesmo protocolo.</span>
+        <span style={{ opacity: .85 }}>O assistente responde na hora sobre vendas, caixa, estoque, acesso e Minhas Metas. Se não resolver, um atendente do Suporte DATACON assume a conversa e informa o número do protocolo.</span>
         <div className="linha" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
           {s.pode('suporte.cadastrar') && <button className="btn sup-btn" onClick={abrirChat}>Conversar agora</button>}
           {s.pode('suporte.cadastrar') && <button className="btn sup-btn sec" onClick={() => setNovo({ categoria: 'FUNCIONALIDADE', assunto: '', mensagem: '', lojaId: '', referencia: '', atendente: false })}>Abrir chamado detalhado</button>}
@@ -231,7 +231,7 @@ export function Suporte() {
           <div className="card col" style={{ gap: 2 }}><span className="peq mut">Concluídos no mês</span><b style={{ fontSize: 22 }}>{todos.filter((c: any) => c.status === 'CONCLUIDO' && c.atualizadoEm >= inicioMes).length}</b></div>
           <div className="card col" style={{ gap: 2 }}><span className="peq mut">Avaliação média</span><b style={{ fontSize: 22 }}>{notas.length ? (notas.reduce((a: number, x: number) => a + x, 0) / notas.length).toFixed(1).replace('.', ',') : '—'}<span className="peq mut"> / 5</span></b></div>
         </div>
-        <div className="card col peq" style={{ gap: 4 }}><b>Como funciona</b><span className="mut">O assistente atende a qualquer hora. Quando passa para um atendente, a resposta chega no mesmo protocolo e o chat mostra um aviso.</span><span className="mut">Nunca escreva CPF, telefone ou dados de clientes: o suporte não precisa deles.</span></div>
+        <div className="card col peq" style={{ gap: 4 }}><b>Como funciona</b><span className="mut">O assistente atende a qualquer hora. Quando passa para um atendente, ele informa o número do protocolo e o chat mostra um aviso.</span><span className="mut">Nunca escreva CPF, telefone ou dados de clientes: o suporte não precisa deles.</span></div>
       </div>
     </div>
     <div className="card col">
@@ -271,7 +271,7 @@ function ChatChamado({ id, aoFechar }: { id: string; aoFechar: () => void }) {
   useEffect(() => { api('atualizarChamado', { id }).catch(() => null); }, [id, c?.naoLidoUsuario]);
   if (!c) return null;
   const cor: Record<string, string> = { user: 'var(--pri)', interno: '#6b7280', bot: '#475569', atendente: '#0f766e' };
-  return <Modal larga titulo={`Protocolo ${protFmt(c.protocolo)} · ${c.assunto}`} aoFechar={aoFechar} rodape={c.status !== 'CONCLUIDO' ? <>
+  return <Modal larga titulo={`${c.protocolo ? `Protocolo ${protFmt(c.protocolo)}` : 'Atendimento'} · ${c.assunto}`} aoFechar={aoFechar} rodape={c.status !== 'CONCLUIDO' ? <>
     {c.status === 'BOT' && meu && <><BotaoAcao classe="btn sec" acao={() => api('concluirChamado', { id })}>Isso resolveu</BotaoAcao><BotaoAcao classe="btn sec" acao={() => api('pedirAtendente', { id })}>Falar com um atendente</BotaoAcao></>}
     {c.status === 'HUMANO' && meu && <BotaoAcao classe="btn sec" confirmar="Concluir o chamado?" acao={() => api('concluirChamado', { id })}>Concluir</BotaoAcao>}</> : null}>
     <div className="col">

@@ -10,6 +10,7 @@ import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
 import { useToast } from '../ui';
 import { lerArquivo, baixarArquivo, ChipArquivo, ACEITA } from '../anexos';
+import { ArtigoVisor } from '../artigoVisor';
 
 const ST: Record<string, string> = { BOT: 'Com o assistente', HUMANO: 'Com o atendente', CONCLUIDO: 'Concluído' };
 const hora = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -19,6 +20,7 @@ const negrito = (t: string) => t.split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? 
 export default function ChatSuporte() {
   const s = useSessao(), toast = useToast();
   const [aberto, setAberto] = useState(false), [tela, setTela] = useState<'inicio' | 'lista' | 'chat'>('inicio'), [id, setId] = useState<string | null>(null);
+  const [verArt, setVerArt] = useState<string | null>(null), [busca, setBusca] = useState('');
   const [t, setT] = useState(''), [ocupado, setOcupado] = useState(false), [anexo, setAnexo] = useState<File | null>(null), arq = useRef<HTMLInputElement>(null);
   const q = useMemo(() => query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(30)), [s.tid, s.user?.uid]);
   const lista = useLista(q, [q]).itens || [];
@@ -69,13 +71,14 @@ export default function ChatSuporte() {
   return <>
     {aberto && <div className="dc-chat" role="dialog" aria-label="Atendimento DATACON">
       <div className="h">
-        <b>Atendimento DATACON<small>{tela === 'lista' ? 'Meus atendimentos' : tela === 'chat' && ch ? `Protocolo ${ch.protocolo} · ${ST[ch.status]}` : 'Tire suas dúvidas a qualquer hora'}</small></b>
+        <b>Atendimento DATACON<small>{tela === 'lista' ? 'Meus atendimentos' : tela === 'chat' && ch ? `${ch.protocolo ? `Protocolo ${ch.protocolo}` : 'Atendimento'} · ${ST[ch.status]}` : 'Tire suas dúvidas a qualquer hora'}</small></b>
         <button title="Meus atendimentos" aria-label="Meus atendimentos" onClick={() => setTela('lista')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
         <button title="Fechar" aria-label="Fechar" onClick={() => setAberto(false)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
       </div>
       <div className="c" ref={corpo}>
         {tela === 'lista' ? <div className="lst">
-          {lista.length ? lista.map((a: any) => <button key={a.id} onClick={() => { setId(a.id); setTela('chat'); }}><span style={{ flex: 1 }}><b>Protocolo {a.protocolo}</b><span>{dia(a.criadoEm)} · {a.assunto}</span></span><span className={'st ' + a.status}>{ST[a.status]}</span></button>)
+          {lista.length > 3 && <input className="busca" style={{ margin: '0 0 8px', padding: '8px 10px', border: '1px solid #CBD5E1', borderRadius: 10, width: '100%', boxSizing: 'border-box' }} placeholder="Procurar protocolo ou assunto" value={busca} onChange={(e) => setBusca(e.target.value)} />}
+          {lista.length ? lista.filter((a: any) => { const b = busca.replace(/\D/g, ''), k = busca.trim().toLowerCase(); return !k || (b.length >= 3 && String(a.protocolo || '').includes(b)) || String(a.assunto || '').toLowerCase().includes(k); }).map((a: any) => <button key={a.id} onClick={() => { setId(a.id); setTela('chat'); }}><span style={{ flex: 1 }}><b>{a.protocolo ? `Protocolo ${a.protocolo}` : 'Atendimento sem protocolo'}</b><span>{dia(a.criadoEm)} · {a.assunto}</span></span><span className={'st ' + a.status}>{ST[a.status]}</span></button>)
             : <p className="vz">Você ainda não abriu nenhum atendimento.</p>}
           <button className="ini" onClick={iniciar} disabled={ocupado}>Iniciar novo chat</button>
         </div> : tela === 'inicio' || !ch ? <>
@@ -85,7 +88,7 @@ export default function ChatSuporte() {
         </> : <>
           {msgs.map((m, i) => { const dd = dia(m.em), mostraDia = dd !== d0; d0 = dd; const lado = m.de === 'user' ? 'user' : m.de === 'atendente' || m.de === 'interno' ? 'atendente' : 'bot';
             return <div key={i}>{mostraDia && <div className="dia">{dd}</div>}
-              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">{m.por || 'Suporte DATACON'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}</div></div>
+              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">{m.por || 'Suporte DATACON'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}{m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}>📘 Passo a passo com imagens</button>}</div></div>
               <div className={'hr ' + lado}>{hora(m.em)}</div>
               {m === ultimo && m.botoes && ch.status === 'BOT' && !ocupado && <div className="ops">{m.botoes.map((b: any) => <button key={b.id} onClick={() => botao(b.id)}>{b.t}</button>)}</div>}</div>; })}
           {ocupado && <div className="m bot"><div className="bb dig"><i /><i /><i /></div></div>}
@@ -104,11 +107,12 @@ export default function ChatSuporte() {
         <textarea rows={1} placeholder={anexo ? `Arquivo: ${anexo.name} (escreva uma mensagem, se quiser)` : 'Escreva uma mensagem...'} aria-label="Mensagem" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
         <button aria-label="Enviar" onClick={enviar}><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5 21 12 3 3.5 3 10l12 2-12 2z" /></svg></button>
       </div>
-      {(() => { if (tela !== 'chat' || !ch || ch.status !== 'HUMANO') return null; const u = msgs[msgs.length - 1], pz = Number(ch.prazoRespostaMin) || 0; if (!pz || u?.de !== 'atendente' || u.auto) return null;
+      {(() => { if (tela !== 'chat' || !ch || ch.status !== 'HUMANO') return null; const u = [...msgs].reverse().find((m: any) => !m.aviso), pz = Number(ch.prazoRespostaMin) || 0; if (!pz || u?.de !== 'atendente' || u.auto) return null;
         const r = Math.ceil((Number(u.em) + pz * 60000 - Date.now()) / 60000); return <div className="anx" style={{ color: '#9A3412', background: '#FFF7ED' }}>⏱ Responda {r > 120 ? `em até ${Math.round(r / 60)} h` : r > 0 ? `em até ${r} min` : 'agora'} para manter o atendimento aberto.</div>; })()}
       {anexo && <div className="anx">📎 {anexo.name} <button onClick={() => setAnexo(null)} aria-label="Tirar o arquivo">✕</button></div>}
       <div className="pw">Não escreva CPF nem telefone de clientes no chat.</div>
     </div>}
+    {verArt && <ArtigoVisor id={verArt} aoFechar={() => setVerArt(null)} />}
     <button className={'dc-chat-b' + (novo && !aberto ? ' novo' : '')} aria-label="Abrir o atendimento" title="Atendimento" onClick={() => setAberto(!aberto)}>
       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" /><path d="M17 9h3a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-4a2 2 0 0 1-2-2v-1" /></svg><i />
     </button>
