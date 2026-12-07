@@ -11033,6 +11033,10 @@ async function integracaoNexumPay(b) {
     for (const it2 of (Array.isArray(b.itens) ? b.itens : []).slice(0, 500)) if (/^[\w-]{3,60}$/.test(String(it2.id)) && /^M\d{7}$/.test(String(it2.matricula))) await EMPRESAS6.doc(String(it2.id)).set({ nexumPayMatricula: it2.matricula }, { merge: true }).catch(() => null);
     return { ok: true };
   }
+  if (acao === "manutencao") {
+    await db.collection("statusSistema").doc("manutencao").set({ ativo: !!b.ativo, mensagem: String(b.mensagem || "").slice(0, 400), previsao: String(b.previsao || "").slice(0, 40), em: agora(), por: String(b.por || "Nexum Pay").slice(0, 80) });
+    return { ok: true };
+  }
   if (acao === "modo") {
     await P6.doc("nexumPay").set({ ligado: !!b.ligado, em: agora() }, { merge: true });
     return { ok: true };

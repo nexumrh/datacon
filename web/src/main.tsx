@@ -14,6 +14,9 @@ import CentralSuporte from './plataforma/central';
 import AppEmpresa from './empresa/App';
 import { iniciarContingencia } from './contingencia';
 import { PortalCerto, PORTAL } from './portal';
+import { doc } from 'firebase/firestore';
+import { db } from './fb';
+import { useDoc } from './dados';
 
 iniciarContingencia();
 if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => { navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => null); });
@@ -35,8 +38,18 @@ function Raiz() {
   return <Navigate to={!s.user ? '/entrar' : s.plat ? '/plataforma' : s.tid ? '/app' : '/empresas'} replace />;
 }
 
+/** Manutenção ligada pelo dono no Nexum Pay (statusSistema/manutencao): bloqueia os portais das empresas e o caixa; Admin Master e suporte continuam. */
+function Manutencao({ children }: { children: JSX.Element }) {
+  const ref = React.useMemo(() => doc(db, 'statusSistema', 'manutencao'), []), m: any = useDoc(ref, [ref]);
+  if (!m?.ativo || PORTAL === 'master' || PORTAL === 'suporte') return children;
+  return <div className="acesso"><div className="card" style={{ maxWidth: 460, textAlign: 'center', padding: 32 }}>
+    <div style={{ width: 64, height: 64, borderRadius: 18, background: '#FEF3C7', color: '#B45309', display: 'grid', placeItems: 'center', margin: '0 auto 14px', fontSize: 30 }}><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" /></svg></div>
+    <h2 style={{ margin: '0 0 8px' }}>DATACON em manutenção</h2><p className="mut">{m.mensagem || 'Estamos melhorando o sistema. Volte em instantes.'}</p>
+    {m.previsao && <p><b>Previsão de volta: {m.previsao}</b></p>}<button className="bt" onClick={() => location.reload()}>Tentar de novo</button></div></div>;
+}
+
 ReactDOM.createRoot(document.getElementById('raiz')!).render(
-  <React.StrictMode><ProvedorToast><ProvedorSessao><BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || undefined}><Routes>
+  <React.StrictMode><Manutencao><ProvedorToast><ProvedorSessao><BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || undefined}><Routes>
     <Route path="/" element={<Raiz />} />
     <Route path="/entrar" element={<Entrar />} />
     {(!PORTAL || PORTAL === 'admin') && <Route path="/cadastro" element={<Cadastro />} />}
@@ -45,5 +58,5 @@ ReactDOM.createRoot(document.getElementById('raiz')!).render(
     <Route path="/plataforma/*" element={<Exige quem="plataforma"><PortalCerto>{PORTAL === 'suporte' ? <CentralSuporte /> : <Painel />}</PortalCerto></Exige>} />
     <Route path="/app/*" element={<Exige quem="empresa"><PortalCerto><AppEmpresa /></PortalCerto></Exige>} />
     <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes></BrowserRouter></ProvedorSessao></ProvedorToast></React.StrictMode>,
+  </Routes></BrowserRouter></ProvedorSessao></ProvedorToast></Manutencao></React.StrictMode>,
 );
