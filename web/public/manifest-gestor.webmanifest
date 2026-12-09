@@ -1,0 +1,14 @@
+{
+  "name": "DATACON Gestor", "short_name": "DC Gestor", "description": "Vendas do dia, caixa e chat com o SOLUTION para o administrador e o gerente da loja",
+  "id": "./gestor", "start_url": "./gestor", "scope": "./", "display": "standalone", "orientation": "portrait", "lang": "pt-BR",
+  "background_color": "#0B1F3A", "theme_color": "#0B1F3A",
+  "icons": [
+    { "src": "./icone.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "./icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icone-mascara-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Vendas do dia", "url": "./gestor", "icons": [{ "src": "./icone-192.png", "sizes": "192x192" }] }
+  ]
+}

@@ -653,8 +653,8 @@ var init_perms = __esm({
         ...P("transferencias", "ver", "cadastrar", "transferir"),
         ...P("vendas", "ver", "cadastrar", "aprovar", "relatorios"),
         ...P("devolucoes", "ver", "cadastrar"),
-        // na loja o gerente também abre, cobra e fecha o DATACON CAIXA
-        ...P("caixa", "ver", "cadastrar", "receber", "relatorios"),
+        // na loja o gerente também abre, cobra e fecha o DATACON CAIXA (inclusive o caixa esquecido aberto, pelo DATACON Gestor)
+        ...P("caixa", "ver", "cadastrar", "receber", "relatorios", "aprovar"),
         ...P("protocolos", "ver"),
         ...P("clientes", "ver", "cadastrar", "alterar"),
         ...P("garantias", "ver", "cadastrar"),
