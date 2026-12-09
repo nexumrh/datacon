@@ -993,7 +993,7 @@ function NovoTecnico({ chamado, sugestao, aoFechar }: { chamado?: any; sugestao?
 
 /** Lista e conversa dos chamados técnicos. No Admin Master (OWNER) é a visão da equipe técnica. */
 export function ChamadosTecnicos({ itens, sel, setSel, compacto = false }: { itens: any[]; sel: string | null; setSel: (x: string | null) => void; compacto?: boolean }) {
-  const s = useSessao(), tecnico = s.plat === 'OWNER' && PORTAL !== 'suporte', [st, setSt] = useState('abertos'), [novo, setNovo] = useState(false);
+  const s = useSessao(), tecnico = s.plat === 'OWNER' && PORTAL !== 'suporte', [st, setSt] = useState('abertos'), [novo, setNovo] = useState(false), [cons, setCons] = useState(false);
   const l = itens.filter((t) => (st === 'abertos' ? t.status !== 'CONCLUIDO' : st === 'fim' ? t.status === 'CONCLUIDO' : true) && (tecnico || st !== 'meus' || t.criadoPor?.uid === s.user?.uid));
   const atual = itens.find((t) => t.id === sel);
   // na janela do Admin Master já abre o primeiro chamado em aberto
@@ -1003,7 +1003,7 @@ export function ChamadosTecnicos({ itens, sel, setSel, compacto = false }: { ite
     <div className="col" style={{ minWidth: 0 }}>
       {compacto ? <div className="cs-tec-res"><span className={nAb ? 'al' : ''}><Wrench size={14} /><b>{nAb}</b> em aberto</span><span className={nNovo ? 'er' : ''}><Mail size={14} /><b>{nNovo}</b> sem leitura</span><span className="okk"><Check size={14} /><b>{nFim}</b> concluídos</span></div> : <>
       <CabSol icone={<Wrench />} tom="ambar" titulo={tecnico ? 'Chamados técnicos' : 'Equipe técnica'} sub={tecnico ? 'Dúvidas que a equipe SOLUTION encaminhou para você. Prazo de resposta: 72 horas.' : 'Dúvidas que o SOLUTION não resolveu e foram para a equipe técnica (Admin Master). Prazo: 72 horas, com resposta também por e-mail.'} />
-      <div className="linha entre"><div />{!tecnico && <button className="btn" onClick={() => setNovo(true)}><Wrench size={15} />Novo chamado técnico</button>}</div>
+      <div className="linha" style={{ gap: 8, justifyContent: 'flex-end' }}><button className="btn sec" onClick={() => setCons(true)}><Search size={15} />Consultar chamados técnicos</button>{!tecnico && <button className="btn" onClick={() => setNovo(true)}><Wrench size={15} />Novo chamado técnico</button>}</div>
       <div className="kpis" style={{ gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}><KpiT rotulo="Em aberto" valor={itens.filter((t) => t.status !== 'CONCLUIDO').length} icone={<Wrench />} tom={itens.some((t) => t.status !== 'CONCLUIDO') ? 'alerta' : 'neutro'} />
         <KpiT rotulo="Sem leitura" valor={itens.filter((t) => (tecnico ? t.naoLidoTecnico : t.naoLidoSuporte)).length} icone={<Mail />} tom={itens.some((t) => (tecnico ? t.naoLidoTecnico : t.naoLidoSuporte)) ? 'erro' : 'neutro'} />
         <KpiT rotulo="Concluídos" valor={itens.filter((t) => t.status === 'CONCLUIDO').length} icone={<Check />} tom="ok" /></div></>}
@@ -1016,7 +1016,42 @@ export function ChamadosTecnicos({ itens, sel, setSel, compacto = false }: { ite
     </div>
     {atual ? <ConversaTecnica t={atual} tecnico={tecnico} /> : <div className="cs-vazio card"><Wrench size={40} /><b>Selecione um chamado técnico</b></div>}
     {novo && <NovoTecnico aoFechar={() => setNovo(false)} />}
+    {cons && <ConsultaTecnicos itens={itens} abrir={(id) => { setCons(false); setSt('todos'); setSel(id); }} aoFechar={() => setCons(false)} />}
   </div>;
+}
+
+/** Consulta dos chamados técnicos: filtros, números do período e exportação. */
+function ConsultaTecnicos({ itens, abrir, aoFechar }: { itens: any[]; abrir: (id: string) => void; aoFechar: () => void }) {
+  const [q, setQ] = useState(''), [st, setSt] = useState(''), [pr, setPr] = useState(''), [at, setAt] = useState(''), [dias, setDias] = useState(30), [ver, setVer] = useState<any>(null);
+  const nrm = (x: string) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const atendentes = [...new Map(itens.map((t) => [t.criadoPor?.uid, t.criadoPor?.nome])).entries()].filter(([u]) => u).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+  const l = itens.filter((t) => (!dias || t.criadoEm >= Date.now() - dias * 864e5) && (!st || t.status === st) && (!pr || t.prioridade === pr) && (!at || t.criadoPor?.uid === at)
+    && (!q.trim() || nrm(`${t.numero} ${t.assunto} ${t.protocolo} ${protFmt(t.protocolo)} ${t.empresaNome} ${t.empresaCodigo} ${t.criadoPor?.nome} ${t.criadoPor?.matricula} ${(t.msgs || []).map((m: any) => m.t).join(' ')}`).includes(nrm(q.trim()))))
+    .sort((a, b) => b.criadoEm - a.criadoEm);
+  const resp = l.filter((t) => t.respondidoTecnicoEm), noPrazo = resp.filter((t) => t.noPrazo !== false).length;
+  const medH = resp.length ? resp.reduce((a, t) => a + (t.respondidoTecnicoEm - t.criadoEm), 0) / resp.length / 3600e3 : 0;
+  const csv = () => { const c = (x: any) => `"${String(x ?? '').replace(/"/g, '""')}"`; const linhas = [['Número', 'Assunto', 'Prioridade', 'Situação', 'Aberto em', 'Respondido em', 'Concluído em', 'Atendente', 'Matrícula', 'Protocolo', 'Empresa'].map(c).join(';'),
+    ...l.map((t) => [t.numero, t.assunto, PRIO[t.prioridade]?.[0], STT[t.status]?.[0], fmtData(t.criadoEm).slice(0, 17), t.respondidoTecnicoEm ? fmtData(t.respondidoTecnicoEm).slice(0, 17) : '', t.concluidoEm ? fmtData(t.concluidoEm).slice(0, 17) : '', t.criadoPor?.nome, t.criadoPor?.matricula, protFmt(t.protocolo), t.empresaNome].map(c).join(';'))];
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + linhas.join('\n')], { type: 'text/csv;charset=utf-8' })); a.download = `chamados-tecnicos-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); };
+  if (ver) return <Modal xl titulo={`${ver.numero} · ${ver.assunto}`} sub={`${ver.criadoPor?.nome} (${ver.criadoPor?.matricula}) · ${fmtData(ver.criadoEm).slice(0, 17)}${ver.protocolo ? ` · protocolo ${protFmt(ver.protocolo)} · ${ver.empresaNome}` : ''}`} icone={<Wrench />} aoFechar={() => setVer(null)}
+    rodape={<div className="linha entre" style={{ width: '100%' }}><button className="btn sec" onClick={() => setVer(null)}>Voltar à consulta</button><button className="btn" onClick={() => abrir(ver.id)}>Abrir o chamado</button></div>}>
+    <div className="conv-msgs">{(ver.msgs || []).map((m: any, k: number) => m.de === 'sistema' ? <div key={k} className="cs-dia" style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div> : <div key={k} className={'conv-m ' + (m.de === 'tecnico' ? 'atendente' : 'user')}><div className="conv-q"><b>{m.por}</b><small>{fmtData(m.em).slice(0, 17)}</small></div><div style={{ whiteSpace: 'pre-wrap' }}><TextoMsg t={m.t} /></div></div>)}</div></Modal>;
+  return <Modal xl titulo="Consultar chamados técnicos" sub="Todos os chamados enviados à equipe técnica, com a conversa completa" icone={<Search />} aoFechar={aoFechar} rodape={<button className="btn sec" disabled={!l.length} onClick={csv}><FileDown size={15} />Exportar planilha (CSV)</button>}>
+    <div className="col">
+      <div className="linha" style={{ gap: 8 }}><input className="inp" style={{ flex: '1 1 260px' }} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Número TEC, assunto, protocolo, empresa, atendente ou texto da conversa" />
+        <select className="inp" style={{ width: 'auto' }} value={dias} onChange={(e) => setDias(Number(e.target.value))}><option value={7}>Últimos 7 dias</option><option value={30}>Últimos 30 dias</option><option value={90}>Últimos 90 dias</option><option value={0}>Todo o período</option></select>
+        <select className="inp" style={{ width: 'auto' }} value={st} onChange={(e) => setSt(e.target.value)}><option value="">Todas as situações</option>{Object.entries(STT).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select>
+        <select className="inp" style={{ width: 'auto' }} value={pr} onChange={(e) => setPr(e.target.value)}><option value="">Todas as prioridades</option>{Object.entries(PRIO).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select>
+        <select className="inp" style={{ width: 'auto' }} value={at} onChange={(e) => setAt(e.target.value)}><option value="">Todos os atendentes</option>{atendentes.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select></div>
+      <div className="kpis" style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}><KpiT rotulo="Chamados" valor={l.length} icone={<Wrench />} /><KpiT rotulo="Em aberto" valor={l.filter((t) => t.status !== 'CONCLUIDO').length} icone={<Clock />} tom={l.some((t) => t.status !== 'CONCLUIDO') ? 'alerta' : 'neutro'} />
+        <KpiT rotulo="Respondidos no prazo" valor={resp.length ? `${Math.round((noPrazo / resp.length) * 100)}%` : '—'} icone={<Check />} tom="ok" /><KpiT rotulo="Tempo médio de resposta" valor={resp.length ? (medH < 1 ? `${Math.round(medH * 60)} min` : `${medH.toFixed(1).replace('.', ',')} h`) : '—'} icone={<AlarmClock />} /></div>
+      {!l.length ? <div className="card"><Vazio icone={<Search />} titulo="Nenhum chamado técnico encontrado">Mude os filtros ou o período.</Vazio></div> : <div className="rolagem"><table className="tab"><thead><tr><th>Chamado</th><th>Atendente</th><th>Empresa</th><th>Prioridade</th><th>Situação</th><th>Aberto</th><th>Resposta</th><th /></tr></thead><tbody>
+        {l.map((t) => <tr key={t.id}><td><b className="mono">{t.numero}</b><div className="peq">{t.assunto}</div></td><td className="peq">{t.criadoPor?.nome}<div className="mut">{t.criadoPor?.matricula}</div></td><td className="peq">{t.empresaNome || '—'}{t.protocolo && <div className="mut mono">{protFmt(t.protocolo)}</div>}</td>
+          <td><b className="peq" style={{ color: PRIO[t.prioridade]?.[1] }}>{PRIO[t.prioridade]?.[0]}</b></td><td><span className="cs-st" style={{ color: STT[t.status]?.[1], background: (STT[t.status]?.[1] || '#64748B') + '18' }}>{STT[t.status]?.[0]}</span></td>
+          <td className="peq">{fmtData(t.criadoEm).slice(0, 17)}</td><td className="peq">{t.respondidoTecnicoEm ? <>{fmtData(t.respondidoTecnicoEm).slice(0, 17)}{t.noPrazo === false && <div style={{ color: '#B91C1C' }}>fora do prazo</div>}</> : <span className="mut">aguardando</span>}</td>
+          <td><div className="linha" style={{ gap: 6, flexWrap: 'nowrap' }}><button className="btn sec sm" onClick={() => setVer(t)}>Ver conversa</button><button className="btn sm" onClick={() => abrir(t.id)}>Abrir</button></div></td></tr>)}
+      </tbody></table></div>}
+      <span className="peq mut">Mostra os 200 chamados técnicos mais recentes. Para um mais antigo, procure pelo número TEC em Procurar chamado.</span></div></Modal>;
 }
 
 function ConversaTecnica({ t, tecnico }: { t: any; tecnico: boolean }) {
