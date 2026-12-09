@@ -508,3 +508,15 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .cs-tec-res{display:flex;gap:6px;flex-wrap:wrap}.cs-tec-res span{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:99px;background:#F1F5F9;color:#475569;font-size:12.5px}
 .cs-tec-res b{color:#0F172A}.cs-tec-res .al{background:#FFFBEB;color:#B45309}.cs-tec-res .er{background:#FEF2F2;color:#B91C1C}.cs-tec-res .okk{background:#ECFDF3;color:#15803D}
 .cs-tec .kpis .kpi-t,.cs-tec .kpis span{overflow-wrap:anywhere}
+/* ===== ferramentas técnicas: robô de diagnóstico e ações por e-mail ===== */
+.ft{gap:8px}.ft-cab{display:flex;align-items:center;gap:10px}.ft-cab b{display:block;font-size:14px}.ft-cab small{display:block;color:var(--mut);font-size:12px;line-height:1.35}
+.ft-ic{width:34px;height:34px;border-radius:10px;background:#F5F3FF;color:#7C3AED;display:grid;place-items:center;flex:none}.ft-ic.az{background:#EEF3FF;color:#1D4ED8}
+.ft-rod{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:#F5F3FF;color:#5B21B6;font-size:13px}
+.ft-rod i{width:16px;height:16px;border-radius:50%;border:2px solid #C4B5FD;border-top-color:#7C3AED;animation:ftGira .8s linear infinite;flex:none}@keyframes ftGira{to{transform:rotate(360deg)}}
+.ft-feitas{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;background:#ECFDF3;color:#15803D;font-size:13px}
+.ft-lista{display:flex;flex-direction:column;gap:6px}
+.ft-it{display:flex;gap:10px;align-items:flex-start;padding:9px 11px;border-radius:10px;border:1px solid var(--linha);background:#fff;font-size:13px}.ft-it svg{flex:none;margin-top:1px}
+.ft-it b{display:block;font-size:13px}.ft-it span{color:var(--mut);line-height:1.4;display:block}
+.ft-it.erro{border-color:#FECACA;background:#FEF2F2}.ft-it.alerta{border-color:#FDE68A;background:#FFFBEB}
+.ft-it .btn{flex:none;white-space:nowrap}
+.ft-acoes{display:flex;flex-wrap:wrap;gap:6px}

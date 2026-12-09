@@ -423,9 +423,9 @@ var init_firestore = __esm({
         super();
         this.id = id2;
       }
-      async get(alvo) {
-        if (alvo instanceof Query && !(alvo instanceof DocumentReference)) return alvo._executar(this.id);
-        return (await lerDocs([alvo], this.id))[0];
+      async get(alvo2) {
+        if (alvo2 instanceof Query && !(alvo2 instanceof DocumentReference)) return alvo2._executar(this.id);
+        return (await lerDocs([alvo2], this.id))[0];
       }
       getAll(...refs) {
         return lerDocs(refs.flat(), this.id);
@@ -609,10 +609,10 @@ function limparOverrides(entrada) {
   }
   return out;
 }
-function podeCadastrarPapel(quem2, alvo, overrides) {
-  if (!PAPEIS_EMPRESA.includes(alvo)) return false;
+function podeCadastrarPapel(quem2, alvo2, overrides) {
+  if (!PAPEIS_EMPRESA.includes(alvo2)) return false;
   if (quem2 === "ADMIN") return true;
-  if (quem2 === "GERENTE") return alvo === "VENDEDOR" && pode(quem2, "usuarios.cadastrar", overrides);
+  if (quem2 === "GERENTE") return alvo2 === "VENDEDOR" && pode(quem2, "usuarios.cadastrar", overrides);
   return false;
 }
 var PAPEIS_EMPRESA, NOME_PAPEL, ACOES, MODULOS, P, PADRAO, ESCOPO, NUNCA, NINGUEM;
@@ -1259,21 +1259,22 @@ var init_mensagens = __esm({
 });
 
 // ../functions/src/email.ts
-function html(titulo, corpo) {
-  const ps = corpo.split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${esc(p).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#1D4ED8;font-weight:bold">$1</a>').replace(/\n/g, "<br>")}</p>`).join("");
+function html(titulo, corpo, rico = false) {
+  const ps = rico ? corpo : corpo.split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${esc(p).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#1D4ED8;font-weight:bold">$1</a>').replace(/\n/g, "<br>")}</p>`).join("");
   return `<!doctype html><html><body style="margin:0;background:#EEF2F8;font-family:Arial,Helvetica,sans-serif;color:#13213D">
 <div style="max-width:580px;margin:0 auto;padding:24px 14px"><div style="background:linear-gradient(115deg,#0B3A86,#011D46);color:#fff;border-radius:14px 14px 0 0;padding:18px 22px;font-size:20px;font-weight:bold;letter-spacing:.04em">DATACON<div style="font-size:14px;font-weight:normal;color:#9CC3FF;margin-top:4px">${esc(titulo)}</div></div>
 <div style="background:#fff;border-radius:0 0 14px 14px;padding:22px;font-size:15px;line-height:1.55">${ps}</div>
 <p style="font-size:12px;color:#7A86A3;text-align:center;margin-top:14px">Mensagem enviada pelo DATACON \xB7 Solu\xE7\xF5es que impulsionam seu neg\xF3cio</p></div></body></html>`;
 }
 async function enviarEmail(para, assunto, corpo, origem, anexos = []) {
+  const rico = /^\s*<(p|div|table|ol|h\d)[\s>]/i.test(corpo);
   let res = { ok: false, erro: "Envio autom\xE1tico de e-mail n\xE3o configurado (Brevo)." };
   if (emailLigado() && emailValido(para)) {
     try {
       const r = await fetch("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
         headers: { "api-key": env2("BREVO_API_KEY"), "Content-Type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ sender: { email: env2("BREVO_REMETENTE"), name: env2("BREVO_REMETENTE_NOME") || "DATACON" }, to: [{ email: para }], subject: assunto, htmlContent: html(assunto, corpo), textContent: corpo, ...anexos.length ? { attachment: anexos.map((a2) => ({ name: a2.nome, content: a2.base64 })) } : {} })
+        body: JSON.stringify({ sender: { email: env2("BREVO_REMETENTE"), name: env2("BREVO_REMETENTE_NOME") || "DATACON" }, to: [{ email: para }], subject: assunto, htmlContent: html(assunto, corpo, rico), textContent: rico ? corpo.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|h\d|div|tr)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\n{3,}/g, "\n\n").trim() : corpo, ...anexos.length ? { attachment: anexos.map((a2) => ({ name: a2.nome, content: a2.base64 })) } : {} })
       });
       const j = await r.json().catch(() => ({}));
       res = r.ok ? { ok: true } : { ok: false, erro: `Brevo ${r.status}: ${j.message || j.code || "erro"}` };
@@ -1283,6 +1284,16 @@ async function enviarEmail(para, assunto, corpo, origem, anexos = []) {
   } else if (emailLigado()) res = { ok: false, erro: "E-mail do destinat\xE1rio inv\xE1lido." };
   await db.collection("plataforma").doc("tecnico").collection("emails").add({ para, assunto, origem, ok: res.ok, erro: res.erro || null, em: agora() }).catch(() => null);
   return res;
+}
+function emailSuporte(o) {
+  const e = (x) => esc(String(x || ""));
+  const p = (x) => `<p style="margin:0 0 14px">${e(x).replace(/\n/g, "<br>")}</p>`;
+  return `<div>${o.ola ? p(o.ola) : ""}${(o.texto || []).map(p).join("")}
+${o.destaque ? `<div style="background:#EEF3FF;border:1px solid #C7D7FE;border-radius:12px;padding:14px 16px;margin:0 0 16px;font-size:15px;color:#1E3A8A">${e(o.destaque)}</div>` : ""}
+${(o.passos || []).length ? `<table role="presentation" style="width:100%;border-collapse:separate;border-spacing:0 8px;margin:0 0 10px">${o.passos.map((x, i) => `<tr><td style="width:34px;vertical-align:top"><div style="width:28px;height:28px;border-radius:50%;background:#1D4ED8;color:#fff;font-weight:bold;text-align:center;line-height:28px;font-size:14px">${i + 1}</div></td><td style="background:#F8FAFC;border:1px solid #E3E8F0;border-radius:10px;padding:10px 12px;font-size:14.5px">${e(x)}</td></tr>`).join("")}</table>` : ""}
+${o.botao ? `<p style="text-align:center;margin:22px 0"><a href="${e(o.botao.url)}" style="background:#1D4ED8;color:#fff;padding:13px 26px;border-radius:10px;text-decoration:none;font-weight:bold;display:inline-block">${e(o.botao.texto)}</a></p>` : ""}
+${o.nota ? `<p style="margin:16px 0 0;color:#64748B;font-size:12.5px">${e(o.nota)}</p>` : ""}
+${o.assinatura ? `<p style="margin:18px 0 0;font-size:13.5px;color:#334155">${e(o.assinatura)}</p>` : ""}</div>`;
 }
 var env2, emailLigado, links, esc, enviarModelo, statusEmail, enviarEmailCliente;
 var init_email = __esm({
@@ -1996,7 +2007,7 @@ var init_bloqueio = __esm({
       OUTRO: { nome: "Outro motivo", n: 109, texto: "Bloqueio administrativo." }
     };
     categoriaBloqueio = (c) => typeof c === "string" && c in MOTIVOS_BLOQUEIO ? c : "OUTRO";
-    codigoBloqueio = (alvo, cat) => `BLQ-${alvo}${MOTIVOS_BLOQUEIO[categoriaBloqueio(cat)].n}`;
+    codigoBloqueio = (alvo2, cat) => `BLQ-${alvo2}${MOTIVOS_BLOQUEIO[categoriaBloqueio(cat)].n}`;
   }
 });
 
@@ -4560,9 +4571,9 @@ var init_centralSuporte = __esm({
         const eRef = acao === "EMPRESA" ? EMPRESAS7.doc(tid) : null;
         const [l, m, e] = await Promise.all([lRef ? tx.get(lRef) : null, mRef ? tx.get(mRef) : null, eRef ? tx.get(eRef) : null]);
         const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-        const reg = (op, alvo) => {
-          aP.registrar({ operacao: op, uid: a2.uid, nome: a2.nome, papel: a2.papel, alvo, motivo });
-          aT.registrar({ operacao: op, uid: a2.uid, nome: quem2, papel: "PLATAFORMA", alvo, motivo });
+        const reg = (op, alvo2) => {
+          aP.registrar({ operacao: op, uid: a2.uid, nome: a2.nome, papel: a2.papel, alvo: alvo2, motivo });
+          aT.registrar({ operacao: op, uid: a2.uid, nome: quem2, papel: "PLATAFORMA", alvo: alvo2, motivo });
           resumo2 = op;
         };
         if (acao === "VENDAS") {
@@ -4786,7 +4797,10 @@ Sem o c\xF3digo do Google Authenticator o portal n\xE3o abre. N\xE3o compartilhe
       "Cancelamento de venda: s\xF3 o SOLUTION faz, a pedido do gerente ou do administrador da loja; estorno sempre em dinheiro, descontado do caixa da loja. Ordem sem pagamento em 1 hora \xE9 cancelada sozinha.",
       "Cadastro de lojas, gerentes e vendedores: s\xF3 o administrador da empresa.",
       "DATACON CAIXA: entrada r\xE1pida com matr\xEDcula e senha do caixa da loja, ou login completo. Fechamento em 4 passos; diferen\xE7a exige justificativa.",
-      "DATACON Gestor: app do celular do administrador e do gerente (vendas do dia, abrir e fechar caixa, chat com o SOLUTION)."
+      "DATACON Gestor: app do celular do administrador e do gerente (vendas do dia, abrir e fechar caixa, chat com o SOLUTION).",
+      "Rob\xF4 de diagn\xF3stico (ficha do atendimento e chamado t\xE9cnico): confere conta, empresa, lojas, matr\xEDcula, autenticador, entrada do caixa, caixa esquecido e erros do servidor das \xFAltimas 48 horas, e corrige com um toque (desbloquear caixa/autenticador, gerar matr\xEDcula, religar acesso, reativar conta).",
+      "Ferramentas por e-mail da equipe t\xE9cnica: criar senha nova, links de acesso com a matr\xEDcula, pedir prints (evid\xEAncias) e QR Code novo do autenticador, sempre para o e-mail que a pessoa informou no atendimento.",
+      "O caixa N\xC3O tem recebimento de mercadoria: entrada de produtos \xE9 no Estoque (Entrada de aparelhos e Acess\xF3rios). No caixa aparecem as VENDAS da loja aguardando pagamento."
     ];
     SIS_TECNICO = `Voc\xEA ajuda o Admin Master (equipe t\xE9cnica do DATACON) a responder um chamado que o atendente do SOLUTION n\xE3o soube resolver.
 Fatos do sistema (use s\xF3 estes; n\xE3o invente fun\xE7\xF5es, telas, c\xF3digos de backup ou prazos):
@@ -4795,7 +4809,8 @@ Formato OBRIGAT\xD3RIO, em portugu\xEAs do Brasil, texto simples (sem tabelas, s
 Resposta: uma ou duas frases dizendo o que fazer.
 Passos: no m\xE1ximo 5 passos numerados, curtos.
 Para o cliente: uma frase que o atendente pode mandar.
-Se faltar informa\xE7\xE3o, troque os passos por uma \xFAnica pergunta objetiva do que precisa ser verificado.`;
+Se faltar informa\xE7\xE3o, troque os passos por uma \xFAnica pergunta objetiva do que precisa ser verificado.
+Use o resultado do rob\xF4 quando houver: aponte a causa e a corre\xE7\xE3o dele.`;
     iaTecnico = chamada("iaTecnico", async (req) => {
       await exigirPlataforma(req, ["OWNER"]);
       const t = await TEC.doc(String(req.data?.id || "")).get();
@@ -4805,7 +4820,11 @@ Se faltar informa\xE7\xE3o, troque os passos por uma \xFAnica pergunta objetiva 
       if (!m) return { texto: "", aviso: "Provedor de IA n\xE3o configurado (Admin Master \u2192 Provedor de IA)." };
       const conversa = (t.get("msgs") || []).slice(-30).map((x) => `${x.de === "tecnico" ? "EQUIPE T\xC9CNICA" : x.de === "sistema" ? "SISTEMA" : "ATENDENTE"}: ${String(x.t || "").slice(0, 1200)}`).join("\n");
       try {
-        const r = (await chat2(m, SIS_TECNICO, `Assunto: ${t.get("assunto")}
+        const dg = t.get("diagnostico"), diag = dg ? `
+
+Rob\xF4 de diagn\xF3stico (${new Date(dg.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}): ${dg.resumo}
+${(dg.itens || []).filter((i) => i.status !== "ok").map((i) => `- ${i.titulo}: ${i.detalhe}`).join("\n") || "- tudo certo"}` : "\n\n(O rob\xF4 de diagn\xF3stico ainda n\xE3o rodou: se for problema de acesso, sugira rodar o rob\xF4 na ficha.)";
+        const r = (await chat2(m, SIS_TECNICO, `Assunto: ${t.get("assunto")}${diag}
 
 ${conversa}`)).trim();
         return { texto: textoLimpo(r) };
@@ -4911,9 +4930,9 @@ ${primeiro3(p.nome)} \xB7 Equipe t\xE9cnica DATACON`, "retorno-tecnico");
         await auth2.setCustomUserClaims(uid, resto).catch(() => null);
       }
       const cpf = String(m.get("cpf") || "").replace(/\D/g, "");
-      const { createHash: createHash6 } = await import("node:crypto");
+      const { createHash: createHash7 } = await import("node:crypto");
       await Promise.all([
-        cpf ? T7(tid).collection("tentativasCaixa").doc(createHash6("sha256").update(cpf).digest("hex")).delete().catch(() => null) : null,
+        cpf ? T7(tid).collection("tentativasCaixa").doc(createHash7("sha256").update(cpf).digest("hex")).delete().catch(() => null) : null,
         db.collection("segredos2fa").doc(uid).update({ falhas: 0, bloqueadoAte: 0 }).catch(() => null),
         mRef.update({ resetSistemaEm: agora(), resetSistemaPor: `${a2.nome} (SOLUTION)` })
       ]);
@@ -4936,7 +4955,7 @@ init_env();
 init_firestore();
 import { readFileSync, writeFileSync } from "node:fs";
 import { gzipSync, gunzipSync } from "node:zlib";
-import { createCipheriv as createCipheriv3, createDecipheriv as createDecipheriv3, randomBytes as randomBytes9, createHash as createHash5 } from "node:crypto";
+import { createCipheriv as createCipheriv3, createDecipheriv as createDecipheriv3, randomBytes as randomBytes9, createHash as createHash6 } from "node:crypto";
 
 // ../functions/src/index.ts
 var src_exports = {};
@@ -4949,6 +4968,7 @@ __export(src_exports, {
   abrirComanda: () => abrirComanda,
   abrirInventario: () => abrirInventario,
   acaoSuporte: () => acaoSuporte,
+  acaoTecnicaEmail: () => acaoTecnicaEmail,
   agendarRetorno: () => agendarRetorno,
   ajustarPeloInventario: () => ajustarPeloInventario,
   alertasGarantia: () => alertasGarantia,
@@ -5026,12 +5046,14 @@ __export(src_exports, {
   consultarVendaSolution: () => consultarVendaSolution,
   conversaChamado: () => conversaChamado,
   converterOrcamento: () => converterOrcamento,
+  corrigirDiagnostico: () => corrigirDiagnostico,
   criarPedidoCompra: () => criarPedidoCompra,
   criarVenda: () => criarVenda,
   definirAssinatura: () => definirAssinatura,
   definirContagem: () => definirContagem,
   desativar2fa: () => desativar2fa,
   destinatariosFechamento: () => destinatariosFechamento,
+  diagnosticarUsuario: () => diagnosticarUsuario,
   emailRetornoTecnico: () => emailRetornoTecnico,
   emitirNfce: () => emitirNfce,
   encaminharRespostaTecnico: () => encaminharRespostaTecnico,
@@ -5514,9 +5536,9 @@ async function aprovarSolicitacao(id2, p) {
     const aP = await prepararAuditoria(db, tx, "plataforma");
     const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
     const sol = s.data(), adminUid = String(sol.solicitanteUid), resp = sol.responsavel;
-    const nome = sol.nomeFantasia || sol.razaoSocial, T14 = db.collection("tenants").doc(tid);
+    const nome = sol.nomeFantasia || sol.razaoSocial, T15 = db.collection("tenants").doc(tid);
     tx.set(cnt, { tenant: n }, { merge: true });
-    tx.create(T14, {
+    tx.create(T15, {
       nome,
       codigo: codigoEmpresa(tid),
       situacao: "ATIVA",
@@ -5524,8 +5546,8 @@ async function aprovarSolicitacao(id2, p) {
       permissoes: {},
       config: { vendedorExigeAprovacaoAdmin: true, descontoMaxVendedorPct: 0, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60, ramo: ramoDe(sol.ramo), taxaServicoPct: ramoDe(sol.ramo) === "RESTAURANTE" ? 10 : 0 }
     });
-    tx.create(T14.collection("membros").doc(adminUid), { nome: resp.nome, cpf: resp.cpf, email: resp.email, papel: "ADMIN", lojas: [], status: "ATIVO", criadoEm: agora(), origem: "CADASTRO_EMPRESA" });
-    tx.create(T14.collection("cpfs").doc(resp.cpf), { uid: adminUid });
+    tx.create(T15.collection("membros").doc(adminUid), { nome: resp.nome, cpf: resp.cpf, email: resp.email, papel: "ADMIN", lojas: [], status: "ATIVO", criadoEm: agora(), origem: "CADASTRO_EMPRESA" });
+    tx.create(T15.collection("cpfs").doc(resp.cpf), { uid: adminUid });
     tx.create(EMPRESAS3.doc(tid), {
       tenantId: tid,
       codigo: codigoEmpresa(tid),
@@ -5901,15 +5923,15 @@ var entrarEmpresaTeste = chamada("entrarEmpresaTeste", async (req) => {
   const papel = String(req.data?.papel || "ADMIN");
   if (!PAPEIS.includes(papel)) throw erro("invalid-argument", "Perfil inv\xE1lido.");
   const ramo = req.data?.ramo ? ramoDe(req.data.ramo) : null;
-  const tid = tidDemo(p.uid), T14 = db.collection("tenants").doc(tid);
+  const tid = tidDemo(p.uid), T15 = db.collection("tenants").doc(tid);
   const email = (await auth2.getUser(p.uid)).email || "";
   await db.runTransaction(async (tx) => {
-    const [t, m, lj] = await Promise.all([tx.get(T14), tx.get(T14.collection("membros").doc(p.uid)), tx.get(T14.collection("lojas"))]);
+    const [t, m, lj] = await Promise.all([tx.get(T15), tx.get(T15.collection("membros").doc(p.uid)), tx.get(T15.collection("lojas"))]);
     const a2 = await prepararAuditoria(db, tx, `tenants/${tid}`);
     let lojas = lj.docs.filter((d) => d.get("situacao") === "ATIVA").map((d) => d.id);
     if (!t.exists) {
       const r = ramo || "CELULARES";
-      tx.create(T14, {
+      tx.create(T15, {
         nome: "Empresa de teste",
         codigo: "DEMO",
         situacao: "ATIVA",
@@ -5919,9 +5941,9 @@ var entrarEmpresaTeste = chamada("entrarEmpresaTeste", async (req) => {
         permissoes: {},
         config: { vendedorExigeAprovacaoAdmin: false, descontoMaxVendedorPct: 10, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60, garantiaDias: 90, ramo: r, taxaServicoPct: r === "RESTAURANTE" ? 10 : 0, taxaEntrega: 0, alertaValidadeDias: 60 }
       });
-      const loja = T14.collection("lojas").doc();
+      const loja = T15.collection("lojas").doc();
       tx.create(loja, { nome: "Loja de teste", cnpj: null, endereco: { logradouro: "Rua de Teste", numero: "1", bairro: "Centro", cidade: "Foz do Igua\xE7u", uf: "PR", cep: "85851000" }, telefone: "", responsavel: p.nome, codigo: codigo("LOJ", 1, 3), situacao: "ATIVA", criadoEm: agora(), criadoPor: p.uid, atualizadoEm: agora() });
-      tx.set(T14.collection("meta").doc("contadores"), { loja: 1 }, { merge: true });
+      tx.set(T15.collection("meta").doc("contadores"), { loja: 1 }, { merge: true });
       tx.create(EMPRESAS4.doc(tid), {
         tenantId: tid,
         codigo: "DEMO",
@@ -5946,11 +5968,11 @@ var entrarEmpresaTeste = chamada("entrarEmpresaTeste", async (req) => {
     } else {
       if (t.get("demoDe") !== p.uid) throw erro("permission-denied", "Empresa de teste de outra conta.");
       if (ramo && ramoDe(t.get("config")?.ramo) !== ramo) {
-        tx.update(T14, { "config.ramo": ramo, ...ramo === "RESTAURANTE" && !t.get("config")?.taxaServicoPct ? { "config.taxaServicoPct": 10 } : {} });
+        tx.update(T15, { "config.ramo": ramo, ...ramo === "RESTAURANTE" && !t.get("config")?.taxaServicoPct ? { "config.taxaServicoPct": 10 } : {} });
         a2.registrar({ operacao: "Ramo da empresa de teste alterado", uid: p.uid, nome: p.nome, papel: "PLATAFORMA", alvo: tid, depois: { ramo: RAMOS[ramo].nome } });
       }
     }
-    tx.set(T14.collection("membros").doc(p.uid), { nome: `${p.nome || "Admin Master"} (teste)`, email, papel, lojas, status: "ATIVO", origem: "ADMIN_MASTER_TESTE", ...m.exists ? {} : { criadoEm: agora() }, atualizadoEm: agora() }, { merge: true });
+    tx.set(T15.collection("membros").doc(p.uid), { nome: `${p.nome || "Admin Master"} (teste)`, email, papel, lojas, status: "ATIVO", origem: "ADMIN_MASTER_TESTE", ...m.exists ? {} : { criadoEm: agora() }, atualizadoEm: agora() }, { merge: true });
     a2.registrar({ operacao: "Admin Master entrou na empresa de teste", uid: p.uid, nome: p.nome, papel: "PLATAFORMA", alvo: tid, depois: { perfil: papel } });
     a2.fechar();
   });
@@ -6168,7 +6190,7 @@ var ativarConta = chamada("ativarConta", async (req) => {
   const token = String(req.data?.token || ""), senha = req.data?.senha;
   const hash = sha256(token), atRef = ATIVACOES.doc(hash), at = token ? await atRef.get() : null;
   if (!at?.exists || Number(at.get("expiraEm")) < agora()) throw erro("not-found", "Link inv\xE1lido ou vencido.");
-  const tid = String(at.get("tid")), T14 = db.collection("tenants").doc(tid), cRef = T14.collection("convites").doc(String(at.get("conviteId")));
+  const tid = String(at.get("tid")), T15 = db.collection("tenants").doc(tid), cRef = T15.collection("convites").doc(String(at.get("conviteId")));
   const cv = await cRef.get();
   if (!cv.exists || cv.get("status") !== "AGUARDANDO_ATIVACAO" || cv.get("tokenHash") !== hash) throw erro("not-found", "Este link j\xE1 foi usado ou foi substitu\xEDdo por outro.");
   const papel = String(cv.get("papel")), cpf = String(cv.get("cpf")), nome = String(cv.get("nome"));
@@ -6189,13 +6211,13 @@ var ativarConta = chamada("ativarConta", async (req) => {
     uid = u.uid;
   }
   await db.runTransaction(async (tx) => {
-    const [c2, emp, m] = await Promise.all([tx.get(cRef), tx.get(REFS.EMPRESAS.doc(tid)), tx.get(T14.collection("membros").doc(uid))]);
+    const [c2, emp, m] = await Promise.all([tx.get(cRef), tx.get(REFS.EMPRESAS.doc(tid)), tx.get(T15.collection("membros").doc(uid))]);
     if (c2.get("status") !== "AGUARDANDO_ATIVACAO") throw erro("failed-precondition", "Este link j\xE1 foi usado.");
     if (m.exists) throw erro("already-exists", "Voc\xEA j\xE1 \xE9 usu\xE1rio desta empresa.");
     const a2 = await prepararAuditoria(db, tx, `tenants/${tid}`);
-    tx.create(T14.collection("membros").doc(uid), { nome, cpf, email: cv.get("email") || null, telefone: cv.get("telefone") || "", papel, lojas: cv.get("lojas") || [], status: "ATIVO", criadoEm: agora(), criadoPor: cv.get("criadoPor"), conviteId: cRef.id });
+    tx.create(T15.collection("membros").doc(uid), { nome, cpf, email: cv.get("email") || null, telefone: cv.get("telefone") || "", papel, lojas: cv.get("lojas") || [], status: "ATIVO", criadoEm: agora(), criadoPor: cv.get("criadoPor"), conviteId: cRef.id });
     tx.update(cRef, { status: "ATIVADO", uid, ativadoEm: agora(), tokenHash: null });
-    tx.set(T14.collection("cpfs").doc(cpf), { uid, conviteId: cRef.id });
+    tx.set(T15.collection("cpfs").doc(cpf), { uid, conviteId: cRef.id });
     tx.set(CPFS.doc(cpf), { uid }, { merge: true });
     tx.set(db.collection("contas").doc(uid), { nome, cpf, tenants: FieldValue.arrayUnion(tid) }, { merge: true });
     tx.update(REFS.EMPRESAS.doc(tid), { qtdUsuarios: (Number(emp.get("qtdUsuarios")) || 0) + 1 });
@@ -6204,7 +6226,7 @@ var ativarConta = chamada("ativarConta", async (req) => {
     a2.registrar({ operacao: "Conta ativada", uid, nome, papel, loja: (cv.get("lojas") || [])[0] || null, alvo: uid });
     a2.fechar();
   });
-  const reservada = (await T14.collection("convites").doc(cRef.id).get()).get("matricula");
+  const reservada = (await T15.collection("convites").doc(cRef.id).get()).get("matricula");
   if (reservada) await vincularMatriculaReservada(tid, uid, reservada).catch(() => null);
   const matricula = await garantirMatriculaMembro(tid, uid).catch(() => null);
   return { ok: true, login: loginPorEmail(papel) ? login : null, matricula };
@@ -6307,11 +6329,11 @@ var minhasLojas = chamada("minhasLojas", async (req) => {
   const tids = req.auth.token.plat ? req.auth.token.tid === tidDemo(uid) ? [tidDemo(uid)] : [] : (await db.collection("contas").doc(uid).get()).get("tenants") || [];
   const lojas = [];
   for (const tid of tids.slice(0, 10)) {
-    const T14 = db.collection("tenants").doc(tid);
-    const [t, m] = await Promise.all([T14.get(), T14.collection("membros").doc(uid).get()]);
+    const T15 = db.collection("tenants").doc(tid);
+    const [t, m] = await Promise.all([T15.get(), T15.collection("membros").doc(uid).get()]);
     if (!t.exists || !m.exists || t.get("situacao") !== "ATIVA" || m.get("status") !== "ATIVO") continue;
     const todas = ESCOPO[m.get("papel")] === "todas";
-    const docs = todas ? (await T14.collection("lojas").where("situacao", "==", "ATIVA").get()).docs : (await Promise.all((m.get("lojas") || []).slice(0, 30).map((id2) => T14.collection("lojas").doc(id2).get()))).filter((d) => d.exists && d.get("situacao") === "ATIVA");
+    const docs = todas ? (await T15.collection("lojas").where("situacao", "==", "ATIVA").get()).docs : (await Promise.all((m.get("lojas") || []).slice(0, 30).map((id2) => T15.collection("lojas").doc(id2).get()))).filter((d) => d.exists && d.get("situacao") === "ATIVA");
     for (const d of docs) lojas.push({ tenantId: tid, empresa: t.get("nome"), lojaId: d.id, nome: d.get("nome"), codigo: d.get("codigo") || "", todas });
   }
   lojas.sort((a2, b) => a2.empresa.localeCompare(b.empresa) || a2.codigo.localeCompare(b.codigo));
@@ -6325,8 +6347,8 @@ var selecionarEmpresa = chamada("selecionarEmpresa", async (req) => {
     if (tid === tidDemo(uid) && req.auth.token.tid === tid) return { ok: true };
     throw erro("permission-denied", "Contas da plataforma n\xE3o acessam empresas.");
   }
-  const T14 = db.collection("tenants").doc(tid);
-  const [t, m] = await Promise.all([T14.get(), T14.collection("membros").doc(uid).get()]);
+  const T15 = db.collection("tenants").doc(tid);
+  const [t, m] = await Promise.all([T15.get(), T15.collection("membros").doc(uid).get()]);
   if (!t.exists || !m.exists) throw erro("permission-denied", "Voc\xEA n\xE3o tem acesso a esta empresa.");
   const bloqueado = t.get("situacao") !== "ATIVA" || m.get("status") === "BLOQUEADO";
   if (!["ATIVO", "BLOQUEADO"].includes(m.get("status"))) throw erro("permission-denied", "Seu acesso a esta empresa ainda n\xE3o foi liberado.");
@@ -6402,12 +6424,12 @@ var consultaDelegada = chamada("consultaDelegada", async (req) => {
   throw erro("failed-precondition", "O acesso do suporte aos dados das empresas foi desativado.");
   const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
   const tid = String(req.data?.tenantId || ""), id2 = String(req.data?.delegacaoId || ""), modulo = String(req.data?.modulo || "");
-  const T14 = db.collection("tenants").doc(tid), g = await T14.collection("acessosDelegados").doc(id2).get();
+  const T15 = db.collection("tenants").doc(tid), g = await T15.collection("acessosDelegados").doc(id2).get();
   if (!g.exists || g.get("suporteUid") !== p.uid) throw erro("permission-denied", "N\xE3o h\xE1 autoriza\xE7\xE3o desta empresa para voc\xEA.");
   if (g.get("status") !== "ATIVO" || Number(g.get("expiraEm")) < agora()) throw erro("permission-denied", "A autoriza\xE7\xE3o venceu ou foi revogada.");
   if (!g.get("modulos").includes(modulo) || !CONSULTAS[modulo]) throw erro("permission-denied", "Este m\xF3dulo n\xE3o foi autorizado.");
   const q = CONSULTAS[modulo];
-  let ref = T14.collection(q.col);
+  let ref = T15.collection(q.col);
   if (modulo === "auditoria") ref = ref.orderBy("seq", "desc");
   const s = await ref.limit(100).get();
   const itens = s.docs.map((d) => Object.fromEntries([["id", d.id], ...q.campos.map((k) => [k, d.get(k) ?? null])]));
@@ -8243,11 +8265,11 @@ Enviado por ${c.nome} pelo DATACON CAIXA.`,
 var MAX_ITENS = 60;
 var MOTIVOS_PERDA = { PRECO: "Pre\xE7o", SEM_ESTOQUE: "Sem o produto desejado", CREDITO_NEGADO: "Cr\xE9dito ou financiamento negado", DESISTENCIA: "Cliente desistiu", CONCORRENCIA: "Comprou na concorr\xEAncia", PAGAMENTO_NAO_CONFIRMADO: "Pagamento n\xE3o confirmado", OUTRO: "Outro" };
 var evento = (quem2, ev2, obs) => ({ evento: ev2, em: agora(), uid: quem2.uid, por: quem2.nome, obs: obs || null });
-async function lerItens(tx, T14, v) {
+async function lerItens(tx, T15, v) {
   const aps = v.itens.filter((i) => i.itemTipo === "APARELHO"), acs = v.itens.filter((i) => i.itemTipo === "ACESSORIO" && !i.semEstoque);
-  const sAp = aps.length ? await tx.getAll(...aps.map((i) => T14.collection("aparelhos").doc(i.itemId))) : [];
-  const sSd = acs.length ? await tx.getAll(...acs.map((i) => T14.collection("saldos").doc(`${v.lojaId}_${i.itemId}`))) : [];
-  const lotes = await Promise.all(acs.map((i) => i.usaLote ? tx.get(T14.collection("lotes").where("acessorioId", "==", i.itemId).where("lojaId", "==", v.lojaId).where("qtd", ">", 0)).then((q) => q.docs) : Promise.resolve([])));
+  const sAp = aps.length ? await tx.getAll(...aps.map((i) => T15.collection("aparelhos").doc(i.itemId))) : [];
+  const sSd = acs.length ? await tx.getAll(...acs.map((i) => T15.collection("saldos").doc(`${v.lojaId}_${i.itemId}`))) : [];
+  const lotes = await Promise.all(acs.map((i) => i.usaLote ? tx.get(T15.collection("lotes").where("acessorioId", "==", i.itemId).where("lojaId", "==", v.lojaId).where("qtd", ">", 0)).then((q) => q.docs) : Promise.resolve([])));
   return { aps, acs, sAp, sSd, lotes };
 }
 function conferirDisponiveis(v, id2, L) {
@@ -8261,23 +8283,23 @@ function conferirDisponiveis(v, id2, L) {
     if (disponivel(q, r) < i.qtd) throw erro("failed-precondition", `${i.codigo}: dispon\xEDvel ${disponivel(q, r)}, pedido ${i.qtd}.`);
   });
 }
-function reservar(tx, T14, v, id2, L, quem2) {
+function reservar(tx, T15, v, id2, L, quem2) {
   L.sAp.forEach((s) => {
     if (s.get("status") === "RESERVADO") return;
     tx.update(s.ref, { status: "RESERVADO", reserva: { tipo: "VENDA", id: id2, protocolo: v.protocolo }, ultimaMovEm: agora() });
-    tx.create(T14.collection("movimentacoes").doc(), { tipo: "RESERVA_VENDA", itemTipo: "APARELHO", itemId: s.id, codigo: s.get("codigo"), imei: s.get("imei"), descricao: `${s.get("marca")} ${s.get("modelo")}`, lojaId: v.lojaId, qtd: 0, statusAntes: "DISPONIVEL", statusDepois: "RESERVADO", protocolo: v.protocolo, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
+    tx.create(T15.collection("movimentacoes").doc(), { tipo: "RESERVA_VENDA", itemTipo: "APARELHO", itemId: s.id, codigo: s.get("codigo"), imei: s.get("imei"), descricao: `${s.get("marca")} ${s.get("modelo")}`, lojaId: v.lojaId, qtd: 0, statusAntes: "DISPONIVEL", statusDepois: "RESERVADO", protocolo: v.protocolo, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
   });
   L.acs.forEach((i, n) => {
     const s = L.sSd[n];
     tx.update(s.ref, { reservado: (Number(s.get("reservado")) || 0) + i.qtd, atualizadoEm: agora() });
   });
 }
-function liberar(tx, T14, v, id2, L, quem2, motivo) {
+function liberar(tx, T15, v, id2, L, quem2, motivo) {
   if (!v.reservado) return;
   L.sAp.forEach((s) => {
     if (s.get("status") !== "RESERVADO" || s.get("reserva")?.id !== id2) return;
     tx.update(s.ref, { status: "DISPONIVEL", reserva: FieldValue.delete(), ultimaMovEm: agora() });
-    tx.create(T14.collection("movimentacoes").doc(), { tipo: "RESERVA_LIBERADA", itemTipo: "APARELHO", itemId: s.id, codigo: s.get("codigo"), imei: s.get("imei"), descricao: `${s.get("marca")} ${s.get("modelo")}`, lojaId: v.lojaId, qtd: 0, statusAntes: "RESERVADO", statusDepois: "DISPONIVEL", protocolo: v.protocolo, motivo, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
+    tx.create(T15.collection("movimentacoes").doc(), { tipo: "RESERVA_LIBERADA", itemTipo: "APARELHO", itemId: s.id, codigo: s.get("codigo"), imei: s.get("imei"), descricao: `${s.get("marca")} ${s.get("modelo")}`, lojaId: v.lojaId, qtd: 0, statusAntes: "RESERVADO", statusDepois: "DISPONIVEL", protocolo: v.protocolo, motivo, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
   });
   L.acs.forEach((i, n) => {
     const s = L.sSd[n];
@@ -8504,17 +8526,17 @@ var autorizarDesconto = chamada("autorizarDesconto", async (req) => {
   });
   return { ok: true };
 });
-function baixarEstoque(tx, T14, v, id2, L, quem2, garantiaDias) {
+function baixarEstoque(tx, T15, v, id2, L, quem2, garantiaDias) {
   L.sAp.forEach((s) => {
     tx.update(s.ref, { status: "VENDIDO", reserva: FieldValue.delete(), venda: { id: id2, protocolo: v.protocolo, clienteId: v.clienteId, em: agora() }, garantiaAte: agora() + garantiaDias * DIA, ultimaMovEm: agora() });
-    tx.create(T14.collection("movimentacoes").doc(), { tipo: "VENDA", itemTipo: "APARELHO", itemId: s.id, codigo: s.get("codigo"), imei: s.get("imei"), descricao: `${s.get("marca")} ${s.get("modelo")}`, lojaId: v.lojaId, qtd: -1, statusAntes: s.get("status"), statusDepois: "VENDIDO", protocolo: v.protocolo, vendedorUid: v.vendedorUid, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
+    tx.create(T15.collection("movimentacoes").doc(), { tipo: "VENDA", itemTipo: "APARELHO", itemId: s.id, codigo: s.get("codigo"), imei: s.get("imei"), descricao: `${s.get("marca")} ${s.get("modelo")}`, lojaId: v.lojaId, qtd: -1, statusAntes: s.get("status"), statusDepois: "VENDIDO", protocolo: v.protocolo, vendedorUid: v.vendedorUid, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
   });
   L.acs.forEach((i, n) => {
     const s = L.sSd[n], antes = Number(s.get("qtd")) || 0, depois = antes - i.qtd;
     if (depois < 0) throw erro("failed-precondition", `${i.codigo}: saldo insuficiente para a baixa.`);
     tx.update(s.ref, { qtd: arred3(depois), reservado: Math.max(0, arred3((Number(s.get("reservado")) || 0) - (v.reservado ? i.qtd : 0))), atualizadoEm: agora() });
     if (L.lotes[n]?.length) consumirLotes(tx, L.lotes[n], i.qtd);
-    tx.create(T14.collection("movimentacoes").doc(), { tipo: "VENDA", itemTipo: "ACESSORIO", itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: -i.qtd, saldoAntes: antes, saldoDepois: depois, protocolo: v.protocolo, vendedorUid: v.vendedorUid, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
+    tx.create(T15.collection("movimentacoes").doc(), { tipo: "VENDA", itemTipo: "ACESSORIO", itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: -i.qtd, saldoAntes: antes, saldoDepois: depois, protocolo: v.protocolo, vendedorUid: v.vendedorUid, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
   });
 }
 var confirmarPagamento = chamada("confirmarPagamento", async (req) => {
@@ -8755,13 +8777,13 @@ var expirarVendas = onSchedule({ schedule: "every 10 minutes", region: REGIAO, t
     });
   }
   for (const d of [...venc.docs, ...res.docs]) {
-    const T14 = d.ref.parent.parent;
+    const T15 = d.ref.parent.parent;
     await db.runTransaction(async (tx) => {
       const s = await tx.get(d.ref), v = s.data();
       const orc = v.status === "ORCAMENTO" && v.validadeEm < agora(), reserva = RESERVAM.includes(v.status) && v.reservaAte < agora();
       if (!orc && !reserva) return;
-      const L = v.reservado ? await lerItens(tx, T14, v) : null;
-      if (L) liberar(tx, T14, v, d.id, L, sis, orc ? "Or\xE7amento vencido" : "Reserva vencida");
+      const L = v.reservado ? await lerItens(tx, T15, v) : null;
+      if (L) liberar(tx, T15, v, d.id, L, sis, orc ? "Or\xE7amento vencido" : "Reserva vencida");
       const cancela = reserva && !(v.pagamentos || []).length;
       tx.update(d.ref, {
         status: orc ? "ORCAMENTO_VENCIDO" : cancela ? "CANCELADA" : "RESERVA_VENCIDA",
@@ -8770,16 +8792,16 @@ var expirarVendas = onSchedule({ schedule: "every 10 minutes", region: REGIAO, t
         ...cancela ? { canceladoPor: sis.nome, canceladoEm: agora(), motivoCancelamento: "Sem pagamento em at\xE9 1 hora" } : {},
         historico: FieldValue.arrayUnion(evento(sis, orc ? "Or\xE7amento vencido" : cancela ? "Ordem cancelada" : "Reserva vencida: produtos liberados", cancela ? "Sem pagamento em at\xE9 1 hora: produtos de volta ao estoque" : null))
       });
-      if (reserva) notificar(tx, T14.id, v.vendedorUid, cancela ? "CANCELAMENTO" : "RESERVA_VENCIDA", cancela ? `A ordem ${v.protocolo} foi cancelada: sem pagamento em at\xE9 1 hora. Os produtos voltaram ao estoque.` : `A reserva da venda ${v.protocolo} venceu com pagamento parcial. Fale com o SOLUTION.`, d.id);
+      if (reserva) notificar(tx, T15.id, v.vendedorUid, cancela ? "CANCELAMENTO" : "RESERVA_VENCIDA", cancela ? `A ordem ${v.protocolo} foi cancelada: sem pagamento em at\xE9 1 hora. Os produtos voltaram ao estoque.` : `A reserva da venda ${v.protocolo} venceu com pagamento parcial. Fale com o SOLUTION.`, d.id);
     });
   }
 });
 async function ordemPorProtocolo(tid, protocolo) {
-  const T14 = db.collection("tenants").doc(tid), t = await T14.get();
+  const T15 = db.collection("tenants").doc(tid), t = await T15.get();
   if (!t.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
-  const ix = await T14.collection("indices").doc("prot_" + protocolo.trim().toUpperCase()).get();
+  const ix = await T15.collection("indices").doc("prot_" + protocolo.trim().toUpperCase()).get();
   if (!ix.exists) throw erro("not-found", "Protocolo n\xE3o encontrado nesta empresa.");
-  return { T: T14, ref: T14.collection("vendas").doc(String(ix.get("id"))), empresaNome: String(t.get("nome")) };
+  return { T: T15, ref: T15.collection("vendas").doc(String(ix.get("id"))), empresaNome: String(t.get("nome")) };
 }
 var minimo = (v) => ({ protocolo: v.protocolo, tipo: v.tipo === "ORCAMENTO" ? "Or\xE7amento" : "Venda", situacao: STATUS_VENDA[v.status]?.rotulo || v.status, criadaEm: v.criadoEm, loja: v.lojaNome, cancelamentoSolicitadoPelaEmpresa: Boolean(v.cancelamentoSolicitado) });
 var consultarOrdemAdministrativa = chamada("consultarOrdemAdministrativa", async (req) => {
@@ -8800,15 +8822,15 @@ var cancelamentoAdministrativo = chamada("cancelamentoAdministrativo", async (re
   const excluir = req.data?.acao === "EXCLUIR";
   if (motivo.length < 10) throw erro("invalid-argument", "Descreva o motivo e a solicita\xE7\xE3o da empresa.");
   if (!referencia) throw erro("invalid-argument", "Informe a refer\xEAncia da solicita\xE7\xE3o (protocolo do chamado ou documento).");
-  const { T: T14, ref } = await ordemPorProtocolo(tid, protocolo);
+  const { T: T15, ref } = await ordemPorProtocolo(tid, protocolo);
   const quem2 = { uid: p.uid, nome: `Plataforma DATACON (${p.nome})`, papel: "PLATAFORMA" };
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref), v = s.data();
     const inel = elegivelCancelamentoAdm(v);
     if (inel) throw erro("failed-precondition", inel);
-    const L = await lerItens(tx, T14, v);
+    const L = await lerItens(tx, T15, v);
     const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-    liberar(tx, T14, v, ref.id, L, quem2, "Cancelamento administrativo");
+    liberar(tx, T15, v, ref.id, L, quem2, "Cancelamento administrativo");
     tx.update(ref, { status: "CANCELADA", reservado: false, excluida: excluir, canceladoPor: quem2.nome, canceladoUid: p.uid, canceladoEm: agora(), motivoCancelamento: motivo, cancelamentoAdministrativo: { referencia, acao: excluir ? "EXCLUIR" : "CANCELAR", em: agora() }, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(quem2, excluir ? "Ordem exclu\xEDda administrativamente (hist\xF3rico preservado)" : "Cancelamento administrativo", `${motivo} \xB7 Ref. ${referencia}`)) });
     notificar(tx, tid, "ADMIN", "CANCELAMENTO_ADMINISTRATIVO", `A plataforma DATACON ${excluir ? "excluiu" : "cancelou"} a ordem ${v.protocolo} (ref. ${referencia}): ${motivo}`, ref.id);
     notificar(tx, tid, "LOJA", "ORDEM_CANCELADA_ADM", `A ordem ${v.protocolo} foi ${excluir ? "exclu\xEDda" : "cancelada"} pelo DATACON a pedido da empresa (ref. ${referencia}): ${motivo}. N\xE3o receba pagamento desta ordem.`, ref.id, v.lojaId);
@@ -8852,9 +8874,9 @@ var cancelarVendaSolution = chamada("cancelarVendaSolution", async (req) => {
   if (!ch.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
   const tid = String(ch.get("tid")), referencia = String(ch.get("protocolo") || ch.id);
   if (!["ADMIN", "GERENTE"].includes(String(ch.get("papel")))) throw erro("failed-precondition", "Este atendimento foi aberto por um vendedor ou caixa. O cancelamento s\xF3 pode ser pedido pelo gerente ou pelo administrador da loja: pe\xE7a para o gerente chamar o SOLUTION.");
-  const { T: T14, ref } = await ordemPorProtocolo(tid, String(req.data?.protocolo || ""));
+  const { T: T15, ref } = await ordemPorProtocolo(tid, String(req.data?.protocolo || ""));
   const pre = (await ref.get()).data();
-  const abertos = (await T14.collection("caixas").where("lojaId", "==", pre.lojaId).where("status", "==", "ABERTO").get()).docs.sort((a2, b) => (b.get("abertoEm") || 0) - (a2.get("abertoEm") || 0));
+  const abertos = (await T15.collection("caixas").where("lojaId", "==", pre.lojaId).where("status", "==", "ABERTO").get()).docs.sort((a2, b) => (b.get("abertoEm") || 0) - (a2.get("abertoEm") || 0));
   const quem2 = { uid: p.uid, nome: `SOLUTION (${p.nome})`, papel: "PLATAFORMA" };
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref), v = s.data();
@@ -8864,10 +8886,10 @@ var cancelarVendaSolution = chamada("cancelarVendaSolution", async (req) => {
     if (aberta) {
       const pagos = (v.pagamentos || []).filter((x) => x.forma !== "CREDITO_TROCA"), cred = (v.pagamentos || []).filter((x) => x.forma === "CREDITO_TROCA");
       const vEst = r2(pagos.reduce((a2, x) => a2 + x.valor, 0)), vCred = r2(cred.reduce((a2, x) => a2 + x.valor, 0));
-      const orig = v.trocaDe && vCred ? await tx.get(T14.collection("vendas").doc(v.trocaDe.id)) : null;
-      const L = await lerItens(tx, T14, v);
+      const orig = v.trocaDe && vCred ? await tx.get(T15.collection("vendas").doc(v.trocaDe.id)) : null;
+      const L = await lerItens(tx, T15, v);
       const aP2 = await prepararAuditoria(db, tx, "plataforma"), aT2 = await prepararAuditoria(db, tx, `tenants/${tid}`);
-      liberar(tx, T14, v, ref.id, L, quem2, "Cancelada pelo SOLUTION");
+      liberar(tx, T15, v, ref.id, L, quem2, "Cancelada pelo SOLUTION");
       if (orig?.exists) tx.update(orig.ref, { creditoTrocaUsado: r2(Math.max(0, (orig.get("creditoTrocaUsado") || 0) - vCred)), historico: FieldValue.arrayUnion(evento(quem2, "Cr\xE9dito de troca devolvido", `${v.protocolo} cancelada: R$ ${vCred.toFixed(2)}`)) });
       const pg = Boolean(caixaOk && vEst > 0);
       tx.update(ref, {
@@ -8882,7 +8904,7 @@ var cancelarVendaSolution = chamada("cancelarVendaSolution", async (req) => {
         ...vEst ? { estornoPendente: !pg, estornoCancelamento: { valor: vEst, forma: "DINHEIRO", solution: true, pagamentos: pagos.map((x) => ({ forma: x.forma, valor: x.valor })), status: pg ? "PAGO" : "PENDENTE_CAIXA", autorizadoPor: quem2.nome, autorizadoUid: p.uid, ...pg ? { pagoPor: "Autom\xE1tico (SOLUTION)", pagoEm: agora(), caixaId: cx.id, comprovante: referencia } : {} } } : {},
         historico: FieldValue.arrayUnion(evento(quem2, "Ordem cancelada pelo SOLUTION", `${motivo}${vEst ? ` \xB7 estorno de R$ ${vEst.toFixed(2)} em dinheiro ${pg ? `descontado do caixa ${cx.get("codigo")}` : "pendente no caixa"}` : ""}`))
       });
-      if (pg) tx.create(T14.collection("lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: v.lojaId, tipo: "ESTORNO", forma: "DINHEIRO", valor: -vEst, vendaId: ref.id, protocolo: v.protocolo, comprovante: referencia, automatico: true, uid: p.uid, nome: quem2.nome, em: agora() });
+      if (pg) tx.create(T15.collection("lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: v.lojaId, tipo: "ESTORNO", forma: "DINHEIRO", valor: -vEst, vendaId: ref.id, protocolo: v.protocolo, comprovante: referencia, automatico: true, uid: p.uid, nome: quem2.nome, em: agora() });
       const msgC = !vEst ? "" : pg ? ` Devolva R$ ${vEst.toFixed(2)} em dinheiro ao cliente: o valor j\xE1 saiu do caixa ${cx.get("codigo")}.` : ` O estorno de R$ ${vEst.toFixed(2)} em dinheiro sai sozinho do caixa quando ele for aberto.`;
       notificar(tx, tid, "LOJA", "ORDEM_CANCELADA_ADM", `Ordem ${v.protocolo} cancelada pelo SOLUTION (${referencia}): ${motivo}. N\xE3o receba pagamento desta ordem.${msgC}`, ref.id, v.lojaId);
       if (v.vendedorUid) notificar(tx, tid, v.vendedorUid, "CANCELAMENTO", `Ordem ${v.protocolo} cancelada pelo SOLUTION: ${motivo}`, ref.id);
@@ -8895,22 +8917,22 @@ var cancelarVendaSolution = chamada("cancelarVendaSolution", async (req) => {
     }
     const creditos = (v.pagamentos || []).filter((x) => x.forma === "CREDITO_TROCA"), valorCredito = r2(creditos.reduce((a2, x) => a2 + x.valor, 0));
     const valor = r2(v.total - valorCredito);
-    const origem = v.trocaDe && valorCredito ? await tx.get(T14.collection("vendas").doc(v.trocaDe.id)) : null;
+    const origem = v.trocaDe && valorCredito ? await tx.get(T15.collection("vendas").doc(v.trocaDe.id)) : null;
     const itensDev = (v.itens || []).map((i) => ({ itemId: i.itemId, qtd: i.qtd, defeituoso: false, itemTipo: i.itemTipo, semEstoque: i.semEstoque === true, codigo: i.codigo, descricao: i.descricao, valor: r2(i.total) }));
-    const aps = await Promise.all(itensDev.filter((i) => i.itemTipo === "APARELHO").map((i) => tx.get(T14.collection("aparelhos").doc(i.itemId))));
-    const sds = await Promise.all(itensDev.filter((i) => i.itemTipo === "ACESSORIO" && !i.semEstoque).map((i) => tx.get(T14.collection("saldos").doc(`${v.lojaId}_${i.itemId}`))));
+    const aps = await Promise.all(itensDev.filter((i) => i.itemTipo === "APARELHO").map((i) => tx.get(T15.collection("aparelhos").doc(i.itemId))));
+    const sds = await Promise.all(itensDev.filter((i) => i.itemTipo === "ACESSORIO" && !i.semEstoque).map((i) => tx.get(T15.collection("saldos").doc(`${v.lojaId}_${i.itemId}`))));
     const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
     const base = { protocolo: v.protocolo, uid: p.uid, nome: quem2.nome, papel: quem2.papel, em: agora(), motivo: `Cancelada pelo SOLUTION (${referencia}): ${motivo}` };
     aps.forEach((ap) => {
       if (!ap.exists) return;
       const i = itensDev.find((x) => x.itemId === ap.id);
       tx.update(ap.ref, { status: "DISPONIVEL", lojaId: v.lojaId, lojaNome: v.lojaNome, venda: FieldValue.delete(), devolvidoEm: agora(), ultimaMovEm: agora() });
-      tx.create(T14.collection("movimentacoes").doc(), { ...base, tipo: "DEVOLUCAO_VENDA", itemTipo: "APARELHO", itemId: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: i.descricao, lojaId: v.lojaId, qtd: 1, statusAntes: "VENDIDO", statusDepois: "DISPONIVEL" });
+      tx.create(T15.collection("movimentacoes").doc(), { ...base, tipo: "DEVOLUCAO_VENDA", itemTipo: "APARELHO", itemId: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: i.descricao, lojaId: v.lojaId, qtd: 1, statusAntes: "VENDIDO", statusDepois: "DISPONIVEL" });
     });
     itensDev.filter((i) => i.itemTipo === "ACESSORIO" && !i.semEstoque).forEach((i) => {
       const sd = sds.find((x) => x.id === `${v.lojaId}_${i.itemId}`), antes = sd.exists ? Number(sd.get("qtd")) || 0 : 0;
       tx.set(sd.ref, { lojaId: v.lojaId, acessorioId: i.itemId, codigo: i.codigo, qtd: antes + i.qtd, atualizadoEm: agora() }, { merge: true });
-      tx.create(T14.collection("movimentacoes").doc(), { ...base, tipo: "DEVOLUCAO_VENDA", itemTipo: "ACESSORIO", itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: i.qtd, saldoAntes: antes, saldoDepois: antes + i.qtd });
+      tx.create(T15.collection("movimentacoes").doc(), { ...base, tipo: "DEVOLUCAO_VENDA", itemTipo: "ACESSORIO", itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: i.qtd, saldoAntes: antes, saldoDepois: antes + i.qtd });
     });
     if (origem?.exists) tx.update(origem.ref, { creditoTrocaUsado: r2(Math.max(0, (origem.get("creditoTrocaUsado") || 0) - valorCredito)), historico: FieldValue.arrayUnion(evento(quem2, "Cr\xE9dito de troca devolvido", `${v.protocolo} cancelada: R$ ${valorCredito.toFixed(2)}`)) });
     const pago = Boolean(caixaOk && valor > 0);
@@ -8924,7 +8946,7 @@ var cancelarVendaSolution = chamada("cancelarVendaSolution", async (req) => {
       atualizadoEm: agora(),
       historico: FieldValue.arrayUnion(evento(quem2, "Venda cancelada pelo SOLUTION", `${motivo} \xB7 estorno de R$ ${valor.toFixed(2)} em dinheiro ${pago ? `descontado do caixa ${cx.get("codigo")}` : "pendente no caixa"}`))
     });
-    if (pago) tx.create(T14.collection("lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: v.lojaId, tipo: "ESTORNO", forma: "DINHEIRO", valor: -valor, vendaId: ref.id, protocolo: v.protocolo, comprovante: referencia, automatico: true, uid: p.uid, nome: quem2.nome, em: agora() });
+    if (pago) tx.create(T15.collection("lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: v.lojaId, tipo: "ESTORNO", forma: "DINHEIRO", valor: -valor, vendaId: ref.id, protocolo: v.protocolo, comprovante: referencia, automatico: true, uid: p.uid, nome: quem2.nome, em: agora() });
     const msgCaixa = !valor ? "" : pago ? ` Devolva R$ ${valor.toFixed(2)} em dinheiro ao cliente: o valor j\xE1 saiu do caixa ${cx.get("codigo")}.` : ` Estorno de R$ ${valor.toFixed(2)} em dinheiro pendente: pague no caixa ao abrir.`;
     notificar(tx, tid, "LOJA", "ESTORNO", `Venda ${v.protocolo} cancelada pelo SOLUTION (${referencia}): ${motivo}.${msgCaixa}`, ref.id, v.lojaId);
     notificar(tx, tid, "ADMIN", "CANCELAMENTO_ADMINISTRATIVO", `O SOLUTION cancelou a venda paga ${v.protocolo} (${referencia}) por ${motivo.toLowerCase()}. Produtos de volta ao estoque.${msgCaixa}`, ref.id);
@@ -9784,15 +9806,15 @@ var salvarMeta = chamada("salvarMeta", async (req) => {
   if (!MES2.test(mes) || mes < mesAtual()) throw erro("invalid-argument", "Escolha o m\xEAs atual ou um m\xEAs futuro.");
   const tipo = ["VENDEDOR", "GERENTE", "LOJA"].includes(d.alvoTipo) ? d.alvoTipo : null, id2 = String(d.alvoId || "");
   if (!tipo || !id2) throw erro("invalid-argument", "Escolha para quem \xE9 a meta.");
-  let alvo;
+  let alvo2;
   if (tipo === "LOJA") {
     const l = await col11(c, "lojas").doc(id2).get();
     if (!l.exists) throw erro("invalid-argument", "Loja inv\xE1lida.");
-    alvo = { tipo, id: id2, nome: l.get("nome"), lojaId: id2 };
+    alvo2 = { tipo, id: id2, nome: l.get("nome"), lojaId: id2 };
   } else {
     const m = await col11(c, "membros").doc(id2).get();
     if (!m.exists || m.get("papel") !== tipo || m.get("status") !== "ATIVO") throw erro("invalid-argument", `Escolha um ${tipo === "GERENTE" ? "gerente" : "vendedor"} ativo.`);
-    alvo = { tipo, id: id2, nome: m.get("nome"), lojaId: (m.get("lojas") || [])[0] || null };
+    alvo2 = { tipo, id: id2, nome: m.get("nome"), lojaId: (m.get("lojas") || [])[0] || null };
   }
   const itens = (Array.isArray(d.itens) ? d.itens : []).slice(0, 10).map((x) => ({
     indicador: String(x?.indicador || ""),
@@ -9805,9 +9827,9 @@ var salvarMeta = chamada("salvarMeta", async (req) => {
     const ant = await tx.get(ref);
     if (ant.get("fechamento")) throw erro("failed-precondition", "O m\xEAs desta meta j\xE1 foi fechado.");
     const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    tx.set(ref, { mes, alvo, itens, bonusExtra: r2(Math.max(0, Number(d.bonusExtra) || 0)), atualizadoEm: agora(), atualizadoPor: c.nome, ...ant.exists ? {} : { criadoEm: agora() } }, { merge: true });
+    tx.set(ref, { mes, alvo: alvo2, itens, bonusExtra: r2(Math.max(0, Number(d.bonusExtra) || 0)), atualizadoEm: agora(), atualizadoPor: c.nome, ...ant.exists ? {} : { criadoEm: agora() } }, { merge: true });
     if (tipo !== "LOJA") notificar(tx, c.tid, id2, "META", `Sua meta de ${mes.slice(5)}/${mes.slice(0, 4)} foi ${ant.exists ? "atualizada" : "definida"}.`);
-    a2.registrar({ operacao: ant.exists ? "Meta alterada" : "Meta definida", uid: c.uid, nome: c.nome, papel: c.papel, loja: alvo.lojaId, alvo: `${alvo.nome} ${mes}`, antes: ant.exists ? { itens: ant.get("itens") } : null, depois: { itens } });
+    a2.registrar({ operacao: ant.exists ? "Meta alterada" : "Meta definida", uid: c.uid, nome: c.nome, papel: c.papel, loja: alvo2.lojaId, alvo: `${alvo2.nome} ${mes}`, antes: ant.exists ? { itens: ant.get("itens") } : null, depois: { itens } });
     a2.fechar();
   });
   return { id: ref.id };
@@ -9878,17 +9900,17 @@ var fecharMesMetas = chamada("fecharMesMetas", async (req) => {
     const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     let bonus = 0;
     for (const m of abertas) {
-      const alvo = m.get("alvo"), p = progressoMeta(m.get("itens"), doAlvo(por, alvo), dias.passados, dias.total, m.get("bonusExtra"));
+      const alvo2 = m.get("alvo"), p = progressoMeta(m.get("itens"), doAlvo(por, alvo2), dias.passados, dias.total, m.get("bonusExtra"));
       tx.update(m.ref, { fechamento: { em: agora(), por: c.nome, progresso: p } });
-      if (alvo.tipo !== "LOJA" && p.bonus > 0) {
+      if (alvo2.tipo !== "LOJA" && p.bonus > 0) {
         bonus += p.bonus;
         tx.set(col11(c, "comissoes").doc(`bonus_${m.id}`), {
           tipo: "BONUS_META",
           metaId: m.id,
-          uid: alvo.id,
-          nome: alvo.nome,
-          papel: alvo.tipo,
-          lojaId: alvo.lojaId,
+          uid: alvo2.id,
+          nome: alvo2.nome,
+          papel: alvo2.tipo,
+          lojaId: alvo2.lojaId,
           lojaNome: null,
           mes,
           linhas: p.linhas.filter((l) => l.bonus).map((l) => ({ descricao: `${l.nome}: ${l.pct}% da meta`, base: l.realizado, regra: "Bonifica\xE7\xE3o por meta", valor: l.bonus })).concat(p.bonus > p.linhas.reduce((s, l) => s + l.bonus, 0) ? [{ descricao: "B\xF4nus extra: todas as metas batidas", base: 0, regra: "Bonifica\xE7\xE3o por meta", valor: r2(p.bonus - p.linhas.reduce((s, l) => s + l.bonus, 0)) }] : []),
@@ -9898,7 +9920,7 @@ var fecharMesMetas = chamada("fecharMesMetas", async (req) => {
           atualizadoEm: agora(),
           historico: [evento2(c, "Bonifica\xE7\xE3o lan\xE7ada no fechamento do m\xEAs")]
         });
-        notificar(tx, c.tid, alvo.id, "META", `M\xEAs ${mes.slice(5)}/${mes.slice(0, 4)} fechado: ${p.atingidas} de ${p.total} metas, bonifica\xE7\xE3o de R$ ${p.bonus.toFixed(2)}.`);
+        notificar(tx, c.tid, alvo2.id, "META", `M\xEAs ${mes.slice(5)}/${mes.slice(0, 4)} fechado: ${p.atingidas} de ${p.total} metas, bonifica\xE7\xE3o de R$ ${p.bonus.toFixed(2)}.`);
       }
     }
     a2.registrar({ operacao: "M\xEAs de metas fechado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: mes, autorizacao: c.uid, depois: { metas: abertas.length, bonificacoes: r2(bonus) } });
@@ -10428,6 +10450,7 @@ SOLUTION`;
 var encaminharRespostaTecnico = chamada("encaminharRespostaTecnico", async (req) => {
   const a2 = await atendente(req), d = req.data || {}, ref = TEC2.doc(String(d.id || "")), msg = texto(d.texto, 4e3);
   if (msg.length < 3) throw erro("invalid-argument", "Escreva a resposta para a pessoa.");
+  const msgLimpa = msg.replace(/^\s*\|?\s*-{3,}.*$/gm, "").replace(/^\s*\|(.+)\|\s*$/gm, (_x, l) => l.split("|").map((y) => y.trim()).filter(Boolean).join(" \xB7 ")).replace(/^#{1,6}\s*/gm, "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^>\s?/gm, "").replace(/\n{3,}/g, "\n\n").trim();
   const t = await ref.get();
   if (!t.exists) throw erro("not-found", "Chamado t\xE9cnico n\xE3o encontrado.");
   if (a2.papel !== "OWNER" && t.get("criadoPor")?.uid !== a2.uid) throw erro("permission-denied", "Quem encaminha \xE9 o atendente que abriu o chamado t\xE9cnico (ou o Admin Master).");
@@ -10439,19 +10462,8 @@ var encaminharRespostaTecnico = chamada("encaminharRespostaTecnico", async (req)
   if (!email) emailErro = "A pessoa n\xE3o tem e-mail cadastrado: a resposta foi s\xF3 pelo sistema.";
   else if (!emailLigado()) emailErro = "E-mail autom\xE1tico desligado (Brevo n\xE3o configurado): a resposta foi s\xF3 pelo sistema.";
   else {
-    const corpo = `Ol\xE1, ${primeiro4(ch.get("nome"))}!
-
-Temos a resposta do seu atendimento no SOLUTION.
-
-Protocolo: ${prot}
-Assunto: ${ch.get("assunto")}
-
-Resposta:
-${msg}
-
-Se ainda precisar de ajuda, \xE9 s\xF3 abrir o chat no DATACON e informar o protocolo ${prot}.
-
-${primeiro4(a2.nome)} \xB7 SOLUTION`;
+    const linhas = msgLimpa.split("\n").map((x) => x.trim()).filter(Boolean), passos = linhas.filter((x) => /^\d+[.)]\s/.test(x)).map((x) => x.replace(/^\d+[.)]\s*/, "")), resto = linhas.filter((x) => !/^\d+[.)]\s/.test(x));
+    const corpo = emailSuporte({ ola: `Ol\xE1, ${primeiro4(ch.get("nome"))}!`, texto: [`Temos a resposta da equipe t\xE9cnica para o seu atendimento ${prot}${ch.get("assunto") ? ` (${ch.get("assunto")})` : ""}.`, ...resto], passos, nota: "Se ainda precisar de ajuda, abra o chat do SOLUTION no sistema e informe o protocolo.", assinatura: `Equipe t\xE9cnica DATACON \xB7 ${a2.nome}` });
     const r = await enviarEmail(email, `Resposta do seu atendimento ${prot} \xB7 SOLUTION`, corpo, "suporte-resposta-tecnica");
     emailEnviado = r.ok;
     emailErro = r.ok ? null : r.erro || "Falha no envio";
@@ -10461,7 +10473,7 @@ ${primeiro4(a2.nome)} \xB7 SOLUTION`;
     const [c2, n, t2] = await Promise.all([tx.get(ch.ref), tx.get(nRef), tx.get(ref)]);
     const aberto = c2.get("status") !== "CONCLUIDO";
     if (aberto) tx.update(ch.ref, { naoLidoUsuario: true, atualizadoEm: agora(), msgs: [...c2.get("msgs") || [], { de: "atendente", t: `Resposta da equipe t\xE9cnica:
-${msg}`, em: agora(), por: assinatura(a2) }].slice(-MAX_MSGS3) });
+${msgLimpa}`, em: agora(), por: assinatura(a2) }].slice(-MAX_MSGS3) });
     tx.set(nRef, { itens: [...n.get("itens") || [], { t: `Resposta da equipe t\xE9cnica (${t2.get("numero")}) encaminhada${emailEnviado ? ` por e-mail para ${email}` : " pelo sistema"}${aberto ? " e no chat" : ""}.`, em: agora(), por: assinatura(a2), uid: a2.uid, acao: true }].slice(-200) });
     tx.update(ref, {
       encaminhado: { em: agora(), por: a2.nome, email: emailEnviado ? email : null, texto: msg },
@@ -11270,12 +11282,12 @@ var avisosPeriodicos = onSchedule({ schedule: "5 * * * *", region: REGIAO, timeZ
       if (!ms2.length) continue;
       const { de, ate } = limitesMes(mes), dias = diasDoMes(mes, agora()), por = await realizados(t.id, de, ate);
       for (const m of ms2) {
-        const alvo = m.get("alvo"), p = progressoMeta(m.get("itens"), doAlvo(por, alvo), dias.passados, dias.total), ja = m.get("avisos") || {};
+        const alvo2 = m.get("alvo"), p = progressoMeta(m.get("itens"), doAlvo(por, alvo2), dias.passados, dias.total), ja = m.get("avisos") || {};
         const novas = p.linhas.filter((l) => l.pct >= 100 && !ja[l.indicador]);
         if (!novas.length) continue;
-        const txt = `${alvo.tipo === "LOJA" ? `A loja ${alvo.nome}` : alvo.nome} bateu a meta de ${novas.map((l) => l.nome.toLowerCase()).join(", ")} (${novas.map((l) => `${l.pct}%`.replace(".", ",")).join(", ")}).`;
-        if (alvo.tipo === "LOJA") await aviso(t.id, { para: "LOJA", lojaId: alvo.id, tipo: "META_ATINGIDA", texto: txt });
-        else await aviso(t.id, { para: alvo.id, tipo: "META_ATINGIDA", texto: `Parab\xE9ns! Voc\xEA bateu a meta de ${novas.map((l) => l.nome.toLowerCase()).join(", ")}.` });
+        const txt = `${alvo2.tipo === "LOJA" ? `A loja ${alvo2.nome}` : alvo2.nome} bateu a meta de ${novas.map((l) => l.nome.toLowerCase()).join(", ")} (${novas.map((l) => `${l.pct}%`.replace(".", ",")).join(", ")}).`;
+        if (alvo2.tipo === "LOJA") await aviso(t.id, { para: "LOJA", lojaId: alvo2.id, tipo: "META_ATINGIDA", texto: txt });
+        else await aviso(t.id, { para: alvo2.id, tipo: "META_ATINGIDA", texto: `Parab\xE9ns! Voc\xEA bateu a meta de ${novas.map((l) => l.nome.toLowerCase()).join(", ")}.` });
         await aviso(t.id, { para: "ADMIN", tipo: "META_ATINGIDA", texto: txt });
         await m.ref.update(Object.fromEntries(novas.map((l) => [`avisos.${l.indicador}`, agora()])));
       }
@@ -11983,15 +11995,15 @@ var relatorioRecebimentos = chamada("relatorioRecebimentos", async (req) => {
     if (lojas && !lojas.includes(d.lojaId)) throw erro("permission-denied", "Esta loja n\xE3o est\xE1 entre as suas lojas.");
     lojas = [String(d.lojaId)];
   }
-  const T14 = c.tenantRef, snap = await T14.collection("lancamentosCaixa").where("em", ">=", de).where("em", "<=", ate).get();
+  const T15 = c.tenantRef, snap = await T15.collection("lancamentosCaixa").where("em", ">=", de).where("em", "<=", ate).get();
   const docs = snap.docs.map((x) => ({ id: x.id, ...x.data() })).filter((l) => ["RECEBIMENTO", "ESTORNO"].includes(l.tipo) && (!lojas || lojas.includes(l.lojaId)));
   const faltam = [...new Set(docs.filter((l) => l.vendaId && (l.parceiro === void 0 || !l.vendedorNome)).map((l) => l.vendaId))].slice(0, 400);
   const vendas2 = {};
-  for (let i = 0; i < faltam.length; i += 50) (await Promise.all(faltam.slice(i, i + 50).map((id2) => T14.collection("vendas").doc(id2).get()))).forEach((v) => {
+  for (let i = 0; i < faltam.length; i += 50) (await Promise.all(faltam.slice(i, i + 50).map((id2) => T15.collection("vendas").doc(id2).get()))).forEach((v) => {
     if (v.exists) vendas2[v.id] = v.data();
   });
   const nomesLoja = {};
-  (await T14.collection("lojas").get()).docs.forEach((l) => {
+  (await T15.collection("lojas").get()).docs.forEach((l) => {
     nomesLoja[l.id] = l.get("nome");
   });
   let linhas = docs.map((l) => {
@@ -12213,11 +12225,11 @@ var cancelarPedido = chamada("cancelarPedido", async (req) => {
     exigirLoja(c, s.get("lojaId"));
     if (s.get("status") !== "ABERTA") throw erro("failed-precondition", "A comanda n\xE3o est\xE1 aberta.");
     const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    const alvo = (s.get("itens") || []).find((i) => i.id === String(d.item));
-    if (!alvo) throw erro("not-found", "Item n\xE3o encontrado.");
-    const itens = (s.get("itens") || []).map((i) => i.id === alvo.id ? { ...i, status: "CANCELADO", canceladoPor: c.nome, motivo } : i);
+    const alvo2 = (s.get("itens") || []).find((i) => i.id === String(d.item));
+    if (!alvo2) throw erro("not-found", "Item n\xE3o encontrado.");
+    const itens = (s.get("itens") || []).map((i) => i.id === alvo2.id ? { ...i, status: "CANCELADO", canceladoPor: c.nome, motivo } : i);
     tx.update(ref, { itens, total: totalComanda(itens), atualizadoEm: agora() });
-    a2.registrar({ operacao: "Item da comanda cancelado", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: s.get("numero"), motivo, antes: { item: alvo.descricao, qtd: alvo.qtd, total: alvo.total } });
+    a2.registrar({ operacao: "Item da comanda cancelado", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: s.get("numero"), motivo, antes: { item: alvo2.descricao, qtd: alvo2.qtd, total: alvo2.total } });
     a2.fechar();
     return { ok: true };
   });
@@ -12329,9 +12341,9 @@ var T12 = (tid) => db.collection("tenants").doc(tid);
 var EMPRESAS8 = db.collection("plataforma").doc("registro").collection("empresas");
 var PEDIDOS = db.collection("pedidosDesbloqueio");
 var ESCOPO_TODAS = ["ADMIN", "FINANCEIRO", "SUPORTE_INT"];
-var info = (cat, codigo3, alvo) => {
+var info = (cat, codigo3, alvo2) => {
   const c = categoriaBloqueio(cat);
-  return { categoria: c, motivo: MOTIVOS_BLOQUEIO[c].nome, texto: MOTIVOS_BLOQUEIO[c].texto, codigo: String(codigo3 || codigoBloqueio(alvo, c)) };
+  return { categoria: c, motivo: MOTIVOS_BLOQUEIO[c].nome, texto: MOTIVOS_BLOQUEIO[c].texto, codigo: String(codigo3 || codigoBloqueio(alvo2, c)) };
 };
 var meuBloqueio = chamada("meuBloqueio", async (req) => {
   const uid = exigirLogin(req), tid = String(req.auth.token.tid || "");
@@ -12582,6 +12594,203 @@ var enviarTutorial = chamada("enviarTutorial", async (req) => {
 // ../functions/src/index.ts
 init_centralSuporte();
 
+// ../functions/src/tecnicoFerramentas.ts
+init_firestore();
+init_contexto();
+init_comum();
+init_auditoria();
+init_valida();
+init_centralSuporte();
+init_email();
+init_matriculas();
+import { createHash as createHash5 } from "node:crypto";
+var CH6 = db.collection("suporteChamados");
+var TEC4 = db.collection("chamadosTecnicos");
+var T14 = (tid) => db.collection("tenants").doc(tid);
+var HORA2 = 36e5;
+var NOME_PAPEL2 = { ADMIN: "Administrador", GERENTE: "Gerente", VENDEDOR: "Vendedor", CAIXA: "Caixa", FINANCEIRO: "Financeiro", SUPORTE_INT: "Suporte interno" };
+var PORTAL = { ADMIN: "administrador", FINANCEIRO: "administrador", SUPORTE_INT: "administrador", GERENTE: "gerente-datacon", VENDEDOR: "vendedor-datacon", CAIXA: "datacon-caixa" };
+var RAIZ2 = () => {
+  try {
+    return new URL(APP_URL.value()).origin + "/";
+  } catch {
+    return "https://nexumrh.github.io/";
+  }
+};
+var sha = (x) => createHash5("sha256").update(x).digest("hex");
+var protFmt5 = (p) => /^\d{10}$/.test(p || "") ? `${p.slice(0, 4)}.${p.slice(4)}` : p || "";
+async function alvo(chamadoId) {
+  const ch = await CH6.doc(String(chamadoId || "")).get();
+  if (!ch.exists) throw erro("not-found", "Atendimento n\xE3o encontrado.");
+  return { ch, tid: String(ch.get("tid")), uid: String(ch.get("uid")) };
+}
+async function diagnosticar(tid, uid) {
+  const itens = [], add = (i) => itens.push(i);
+  const [u, m, t, seg2, erros] = await Promise.all([
+    auth2.getUser(uid).catch(() => null),
+    T14(tid).collection("membros").doc(uid).get(),
+    T14(tid).get(),
+    db.collection("segredos2fa").doc(uid).get(),
+    db.collection("plataforma").doc("tecnico").collection("erros").where("uid", "==", uid).limit(40).get().catch(() => null)
+  ]);
+  if (!u) add({ id: "conta", status: "erro", titulo: "Conta de acesso", detalhe: "A conta de login n\xE3o existe. O administrador precisa cadastrar a pessoa de novo." });
+  else {
+    add(u.disabled ? { id: "conta", status: "erro", titulo: "Conta de acesso", detalhe: "A conta est\xE1 desativada: a pessoa n\xE3o consegue entrar.", correcao: "reativarConta", rotuloCorrecao: "Reativar a conta" } : { id: "conta", status: "ok", titulo: "Conta de acesso", detalhe: `Ativa. \xDAltimo acesso: ${u.metadata.lastSignInTime ? new Date(u.metadata.lastSignInTime).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "nunca entrou"}.` });
+    const cl = u.customClaims || {};
+    if (cl.plat) add({ id: "claims", status: "ok", titulo: "Empresa no acesso", detalhe: "Conta da plataforma (Admin Master ou SOLUTION)." });
+    else if (cl.tid && cl.tid !== tid) add({ id: "claims", status: "alerta", titulo: "Empresa no acesso", detalhe: "O login est\xE1 ligado a outra empresa. Na pr\xF3xima entrada ela escolhe a empresa, ou corrija agora.", correcao: "revalidarAcesso", rotuloCorrecao: "Ligar o acesso a esta empresa" });
+    else add({ id: "claims", status: "ok", titulo: "Empresa no acesso", detalhe: cl.tid ? "Login ligado a esta empresa." : "A empresa \xE9 escolhida na entrada." });
+    if (!u.email || String(u.email).endsWith("@cpf.datacon.app")) add({ id: "email", status: "alerta", titulo: "E-mail", detalhe: "Sem e-mail pr\xF3prio no cadastro: links de senha e QR Code v\xE3o para o e-mail que a pessoa informar no atendimento." });
+  }
+  if (!m.exists) add({ id: "membro", status: "erro", titulo: "Cadastro na empresa", detalhe: "A pessoa n\xE3o est\xE1 mais na equipe desta empresa. S\xF3 o administrador cadastra de novo." });
+  else {
+    const st = String(m.get("status"));
+    add(st === "ATIVO" && !m.get("suspensoPlataforma") ? { id: "membro", status: "ok", titulo: "Cadastro na empresa", detalhe: `${NOME_PAPEL2[m.get("papel")] || m.get("papel")} \xB7 ativo.` } : { id: "membro", status: "erro", titulo: "Cadastro na empresa", detalhe: m.get("suspensoPlataforma") ? "Suspenso pelo suporte (bloqueio da plataforma). Libere em Empresas e bloqueios." : `Situa\xE7\xE3o: ${st}. Quem desbloqueia \xE9 o administrador da empresa.` });
+    if (!m.get("matricula")) add({ id: "matricula", status: "alerta", titulo: "Matr\xEDcula", detalhe: "Sem matr\xEDcula: a pessoa n\xE3o entra pelo n\xFAmero da matr\xEDcula.", correcao: "matricula", rotuloCorrecao: "Gerar a matr\xEDcula" });
+    else add({ id: "matricula", status: "ok", titulo: "Matr\xEDcula", detalhe: String(m.get("matricula")) });
+    const ids = m.get("lojas") || [], todas = ["ADMIN", "FINANCEIRO", "SUPORTE_INT"].includes(m.get("papel"));
+    if (!todas) {
+      const ls = await Promise.all(ids.slice(0, 20).map((id2) => T14(tid).collection("lojas").doc(id2).get()));
+      const ativas = ls.filter((l) => l.exists && l.get("situacao") === "ATIVA" && !l.get("suspensaPlataforma"));
+      add(!ids.length ? { id: "lojas", status: "erro", titulo: "Lojas liberadas", detalhe: "Nenhuma loja liberada para a pessoa. O administrador precisa marcar a loja no cadastro dela." } : !ativas.length ? { id: "lojas", status: "erro", titulo: "Lojas liberadas", detalhe: "As lojas da pessoa est\xE3o desativadas ou bloqueadas." } : { id: "lojas", status: "ok", titulo: "Lojas liberadas", detalhe: ativas.map((l) => l.get("nome")).join(", ") });
+    }
+    const cpf = String(m.get("cpf") || "").replace(/\D/g, "");
+    if (cpf) {
+      const tn = await T14(tid).collection("tentativasCaixa").doc(sha(cpf)).get();
+      if ((Number(tn.get("erros")) || 0) >= 5 && agora() - (Number(tn.get("em")) || 0) < 15 * 6e4) add({ id: "caixaTentativas", status: "erro", titulo: "Entrada no caixa", detalhe: "Bloqueada por muitas senhas erradas (15 minutos).", correcao: "desbloquearCaixa", rotuloCorrecao: "Desbloquear agora" });
+      else if (Number(tn.get("erros")) > 0) add({ id: "caixaTentativas", status: "alerta", titulo: "Entrada no caixa", detalhe: `${tn.get("erros")} senha(s) errada(s) recentes.`, correcao: "desbloquearCaixa", rotuloCorrecao: "Zerar as tentativas" });
+    }
+    const cxs = await T14(tid).collection("caixas").where("operadorUid", "==", uid).where("status", "==", "ABERTO").limit(5).get().catch(() => null);
+    const velhos = (cxs?.docs || []).filter((c) => agora() - (Number(c.get("abertoEm")) || 0) > 14 * HORA2);
+    if (velhos.length) add({ id: "caixaAberto", status: "alerta", titulo: "Caixa esquecido aberto", detalhe: `${velhos.map((c) => `${c.get("codigo")} (${c.get("lojaNome")})`).join(", ")} aberto h\xE1 mais de 14 horas. O gerente fecha pelo DATACON Gestor ou pelo caixa.` });
+  }
+  if (seg2.exists && seg2.get("ativo")) {
+    const bloq = Number(seg2.get("bloqueadoAte")) > agora(), pend = seg2.get("pendente");
+    add(bloq ? { id: "autenticador", status: "erro", titulo: "Google Autenticador", detalhe: "Bloqueado por c\xF3digos errados. Confira se a hora do celular est\xE1 autom\xE1tica.", correcao: "desbloquearAutenticador", rotuloCorrecao: "Desbloquear" } : Number(seg2.get("falhas")) > 0 ? { id: "autenticador", status: "alerta", titulo: "Google Autenticador", detalhe: `${seg2.get("falhas")} c\xF3digo(s) errado(s). Hora do celular errada \xE9 a causa mais comum.`, correcao: "desbloquearAutenticador", rotuloCorrecao: "Zerar os erros" } : { id: "autenticador", status: "ok", titulo: "Google Autenticador", detalhe: pend && Number(pend.expira) > agora() ? "Ativo, com QR Code novo enviado aguardando o primeiro uso." : "Ativo e sem erros." });
+  }
+  if (!t.exists) add({ id: "empresa", status: "erro", titulo: "Empresa", detalhe: "Empresa n\xE3o encontrada." });
+  else {
+    add(t.get("situacao") === "ATIVA" ? { id: "empresa", status: "ok", titulo: "Empresa", detalhe: `${t.get("nome")} \xB7 ativa.` } : { id: "empresa", status: "erro", titulo: "Empresa", detalhe: `${t.get("nome")} \xB7 ${t.get("situacao")}: ningu\xE9m da empresa usa o sistema at\xE9 regularizar.` });
+    if (t.get("bloqueioVendas")?.ativo) add({ id: "vendas", status: "erro", titulo: "Vendas da empresa", detalhe: `Vendas bloqueadas pela plataforma${t.get("bloqueioVendas").motivo ? ` (${t.get("bloqueioVendas").motivo})` : ""}. Geralmente \xE9 mensalidade em atraso.` });
+  }
+  const recentes = (erros?.docs || []).map((d) => d.data()).filter((x) => agora() - (Number(x.em) || 0) < 48 * HORA2).sort((a2, b) => b.em - a2.em);
+  if (recentes.length) {
+    const por = /* @__PURE__ */ new Map();
+    recentes.forEach((x) => por.set(x.funcao, (por.get(x.funcao) || 0) + 1));
+    add({ id: "erros", status: recentes.length >= 3 ? "erro" : "alerta", titulo: "Erros do sistema (48 h)", detalhe: [...por.entries()].map(([f, n]) => `${f}: ${n}x`).join(" \xB7 ") + `. \xDAltimo: ${String(recentes[0].mensagem || "").slice(0, 160)}` });
+  } else add({ id: "erros", status: "ok", titulo: "Erros do sistema (48 h)", detalhe: "Nenhum erro do servidor registrado para esta pessoa." });
+  const nErro = itens.filter((i) => i.status === "erro").length, nAl = itens.filter((i) => i.status === "alerta").length;
+  return { itens, resumo: nErro ? `${nErro} problema(s) e ${nAl} alerta(s) encontrados.` : nAl ? `Sem problemas graves; ${nAl} alerta(s).` : "Tudo certo com a conta e o acesso desta pessoa." };
+}
+async function salvarDiagnostico(ch, d, por) {
+  const diag = { em: agora(), por, resumo: d.resumo, itens: d.itens };
+  await ch.ref.update({ diagnostico: diag }).catch(() => null);
+  if (ch.get("tecnicoId")) await TEC4.doc(String(ch.get("tecnicoId"))).update({ diagnostico: diag }).catch(() => null);
+  return diag;
+}
+var diagnosticarUsuario = chamada("diagnosticarUsuario", async (req) => {
+  const a2 = await atendente(req), { ch, tid, uid } = await alvo(req.data?.chamadoId);
+  const d = await diagnosticar(tid, uid);
+  return salvarDiagnostico(ch, d, a2.nome);
+});
+var corrigirDiagnostico = chamada("corrigirDiagnostico", async (req) => {
+  const a2 = await atendente(req), { ch, tid, uid } = await alvo(req.data?.chamadoId), acoes = Array.isArray(req.data?.acoes) ? req.data.acoes.slice(0, 10) : [];
+  const feitas = [];
+  const m = await T14(tid).collection("membros").doc(uid).get();
+  for (const x of acoes) {
+    if (x === "desbloquearCaixa" && m.get("cpf")) {
+      await T14(tid).collection("tentativasCaixa").doc(sha(String(m.get("cpf")).replace(/\D/g, ""))).delete().catch(() => null);
+      feitas.push("Entrada no caixa desbloqueada");
+    }
+    if (x === "desbloquearAutenticador") {
+      await db.collection("segredos2fa").doc(uid).update({ falhas: 0, bloqueadoAte: 0 }).catch(() => null);
+      feitas.push("Autenticador desbloqueado");
+    }
+    if (x === "matricula" && m.exists) {
+      await garantirMatriculaMembro(tid, uid).catch(() => null);
+      feitas.push("Matr\xEDcula gerada");
+    }
+    if (x === "revalidarAcesso" && m.exists && m.get("status") === "ATIVO") {
+      const u = await auth2.getUser(uid);
+      await auth2.setCustomUserClaims(uid, { ...u.customClaims || {}, tid });
+      feitas.push("Acesso ligado a esta empresa");
+    }
+    if (x === "reativarConta" && m.exists && m.get("status") === "ATIVO" && !m.get("suspensoPlataforma")) {
+      await auth2.updateUser(uid, { disabled: false });
+      feitas.push("Conta reativada");
+    }
+  }
+  if (feitas.length) await db.runTransaction(async (tx) => {
+    const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    aT.registrar({ operacao: "Corre\xE7\xE3o autom\xE1tica do rob\xF4 do SOLUTION", uid: a2.uid, nome: `${a2.nome} (SOLUTION)`, papel: "PLATAFORMA", alvo: String(m.get("nome") || uid), motivo: `${feitas.join(" \xB7 ")} \xB7 atendimento ${protFmt5(ch.get("protocolo"))}` });
+    aT.fechar();
+  });
+  const d = await diagnosticar(tid, uid);
+  return { ...await salvarDiagnostico(ch, d, a2.nome), feitas };
+});
+var acaoTecnicaEmail = chamada("acaoTecnicaEmail", async (req) => {
+  const a2 = await atendente(req), d = req.data || {}, tipo = String(d.tipo || "");
+  if (a2.papel !== "OWNER" && tipo !== "evidencias") throw erro("permission-denied", "S\xF3 a equipe t\xE9cnica (Admin Master) faz esta a\xE7\xE3o.");
+  const { ch, tid, uid } = await alvo(d.chamadoId);
+  const [u, m] = await Promise.all([auth2.getUser(uid).catch(() => null), T14(tid).collection("membros").doc(uid).get()]);
+  if (!u || !m.exists) throw erro("failed-precondition", "A pessoa n\xE3o tem mais acesso a esta empresa.");
+  const cad = String(u.email || "").endsWith("@cpf.datacon.app") ? "" : String(u.email || "");
+  const email = String(d.email || "").trim().toLowerCase() || cad;
+  if (!emailValido(email)) throw erro("invalid-argument", "Informe o e-mail que a pessoa passou no atendimento.");
+  const nome = String(m.get("nome") || u.displayName || ""), primeiro5 = nome.split(" ")[0], papel = String(m.get("papel")), prot = protFmt5(ch.get("protocolo"));
+  const portal = `${RAIZ2()}${PORTAL[papel] || "administrador"}/`, mat = String(m.get("matricula") || "");
+  let assunto = "", corpo = "", chat2 = "";
+  if (tipo === "senha") {
+    if (!u.email) throw erro("failed-precondition", "Conta sem login por e-mail ou CPF.");
+    const link = await auth2.generatePasswordResetLink(u.email, { url: `${portal}entrar` });
+    assunto = "DATACON \xB7 Criar uma senha nova";
+    corpo = emailSuporte({
+      ola: `Ol\xE1, ${primeiro5}!`,
+      texto: [`Recebemos o seu pedido no atendimento ${prot}. Use o bot\xE3o abaixo para criar uma senha nova no DATACON.`],
+      botao: { texto: "Criar senha nova", url: link },
+      passos: ['Toque em "Criar senha nova" e escolha uma senha com pelo menos 8 caracteres.', `Entre no DATACON com ${mat ? `a sua matr\xEDcula ${mat}` : "o seu login"} e a senha nova.`, "Se usar o Google Autenticador, digite o c\xF3digo de 6 n\xFAmeros quando pedir."],
+      nota: "O link vale por pouco tempo e s\xF3 pode ser usado uma vez. Se voc\xEA n\xE3o pediu, ignore este e-mail: a sua senha atual continua valendo.",
+      assinatura: `Equipe t\xE9cnica DATACON \xB7 ${a2.nome}`
+    });
+    chat2 = `Enviei para ${email} o link para criar uma senha nova. Abra o e-mail, toque em "Criar senha nova" e depois entre de novo no sistema.`;
+  } else if (tipo === "links") {
+    const linhas = [`Portal ${NOME_PAPEL2[papel] || ""}: ${portal}`, ...["ADMIN", "GERENTE"].includes(papel) ? [`DATACON Gestor (celular): ${portal}gestor`] : [], ...["ADMIN", "GERENTE", "CAIXA"].includes(papel) ? [`DATACON CAIXA: ${RAIZ2()}datacon-caixa/`] : []];
+    assunto = "DATACON \xB7 Seus links de acesso";
+    corpo = emailSuporte({
+      ola: `Ol\xE1, ${primeiro5}!`,
+      texto: ["Aqui est\xE3o os endere\xE7os certos para voc\xEA entrar no DATACON. Salve nos favoritos ou adicione \xE0 tela inicial do celular."],
+      destaque: mat ? `Sua matr\xEDcula: ${mat}` : void 0,
+      passos: linhas,
+      botao: { texto: "Abrir o meu portal", url: portal },
+      nota: "Entre sempre pelos endere\xE7os acima. A senha \xE9 a mesma em todos.",
+      assinatura: `Equipe t\xE9cnica DATACON \xB7 ${a2.nome}`
+    });
+    chat2 = `Enviei para ${email} os seus links de acesso ao DATACON${mat ? ` e a sua matr\xEDcula (${mat})` : ""}.`;
+  } else if (tipo === "evidencias") {
+    assunto = `DATACON \xB7 Precisamos de prints do problema (atendimento ${prot})`;
+    const pedido = texto(d.mensagem, 400);
+    corpo = emailSuporte({
+      ola: `Ol\xE1, ${primeiro5}!`,
+      texto: ["Para encontrarmos a causa do problema mais r\xE1pido, precisamos ver o que aparece na sua tela.", ...pedido ? [pedido] : []],
+      passos: ["No computador: aperte a tecla Print Screen (ou Windows + Shift + S) na tela com o erro. No celular: aperte ligar + diminuir volume.", "Se o erro mostrar um c\xF3digo ou mensagem, garanta que ele aparece no print.", `Abra o chat do SOLUTION no sistema (bot\xE3o redondo no canto), entre no atendimento ${prot} e toque no clipe para anexar os prints. Se n\xE3o conseguir entrar, responda este e-mail com os prints.`],
+      nota: "N\xE3o mande prints com CPF ou telefone de clientes.",
+      assinatura: `Equipe t\xE9cnica DATACON \xB7 ${a2.nome}`
+    });
+    chat2 = `Para resolver mais r\xE1pido, mandei para ${email} como tirar e enviar os prints do problema. Pode anexar aqui no chat pelo clipe.`;
+  } else throw erro("invalid-argument", "A\xE7\xE3o inv\xE1lida.");
+  const r = await enviarEmail(email, assunto, corpo, `tecnico-${tipo}`);
+  if (!r.ok) throw erro("failed-precondition", r.erro || "N\xE3o foi poss\xEDvel enviar o e-mail agora.");
+  await ch.ref.update({ msgs: FieldValue.arrayUnion({ de: "atendente", auto: true, t: chat2, em: agora(), por: "Equipe t\xE9cnica DATACON" }), naoLidoUsuario: true, atualizadoEm: agora() }).catch(() => null);
+  if (ch.get("tecnicoId")) await TEC4.doc(String(ch.get("tecnicoId"))).update({ msgs: FieldValue.arrayUnion({ de: "tecnico", t: `E-mail enviado para ${email}: ${assunto.replace("DATACON \xB7 ", "")}.`, em: agora(), por: a2.nome }), atualizadoEm: agora() }).catch(() => null);
+  await db.runTransaction(async (tx) => {
+    const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    aT.registrar({ operacao: `Equipe t\xE9cnica enviou por e-mail: ${assunto.replace("DATACON \xB7 ", "")}`, uid: a2.uid, nome: `${a2.nome} (${a2.papel === "OWNER" ? "Admin Master" : "SOLUTION"})`, papel: "PLATAFORMA", alvo: nome, motivo: `Para ${email} \xB7 atendimento ${prot}` });
+    if (tipo === "senha") notificar(tx, tid, uid, "SEGURANCA", "A equipe t\xE9cnica enviou para o seu e-mail um link para criar uma senha nova.", uid);
+    aT.fechar();
+  });
+  return { ok: true, email: email.replace(/^(.).*(@.*)$/, "$1***$2") };
+});
+
 // nucleo.js
 init_env();
 init_firestore();
@@ -12630,7 +12839,7 @@ async function comGatilhos(fn) {
 // rotinas.js
 definirEnv({ ...process.env });
 var db2 = getFirestore();
-var TEC4 = db2.collection("plataforma").doc("tecnico");
+var TEC5 = db2.collection("plataforma").doc("tecnico");
 var FUSO = -3 * 36e5;
 var FORA = /* @__PURE__ */ new Set(["exportacaoSemanal"]);
 function ultimaPrevista(agenda, agora2) {
@@ -12656,11 +12865,11 @@ async function rodar(nome, r) {
   const ini = Date.now();
   try {
     await comGatilhos(() => r.handler({ scheduleTime: (/* @__PURE__ */ new Date()).toISOString() }));
-    await TEC4.collection("rotinas").doc(nome).set({ ultima: ini, ok: true, duracaoMs: Date.now() - ini, mensagem: null });
+    await TEC5.collection("rotinas").doc(nome).set({ ultima: ini, ok: true, duracaoMs: Date.now() - ini, mensagem: null });
     console.log("ok   ", nome, Date.now() - ini, "ms");
     return true;
   } catch (e) {
-    await TEC4.collection("rotinas").doc(nome).set({ ultima: ini, ok: false, duracaoMs: Date.now() - ini, mensagem: String(e?.message || e).slice(0, 300) }).catch(() => null);
+    await TEC5.collection("rotinas").doc(nome).set({ ultima: ini, ok: false, duracaoMs: Date.now() - ini, mensagem: String(e?.message || e).slice(0, 300) }).catch(() => null);
     console.error("FALHA", nome, e?.message || e);
     return false;
   }
@@ -12668,7 +12877,7 @@ async function rodar(nome, r) {
 async function agendadas(forcar) {
   const agora2 = Date.now();
   let falhas = 0;
-  const ult = Object.fromEntries((await TEC4.collection("rotinas").get()).docs.map((d) => [d.id, Number(d.get("ultima") || 0)]));
+  const ult = Object.fromEntries((await TEC5.collection("rotinas").get()).docs.map((d) => [d.id, Number(d.get("ultima") || 0)]));
   for (const [nome, r] of Object.entries(ROTINAS)) {
     if (forcar ? !forcar.includes(nome) : FORA.has(nome)) continue;
     const prevista = ultimaPrevista(r.agenda, agora2);
@@ -12691,8 +12900,8 @@ async function backup(arquivo2) {
   const iv = randomBytes9(12), c = createCipheriv3("aes-256-gcm", chaveBackup(), iv), ct = Buffer.concat([c.update(corpo), c.final()]);
   const saida = Buffer.concat([Buffer.from("DCBK1"), iv, c.getAuthTag(), ct]);
   writeFileSync(arquivo2, saida);
-  const sha2562 = createHash5("sha256").update(saida).digest("hex");
-  await TEC4.collection("backups").doc(new Date(Date.now() + FUSO).toISOString().slice(0, 10)).set({ em: Date.now(), ok: true, documentos: docs.length, bytes: saida.length, sha256: sha2562, destino: 'GitHub Actions (artefato "backup-datacon")', mensagem: "C\xF3pia completa cifrada." });
+  const sha2562 = createHash6("sha256").update(saida).digest("hex");
+  await TEC5.collection("backups").doc(new Date(Date.now() + FUSO).toISOString().slice(0, 10)).set({ em: Date.now(), ok: true, documentos: docs.length, bytes: saida.length, sha256: sha2562, destino: 'GitHub Actions (artefato "backup-datacon")', mensagem: "C\xF3pia completa cifrada." });
   console.log(`backup: ${docs.length} documentos, ${saida.length} bytes, sha256 ${sha2562}`);
 }
 async function restaurar(arquivo2, empresa, confirmo) {
@@ -12701,14 +12910,14 @@ async function restaurar(arquivo2, empresa, confirmo) {
   const d = createDecipheriv3("aes-256-gcm", chaveBackup(), b.subarray(5, 17));
   d.setAuthTag(b.subarray(17, 33));
   const dados = JSON.parse(gunzipSync(Buffer.concat([d.update(b.subarray(33)), d.final()])).toString());
-  const alvo = dados.docs.filter(([cam]) => !empresa || cam === `tenants/${empresa}` || cam.startsWith(`tenants/${empresa}/`));
-  console.log(`backup de ${new Date(dados.em).toISOString()}: ${alvo.length} documentos ${empresa ? "da empresa " + empresa : "(banco inteiro)"}`);
+  const alvo2 = dados.docs.filter(([cam]) => !empresa || cam === `tenants/${empresa}` || cam.startsWith(`tenants/${empresa}/`));
+  console.log(`backup de ${new Date(dados.em).toISOString()}: ${alvo2.length} documentos ${empresa ? "da empresa " + empresa : "(banco inteiro)"}`);
   if (!confirmo) {
     console.log("Simula\xE7\xE3o: nada foi gravado. Rode de novo com --confirmo para restaurar.");
     return;
   }
   let n = 0;
-  for (const [cam, campos2] of alvo) {
+  for (const [cam, campos2] of alvo2) {
     await regravarDoc(cam, campos2);
     if (++n % 200 === 0) console.log(n);
   }
