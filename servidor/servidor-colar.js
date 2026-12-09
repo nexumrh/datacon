@@ -5431,7 +5431,7 @@ var init_centralSuporte = __esm({
         if (s0.get("status") === "CONCLUIDO") throw erro("failed-precondition", "Este chamado t\xE9cnico foi conclu\xEDdo. Para outra d\xFAvida, abra um novo chamado t\xE9cnico.");
       }
       const arquivo2 = d.anexo ? await salvarAnexo(`tecnico/${ref.id}`, d.anexo, a.uid) : null;
-      const tecnico = a.papel === "OWNER";
+      const tecnico = a.papel === "OWNER" && !d.comoSuporte;
       await db.runTransaction(async (tx) => {
         const s = await tx.get(ref);
         if (!s.exists) throw erro("not-found", "Chamado t\xE9cnico n\xE3o encontrado.");
