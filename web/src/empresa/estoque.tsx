@@ -9,6 +9,7 @@ import { pdfRelatorio, entregarPdf } from '../documentos';
 import { useLojas } from './paginas';
 import { imeiValido, MOV_APARELHO, MOV_ACESSORIO, TipoAcessorio } from '@nucleo/estoque';
 import { UFS } from '@nucleo/valida';
+import { perfilRamo, UNIDADES, GRADES_PADRAO, fracionada } from '@nucleo/ramos';
 import { pdfEtiquetas, FORMATOS, Etiqueta } from '../etiquetas';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
@@ -184,35 +185,41 @@ export function Acessorios({ tipo }: { tipo: TipoAcessorio }) {
   const saldo = useMemo(() => { const m: Record<string, number> = {}; for (const x of saldos || []) m[x.acessorioId] = (m[x.acessorioId] || 0) + x.qtd; return m; }, [saldos]);
   const [busca, setBusca] = useState(''); const [soBaixo, setSoBaixo] = useState(false); const [f, setF] = useState<any>(null); const [movi, setMovi] = useState<any>(null); const [det, setDet] = useState<any>(null);
   const b = busca.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const lista = (cat || []).filter((a: any) => (!b || a.busca?.includes(b)) && (!soBaixo || (saldo[a.id] || 0) <= (a.estoqueMinimo || 0))).sort((x: any, y: any) => x.codigo.localeCompare(y.codigo));
+  const ramo = perfilRamo(s.empresa?.config?.ramo), generico = tipo === 'OUTRO' && !ramo.capasPeliculas;
+  const titulo = generico ? ramo.produtos : TITULO_TIPO[tipo];
+  const [grade, setGrade] = useState<any>(null);
+  const lista = (cat || []).filter((a: any) => !a.interno && (!b || a.busca?.includes(b)) && (!soBaixo || (saldo[a.id] || 0) <= (a.estoqueMinimo || 0))).sort((x: any, y: any) => x.codigo.localeCompare(y.codigo));
   const relatorio = (modo: 'imprimir' | 'baixar') => {
     const lojaTxt = L.loja ? L.nomeLoja(L.loja) : 'Todas as lojas', un = lista.reduce((t: number, a: any) => t + (saldo[a.id] || 0), 0), val = lista.reduce((t: number, a: any) => t + (saldo[a.id] || 0) * (Number(a.preco) || 0), 0);
     const esg = lista.filter((a: any) => !(saldo[a.id] > 0)).length, baixo = lista.filter((a: any) => saldo[a.id] > 0 && saldo[a.id] <= (a.estoqueMinimo || 0)).length;
-    entregarPdf(pdfRelatorio({ empresa: s.empresa!.nome, titulo: TITULO_TIPO[tipo], emitidoPor: s.membro?.nome, deitado: true, sub: `${lojaTxt}${soBaixo ? ' · só estoque baixo ou esgotado' : ''}${busca ? ` · pesquisa "${busca}"` : ''}`,
+    entregarPdf(pdfRelatorio({ empresa: s.empresa!.nome, titulo, emitidoPor: s.membro?.nome, deitado: true, sub: `${lojaTxt}${soBaixo ? ' · só estoque baixo ou esgotado' : ''}${busca ? ` · pesquisa "${busca}"` : ''}`,
       colunas: [{ t: 'Código', w: 12 }, { t: 'Produto', w: 38 }, { t: 'Compatível com', w: 26 }, { t: 'Cód. de barras', w: 18 }, { t: 'Preço', w: 12, dir: true }, { t: 'Mínimo', w: 9, dir: true }, { t: 'Saldo', w: 9, dir: true }, { t: 'Situação', w: 11 }],
       linhas: lista.map((a: any) => { const q = saldo[a.id] || 0; return [a.codigo, a.descricao || [a.tipoProduto, a.marca].filter(Boolean).join(' ') || NOME_TIPO[tipo], a.modeloCompativel || '—', a.codigoBarras || '—', brl(a.preco), String(a.estoqueMinimo || 0), String(q), q === 0 ? 'Esgotado' : q <= (a.estoqueMinimo || 0) ? 'Baixo' : 'Normal']; }),
       resumo: [['Produtos', String(lista.length)], ['Unidades em estoque', String(un)], ['Valor em preço de venda', brl(val)], ['Estoque baixo', String(baixo)], ['Esgotados', String(esg)], ['Loja', lojaTxt]] }), `${TITULO_TIPO[tipo]}-${new Date().toISOString().slice(0, 10)}`, modo);
   };
-  const vazio = { tipo, marca: '', modeloCompativel: '', cor: '', tipoProduto: '', tamanho: '', categoria: '', descricao: '', preco: '', custo: '', codigoBarras: '', estoqueMinimo: '', fornecedorId: '', qtdInicial: '', lojaId: L.loja || L.lojas[0]?.id || '', documento: '' };
+  const vazio = { tipo, unidade: 'UN', semEstoque: ramo.restaurante, controlado: false, usaLote: false, principioAtivo: '', registroMs: '', setorCozinha: ramo.restaurante ? 'Cozinha' : '', tempoPreparoMin: '', marca: '', modeloCompativel: '', cor: '', tipoProduto: '', tamanho: '', categoria: '', descricao: '', preco: '', custo: '', codigoBarras: '', estoqueMinimo: '', fornecedorId: '', qtdInicial: '', lojaId: L.loja || L.lojas[0]?.id || '', documento: '' };
   return <div className="col">
-    <Topo titulo={TITULO_TIPO[tipo]} sub={`Códigos ${tipo === 'CAPA' ? 'CAP' : tipo === 'PELICULA' ? 'PEL' : 'ACE'} gerados automaticamente. Quantidade por loja, com histórico de cada entrada e saída.`} acoes={<div className="linha"><BotoesRelatorio gerar={relatorio} desabilitado={!cat} />{s.pode('estoque.cadastrar') && <button className="btn" onClick={() => setF(vazio)}>Novo produto</button>}</div>} />
+    <Topo titulo={titulo} sub={ramo.restaurante && generico ? 'Itens do cardápio com preço e setor de preparo. Pratos não controlam estoque; bebidas e itens de revenda podem controlar.' : `Códigos ${tipo === 'CAPA' ? 'CAP' : tipo === 'PELICULA' ? 'PEL' : 'ACE'} gerados automaticamente. Quantidade por loja, com histórico de cada entrada e saída.`} acoes={<div className="linha"><BotoesRelatorio gerar={relatorio} desabilitado={!cat} />{s.pode('estoque.cadastrar') && generico && ramo.grade && <button className="btn sec" onClick={() => setGrade({ descricao: '', categoria: '', marca: '', tamanhos: [], cores: '', preco: '', custo: '', qtdCada: '', lojaId: L.loja || L.lojas[0]?.id || '', estoqueMinimo: '' })}>Nova grade (tamanhos e cores)</button>}{s.pode('estoque.cadastrar') && <button className="btn" onClick={() => setF(vazio)}>{ramo.restaurante && generico ? 'Novo item do cardápio' : 'Novo produto'}</button>}</div>} />
     <div className="linha">{L.seletor}<input className="inp" style={{ flex: 1, minWidth: 220 }} placeholder="Pesquisar por nome, modelo compatível, código ou código de barras" value={busca} onChange={(e) => setBusca(e.target.value)} />
       <label className="linha peq"><input type="checkbox" checked={soBaixo} onChange={(e) => setSoBaixo(e.target.checked)} /> Só estoque baixo ou esgotado</label></div>
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
     <div className="card rolagem">{!cat ? <Carregando /> : !lista.length ? <div className="vazio">Nenhum produto.</div> :
-      <table className="tab"><thead><tr><th>Código</th><th>Produto</th><th>Compatível com</th><th>Preço</th><th>{L.loja ? 'Saldo na loja' : 'Saldo total'}</th><th></th></tr></thead><tbody>
+      <table className="tab"><thead><tr><th>Código</th><th>{ramo.restaurante && generico ? 'Item' : 'Produto'}</th>{!generico && <th>Compatível com</th>}<th>Preço</th><th>{L.loja ? 'Saldo na loja' : 'Saldo total'}</th><th></th></tr></thead><tbody>
         {lista.map((a: any) => { const q = saldo[a.id] || 0, baixo = q <= (a.estoqueMinimo || 0); return <tr key={a.id}><td className="mono">{a.codigo}</td>
-          <td style={{ cursor: 'pointer' }} onClick={() => setDet(a)}><b>{a.descricao || [a.tipoProduto, a.marca].filter(Boolean).join(' ') || NOME_TIPO[tipo]}</b><div className="peq mut">{[a.categoria, a.marca, a.cor, a.tamanho].filter(Boolean).join(' · ')}</div></td>
-          <td>{a.modeloCompativel || '—'}</td><td>{brl(a.preco)}</td><td><b>{q}</b> {q === 0 ? <span className="selo erro">Esgotado</span> : baixo ? <span className="selo alerta">Baixo</span> : null}</td>
-          <td><div className="linha fim">{s.pode('movimentacoes.cadastrar') && <button className="btn sec sm" onClick={() => setMovi({ a, lojaId: L.loja || L.lojas[0]?.id, tipo: 'COMPRA', qtd: '', motivo: '', documento: '' })}>Movimentar</button>}
+          <td style={{ cursor: 'pointer' }} onClick={() => setDet(a)}><b>{a.descricao || [a.tipoProduto, a.marca].filter(Boolean).join(' ') || NOME_TIPO[tipo]}</b><div className="peq mut">{[a.categoria, a.marca, a.cor, a.tamanho, a.principioAtivo].filter(Boolean).join(' · ')}</div>{a.controlado && <span className="selo alerta">Controlado</span>} {a.usaLote && <span className="selo">Lote e validade</span>}</td>
+          {!generico && <td>{a.modeloCompativel || '—'}</td>}<td>{brl(a.preco)}{a.unidade && a.unidade !== 'UN' && <span className="peq mut"> / {a.unidade}</span>}</td><td>{a.semEstoque ? <span className="mut peq">Sem estoque</span> : <><b>{q}</b> {q === 0 ? <span className="selo erro">Esgotado</span> : baixo ? <span className="selo alerta">Baixo</span> : null}</>}</td>
+          <td><div className="linha fim">{s.pode('movimentacoes.cadastrar') && !a.semEstoque && <button className="btn sec sm" onClick={() => setMovi({ a, lojaId: L.loja || L.lojas[0]?.id, tipo: 'COMPRA', qtd: '', motivo: '', documento: '', lote: '', validade: '' })}>Movimentar</button>}
             {s.pode('estoque.alterar') && <button className="btn sec sm" onClick={() => setF({ ...a, custo: '', codigoBarras: a.codigoBarras || '', fornecedorId: a.fornecedorId || '' })}>Alterar</button>}</div></td></tr>; })}
       </tbody></table>}</div>
     {f && <ProdutoAcessorio f={f} setF={setF} lojas={L.lojas} />}
-    {movi && <Modal titulo={`Movimentar ${movi.a.codigo}`} aoFechar={() => setMovi(null)} rodape={<BotaoAcao acao={async () => { const r = await api('movimentarAcessorio', { acessorioId: movi.a.id, lojaId: movi.lojaId, tipo: movi.tipo, qtd: Number(movi.qtd), motivo: movi.motivo, documento: movi.documento }); toast(`Registrado. Saldo da loja: ${r.saldo}`); setMovi(null); }}>Confirmar</BotaoAcao>}>
+    {grade && <NovaGrade g={grade} setG={setGrade} lojas={L.lojas} />}
+    {movi && <Modal titulo={`Movimentar ${movi.a.codigo}`} aoFechar={() => setMovi(null)} rodape={<BotaoAcao acao={async () => { const r = await api('movimentarAcessorio', { acessorioId: movi.a.id, lojaId: movi.lojaId, tipo: movi.tipo, qtd: Number(String(movi.qtd).replace(',', '.')), motivo: movi.motivo, documento: movi.documento, lote: movi.lote, validade: movi.validade }); toast(`Registrado. Saldo da loja: ${r.saldo}`); setMovi(null); }}>Confirmar</BotaoAcao>}>
       <div className="grade g2">
         <Campo rotulo="Loja"><select className="inp" value={movi.lojaId} onChange={(e) => setMovi({ ...movi, lojaId: e.target.value })}>{L.lojas.filter((l) => l.situacao === 'ATIVA').map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo>
         <Campo rotulo="Movimentação"><select className="inp" value={movi.tipo} onChange={(e) => setMovi({ ...movi, tipo: e.target.value })}>{Object.entries(MOV_ACESSORIO).filter(([, m]) => !m.aprovar || s.pode('estoque.aprovar')).map(([k, m]) => <option key={k} value={k}>{m.rotulo}</option>)}</select></Campo>
-        <Campo rotulo="Quantidade" dica={movi.tipo === 'AJUSTE' ? 'Use número negativo para diminuir.' : undefined}><input className="inp" type="number" value={movi.qtd} onChange={(e) => setMovi({ ...movi, qtd: e.target.value })} /></Campo>
+        <Campo rotulo="Quantidade" dica={movi.tipo === 'AJUSTE' ? 'Use número negativo para diminuir.' : undefined}><input className="inp" type="number" step={fracionada(movi.a.unidade) ? '0.001' : '1'} value={movi.qtd} onChange={(e) => setMovi({ ...movi, qtd: e.target.value })} /></Campo>
+        {movi.a.usaLote && (MOV_ACESSORIO[movi.tipo]?.sinal === 1 || (movi.tipo === 'AJUSTE' && Number(movi.qtd) > 0)) && <><Campo rotulo="Lote"><input className="inp mono" value={movi.lote} onChange={(e) => setMovi({ ...movi, lote: e.target.value.toUpperCase() })} /></Campo>
+          <Campo rotulo="Validade"><input className="inp" type="date" value={movi.validade} onChange={(e) => setMovi({ ...movi, validade: e.target.value })} /></Campo></>}
         <Campo rotulo={MOV_ACESSORIO[movi.tipo]?.documento ? 'Nº da nota fiscal' : 'Documento (opcional)'}><input className="inp" value={movi.documento} onChange={(e) => setMovi({ ...movi, documento: e.target.value })} /></Campo>
       </div>
       <div style={{ marginTop: 10 }}><Campo rotulo={['COMPRA', 'ENTRADA'].includes(movi.tipo) ? 'Observação (opcional)' : 'Justificativa (obrigatória)'}><textarea className="inp" value={movi.motivo} onChange={(e) => setMovi({ ...movi, motivo: e.target.value })} /></Campo></div>
@@ -228,13 +235,20 @@ function ProdutoAcessorio({ f, setF, lojas }: { f: any; setF: (x: any) => void; 
   const s = useSessao(), toast = useToast(), tipo = f.tipo as TipoAcessorio;
   const forn = useLista(s.pode('fornecedores.ver') ? query(T(s.tid!, 'fornecedores'), orderBy('nome')) : null, [s.tid]).itens || [];
   const up = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
-  return <Modal larga titulo={f.id ? `Alterar ${f.codigo}` : `Novo produto: ${NOME_TIPO[tipo].toLowerCase()}`} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => {
-    const d = { ...f, preco: Number(f.preco), estoqueMinimo: Number(f.estoqueMinimo) || 0, qtdInicial: Number(f.qtdInicial) || 0 }; if (f.custo === '') delete d.custo; else d.custo = Number(f.custo);
+  const ck = (k: string) => (e: any) => setF({ ...f, [k]: e.target.checked });
+  const ramo = perfilRamo(s.empresa?.config?.ramo), generico = tipo === 'OUTRO' && !ramo.capasPeliculas;
+  const exCat = ramo.restaurante ? 'Lanches, pratos, bebidas, sobremesas…' : ramo.receita ? 'Medicamento, higiene, dermocosmético…' : ramo.grade && !ramo.lotes ? 'Camiseta, calça, tênis, bolsa…' : generico ? 'Alimentos, limpeza, utilidades…' : 'Carregador, fone, cabo…';
+  return <Modal larga titulo={f.id ? `Alterar ${f.codigo}` : generico ? (ramo.restaurante ? 'Novo item do cardápio' : 'Novo produto') : `Novo produto: ${NOME_TIPO[tipo].toLowerCase()}`} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => {
+    const d = { ...f, tempoPreparoMin: Number(f.tempoPreparoMin) || 0, preco: Number(f.preco), estoqueMinimo: Number(f.estoqueMinimo) || 0, qtdInicial: Number(f.qtdInicial) || 0 }; if (f.custo === '') delete d.custo; else d.custo = Number(f.custo);
     const r = await api('salvarAcessorio', d); toast(`Produto ${r.codigo} salvo`); setF(null); }}>Salvar</BotaoAcao>}>
     <div className="grade g3">
-      {tipo === 'OUTRO' && <><Campo rotulo="Categoria"><input className="inp" value={f.categoria} onChange={up('categoria')} placeholder="Carregador, fone, cabo…" /></Campo><Campo rotulo="Descrição"><input className="inp" value={f.descricao} onChange={up('descricao')} /></Campo></>}
+      {tipo === 'OUTRO' && <><Campo rotulo="Categoria"><input className="inp" value={f.categoria} onChange={up('categoria')} placeholder={exCat} /></Campo><Campo rotulo="Descrição"><input className="inp" value={f.descricao} onChange={up('descricao')} /></Campo></>}
       <Campo rotulo="Marca"><input className="inp" value={f.marca} onChange={up('marca')} /></Campo>
-      <Campo rotulo={tipo === 'OUTRO' ? 'Modelo compatível (opcional)' : 'Modelo compatível'}><input className="inp" value={f.modeloCompativel} onChange={up('modeloCompativel')} placeholder="iPhone 15, Galaxy A15…" /></Campo>
+      {generico && <Campo rotulo="Unidade de venda"><select className="inp" value={f.unidade || 'UN'} onChange={up('unidade')}>{Object.entries(UNIDADES).map(([k, u]) => <option key={k} value={k}>{u.nome} ({k})</option>)}</select></Campo>}
+      {generico && ramo.grade && <Campo rotulo="Tamanho (opcional)"><input className="inp" value={f.tamanho} onChange={up('tamanho')} /></Campo>}
+      {ramo.receita && generico && <><Campo rotulo="Princípio ativo (opcional)"><input className="inp" value={f.principioAtivo || ''} onChange={up('principioAtivo')} /></Campo><Campo rotulo="Registro no Ministério da Saúde (opcional)"><input className="inp mono" value={f.registroMs || ''} onChange={up('registroMs')} /></Campo></>}
+      {ramo.restaurante && generico && <><Campo rotulo="Setor de preparo"><select className="inp" value={f.setorCozinha || ''} onChange={up('setorCozinha')}>{['Cozinha', 'Bar', 'Copa', 'Pizzaria', 'Confeitaria'].map((x) => <option key={x}>{x}</option>)}</select></Campo><Campo rotulo="Tempo de preparo (min, opcional)"><input className="inp" type="number" value={f.tempoPreparoMin || ''} onChange={up('tempoPreparoMin')} /></Campo></>}
+      {!generico && <Campo rotulo={tipo === 'OUTRO' ? 'Modelo compatível (opcional)' : 'Modelo compatível'}><input className="inp" value={f.modeloCompativel} onChange={up('modeloCompativel')} placeholder="iPhone 15, Galaxy A15…" /></Campo>}
       {tipo !== 'PELICULA' && <Campo rotulo="Cor"><input className="inp" value={f.cor} onChange={up('cor')} /></Campo>}
       {tipo !== 'OUTRO' && <Campo rotulo="Tipo"><input className="inp" value={f.tipoProduto} onChange={up('tipoProduto')} placeholder={tipo === 'CAPA' ? 'Silicone, carteira, anti-impacto…' : 'Vidro 3D, privacidade, hidrogel…'} /></Campo>}
       {tipo === 'PELICULA' && <Campo rotulo="Tamanho"><input className="inp" value={f.tamanho} onChange={up('tamanho')} placeholder='6,1"' /></Campo>}
@@ -245,10 +259,69 @@ function ProdutoAcessorio({ f, setF, lojas }: { f: any; setF: (x: any) => void; 
       <Campo rotulo="Código de barras do fabricante (opcional)"><input className="inp mono" value={f.codigoBarras} onChange={up('codigoBarras')} /></Campo>
       <Campo rotulo="NCM (opcional)" dica="Vazio = NCM padrão do tipo na configuração fiscal"><input className="inp mono" value={f.ncm || ''} onChange={up('ncm')} /></Campo>
       <Campo rotulo="Estoque mínimo (alerta)"><input className="inp" type="number" value={f.estoqueMinimo} onChange={up('estoqueMinimo')} /></Campo>
-      {!f.id && s.pode('movimentacoes.cadastrar') && <><Campo rotulo="Quantidade inicial (opcional)"><input className="inp" type="number" value={f.qtdInicial} onChange={up('qtdInicial')} /></Campo>
-        <Campo rotulo="Na loja"><select className="inp" value={f.lojaId} onChange={up('lojaId')}>{lojas.filter((l) => l.situacao === 'ATIVA').map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo></>}
+      {!f.id && s.pode('movimentacoes.cadastrar') && !f.semEstoque && <><Campo rotulo="Quantidade inicial (opcional)"><input className="inp" type="number" value={f.qtdInicial} onChange={up('qtdInicial')} /></Campo>
+        <Campo rotulo="Na loja"><select className="inp" value={f.lojaId} onChange={up('lojaId')}>{lojas.filter((l) => l.situacao === 'ATIVA').map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo>
+        {(f.usaLote || f.controlado) && Number(f.qtdInicial) > 0 && <><Campo rotulo="Lote"><input className="inp mono" value={f.lote || ''} onChange={(e) => setF({ ...f, lote: e.target.value.toUpperCase() })} /></Campo><Campo rotulo="Validade"><input className="inp" type="date" value={f.validade || ''} onChange={up('validade')} /></Campo></>}</>}
     </div>
+    {generico && <div className="col" style={{ marginTop: 12, gap: 6 }}>
+      {(ramo.restaurante || ramo.fracionado) && !f.id && <label className="linha peq"><input type="checkbox" checked={!!f.semEstoque} onChange={ck('semEstoque')} /> Não controlar estoque (prato preparado na hora, serviço ou taxa)</label>}
+      {ramo.lotes && !f.semEstoque && <label className="linha peq"><input type="checkbox" checked={!!f.usaLote || !!f.controlado} disabled={!!f.controlado} onChange={ck('usaLote')} /> Controlar lote e validade (a venda baixa primeiro o lote que vence antes)</label>}
+      {ramo.receita && !f.semEstoque && <label className="linha peq"><input type="checkbox" checked={!!f.controlado} onChange={ck('controlado')} /> Medicamento controlado: na venda o sistema pede os dados da receita (paciente, prescritor, registro e data)</label>}
+    </div>}
   </Modal>;
+}
+
+/** Grade de roupas e calçados: cria um produto por tamanho e cor, cada um com código e saldo próprios. */
+function NovaGrade({ g, setG, lojas }: { g: any; setG: (x: any) => void; lojas: any[] }) {
+  const s = useSessao(), toast = useToast();
+  const up = (k: string) => (e: any) => setG({ ...g, [k]: e.target.value });
+  const cores = String(g.cores || '').split(',').map((x) => x.trim()).filter(Boolean), total = g.tamanhos.length * Math.max(1, cores.length);
+  const alterna = (t: string) => setG({ ...g, tamanhos: g.tamanhos.includes(t) ? g.tamanhos.filter((x: string) => x !== t) : [...g.tamanhos, t] });
+  return <Modal larga titulo="Nova grade" aoFechar={() => setG(null)} rodape={<BotaoAcao acao={async () => {
+    const r = await api('salvarGrade', { ...g, cores, preco: Number(g.preco), custo: g.custo === '' ? undefined : Number(g.custo), qtdCada: Number(g.qtdCada) || 0, estoqueMinimo: Number(g.estoqueMinimo) || 0 });
+    toast(`${r.codigos.length} variações criadas`); setG(null); }}>{`Criar ${total || ''} variações`.replace('  ', ' ')}</BotaoAcao>}>
+    <div className="grade g3">
+      <Campo rotulo="Modelo (descrição)"><input className="inp" value={g.descricao} onChange={up('descricao')} placeholder="Camiseta básica algodão" /></Campo>
+      <Campo rotulo="Categoria"><input className="inp" value={g.categoria} onChange={up('categoria')} placeholder="Camisetas" /></Campo>
+      <Campo rotulo="Marca (opcional)"><input className="inp" value={g.marca} onChange={up('marca')} /></Campo>
+      <Campo rotulo="Preço de venda (R$)"><input className="inp" type="number" step="0.01" value={g.preco} onChange={up('preco')} /></Campo>
+      <Campo rotulo="Custo (R$, opcional)"><input className="inp" type="number" step="0.01" value={g.custo} onChange={up('custo')} /></Campo>
+      <Campo rotulo="Estoque mínimo por variação"><input className="inp" type="number" value={g.estoqueMinimo} onChange={up('estoqueMinimo')} /></Campo>
+    </div>
+    <h3 style={{ marginTop: 14 }}>Tamanhos</h3>
+    {Object.entries(GRADES_PADRAO).map(([nome, lista]) => <div key={nome} className="linha" style={{ flexWrap: 'wrap', gap: 6, marginBottom: 6 }}><span className="peq mut" style={{ minWidth: 130 }}>{nome}</span>
+      {lista.map((t) => <button type="button" key={t} className={'btn sm ' + (g.tamanhos.includes(t) ? '' : 'sec')} onClick={() => alterna(t)}>{t}</button>)}</div>)}
+    <div className="grade g3" style={{ marginTop: 8 }}>
+      <Campo rotulo="Cores (separe por vírgula, opcional)"><input className="inp" value={g.cores} onChange={up('cores')} placeholder="Preto, Branco, Azul" /></Campo>
+      {s.pode('movimentacoes.cadastrar') && <><Campo rotulo="Quantidade inicial de cada"><input className="inp" type="number" value={g.qtdCada} onChange={up('qtdCada')} /></Campo>
+        <Campo rotulo="Na loja"><select className="inp" value={g.lojaId} onChange={up('lojaId')}>{lojas.filter((l) => l.situacao === 'ATIVA').map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo></>}
+    </div>
+    <p className="peq mut">{total ? `Serão criados ${total} produtos (${g.tamanhos.length} tamanho(s) x ${Math.max(1, cores.length)} cor(es)), cada um com código e etiqueta próprios.` : 'Escolha ao menos um tamanho.'}</p>
+  </Modal>;
+}
+
+/** Farmácia e perecíveis: lotes por loja, com o que vence primeiro no topo. */
+export function LotesValidades() {
+  const s = useSessao(), L = useLojaSel();
+  const dias = Number(s.empresa?.config?.alertaValidadeDias) || 60;
+  const q = useMemo(() => (L.loja ? query(T(s.tid!, 'lotes'), where('lojaId', '==', L.loja), orderBy('validade'), limit(500)) : null), [s.tid, L.loja]);
+  const { itens, erro } = useLista(q, [q]);
+  const hoje = new Date().toISOString().slice(0, 10), limiteData = new Date(Date.now() + dias * 864e5).toISOString().slice(0, 10);
+  const [filtro, setFiltro] = useState('ALERTA');
+  const l = (itens || []).filter((x: any) => x.qtd > 0 && (filtro === 'TODOS' || (filtro === 'VENCIDOS' ? x.validade < hoje : x.validade <= limiteData)));
+  const vencidos = (itens || []).filter((x: any) => x.qtd > 0 && x.validade < hoje).length, proximos = (itens || []).filter((x: any) => x.qtd > 0 && x.validade >= hoje && x.validade <= limiteData).length;
+  return <div className="col">
+    <Topo titulo="Lotes e validades" sub={`A venda baixa primeiro o lote que vence antes. Alerta de vencimento: ${dias} dias (muda em Configurações).`} />
+    <div className="linha">{L.seletor}<select className="inp" style={{ maxWidth: 240 }} value={filtro} onChange={(e) => setFiltro(e.target.value)}><option value="ALERTA">Vencidos e a vencer em {dias} dias</option><option value="VENCIDOS">Só vencidos</option><option value="TODOS">Todos os lotes com saldo</option></select></div>
+    {!L.loja && <Aviso>Escolha a loja.</Aviso>}
+    {erro && <Aviso tipo="erro">{erro}</Aviso>}
+    {L.loja && itens && <div className="grade g3"><div className="card"><div className="peq mut">Lotes vencidos</div><b style={{ fontSize: 22 }}>{vencidos}</b></div><div className="card"><div className="peq mut">Vencem em {dias} dias</div><b style={{ fontSize: 22 }}>{proximos}</b></div><div className="card"><div className="peq mut">Lotes com saldo</div><b style={{ fontSize: 22 }}>{itens.filter((x: any) => x.qtd > 0).length}</b></div></div>}
+    {L.loja && <div className="card rolagem">{!itens ? <Carregando /> : !l.length ? <div className="vazio">Nenhum lote nesta seleção.</div> :
+      <table className="tab"><thead><tr><th>Produto</th><th>Lote</th><th>Validade</th><th>Saldo do lote</th><th>Situação</th></tr></thead><tbody>
+        {l.map((x: any) => { const dd = Math.round((new Date(x.validade + 'T12:00:00').getTime() - Date.now()) / 864e5); return <tr key={x.id}><td><b>{x.descricao || x.codigo}</b><div className="peq mut mono">{x.codigo}</div></td><td className="mono">{x.lote}</td>
+          <td>{x.validade.split('-').reverse().join('/')}</td><td>{x.qtd}</td><td>{dd < 0 ? <span className="selo erro">Vencido há {-dd} dia(s)</span> : dd <= dias ? <span className="selo alerta">Vence em {dd} dia(s)</span> : <span className="selo ok">No prazo</span>}</td></tr>; })}
+      </tbody></table>}</div>}
+  </div>;
 }
 
 // ======================= MOVIMENTAÇÕES =======================

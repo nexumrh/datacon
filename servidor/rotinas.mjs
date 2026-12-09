@@ -658,7 +658,8 @@ var init_perms = __esm({
       administracao: "Administra\xE7\xE3o empresarial",
       configuracoes: "Configura\xE7\xF5es",
       acessoSuporte: "Acesso do suporte aos dados",
-      documentos: "Documentos digitais"
+      documentos: "Documentos digitais",
+      restaurante: "Restaurante (mesas, comandas, cozinha e delivery)"
     };
     P = (mod, ...a2) => a2.map((x) => `${mod}.${x}`);
     PADRAO = {
@@ -686,7 +687,8 @@ var init_perms = __esm({
         ...P("suporte", "ver", "cadastrar"),
         ...P("relatorios", "ver"),
         ...P("intelligence", "ver"),
-        ...P("documentos", "ver", "cadastrar")
+        ...P("documentos", "ver", "cadastrar"),
+        ...P("restaurante", "ver", "cadastrar", "alterar", "cancelar", "receber")
       ],
       VENDEDOR: [
         ...P("lojas", "ver"),
@@ -700,7 +702,9 @@ var init_perms = __esm({
         ...P("metas", "ver"),
         ...P("comissoes", "ver"),
         ...P("campanhas", "ver"),
-        ...P("suporte", "ver", "cadastrar")
+        ...P("suporte", "ver", "cadastrar"),
+        // no restaurante o vendedor é o garçom: abre comanda e lança pedidos
+        ...P("restaurante", "ver", "cadastrar")
       ],
       CAIXA: [
         ...P("lojas", "ver"),
@@ -709,7 +713,8 @@ var init_perms = __esm({
         ...P("vendas", "ver"),
         ...P("protocolos", "ver"),
         ...P("clientes", "ver"),
-        ...P("suporte", "ver", "cadastrar")
+        ...P("suporte", "ver", "cadastrar"),
+        ...P("restaurante", "ver", "cadastrar", "receber")
       ],
       FINANCEIRO: [
         ...P("financeiro", "ver", "cadastrar", "alterar", "aprovar", "relatorios"),
@@ -1015,7 +1020,7 @@ var init_matriculas = __esm({
 async function prepararAuditoria(db3, tx, escopo) {
   const base = escopo === "plataforma" ? db3.collection("plataforma").doc("auditoria") : db3.doc(escopo);
   const meta = escopo === "plataforma" ? db3.collection("plataforma").doc("auditoriaMeta") : base.collection("meta").doc("auditoria");
-  const col12 = escopo === "plataforma" ? db3.collection("plataforma").doc("auditoria").collection("registros") : base.collection("auditoria");
+  const col13 = escopo === "plataforma" ? db3.collection("plataforma").doc("auditoria").collection("registros") : base.collection("auditoria");
   const snap = await tx.get(meta);
   let seq = snap.exists ? Number(snap.get("seq")) || 0 : 0;
   let prev = snap.exists ? String(snap.get("ultimoHash") || GENESE) : GENESE;
@@ -1042,7 +1047,7 @@ async function prepararAuditoria(db3, tx, escopo) {
       };
       r.hash = hashDo(r);
       prev = r.hash;
-      tx.create(col12.doc(String(seq).padStart(10, "0")), r);
+      tx.create(col13.doc(String(seq).padStart(10, "0")), r);
       usado = true;
       return r;
     },
@@ -4563,6 +4568,7 @@ __export(src_exports, {
   abrirChamado: () => abrirChamado,
   abrirChamadoSuporte: () => abrirChamadoSuporte,
   abrirChamadoTecnico: () => abrirChamadoTecnico,
+  abrirComanda: () => abrirComanda,
   abrirInventario: () => abrirInventario,
   acaoSuporte: () => acaoSuporte,
   ajustarPeloInventario: () => ajustarPeloInventario,
@@ -4608,8 +4614,10 @@ __export(src_exports, {
   cancelamentoAdministrativo: () => cancelamentoAdministrativo,
   cancelarBoletoAsaas: () => cancelarBoletoAsaas,
   cancelarCobrancaPos: () => cancelarCobrancaPos,
+  cancelarComanda: () => cancelarComanda,
   cancelarInventario: () => cancelarInventario,
   cancelarNfce: () => cancelarNfce,
+  cancelarPedido: () => cancelarPedido,
   cancelarPedidoCompra: () => cancelarPedidoCompra,
   cancelarTitulo: () => cancelarTitulo,
   cancelarTransferencia: () => cancelarTransferencia,
@@ -4669,6 +4677,7 @@ __export(src_exports, {
   exportarAgora: () => exportarAgora,
   exportarDados: () => exportarDados,
   fecharCaixa: () => fecharCaixa,
+  fecharComanda: () => fecharComanda,
   fecharIncidente: () => fecharIncidente,
   fecharMesMetas: () => fecharMesMetas,
   fecharRankingAgora: () => fecharRankingAgora,
@@ -4690,6 +4699,7 @@ __export(src_exports, {
   iniciar2fa: () => iniciar2fa,
   integracaoDoCaixa: () => integracaoDoCaixa,
   integracaoMetasAgendada: () => integracaoMetasAgendada,
+  lancarPedido: () => lancarPedido,
   lerChamadoTecnico: () => lerChamadoTecnico,
   lerConfigSuporte: () => lerConfigSuporte,
   limparIdempotencia: () => limparIdempotencia,
@@ -4770,9 +4780,11 @@ __export(src_exports, {
   salvarConfigSuporte: () => salvarConfigSuporte,
   salvarConfiguracoes: () => salvarConfiguracoes,
   salvarFornecedor: () => salvarFornecedor,
+  salvarGrade: () => salvarGrade,
   salvarIntegracaoMetas: () => salvarIntegracaoMetas,
   salvarLoja: () => salvarLoja,
   salvarMembroPlataforma: () => salvarMembroPlataforma,
+  salvarMesas: () => salvarMesas,
   salvarMeta: () => salvarMeta,
   salvarMetasPlataforma: () => salvarMetasPlataforma,
   salvarPagamentoIntegrado: () => salvarPagamentoIntegrado,
@@ -4795,16 +4807,19 @@ __export(src_exports, {
   status2fa: () => status2fa,
   statusAsaas: () => statusAsaas,
   statusEmail: () => statusEmail,
+  statusEntrega: () => statusEntrega,
   statusIA: () => statusIA,
   statusIntegracaoMetas: () => statusIntegracaoMetas,
   statusMetasPlataforma: () => statusMetasPlataforma,
   statusPagamentoIntegrado: () => statusPagamentoIntegrado,
+  statusPedido: () => statusPedido,
   statusPremiacaoRanking: () => statusPremiacaoRanking,
   statusProvedorIA: () => statusProvedorIA,
   statusWebhookAvisos: () => statusWebhookAvisos,
   suporteMotorAgendado: () => suporteMotorAgendado,
   testarProvedorIA: () => testarProvedorIA,
   transferirChamado: () => transferirChamado,
+  trocarMesa: () => trocarMesa,
   usoRespostaPronta: () => usoRespostaPronta,
   verAtivacao: () => verAtivacao,
   verCliente: () => verCliente,
@@ -4815,6 +4830,52 @@ __export(src_exports, {
   verificarIntegridadeAgora: () => verificarIntegridadeAgora,
   verificarStatusSistema: () => verificarStatusSistema
 });
+
+// ../functions/src/lib/ramos.ts
+var RAMOS = {
+  CELULARES: { nome: "Celulares e eletr\xF4nicos", produtos: "Acess\xF3rios", produto: "acess\xF3rio", imei: true, capasPeliculas: true, garantias: true, grade: false, lotes: false, receita: false, restaurante: false, fracionado: false },
+  ROUPAS: { nome: "Roupas e cal\xE7ados", produtos: "Produtos e grade", produto: "produto", imei: false, capasPeliculas: false, garantias: false, grade: true, lotes: false, receita: false, restaurante: false, fracionado: false },
+  RESTAURANTE: { nome: "Restaurantes e lanchonetes", produtos: "Card\xE1pio", produto: "item do card\xE1pio", imei: false, capasPeliculas: false, garantias: false, grade: false, lotes: false, receita: false, restaurante: true, fracionado: true },
+  FARMACIA: { nome: "Farm\xE1cias e drogarias", produtos: "Produtos", produto: "produto", imei: false, capasPeliculas: false, garantias: false, grade: false, lotes: true, receita: true, restaurante: false, fracionado: true },
+  ACESSORIOS: { nome: "Acess\xF3rios e presentes", produtos: "Produtos", produto: "produto", imei: false, capasPeliculas: false, garantias: true, grade: true, lotes: false, receita: false, restaurante: false, fracionado: false },
+  GERAL: { nome: "Com\xE9rcio em geral", produtos: "Produtos", produto: "produto", imei: false, capasPeliculas: false, garantias: false, grade: true, lotes: true, receita: false, restaurante: false, fracionado: true }
+};
+var ramoDe = (r) => typeof r === "string" && r in RAMOS ? r : "CELULARES";
+var UNIDADES = {
+  UN: { nome: "Unidade", fracionada: false },
+  PC: { nome: "Pe\xE7a", fracionada: false },
+  PAR: { nome: "Par", fracionada: false },
+  CX: { nome: "Caixa", fracionada: false },
+  PCT: { nome: "Pacote", fracionada: false },
+  FR: { nome: "Frasco", fracionada: false },
+  KG: { nome: "Quilo", fracionada: true },
+  G: { nome: "Grama", fracionada: false },
+  L: { nome: "Litro", fracionada: true },
+  ML: { nome: "Mililitro", fracionada: false },
+  M: { nome: "Metro", fracionada: true },
+  PORCAO: { nome: "Por\xE7\xE3o", fracionada: false }
+};
+var unidadeDe = (u) => typeof u === "string" && u in UNIDADES ? u : "UN";
+var fracionada = (u) => UNIDADES[unidadeDe(u)].fracionada;
+function qtdValida(q, unidade2, max = 1e5) {
+  const n = Number(q);
+  if (!Number.isFinite(n)) return 0;
+  const v = fracionada(unidade2) ? Math.round(n * 1e3) / 1e3 : Math.floor(n);
+  return v > 0 && v <= max ? v : 0;
+}
+var arred3 = (n) => Math.round(n * 1e3) / 1e3;
+function receitaValida(r) {
+  const t = (s, n) => String(s ?? "").trim().slice(0, n);
+  const d = { paciente: t(r?.paciente, 120), prescritor: t(r?.prescritor, 120), registro: t(r?.registro, 30).toUpperCase(), uf: t(r?.uf, 2).toUpperCase(), numero: t(r?.numero, 40), data: t(r?.data, 10), tipo: t(r?.tipo, 40) };
+  if (d.paciente.split(" ").length < 2) return { ok: false, erro: "Informe o nome completo do paciente da receita." };
+  if (d.prescritor.length < 3) return { ok: false, erro: "Informe o nome do prescritor (m\xE9dico ou dentista)." };
+  if (!/^[A-Z]{2,5}\s*\d{2,10}$/.test(d.registro.replace(/[-./]/g, "")) && !/^\d{2,10}$/.test(d.registro)) return { ok: false, erro: "Informe o registro do prescritor (ex.: CRM 12345)." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data)) return { ok: false, erro: "Informe a data da receita." };
+  const dias = (Date.now() - (/* @__PURE__ */ new Date(d.data + "T12:00:00Z")).getTime()) / 864e5;
+  if (dias < -1) return { ok: false, erro: "A data da receita n\xE3o pode ser no futuro." };
+  if (dias > 30) return { ok: false, erro: "Receita com mais de 30 dias: confira a validade antes de vender." };
+  return { ok: true, dados: d };
+}
 
 // ../functions/src/plataforma.ts
 init_matriculas();
@@ -4990,6 +5051,7 @@ var solicitarCadastroEmpresa = chamada("solicitarCadastroEmpresa", async (req) =
     uf: texto(d.uf, 2).toUpperCase(),
     qtdLojas: Math.max(1, Math.min(999, Number(d.qtdLojas) || 1)),
     planoDesejado: texto(d.planoDesejado, 40),
+    ramo: ramoDe(d.ramo),
     responsavel: { nome: texto(d.responsavelNome, 120), cpf: soDigitos(d.responsavelCpf), telefone: soDigitos(d.responsavelTelefone), email: String(req.auth.token.email || "").toLowerCase() }
   };
   if (s.razaoSocial.length < 3) throw erro("invalid-argument", "Informe a raz\xE3o social.");
@@ -5009,7 +5071,7 @@ var solicitarCadastroEmpresa = chamada("solicitarCadastroEmpresa", async (req) =
     tx.create(CNPJS.doc(s.cnpj), { situacao: "SOLICITADO", solicitacaoId: ref.id, em: agora() });
     tx.create(ref, { ...s, status: "PENDENTE", solicitanteUid: uid, criadoEm: agora(), aceiteTermosEm: agora() });
     tx.set(db.collection("contas").doc(uid), { email: s.responsavel.email, nome: s.responsavel.nome }, { merge: true });
-    a2.registrar({ operacao: "Solicita\xE7\xE3o de cadastro de empresa", uid, nome: s.responsavel.nome, alvo: ref.id, depois: { razaoSocial: s.razaoSocial, cnpj: s.cnpj } });
+    a2.registrar({ operacao: "Solicita\xE7\xE3o de cadastro de empresa", uid, nome: s.responsavel.nome, alvo: ref.id, depois: { razaoSocial: s.razaoSocial, cnpj: s.cnpj, ramo: RAMOS[s.ramo].nome } });
     a2.fechar();
   });
   const empresa = s.nomeFantasia || s.razaoSocial;
@@ -5019,6 +5081,7 @@ var solicitarCadastroEmpresa = chamada("solicitarCadastroEmpresa", async (req) =
     await enviarEmail(d2.get("email"), `Nova empresa para aprovar: ${empresa}`, `Ol\xE1!
 
 A empresa ${empresa} (CNPJ ${s.cnpj}) pediu cadastro no DATACON.
+Ramo: ${RAMOS[s.ramo].nome}
 Respons\xE1vel: ${s.responsavel.nome} \xB7 ${s.responsavel.email}
 
 Analise em Solicita\xE7\xF5es de empresas:
@@ -5048,7 +5111,7 @@ var aprovarEmpresa = chamada("aprovarEmpresa", async (req) => {
       situacao: "ATIVA",
       criadoEm: agora(),
       permissoes: {},
-      config: { vendedorExigeAprovacaoAdmin: true, descontoMaxVendedorPct: 0, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60 }
+      config: { vendedorExigeAprovacaoAdmin: true, descontoMaxVendedorPct: 0, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60, ramo: ramoDe(sol.ramo), taxaServicoPct: ramoDe(sol.ramo) === "RESTAURANTE" ? 10 : 0 }
     });
     tx.create(T12.collection("membros").doc(adminUid), { nome: resp.nome, cpf: resp.cpf, email: resp.email, papel: "ADMIN", lojas: [], status: "ATIVO", criadoEm: agora(), origem: "CADASTRO_EMPRESA" });
     tx.create(T12.collection("cpfs").doc(resp.cpf), { uid: adminUid });
@@ -5308,7 +5371,12 @@ var salvarConfiguracoes = chamada("salvarConfiguracoes", async (req) => {
     parcelasMax: [10, 12].includes(Number(d.parcelasMax)) ? Number(d.parcelasMax) : 12,
     validadeOrcamentoDias: Math.max(1, Math.min(60, Number(d.validadeOrcamentoDias) || 7)),
     reservaMinutos: Math.max(10, Math.min(72 * 60, Number(d.reservaMinutos) || 60)),
-    garantiaDias: Math.max(90, Math.min(1095, Number(d.garantiaDias) || 90))
+    garantiaDias: Math.max(90, Math.min(1095, Number(d.garantiaDias) || 90)),
+    // ramo do negócio: muda menus, nomes e regras (os dados já cadastrados continuam)
+    ramo: ramoDe(d.ramo),
+    taxaServicoPct: Math.max(0, Math.min(20, Number(d.taxaServicoPct) || 0)),
+    taxaEntrega: Math.max(0, Math.min(500, Math.round((Number(d.taxaEntrega) || 0) * 100) / 100)),
+    alertaValidadeDias: Math.max(7, Math.min(180, Math.floor(Number(d.alertaValidadeDias) || 60)))
   };
   const permissoes = limparOverrides(d.permissoes);
   const senhaCaixa = d.senhaCaixa === void 0 || d.senhaCaixa === null || d.senhaCaixa === "" ? null : String(d.senhaCaixa);
@@ -5829,10 +5897,10 @@ init_comum();
 init_auditoria();
 init_cadeia();
 async function verificar(escopo) {
-  const col12 = colecaoAuditoria(db, escopo), regs = [];
+  const col13 = colecaoAuditoria(db, escopo), regs = [];
   let ultimo = null;
   for (; ; ) {
-    let q = col12.orderBy("seq").limit(1e3);
+    let q = col13.orderBy("seq").limit(1e3);
     if (ultimo) q = q.startAfter(ultimo);
     const s = await q.get();
     s.docs.forEach((d) => regs.push(d.data()));
@@ -5959,9 +6027,9 @@ var MOV_ACESSORIO = {
 };
 function novoSaldo(saldo, tipo, qtd) {
   const m = MOV_ACESSORIO[tipo];
-  if (!m || !Number.isInteger(qtd) || qtd === 0) return null;
+  if (!m || !Number.isFinite(qtd) || qtd === 0 || Math.abs(Math.round(qtd * 1e3) - qtd * 1e3) > 1e-6) return null;
   const delta = m.sinal === 0 ? qtd : m.sinal * Math.abs(qtd);
-  const r = saldo + delta;
+  const r = Math.round((saldo + delta) * 1e3) / 1e3;
   return r < 0 ? null : r;
 }
 function termosBusca(...partes) {
@@ -5979,6 +6047,22 @@ async function lojaAtiva(c, lojaId) {
   const l = await col(c, "lojas").doc(lojaId).get();
   if (!l.exists || l.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inexistente ou inativa.");
   return l;
+}
+function loteDe(d, exigir = true) {
+  const lote = texto(d.lote, 40).toUpperCase(), validade = String(d.validade || "").slice(0, 10);
+  if (!lote && !exigir) return null;
+  if (!lote) throw erro("invalid-argument", "Informe o n\xFAmero do lote.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(validade)) throw erro("invalid-argument", "Informe a validade do lote.");
+  return { lote, validade };
+}
+function consumirLotes(tx, lotes, qtd) {
+  let falta = qtd;
+  for (const l of [...lotes].sort((a2, b) => String(a2.get("validade")).localeCompare(String(b.get("validade"))))) {
+    if (falta <= 0) break;
+    const tem = Number(l.get("qtd")) || 0, usa = Math.min(tem, falta);
+    tx.update(l.ref, { qtd: arred3(tem - usa), atualizadoEm: agora() });
+    falta = arred3(falta - usa);
+  }
 }
 function mov(tx, c, d) {
   const ref = col(c, "movimentacoes").doc();
@@ -6196,8 +6280,19 @@ var salvarAcessorio = chamada("salvarAcessorio", async (req) => {
     estoqueMinimo: Math.max(0, Math.floor(Number(d.estoqueMinimo) || 0)),
     ativo: d.ativo !== false,
     ncm: soDigitos(d.ncm) || null,
-    cest: soDigitos(d.cest) || null
+    cest: soDigitos(d.cest) || null,
+    // por ramo: unidade de venda, item sem controle de estoque (prato, serviço), medicamento controlado, controle por lote
+    unidade: unidadeDe(d.unidade),
+    semEstoque: d.semEstoque === true,
+    controlado: d.controlado === true,
+    usaLote: d.usaLote === true || d.controlado === true,
+    principioAtivo: texto(d.principioAtivo, 120) || null,
+    registroMs: soDigitos(d.registroMs) || null,
+    grupoGrade: texto(d.grupoGrade, 40) || null,
+    setorCozinha: texto(d.setorCozinha, 30) || null,
+    tempoPreparoMin: Math.max(0, Math.min(240, Math.floor(Number(d.tempoPreparoMin) || 0))) || null
   };
+  if (f.semEstoque && f.usaLote) throw erro("invalid-argument", "Item sem controle de estoque n\xE3o usa lote.");
   if (f.ncm && f.ncm.length !== 8) throw erro("invalid-argument", "NCM precisa ter 8 d\xEDgitos.");
   if (!(f.preco > 0)) throw erro("invalid-argument", "Informe o pre\xE7o de venda.");
   if (tipo === "OUTRO" ? !f.categoria || !f.descricao : !f.modeloCompativel) throw erro("invalid-argument", tipo === "OUTRO" ? "Informe a categoria e a descri\xE7\xE3o." : "Informe o modelo compat\xEDvel.");
@@ -6206,7 +6301,8 @@ var salvarAcessorio = chamada("salvarAcessorio", async (req) => {
   const custo = d.custo !== void 0 && d.custo !== "" ? dinheiro(d.custo) : null;
   if (custo !== null && (Number.isNaN(custo) || custo < 0)) throw erro("invalid-argument", "Custo inv\xE1lido.");
   if (!novo && custo !== null && !pode(c.papel, "custos.alterar", c.overrides)) throw erro("permission-denied", "Seu perfil n\xE3o altera custos.");
-  const qtdInicial = novo ? Math.max(0, Math.floor(Number(d.qtdInicial) || 0)) : 0, lojaInicial = String(d.lojaId || "");
+  const qtdInicial = novo && !f.semEstoque ? qtdValida(d.qtdInicial, f.unidade) : 0, lojaInicial = String(d.lojaId || "");
+  const loteIni = qtdInicial && f.usaLote ? loteDe(d) : null;
   if (qtdInicial) {
     await lojaAtiva(c, lojaInicial);
     exigirPermissao(c, "movimentacoes.cadastrar");
@@ -6232,6 +6328,7 @@ var salvarAcessorio = chamada("salvarAcessorio", async (req) => {
     if (custo !== null) tx.set(col(c, "custos").doc(ref.id), { itemTipo: "ACESSORIO", codigo: cod, custo, em: agora() }, { merge: true });
     if (qtdInicial) {
       tx.create(col(c, "saldos").doc(`${lojaInicial}_${ref.id}`), { lojaId: lojaInicial, acessorioId: ref.id, codigo: cod, tipo, qtd: qtdInicial, atualizadoEm: agora() });
+      if (loteIni) tx.set(col(c, "lotes").doc(), { lojaId: lojaInicial, acessorioId: ref.id, codigo: cod, descricao: f.descricao || f.modeloCompativel, ...loteIni, qtd: qtdInicial, entradaEm: agora() });
       mov(tx, c, { tipo: "ENTRADA", itemTipo: "ACESSORIO", itemId: ref.id, codigo: cod, descricao: f.descricao || `${f.tipoProduto} ${f.modeloCompativel}`.trim(), lojaId: lojaInicial, qtd: qtdInicial, saldoAntes: 0, saldoDepois: qtdInicial, documento: texto(d.documento, 60) || null, motivo: "Quantidade inicial do cadastro" });
     }
     a2.registrar({ operacao: novo ? "Produto cadastrado" : "Produto alterado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: cod, loja: qtdInicial ? lojaInicial : null, antes: ant.data() || null, depois: { ...f, fornecedor: forn.fornecedorNome, ...custo !== null ? { custo } : {}, ...qtdInicial ? { qtdInicial } : {} } });
@@ -6245,7 +6342,7 @@ var movimentarAcessorio = chamada("movimentarAcessorio", async (req) => {
   exigirPermissao(c, m.aprovar ? "estoque.aprovar" : "movimentacoes.cadastrar");
   const lojaId = String(d.lojaId || "");
   await lojaAtiva(c, lojaId);
-  const qtd = Math.trunc(Number(d.qtd)), motivo = texto(d.motivo, 300), documento = texto(d.documento, 60);
+  const qtd = arred3(Number(d.qtd)), motivo = texto(d.motivo, 300), documento = texto(d.documento, 60);
   if (!qtd || Math.abs(qtd) > 1e5) throw erro("invalid-argument", "Quantidade inv\xE1lida.");
   if (m.sinal !== 0 && qtd < 0) throw erro("invalid-argument", "Informe a quantidade sem sinal.");
   if (m.documento && !documento) throw erro("invalid-argument", "Informe o documento (n\xFAmero da nota fiscal).");
@@ -6254,11 +6351,18 @@ var movimentarAcessorio = chamada("movimentarAcessorio", async (req) => {
   return db.runTransaction(async (tx) => {
     const [ac, sd] = await Promise.all([tx.get(aRef), tx.get(sRef)]);
     if (!ac.exists) throw erro("not-found", "Produto n\xE3o encontrado.");
+    if (ac.get("semEstoque") === true) throw erro("failed-precondition", "Este item n\xE3o controla estoque.");
+    if (!fracionada(ac.get("unidade")) && !Number.isInteger(qtd)) throw erro("invalid-argument", "Quantidade inteira para esta unidade.");
+    const usaLote = ac.get("usaLote") === true, entrada = m.sinal === 1 || m.sinal === 0 && qtd > 0;
+    const loteNovo = usaLote && entrada ? loteDe(d, true) : null;
+    const lotesAbertos = usaLote && !entrada ? (await tx.get(col(c, "lotes").where("acessorioId", "==", aRef.id).where("lojaId", "==", lojaId).where("qtd", ">", 0))).docs : [];
     const antes = sd.exists ? Number(sd.get("qtd")) || 0 : 0, depois = novoSaldo(antes, tipo, qtd), reservado = sd.exists ? Number(sd.get("reservado")) || 0 : 0;
     if (depois === null) throw erro("failed-precondition", `Saldo insuficiente: a loja tem ${antes} unidade(s).`);
     if (depois < antes && depois < reservado) throw erro("failed-precondition", `${reservado} unidade(s) est\xE3o reservadas para transfer\xEAncia; dispon\xEDveis: ${disponivel(antes, reservado)}.`);
     const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     tx.set(sRef, { lojaId, acessorioId: aRef.id, codigo: ac.get("codigo"), tipo: ac.get("tipo"), qtd: depois, atualizadoEm: agora() }, { merge: true });
+    if (loteNovo) tx.set(col(c, "lotes").doc(), { lojaId, acessorioId: aRef.id, codigo: ac.get("codigo"), descricao: ac.get("descricao") || "", ...loteNovo, qtd: arred3(depois - antes), entradaEm: agora(), documento: documento || null });
+    if (lotesAbertos.length) consumirLotes(tx, lotesAbertos, arred3(antes - depois));
     mov(tx, c, { tipo, itemTipo: "ACESSORIO", itemId: aRef.id, codigo: ac.get("codigo"), descricao: ac.get("descricao") || `${ac.get("tipoProduto")} ${ac.get("modeloCompativel")}`.trim(), lojaId, qtd: depois - antes, saldoAntes: antes, saldoDepois: depois, documento: documento || null, motivo: motivo || null });
     if (depois < antes && depois <= (Number(ac.get("estoqueMinimo")) || 0)) notificar(tx, c.tid, "LOJA", depois === 0 ? "ESTOQUE_ESGOTADO" : "ESTOQUE_BAIXO", `${ac.get("codigo")} ${depois === 0 ? "esgotou" : `est\xE1 com estoque baixo (${depois})`} na loja.`, aRef.id, lojaId);
     a2.registrar({ operacao: `Estoque: ${m.rotulo.toLowerCase()}`, uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: ac.get("codigo"), motivo: motivo || (documento ? `Documento ${documento}` : null), antes: { saldo: antes }, depois: { saldo: depois }, autorizacao: m.aprovar ? c.uid : null });
@@ -6316,6 +6420,46 @@ var registrarEtiquetas = chamada("registrarEtiquetas", async (req) => {
   if (lojaId) exigirLoja(c, lojaId);
   const ref = await col(c, "etiquetas").add({ itens, total: itens.reduce((a2, i) => a2 + i.qtd, 0), formato: texto(req.data?.formato, 20), lojaId, uid: c.uid, nome: c.nome, em: agora(), codigos: itens.map((i) => i.codigo) });
   return { id: ref.id };
+});
+var salvarGrade = chamada("salvarGrade", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "estoque.cadastrar");
+  const descricao = texto(d.descricao, 160), categoria = texto(d.categoria, 60), marca = texto(d.marca, 40);
+  const tamanhos = [...new Set((Array.isArray(d.tamanhos) ? d.tamanhos : []).map((x) => texto(x, 12).toUpperCase()).filter(Boolean))].slice(0, 20);
+  const cores = [...new Set((Array.isArray(d.cores) ? d.cores : []).map((x) => texto(x, 30)).filter(Boolean))].slice(0, 12);
+  if (!descricao || !categoria) throw erro("invalid-argument", "Informe a descri\xE7\xE3o e a categoria do modelo.");
+  if (!tamanhos.length) throw erro("invalid-argument", "Escolha ao menos um tamanho.");
+  const lista = (cores.length ? cores : [""]).flatMap((cor) => tamanhos.map((tam) => ({ cor, tam })));
+  if (lista.length > 60) throw erro("invalid-argument", "No m\xE1ximo 60 varia\xE7\xF5es por modelo.");
+  const preco = dinheiro(d.preco);
+  if (!(preco > 0)) throw erro("invalid-argument", "Informe o pre\xE7o de venda.");
+  const custo = d.custo !== void 0 && d.custo !== "" ? dinheiro(d.custo) : null;
+  const qtdCada = Math.max(0, Math.floor(Number(d.qtdCada) || 0)), lojaId = String(d.lojaId || "");
+  if (qtdCada) {
+    await lojaAtiva(c, lojaId);
+    exigirPermissao(c, "movimentacoes.cadastrar");
+  }
+  const grupo = col(c, "acessorios").doc().id, forn = await fornecedorDe(c, d.fornecedorId);
+  return db.runTransaction(async (tx) => {
+    const ct = await tx.get(contadores(c)), a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    let n = Number(ct.get("ACE")) || 0;
+    const criados = [];
+    for (const v of lista) {
+      const ref = col(c, "acessorios").doc(), cod = codigo("ACE", ++n);
+      const f = { tipo: "OUTRO", marca, modeloCompativel: "", cor: v.cor, tipoProduto: "", tamanho: v.tam, categoria, descricao: `${descricao} ${v.tam}${v.cor ? " " + v.cor : ""}`.trim(), preco, codigoBarras: null, estoqueMinimo: Math.max(0, Math.floor(Number(d.estoqueMinimo) || 0)), ativo: true, ncm: soDigitos(d.ncm) || null, cest: null, unidade: "UN", semEstoque: false, controlado: false, usaLote: false, grupoGrade: grupo, modeloGrade: descricao };
+      tx.set(ref, { ...f, ...forn, codigo: cod, busca: termosBusca(cod, marca, f.descricao, categoria), criadoEm: agora(), criadoPor: c.uid, atualizadoEm: agora() });
+      if (custo !== null) tx.set(col(c, "custos").doc(ref.id), { itemTipo: "ACESSORIO", codigo: cod, custo, em: agora() });
+      if (qtdCada) {
+        tx.create(col(c, "saldos").doc(`${lojaId}_${ref.id}`), { lojaId, acessorioId: ref.id, codigo: cod, tipo: "OUTRO", qtd: qtdCada, atualizadoEm: agora() });
+        mov(tx, c, { tipo: "ENTRADA", itemTipo: "ACESSORIO", itemId: ref.id, codigo: cod, descricao: f.descricao, lojaId, qtd: qtdCada, saldoAntes: 0, saldoDepois: qtdCada, documento: texto(d.documento, 60) || null, motivo: "Grade cadastrada" });
+      }
+      criados.push(cod);
+    }
+    tx.set(contadores(c), { ACE: n }, { merge: true });
+    a2.registrar({ operacao: "Grade cadastrada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: descricao, loja: qtdCada ? lojaId : null, depois: { variacoes: criados.length, tamanhos, cores, preco } });
+    a2.fechar();
+    return { grupo, codigos: criados };
+  });
 });
 
 // ../functions/src/inventario.ts
@@ -7503,14 +7647,15 @@ Enviado por ${c.nome} pelo DATACON CAIXA.`,
 });
 
 // ../functions/src/vendas.ts
-var MAX_ITENS = 30;
+var MAX_ITENS = 60;
 var MOTIVOS_PERDA = { PRECO: "Pre\xE7o", SEM_ESTOQUE: "Sem o produto desejado", CREDITO_NEGADO: "Cr\xE9dito ou financiamento negado", DESISTENCIA: "Cliente desistiu", CONCORRENCIA: "Comprou na concorr\xEAncia", PAGAMENTO_NAO_CONFIRMADO: "Pagamento n\xE3o confirmado", OUTRO: "Outro" };
 var evento = (quem2, ev2, obs) => ({ evento: ev2, em: agora(), uid: quem2.uid, por: quem2.nome, obs: obs || null });
 async function lerItens(tx, T12, v) {
-  const aps = v.itens.filter((i) => i.itemTipo === "APARELHO"), acs = v.itens.filter((i) => i.itemTipo === "ACESSORIO");
+  const aps = v.itens.filter((i) => i.itemTipo === "APARELHO"), acs = v.itens.filter((i) => i.itemTipo === "ACESSORIO" && !i.semEstoque);
   const sAp = aps.length ? await tx.getAll(...aps.map((i) => T12.collection("aparelhos").doc(i.itemId))) : [];
   const sSd = acs.length ? await tx.getAll(...acs.map((i) => T12.collection("saldos").doc(`${v.lojaId}_${i.itemId}`))) : [];
-  return { aps, acs, sAp, sSd };
+  const lotes = await Promise.all(acs.map((i) => i.usaLote ? tx.get(T12.collection("lotes").where("acessorioId", "==", i.itemId).where("lojaId", "==", v.lojaId).where("qtd", ">", 0)).then((q) => q.docs) : Promise.resolve([])));
+  return { aps, acs, sAp, sSd, lotes };
 }
 function conferirDisponiveis(v, id2, L) {
   L.sAp.forEach((s) => {
@@ -7546,7 +7691,7 @@ function liberar(tx, T12, v, id2, L, quem2, motivo) {
     if (s.exists) tx.update(s.ref, { reservado: Math.max(0, (Number(s.get("reservado")) || 0) - i.qtd), atualizadoEm: agora() });
   });
 }
-async function montarItens(c, lojaId, entrada) {
+async function montarItens(c, lojaId, entrada, precos) {
   if (!entrada.length || entrada.length > MAX_ITENS) throw erro("invalid-argument", `Informe de 1 a ${MAX_ITENS} itens.`);
   const itens = [], vistos = /* @__PURE__ */ new Set();
   for (const e of entrada) {
@@ -7555,12 +7700,32 @@ async function montarItens(c, lojaId, entrada) {
     vistos.add(id2);
     const s = await c.tenantRef.collection(tipo === "APARELHO" ? "aparelhos" : "acessorios").doc(id2).get();
     if (!s.exists) throw erro("invalid-argument", "Produto n\xE3o encontrado.");
-    const qtd = tipo === "APARELHO" ? 1 : Math.floor(Number(e.qtd));
-    if (!(qtd >= 1 && qtd <= 1e3)) throw erro("invalid-argument", "Quantidade inv\xE1lida.");
+    const qtd = tipo === "APARELHO" ? 1 : qtdValida(e.qtd, s.get("unidade"), 1e3);
+    if (!qtd) throw erro("invalid-argument", `Quantidade inv\xE1lida${fracionada(s.get("unidade")) ? " (at\xE9 3 casas decimais)" : ""}.`);
+    let receita = null;
+    if (tipo === "ACESSORIO" && s.get("controlado") === true) {
+      const rv = receitaValida(e.receita);
+      if (!rv.ok) throw erro("invalid-argument", `${s.get("codigo")} \xE9 controlado: ${rv.erro}`);
+      receita = rv.dados;
+    }
     if (tipo === "APARELHO" && s.get("lojaId") !== lojaId) throw erro("failed-precondition", `${s.get("codigo")} est\xE1 em outra loja.`);
-    const precoUnit = Number(s.get("preco")) || 0, desconto = r2(Math.max(0, Number(e.desconto) || 0));
+    const precoUnit = precos?.[id2] !== void 0 ? r2(precos[id2]) : Number(s.get("preco")) || 0, desconto = r2(Math.max(0, Number(e.desconto) || 0));
     if (desconto > precoUnit * qtd) throw erro("invalid-argument", "Desconto maior que o valor do item.");
-    itens.push(tipo === "APARELHO" ? { itemTipo: tipo, itemId: id2, codigo: s.get("codigo"), marca: String(s.get("marca") || "").toUpperCase(), descricao: `${s.get("marca")} ${s.get("modelo")} ${s.get("capacidade") || ""} ${s.get("cor") || ""}`.trim(), imei: s.get("imei"), imei2: s.get("imei2") || null, serial: s.get("serial") || null, qtd, precoUnit, desconto, total: r2(precoUnit - desconto) } : { itemTipo: tipo, itemId: id2, codigo: s.get("codigo"), descricao: s.get("descricao") || `${s.get("tipoProduto") || ""} ${s.get("modeloCompativel") || ""}`.trim(), qtd, precoUnit, desconto, total: r2(precoUnit * qtd - desconto) });
+    itens.push(tipo === "APARELHO" ? { itemTipo: tipo, itemId: id2, codigo: s.get("codigo"), marca: String(s.get("marca") || "").toUpperCase(), descricao: `${s.get("marca")} ${s.get("modelo")} ${s.get("capacidade") || ""} ${s.get("cor") || ""}`.trim(), imei: s.get("imei"), imei2: s.get("imei2") || null, serial: s.get("serial") || null, qtd, precoUnit, desconto, total: r2(precoUnit - desconto) } : {
+      itemTipo: tipo,
+      itemId: id2,
+      codigo: s.get("codigo"),
+      descricao: s.get("descricao") || `${s.get("tipoProduto") || ""} ${s.get("modeloCompativel") || ""}`.trim(),
+      qtd,
+      precoUnit,
+      desconto,
+      total: r2(precoUnit * qtd - desconto),
+      unidade: unidadeDe(s.get("unidade")),
+      ...s.get("semEstoque") === true ? { semEstoque: true } : {},
+      ...s.get("usaLote") === true ? { usaLote: true } : {},
+      ...receita ? { controlado: true, receita } : {},
+      ...e.obs ? { obs: texto(e.obs, 140) } : {}
+    });
   }
   return itens;
 }
@@ -7576,9 +7741,9 @@ function exigirVendasLiberadas(t) {
   const b = t.get("bloqueioVendas");
   if (b?.ativo) throw erro("failed-precondition", `As vendas desta empresa est\xE3o bloqueadas pelo Suporte DATACON (${b.motivo || "sem motivo"}). O administrador da empresa deve falar com o Suporte DATACON.`);
 }
-var criarVenda = chamada("criarVenda", async (req) => {
-  const c = await exigirEmpresa(req), d = req.data || {};
-  exigirPermissao(c, "vendas.cadastrar");
+var criarVenda = chamada("criarVenda", async (req) => criarVendaInterna(await exigirEmpresa(req), req.data || {}));
+async function criarVendaInterna(c, d, extra = {}, interno) {
+  if (!interno) exigirPermissao(c, "vendas.cadastrar");
   const lojaId = String(d.lojaId || "");
   exigirLoja(c, lojaId);
   const ehOrc = d.tipo === "ORCAMENTO", reservarOrc = ehOrc && d.reservar === true, obs = texto(d.obs, 300);
@@ -7586,7 +7751,7 @@ var criarVenda = chamada("criarVenda", async (req) => {
   exigirVendasLiberadas(t);
   if (!loja.exists || loja.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inv\xE1lida.");
   const cfg = t.get("config") || {};
-  const itens = await montarItens(c, lojaId, Array.isArray(d.itens) ? d.itens : []);
+  const itens = await montarItens(c, lojaId, Array.isArray(d.itens) ? d.itens : [], interno?.precos);
   const tot = totais(itens, Number(d.descontoGeral) || 0);
   let cliente = null;
   if (d.clienteId) {
@@ -7594,7 +7759,8 @@ var criarVenda = chamada("criarVenda", async (req) => {
     if (!cl.exists || cl.get("anonimizado")) throw erro("invalid-argument", "Cliente n\xE3o encontrado.");
     cliente = { id: cl.id, nome: cl.get("nome"), cpfMasc: cl.get("cpfMasc") };
   }
-  if (!ehOrc && !cliente) throw erro("invalid-argument", "Selecione o cliente da venda.");
+  const semCliente = !cliente && ramoDe(cfg.ramo) !== "CELULARES" && !itens.some((i) => i.itemTipo === "APARELHO");
+  if (!ehOrc && !cliente && !semCliente) throw erro("invalid-argument", "Selecione o cliente da venda.");
   let credito = 0, trocaDe = null;
   if (d.trocaDe) {
     const vt = await c.tenantRef.collection("vendas").doc(String(d.trocaDe)).get();
@@ -7634,7 +7800,7 @@ var criarVenda = chamada("criarVenda", async (req) => {
       gerenteUid: gerente.uid,
       gerenteNome: gerente.nome,
       clienteId: cliente?.id || null,
-      clienteNome: cliente?.nome || texto(d.clienteNomeOrcamento, 120) || null,
+      clienteNome: cliente?.nome || texto(d.clienteNomeOrcamento, 120) || (semCliente && !ehOrc ? "Consumidor final" : null),
       clienteCpfMasc: cliente?.cpfMasc || "",
       itens,
       ...tot,
@@ -7654,7 +7820,8 @@ var criarVenda = chamada("criarVenda", async (req) => {
       atualizadoEm: agora(),
       historico: [evento(c, ehOrc ? "Or\xE7amento emitido" : "Venda registrada", obs)],
       devolucoes: [],
-      trocaDe
+      trocaDe,
+      ...extra
     };
     if (credito > 0) {
       doc.pagamentos = [{ id: "troca", forma: "CREDITO_TROCA", valor: credito, parcelas: 1, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: "CREDITO_INTERNO", referencia: trocaDe.protocolo }];
@@ -7668,14 +7835,14 @@ var criarVenda = chamada("criarVenda", async (req) => {
     tx.set(c.tenantRef.collection("indices").doc("prot_" + protocolo), { tipo: "VENDA", id: ref.id });
     if (L && quitadaPorCredito) {
       baixarEstoque(tx, c.tenantRef, { ...doc, reservado: false }, ref.id, L, c, Number(cfg.garantiaDias) || 90);
-      tx.set(c.tenantRef.collection("clientes").doc(cliente.id), { compras: FieldValue.increment(1), ultimaCompraEm: agora() }, { merge: true });
+      if (cliente) tx.set(c.tenantRef.collection("clientes").doc(cliente.id), { compras: FieldValue.increment(1), ultimaCompraEm: agora() }, { merge: true });
     } else if (L) reservar(tx, c.tenantRef, { ...doc }, ref.id, L, c);
     if (precisaAut && !ehOrc) notificar(tx, c.tid, "LOJA", "DESCONTO", `${c.nome} pediu autoriza\xE7\xE3o de desconto de ${tot.descontoPct}% na venda ${protocolo}.`, ref.id, lojaId);
     a2.registrar({ operacao: ehOrc ? "Or\xE7amento emitido" : "Venda registrada", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: protocolo, protocolo, depois: { total: tot.total, desconto: tot.descontoTotal, itens: itens.map((i) => `${i.codigo}${i.imei ? " " + i.imei : ""} x${i.qtd}`), status } });
     a2.fechar();
     return { id: ref.id, protocolo, status: doc.status, total: tot.total };
   });
-});
+}
 var converterOrcamento = chamada("converterOrcamento", async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {};
   exigirPermissao(c, "vendas.cadastrar");
@@ -7690,7 +7857,7 @@ var converterOrcamento = chamada("converterOrcamento", async (req) => {
     if (c.escopo === "proprio" && v.vendedorUid !== c.uid) throw erro("permission-denied", "Este or\xE7amento \xE9 de outro vendedor.");
     if (v.status !== "ORCAMENTO") throw erro("failed-precondition", "S\xF3 or\xE7amento em aberto pode ser convertido.");
     if (v.validadeEm < agora()) throw erro("failed-precondition", "Or\xE7amento vencido. Emita um novo.");
-    if (!v.clienteId && !d.clienteId) throw erro("invalid-argument", "Selecione o cliente da venda.");
+    if (!v.clienteId && !d.clienteId && (ramoDe(cfg.ramo) === "CELULARES" || v.itens.some((i) => i.itemTipo === "APARELHO"))) throw erro("invalid-argument", "Selecione o cliente da venda.");
     let cliente = null;
     if (d.clienteId) {
       const cl = await tx.get(c.tenantRef.collection("clientes").doc(String(d.clienteId)));
@@ -7752,7 +7919,8 @@ function baixarEstoque(tx, T12, v, id2, L, quem2, garantiaDias) {
   L.acs.forEach((i, n) => {
     const s = L.sSd[n], antes = Number(s.get("qtd")) || 0, depois = antes - i.qtd;
     if (depois < 0) throw erro("failed-precondition", `${i.codigo}: saldo insuficiente para a baixa.`);
-    tx.update(s.ref, { qtd: depois, reservado: Math.max(0, (Number(s.get("reservado")) || 0) - (v.reservado ? i.qtd : 0)), atualizadoEm: agora() });
+    tx.update(s.ref, { qtd: arred3(depois), reservado: Math.max(0, arred3((Number(s.get("reservado")) || 0) - (v.reservado ? i.qtd : 0))), atualizadoEm: agora() });
+    if (L.lotes[n]?.length) consumirLotes(tx, L.lotes[n], i.qtd);
     tx.create(T12.collection("movimentacoes").doc(), { tipo: "VENDA", itemTipo: "ACESSORIO", itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: -i.qtd, saldoAntes: antes, saldoDepois: depois, protocolo: v.protocolo, vendedorUid: v.vendedorUid, uid: quem2.uid, nome: quem2.nome, papel: quem2.papel || "", em: agora() });
   });
 }
@@ -7944,17 +8112,17 @@ var registrarDevolucao = chamada("registrarDevolucao", async (req) => {
     (v.devolucoes || []).forEach((x) => x.itens.forEach((i) => {
       ja[i.itemId] = (ja[i.itemId] || 0) + i.qtd;
     }));
-    const pedidos = (Array.isArray(d.itens) ? d.itens : []).map((i) => ({ itemId: String(i?.itemId || ""), qtd: Math.floor(Number(i?.qtd) || 0), defeituoso: i?.defeituoso === true })).filter((i) => i.qtd > 0);
+    const pedidos = (Array.isArray(d.itens) ? d.itens : []).map((i) => ({ itemId: String(i?.itemId || ""), qtd: arred3(Number(i?.qtd) || 0), defeituoso: i?.defeituoso === true })).filter((i) => i.qtd > 0);
     if (!pedidos.length) throw erro("invalid-argument", "Escolha os itens devolvidos.");
     const fator = v.subtotal - v.descontoTotal > 0 ? v.total / Math.max(0.01, v.itens.reduce((s2, i) => s2 + i.total, 0)) : 0;
     const itensDev = pedidos.map((p) => {
       const it2 = v.itens.find((i) => i.itemId === p.itemId);
       if (!it2) throw erro("invalid-argument", "Item n\xE3o pertence \xE0 venda.");
       if (p.qtd > it2.qtd - (ja[p.itemId] || 0)) throw erro("invalid-argument", `${it2.codigo}: quantidade maior que a vendida.`);
-      return { ...p, itemTipo: it2.itemTipo, codigo: it2.codigo, descricao: it2.descricao, valor: r2(it2.total / it2.qtd * p.qtd * fator) };
+      return { ...p, itemTipo: it2.itemTipo, semEstoque: it2.semEstoque === true, codigo: it2.codigo, descricao: it2.descricao, valor: r2(it2.total / it2.qtd * p.qtd * fator) };
     });
     const aps = await Promise.all(itensDev.filter((i) => i.itemTipo === "APARELHO").map((i) => tx.get(c.tenantRef.collection("aparelhos").doc(i.itemId))));
-    const sds = await Promise.all(itensDev.filter((i) => i.itemTipo === "ACESSORIO" && !i.defeituoso).map((i) => tx.get(c.tenantRef.collection("saldos").doc(`${v.lojaId}_${i.itemId}`))));
+    const sds = await Promise.all(itensDev.filter((i) => i.itemTipo === "ACESSORIO" && !i.semEstoque && !i.defeituoso).map((i) => tx.get(c.tenantRef.collection("saldos").doc(`${v.lojaId}_${i.itemId}`))));
     const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     const valor = r2(itensDev.reduce((s2, i) => s2 + i.valor, 0)), base = { protocolo: v.protocolo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora(), motivo };
     aps.forEach((ap) => {
@@ -7962,7 +8130,7 @@ var registrarDevolucao = chamada("registrarDevolucao", async (req) => {
       tx.update(ap.ref, { status: para, lojaId: v.lojaId, lojaNome: v.lojaNome, venda: FieldValue.delete(), devolvidoEm: agora(), ultimaMovEm: agora() });
       tx.create(c.tenantRef.collection("movimentacoes").doc(), { ...base, tipo: i.defeituoso ? "DEVOLUCAO_DEFEITO" : "DEVOLUCAO_VENDA", itemTipo: "APARELHO", itemId: ap.id, codigo: ap.get("codigo"), imei: ap.get("imei"), descricao: i.descricao, lojaId: v.lojaId, qtd: 1, statusAntes: "VENDIDO", statusDepois: para });
     });
-    itensDev.filter((i) => i.itemTipo === "ACESSORIO").forEach((i) => {
+    itensDev.filter((i) => i.itemTipo === "ACESSORIO" && !i.semEstoque).forEach((i) => {
       if (i.defeituoso) {
         tx.create(c.tenantRef.collection("movimentacoes").doc(), { ...base, tipo: "DEVOLUCAO_DEFEITO", itemTipo: "ACESSORIO", itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: 0, motivo: `${i.qtd} unidade(s) defeituosa(s) devolvida(s): ${motivo}` });
         return;
@@ -10145,9 +10313,9 @@ var enviarDocumento = chamada("enviarDocumento", async (req) => {
   let lojaId = d.lojaId ? String(d.lojaId) : null;
   let vinculo = null;
   if (d.vinculo?.tipo) {
-    const col12 = VINCULOS[d.vinculo.tipo];
-    if (!col12) throw erro("invalid-argument", "V\xEDnculo inv\xE1lido.");
-    const v = await c.tenantRef.collection(col12).doc(String(d.vinculo.id || "")).get();
+    const col13 = VINCULOS[d.vinculo.tipo];
+    if (!col13) throw erro("invalid-argument", "V\xEDnculo inv\xE1lido.");
+    const v = await c.tenantRef.collection(col13).doc(String(d.vinculo.id || "")).get();
     if (!v.exists) throw erro("not-found", "O registro ligado ao documento n\xE3o existe.");
     const lv = v.get("lojaId") || v.get("origemId") || null;
     if (lv) {
@@ -10967,6 +11135,273 @@ init_suporteMais();
 init_matriculas();
 init_centralSuporte();
 init_asaas();
+
+// ../functions/src/restaurante.ts
+init_firestore();
+init_contexto();
+init_comum();
+init_auditoria();
+init_valida();
+var r24 = (n) => Math.round(n * 100) / 100;
+var col12 = (c, nome) => c.tenantRef.collection(nome);
+var TIPOS2 = ["MESA", "BALCAO", "DELIVERY"];
+var STATUS_ITEM = ["PENDENTE", "PREPARO", "PRONTO", "ENTREGUE"];
+var TAXA_SERVICO = "taxa-servico";
+var TAXA_ENTREGA = "taxa-entrega";
+async function lojaOk(c, lojaId) {
+  exigirLoja(c, lojaId);
+  const l = await col12(c, "lojas").doc(lojaId).get();
+  if (!l.exists || l.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inexistente ou inativa.");
+  return l;
+}
+var totalComanda = (itens) => r24(itens.filter((i) => i.status !== "CANCELADO").reduce((s, i) => s + i.total, 0));
+var salvarMesas = chamada("salvarMesas", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "restaurante.alterar");
+  const lojaId = String(d.lojaId || "");
+  await lojaOk(c, lojaId);
+  const qtd = Math.floor(Number(d.quantidade));
+  if (!(qtd >= 0 && qtd <= 200)) throw erro("invalid-argument", "Informe de 0 a 200 mesas.");
+  const atuais = await col12(c, "mesas").where("lojaId", "==", lojaId).get();
+  const b = db.batch();
+  for (let n = 1; n <= qtd; n++) {
+    const ref = col12(c, "mesas").doc(`${lojaId}_${n}`), ja = atuais.docs.find((x) => x.id === ref.id);
+    b.set(ref, { lojaId, numero: n, ativa: true, ...ja ? {} : { comandaId: null } }, { merge: true });
+  }
+  for (const m of atuais.docs) if (Number(m.get("numero")) > qtd) {
+    if (m.get("comandaId")) throw erro("failed-precondition", `A mesa ${m.get("numero")} est\xE1 ocupada: feche a comanda antes de reduzir.`);
+    b.set(m.ref, { ativa: false }, { merge: true });
+  }
+  await b.commit();
+  return { ok: true };
+});
+var abrirComanda = chamada("abrirComanda", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "restaurante.cadastrar");
+  const lojaId = String(d.lojaId || "");
+  await lojaOk(c, lojaId);
+  const tipo = String(d.tipo || "MESA");
+  if (!TIPOS2.includes(tipo)) throw erro("invalid-argument", "Tipo de comanda inv\xE1lido.");
+  const t = await c.tenantRef.get(), cfg = t.get("config") || {};
+  const cliente = { nome: texto(d.clienteNome, 120), telefone: soDigitos(d.clienteTelefone), endereco: texto(d.endereco, 240), referencia: texto(d.referencia, 120) };
+  if (tipo === "DELIVERY" && (!cliente.nome || cliente.telefone.length < 10 || cliente.endereco.length < 8)) throw erro("invalid-argument", "Na entrega informe nome, telefone com DDD e endere\xE7o.");
+  const mesaNum = tipo === "MESA" ? Math.floor(Number(d.mesa)) : null;
+  const mesaRef = mesaNum ? col12(c, "mesas").doc(`${lojaId}_${mesaNum}`) : null;
+  if (tipo === "MESA" && !mesaRef) throw erro("invalid-argument", "Escolha a mesa.");
+  const ref = col12(c, "comandas").doc();
+  return db.runTransaction(async (tx) => {
+    const [ct, mesa] = await Promise.all([tx.get(c.tenantRef.collection("meta").doc("contadores")), mesaRef ? tx.get(mesaRef) : Promise.resolve(null)]);
+    if (mesaRef && (!mesa?.exists || mesa.get("ativa") === false)) throw erro("not-found", "Mesa n\xE3o cadastrada.");
+    if (mesa?.get("comandaId")) throw erro("failed-precondition", `A mesa ${mesaNum} j\xE1 est\xE1 ocupada.`);
+    const n = (Number(ct.get("COM")) || 0) + 1, numero = codigo("COM", n, 6);
+    tx.set(c.tenantRef.collection("meta").doc("contadores"), { COM: n }, { merge: true });
+    tx.create(ref, {
+      numero,
+      lojaId,
+      tipo,
+      mesa: mesaNum,
+      pessoas: Math.max(1, Math.min(50, Math.floor(Number(d.pessoas) || 1))),
+      cliente: tipo === "MESA" && !cliente.nome ? null : cliente,
+      status: "ABERTA",
+      itens: [],
+      total: 0,
+      taxaServicoPct: tipo === "MESA" ? Number(cfg.taxaServicoPct) || 0 : 0,
+      taxaEntrega: tipo === "DELIVERY" ? Number(cfg.taxaEntrega) || 0 : 0,
+      statusEntrega: tipo === "DELIVERY" ? "RECEBIDO" : null,
+      garcomUid: c.uid,
+      garcomNome: c.nome,
+      abertaEm: agora(),
+      atualizadoEm: agora()
+    });
+    if (mesaRef) tx.update(mesaRef, { comandaId: ref.id, comandaNumero: numero, abertaEm: agora() });
+    return { id: ref.id, numero };
+  });
+});
+var lancarPedido = chamada("lancarPedido", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "restaurante.cadastrar");
+  const ref = col12(c, "comandas").doc(String(d.comandaId || ""));
+  const entrada = Array.isArray(d.itens) ? d.itens.slice(0, 40) : [];
+  if (!entrada.length) throw erro("invalid-argument", "Escolha os itens do pedido.");
+  const prods = await Promise.all(entrada.map((e) => col12(c, "acessorios").doc(String(e?.itemId || "")).get()));
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Comanda n\xE3o encontrada.");
+    exigirLoja(c, s.get("lojaId"));
+    if (s.get("status") !== "ABERTA") throw erro("failed-precondition", "A comanda n\xE3o est\xE1 aberta.");
+    const novos = entrada.map((e, n) => {
+      const p = prods[n];
+      if (!p.exists || p.get("ativo") === false) throw erro("invalid-argument", "Item do card\xE1pio indispon\xEDvel.");
+      const qtd = qtdValida(e.qtd, p.get("unidade"), 500);
+      if (!qtd) throw erro("invalid-argument", `Quantidade inv\xE1lida em ${p.get("descricao")}.`);
+      const precoUnit = Number(p.get("preco")) || 0;
+      return {
+        id: `${agora().toString(36)}${n}${Math.random().toString(36).slice(2, 6)}`,
+        itemId: p.id,
+        codigo: p.get("codigo"),
+        descricao: p.get("descricao") || p.get("codigo"),
+        unidade: p.get("unidade") || "UN",
+        qtd,
+        precoUnit,
+        total: r24(precoUnit * qtd),
+        obs: texto(e.obs, 140) || null,
+        setor: p.get("setorCozinha") || (p.get("semEstoque") ? "Cozinha" : "Bar"),
+        status: p.get("semEstoque") === true ? "PENDENTE" : "ENTREGUE",
+        em: agora(),
+        por: c.nome
+      };
+    });
+    const itens = [...s.get("itens") || [], ...novos];
+    if (itens.length > 200) throw erro("failed-precondition", "Comanda com itens demais: feche e abra outra.");
+    tx.update(ref, { itens, total: totalComanda(itens), atualizadoEm: agora() });
+    if (novos.some((i) => i.status === "PENDENTE")) notificar(tx, c.tid, "LOJA", "COZINHA", `Novo pedido ${s.get("mesa") ? "da mesa " + s.get("mesa") : s.get("numero")}.`, ref.id, s.get("lojaId"));
+    return { ok: true, total: totalComanda(itens) };
+  });
+});
+var statusPedido = chamada("statusPedido", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "restaurante.cadastrar");
+  const para = String(d.status || "");
+  if (!STATUS_ITEM.includes(para)) throw erro("invalid-argument", "Situa\xE7\xE3o inv\xE1lida.");
+  const ref = col12(c, "comandas").doc(String(d.comandaId || "")), ids = Array.isArray(d.itens) ? d.itens.map(String) : [String(d.item || "")];
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Comanda n\xE3o encontrada.");
+    exigirLoja(c, s.get("lojaId"));
+    const itens = (s.get("itens") || []).map((i) => ids.includes(i.id) && i.status !== "CANCELADO" ? { ...i, status: para, [`em${para}`]: agora() } : i);
+    tx.update(ref, { itens, atualizadoEm: agora() });
+    if (para === "PRONTO" && s.get("garcomUid")) notificar(tx, c.tid, s.get("garcomUid"), "COZINHA", `Pedido pronto: ${s.get("mesa") ? "mesa " + s.get("mesa") : s.get("numero")}.`, ref.id, s.get("lojaId"));
+    return { ok: true };
+  });
+});
+var statusEntrega = chamada("statusEntrega", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "restaurante.cadastrar");
+  const para = String(d.status || "");
+  if (!["RECEBIDO", "PREPARO", "SAIU", "ENTREGUE"].includes(para)) throw erro("invalid-argument", "Situa\xE7\xE3o inv\xE1lida.");
+  const ref = col12(c, "comandas").doc(String(d.comandaId || ""));
+  const s = await ref.get();
+  if (!s.exists || s.get("tipo") !== "DELIVERY") throw erro("not-found", "Pedido de entrega n\xE3o encontrado.");
+  exigirLoja(c, s.get("lojaId"));
+  await ref.update({ statusEntrega: para, entregador: texto(d.entregador, 60) || s.get("entregador") || null, [`entrega${para}Em`]: agora(), atualizadoEm: agora() });
+  return { ok: true };
+});
+var cancelarPedido = chamada("cancelarPedido", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "restaurante.cancelar");
+  const motivo = texto(d.motivo, 200);
+  if (motivo.length < 3) throw erro("invalid-argument", "Informe o motivo do cancelamento.");
+  const ref = col12(c, "comandas").doc(String(d.comandaId || ""));
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Comanda n\xE3o encontrada.");
+    exigirLoja(c, s.get("lojaId"));
+    if (s.get("status") !== "ABERTA") throw erro("failed-precondition", "A comanda n\xE3o est\xE1 aberta.");
+    const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    const alvo = (s.get("itens") || []).find((i) => i.id === String(d.item));
+    if (!alvo) throw erro("not-found", "Item n\xE3o encontrado.");
+    const itens = (s.get("itens") || []).map((i) => i.id === alvo.id ? { ...i, status: "CANCELADO", canceladoPor: c.nome, motivo } : i);
+    tx.update(ref, { itens, total: totalComanda(itens), atualizadoEm: agora() });
+    a2.registrar({ operacao: "Item da comanda cancelado", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: s.get("numero"), motivo, antes: { item: alvo.descricao, qtd: alvo.qtd, total: alvo.total } });
+    a2.fechar();
+    return { ok: true };
+  });
+});
+var trocarMesa = chamada("trocarMesa", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "restaurante.cadastrar");
+  const ref = col12(c, "comandas").doc(String(d.comandaId || "")), nova = Math.floor(Number(d.mesa));
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists || s.get("tipo") !== "MESA" || s.get("status") !== "ABERTA") throw erro("failed-precondition", "Comanda de mesa aberta n\xE3o encontrada.");
+    exigirLoja(c, s.get("lojaId"));
+    const de = col12(c, "mesas").doc(`${s.get("lojaId")}_${s.get("mesa")}`), para = col12(c, "mesas").doc(`${s.get("lojaId")}_${nova}`);
+    const m = await tx.get(para);
+    if (!m.exists || m.get("ativa") === false) throw erro("not-found", "Mesa n\xE3o cadastrada.");
+    if (m.get("comandaId")) throw erro("failed-precondition", `A mesa ${nova} est\xE1 ocupada.`);
+    tx.update(de, { comandaId: null, comandaNumero: null });
+    tx.update(para, { comandaId: ref.id, comandaNumero: s.get("numero"), abertaEm: s.get("abertaEm") });
+    tx.update(ref, { mesa: nova, atualizadoEm: agora() });
+    return { ok: true };
+  });
+});
+async function itensDeTaxa(c) {
+  const base = { tipo: "OUTRO", categoria: "Taxas", semEstoque: true, unidade: "UN", ativo: false, interno: true, preco: 0.01, atualizadoEm: agora() };
+  await Promise.all([
+    col12(c, "acessorios").doc(TAXA_SERVICO).set({ ...base, codigo: "TAXA-SERVICO", descricao: "Taxa de servi\xE7o" }, { merge: true }),
+    col12(c, "acessorios").doc(TAXA_ENTREGA).set({ ...base, codigo: "TAXA-ENTREGA", descricao: "Taxa de entrega" }, { merge: true })
+  ]);
+}
+var fecharComanda = chamada("fecharComanda", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "restaurante.cadastrar");
+  const ref = col12(c, "comandas").doc(String(d.comandaId || ""));
+  const s = await ref.get();
+  if (!s.exists) throw erro("not-found", "Comanda n\xE3o encontrada.");
+  exigirLoja(c, s.get("lojaId"));
+  if (s.get("status") !== "ABERTA") throw erro("failed-precondition", "A comanda j\xE1 foi fechada.");
+  const validos = (s.get("itens") || []).filter((i) => i.status !== "CANCELADO");
+  if (!validos.length) throw erro("failed-precondition", "A comanda n\xE3o tem itens. Cancele em vez de fechar.");
+  const soma = {}, valor = {};
+  for (const i of validos) {
+    soma[i.itemId] = arred3((soma[i.itemId] || 0) + i.qtd);
+    valor[i.itemId] = r24((valor[i.itemId] || 0) + i.total);
+  }
+  const precos = {};
+  for (const id2 of Object.keys(soma)) precos[id2] = r24(valor[id2] / soma[id2]);
+  const consumo = r24(Object.keys(soma).reduce((t, id2) => t + r24(precos[id2] * soma[id2]), 0));
+  const servicoPct = d.semServico === true ? 0 : Number(s.get("taxaServicoPct")) || 0;
+  const servico = r24(consumo * servicoPct / 100), entrega = r24(Number(s.get("taxaEntrega")) || 0);
+  const itens = Object.entries(soma).map(([itemId, qtd]) => ({ itemTipo: "ACESSORIO", itemId, qtd }));
+  if (servico > 0 || entrega > 0) await itensDeTaxa(c);
+  if (servico > 0) {
+    itens.push({ itemTipo: "ACESSORIO", itemId: TAXA_SERVICO, qtd: 1 });
+    precos[TAXA_SERVICO] = servico;
+  }
+  if (entrega > 0) {
+    itens.push({ itemTipo: "ACESSORIO", itemId: TAXA_ENTREGA, qtd: 1 });
+    precos[TAXA_ENTREGA] = entrega;
+  }
+  const totalConta = r24(consumo + servico + entrega);
+  const pagamentos = Array.isArray(d.pagamentos) && d.pagamentos.length ? d.pagamentos : [{ forma: String(d.forma || "DINHEIRO"), valor: totalConta, parcelas: Math.max(1, Math.floor(Number(d.parcelas) || 1)) }];
+  const quem2 = s.get("tipo") === "MESA" ? `Mesa ${s.get("mesa")}` : s.get("tipo") === "DELIVERY" ? "Entrega" : "Balc\xE3o";
+  const venda = await criarVendaInterna(
+    c,
+    { lojaId: s.get("lojaId"), itens, clienteId: d.clienteId || null, pagamentos, obs: `${quem2} \xB7 ${s.get("numero")}${s.get("cliente")?.nome ? " \xB7 " + s.get("cliente").nome : ""}` },
+    { comanda: { id: ref.id, numero: s.get("numero"), tipo: s.get("tipo"), mesa: s.get("mesa") || null, pessoas: s.get("pessoas") || 1 } },
+    { precos }
+  );
+  await db.runTransaction(async (tx) => {
+    const atual = await tx.get(ref);
+    if (atual.get("status") !== "ABERTA") throw erro("failed-precondition", "A comanda j\xE1 foi fechada.");
+    const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: "FECHADA", fechadaEm: agora(), fechadaPor: c.nome, vendaId: venda.id, protocolo: venda.protocolo, taxaServico: servico, total: r24(consumo + servico + entrega), atualizadoEm: agora() });
+    if (s.get("tipo") === "MESA") tx.update(col12(c, "mesas").doc(`${s.get("lojaId")}_${s.get("mesa")}`), { comandaId: null, comandaNumero: null, abertaEm: FieldValue.delete() });
+    a2.registrar({ operacao: "Comanda fechada", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: s.get("numero"), protocolo: venda.protocolo, depois: { consumo, servico, entrega, total: venda.total } });
+    a2.fechar();
+  });
+  return { ...venda, consumo, servico, entrega };
+});
+var cancelarComanda = chamada("cancelarComanda", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  const ref = col12(c, "comandas").doc(String(d.comandaId || ""));
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Comanda n\xE3o encontrada.");
+    exigirLoja(c, s.get("lojaId"));
+    if (s.get("status") !== "ABERTA") throw erro("failed-precondition", "A comanda n\xE3o est\xE1 aberta.");
+    const temItens = (s.get("itens") || []).some((i) => i.status !== "CANCELADO");
+    exigirPermissao(c, temItens ? "restaurante.cancelar" : "restaurante.cadastrar");
+    const motivo = texto(d.motivo, 200);
+    if (temItens && motivo.length < 3) throw erro("invalid-argument", "Informe o motivo.");
+    const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(ref, { status: "CANCELADA", canceladaEm: agora(), canceladaPor: c.nome, motivo: motivo || null, atualizadoEm: agora() });
+    if (s.get("tipo") === "MESA") tx.update(col12(c, "mesas").doc(`${s.get("lojaId")}_${s.get("mesa")}`), { comandaId: null, comandaNumero: null });
+    a2.registrar({ operacao: "Comanda cancelada", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: s.get("numero"), motivo: motivo || null, antes: { total: s.get("total") } });
+    a2.fechar();
+    return { ok: true };
+  });
+});
 
 // nucleo.js
 init_env();

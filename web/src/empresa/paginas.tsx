@@ -1,3 +1,4 @@
+import { RAMOS, ramoDe } from '@nucleo/ramos';
 import { IntegracaoMinhasMetas } from './metas';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, query, orderBy, limit, where, onSnapshot, updateDoc } from 'firebase/firestore';
@@ -235,7 +236,19 @@ export function Configuracoes() {
       <div className="col" style={{ gap: 2 }}><span className="peq mut">Empresa</span><b style={{ fontSize: 18 }}>{s.empresa?.nome}</b></div>
       <div className="col" style={{ gap: 2, textAlign: 'right' }}><span className="peq mut">Código da empresa</span><b className="mono" style={{ fontSize: 26, letterSpacing: 2 }}>{codigoEmpresa(s.tid, s.empresa?.codigo)}</b><span className="peq mut">Informe este código ao Suporte DATACON.</span></div>
     </div>
-    <IntegracaoMinhasMetas />
+    <div className="card col">
+      <h2>Ramo do negócio</h2>
+      <p className="mut peq" style={{ margin: 0 }}>O ramo define as telas do menu, os nomes, o cadastro de produtos e as regras de venda. Trocar o ramo não apaga nada do que já foi cadastrado.</p>
+      <div className="grade g3" role="radiogroup" aria-label="Ramo do negócio">
+        {(Object.keys(RAMOS) as (keyof typeof RAMOS)[]).map((k) => <button type="button" key={k} disabled={!podeAlterar} role="radio" aria-checked={ramoDe(c.ramo) === k} className={'btn ' + (ramoDe(c.ramo) === k ? '' : 'sec')} style={{ justifyContent: 'flex-start' }} onClick={() => setC({ ...c, ramo: k })}>{RAMOS[k].nome}</button>)}
+      </div>
+      <div className="grade g3">
+        {RAMOS[ramoDe(c.ramo)].restaurante && <><Campo rotulo="Taxa de serviço nas mesas (%)" dica="De 0 a 20. O cliente pode recusar no fechamento."><input className="inp" type="number" disabled={!podeAlterar} value={c.taxaServicoPct ?? 10} onChange={(e) => setC({ ...c, taxaServicoPct: e.target.value })} /></Campo>
+          <Campo rotulo="Taxa de entrega (R$)"><input className="inp" type="number" step="0.01" disabled={!podeAlterar} value={c.taxaEntrega ?? 0} onChange={(e) => setC({ ...c, taxaEntrega: e.target.value })} /></Campo></>}
+        {RAMOS[ramoDe(c.ramo)].lotes && <Campo rotulo="Alerta de validade (dias antes)"><input className="inp" type="number" disabled={!podeAlterar} value={c.alertaValidadeDias ?? 60} onChange={(e) => setC({ ...c, alertaValidadeDias: e.target.value })} /></Campo>}
+      </div>
+    </div>
+    {RAMOS[ramoDe(c.ramo)].imei && <IntegracaoMinhasMetas />}
     <MaquininhaIntegrada />
     <div className="card col">
       <h2>Fluxo de cadastro</h2>
@@ -246,7 +259,7 @@ export function Configuracoes() {
         <Campo rotulo="Desconto máx. do gerente (%)"><input className="inp" type="number" disabled={!podeAlterar} value={c.descontoMaxGerentePct} onChange={(e) => setC({ ...c, descontoMaxGerentePct: e.target.value })} /></Campo>
         <Campo rotulo="Parcelamento máximo"><select className="inp" disabled={!podeAlterar} value={c.parcelasMax} onChange={(e) => setC({ ...c, parcelasMax: Number(e.target.value) })}><option value={10}>10x</option><option value={12}>12x</option></select></Campo>
         <Campo rotulo="Validade do orçamento (dias)"><input className="inp" type="number" disabled={!podeAlterar} value={c.validadeOrcamentoDias} onChange={(e) => setC({ ...c, validadeOrcamentoDias: e.target.value })} /></Campo>
-        <Campo rotulo="Garantia dos aparelhos (dias)" dica="Mínimo legal de 90 dias (CDC)"><input className="inp" type="number" disabled={!podeAlterar} value={c.garantiaDias ?? 90} onChange={(e) => setC({ ...c, garantiaDias: e.target.value })} /></Campo>
+        <Campo rotulo={RAMOS[ramoDe(c.ramo)].imei ? 'Garantia dos aparelhos (dias)' : 'Garantia dos produtos (dias)'} dica="Mínimo legal de 90 dias (CDC)"><input className="inp" type="number" disabled={!podeAlterar} value={c.garantiaDias ?? 90} onChange={(e) => setC({ ...c, garantiaDias: e.target.value })} /></Campo>
         <Campo rotulo="Reserva de produto (minutos)"><input className="inp" type="number" disabled={!podeAlterar} value={c.reservaMinutos} onChange={(e) => setC({ ...c, reservaMinutos: e.target.value })} /></Campo>
       </div>
     </div>

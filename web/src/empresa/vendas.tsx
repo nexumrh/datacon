@@ -11,6 +11,7 @@ import { pdfOrdem } from '../documentos';
 import { ReceberVenda, NotaInfo } from './caixa';
 import { totais, limiteDesconto, validarPagamentos, FORMAS, STATUS_VENDA } from '@nucleo/vendas';
 import { cpfValido, UFS } from '@nucleo/valida';
+import { perfilRamo, fracionada, UNIDADES } from '@nucleo/ramos';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
 const Carregando = () => <p className="mut">Carregando…</p>;
@@ -78,6 +79,10 @@ export function FormCliente({ f, setF }: { f: any; setF: (x: any) => void }) {
 
 // ======================= LANÇAMENTO DA VENDA (em etapas, como no DataSys) =======================
 const ETAPAS = ['Nova venda', 'Itens da venda', 'Dados do cliente', 'Conferência do pedido', 'Recebimento', 'Envio ao caixa'];
+const TIPOS_VENDA_GERAL = [
+  { k: 'ACESSORIO', t: 'Venda', tipos: ['ACESSORIO'] },
+  { k: 'ORCAMENTO', t: 'Orçamento', tipos: ['ACESSORIO'] },
+];
 const TIPOS_VENDA = [
   { k: 'APARELHO', t: 'Venda de aparelho', tipos: ['APARELHO'] },
   { k: 'ACESSORIO', t: 'Venda de acessório', tipos: ['ACESSORIO'] },
@@ -85,7 +90,7 @@ const TIPOS_VENDA = [
   { k: 'ORCAMENTO', t: 'Orçamento', tipos: ['APARELHO', 'ACESSORIO'] },
 ];
 const GRUPOS: Record<string, string> = { APARELHO: 'Aparelhos', CAPA: 'Capas', PELICULA: 'Películas', OUTRO: 'Outros acessórios' };
-const grupoDe = (p: any) => (p.itemTipo === 'APARELHO' ? 'APARELHO' : p.tipo || 'OUTRO');
+const grupoDe = (p: any) => (p.itemTipo === 'APARELHO' ? 'APARELHO' : p.tipo === 'OUTRO' && p.categoria ? p.categoria : p.tipo || 'OUTRO');
 const descricaoDe = (p: any) => (p.itemTipo === 'APARELHO' ? `${p.marca} ${p.modelo} ${p.capacidade || ''} ${p.cor || ''}`.replace(/\s+/g, ' ').trim() : p.descricao || `${p.tipoProduto || ''} ${p.modeloCompativel || ''}`.trim());
 const fabricanteDe = (p: any) => String(p.marca || p.fabricante || '').toUpperCase();
 const CLIENTE_VAZIO = { cpf: '', nome: '', nascimento: '', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: 'PR', email: '', telefone: '', telComercial: '', celular: '', contato: '', rg: '', rgExpedicao: '', rgUf: '', rgOrgao: '', sexo: '', estadoCivil: '', consentimentoMarketing: false };
@@ -114,7 +119,7 @@ function PesquisaProdutos({ produtos, tipos, saldos, aoEscolher, aoFechar }: { p
       <p className="peq mut" style={{ margin: 0 }}>Visualizando {lista.length ? pag * pp + 1 : 0} até {Math.min(lista.length, pag * pp + pp)} de {lista.length} registro(s).</p>
       <div className="rolagem"><table className="tab"><thead><tr><th>Ações</th><th>Referência</th><th>Descrição</th><th>Grupo</th><th>Fabricante</th><th>Saldo</th><th style={{ textAlign: 'right' }}>Valor</th></tr></thead><tbody>
         {!pagina.length ? <tr><td colSpan={7} className="mut">Nenhum produto encontrado.</td></tr> : pagina.map((p) => <tr key={p.id} className="clic" onClick={() => aoEscolher(p)}>
-          <td><button className="btn sec sm" title="Escolher">Escolher</button></td><td className="mono">{p.codigo}{p.imei && <div className="peq mut">{p.imei}</div>}</td><td>{descricaoDe(p)}</td><td>{GRUPOS[grupoDe(p)]}</td><td>{fabricanteDe(p) || '—'}</td><td>{p.itemTipo === 'APARELHO' ? 1 : saldos[p.id] || 0}</td><td style={{ textAlign: 'right' }}><b>{brl(p.preco)}</b></td></tr>)}
+          <td><button className="btn sec sm" title="Escolher">Escolher</button></td><td className="mono">{p.codigo}{p.imei && <div className="peq mut">{p.imei}</div>}</td><td>{descricaoDe(p)}</td><td>{GRUPOS[grupoDe(p)]}</td><td>{fabricanteDe(p) || '—'}</td><td>{p.itemTipo === 'APARELHO' ? 1 : p.semEstoque ? '—' : saldos[p.id] || 0}</td><td style={{ textAlign: 'right' }}><b>{brl(p.preco)}</b></td></tr>)}
       </tbody></table></div>
       <div className="linha entre"><select className="inp" style={{ width: 'auto' }} value={pp} onChange={(e) => { setPp(Number(e.target.value)); setPag(0); }}>{[10, 25, 50].map((x) => <option key={x}>{x}</option>)}</select>
         <div className="linha"><button className="btn sec sm" disabled={!pag} onClick={() => setPag(pag - 1)}>‹ Anterior</button><span className="peq">{pag + 1} de {paginas}</span><button className="btn sec sm" disabled={pag + 1 >= paginas} onClick={() => setPag(pag + 1)}>Próximo ›</button></div></div>
@@ -124,6 +129,7 @@ function PesquisaProdutos({ produtos, tipos, saldos, aoEscolher, aoFechar }: { p
 
 export function Vendas() {
   const s = useSessao(), L = useLojaSel(), toast = useToast(), nav = useNavigate(), [params] = useSearchParams(), trocaDe = params.get('troca');
+  const ramo = perfilRamo(s.empresa?.config?.ramo), tiposVenda = ramo.imei ? TIPOS_VENDA : TIPOS_VENDA_GERAL;
   const cfg = s.empresa?.config || {}, parcelasMax = Number(cfg.parcelasMax) || 12, limite = limiteDesconto(s.membro!.papel, cfg);
   const qAp = useMemo(() => (L.loja ? query(T(s.tid!, 'aparelhos'), where('lojaId', '==', L.loja), where('status', '==', 'DISPONIVEL'), orderBy('entradaEm', 'desc'), limit(2000)) : null), [s.tid, L.loja]);
   const aparelhos = useLista(qAp, [qAp]).itens || [];
@@ -133,22 +139,23 @@ export function Vendas() {
   const campanhas = (useLista(query(T(s.tid!, 'campanhas'), where('status', '==', 'ATIVA')), [s.tid]).itens || []).filter((c: any) => (!c.ate || c.ate >= Date.now()) && (!c.lojaIds?.length || c.lojaIds.includes(L.loja)));
   const troca = useDoc(trocaDe ? doc(db, 'tenants', s.tid!, 'vendas', trocaDe) : null, [trocaDe]);
   const credito = troca ? Math.max(0, (troca.creditoTroca || 0) - (troca.creditoTrocaUsado || 0)) : 0;
-  const produtos = useMemo(() => [...aparelhos.map((a: any) => ({ ...a, itemTipo: 'APARELHO' })), ...acess.filter((a: any) => (saldos[a.id] || 0) > 0).map((a: any) => ({ ...a, itemTipo: 'ACESSORIO' }))], [aparelhos, acess, JSON.stringify(saldos)]);
+  const produtos = useMemo(() => [...aparelhos.map((a: any) => ({ ...a, itemTipo: 'APARELHO' })), ...acess.filter((a: any) => !a.interno && (a.semEstoque || (saldos[a.id] || 0) > 0)).map((a: any) => ({ ...a, itemTipo: 'ACESSORIO' }))], [aparelhos, acess, JSON.stringify(saldos)]);
 
-  const [etapa, setEtapa] = useState(0); const [feitas, setFeitas] = useState(0); const [tipoVenda, setTipoVenda] = useState(trocaDe ? 'COMBO' : '');
+  const [etapa, setEtapa] = useState(0); const [feitas, setFeitas] = useState(0); const [tipoVenda, setTipoVenda] = useState(trocaDe ? (ramo.imei ? 'COMBO' : 'ACESSORIO') : '');
+  const [receitaPara, setReceitaPara] = useState<any>(null); const [semCli, setSemCli] = useState(false);
   const [carrinho, setCarrinho] = useState<any[]>([]); const [descGeral, setDescGeral] = useState(''); const [obs, setObs] = useState('');
   const [item, setItem] = useState<any>(null); const [ref, setRef] = useState(''); const [qtd, setQtd] = useState('1'); const [desc, setDesc] = useState('0'); const [pesquisa, setPesquisa] = useState(false);
   const [cpf, setCpf] = useState(''); const [cliente, setCliente] = useState<any>(null); const [novoCli, setNovoCli] = useState<any>(null); const [nomeOrc, setNomeOrc] = useState('');
   const [pag, setPag] = useState<any[]>([{ forma: 'PIX', valor: '', parcelas: 1 }]); const [reservarOrc, setReservarOrc] = useState(false); const [res, setRes] = useState<any>(null);
   useEffect(() => { if (troca?.clienteId && !cliente) setCliente({ id: troca.clienteId, nome: troca.clienteNome, cpfMasc: troca.clienteCpfMasc }); }, [troca]);
-  const tv = TIPOS_VENDA.find((t) => t.k === tipoVenda), orc = tipoVenda === 'ORCAMENTO', tiposOk = tv?.tipos || [];
+  const tv = tiposVenda.find((t) => t.k === tipoVenda), orc = tipoVenda === 'ORCAMENTO', tiposOk = tv?.tipos || [];
   const tot = totais(carrinho.map((c) => ({ precoUnit: c.precoUnit, qtd: c.qtd, desconto: Number(c.desconto) || 0 })), Number(descGeral) || 0);
   const aPagar = Math.max(0, Math.round((tot.total - Math.min(credito, tot.total)) * 100) / 100);
   useEffect(() => { if (pag.length === 1) setPag([{ ...pag[0], valor: aPagar ? aPagar.toFixed(2) : '' }]); }, [aPagar]);
   const pagamentos = pag.map((p) => ({ ...p, valor: Number(p.valor) || 0 }));
   const erroPag = !orc && aPagar > 0 ? (validarPagamentos(pagamentos, aPagar, parcelasMax) || (pag.some((p) => p.forma === 'FINANCIAMENTO' && !String(p.parceiro || '').trim()) ? 'Informe o nome da financeira.' : null)) : null;
   const ir = (n: number) => { setEtapa(n); setFeitas(Math.max(feitas, n)); window.scrollTo({ top: 0 }); };
-  const reiniciar = () => { setEtapa(0); setFeitas(0); setTipoVenda(''); setCarrinho([]); setDescGeral(''); setObs(''); setItem(null); setRef(''); setCliente(null); setNovoCli(null); setCpf(''); setNomeOrc(''); setPag([{ forma: 'PIX', valor: '', parcelas: 1 }]); setReservarOrc(false); };
+  const reiniciar = () => { setEtapa(0); setFeitas(0); setTipoVenda(''); setCarrinho([]); setDescGeral(''); setObs(''); setItem(null); setRef(''); setCliente(null); setNovoCli(null); setCpf(''); setNomeOrc(''); setSemCli(false); setPag([{ forma: 'PIX', valor: '', parcelas: 1 }]); setReservarOrc(false); };
 
   // ---- itens
   const escolher = (p: any) => { if (!tiposOk.includes(p.itemTipo)) return toast(`Este tipo de venda não aceita ${p.itemTipo === 'APARELHO' ? 'aparelho' : 'acessório'}.`, true); setItem(p); setRef(p.itemTipo === 'APARELHO' ? p.imei || p.codigo : p.codigo); setQtd('1'); setDesc('0'); setPesquisa(false); };
@@ -159,18 +166,23 @@ export function Vendas() {
     const r = await api<{ itens: any[] }>('localizarItem', { termo: t }), i = r.itens[0];
     if (!i) throw new Error('Produto não encontrado. Use a lupa para pesquisar.');
     if (i.itemTipo === 'APARELHO' && (i.lojaId !== L.loja || i.status !== 'DISPONIVEL')) throw new Error(`Aparelho ${i.foraDasSuasLojas || i.lojaId !== L.loja ? 'de outra loja' : 'não disponível'}.`);
-    if (i.itemTipo === 'ACESSORIO' && !((saldos[i.id] || 0) > 0)) throw new Error('Acessório sem saldo nesta loja.');
+    if (i.itemTipo === 'ACESSORIO' && !i.semEstoque && !((saldos[i.id] || 0) > 0)) throw new Error('Produto sem saldo nesta loja.');
     escolher(i);
   }
-  const q = Math.max(1, Math.floor(Number(qtd) || 1)), d = Math.max(0, Number(String(desc).replace(',', '.')) || 0), totalItem = item ? Math.max(0, Math.round((item.preco * q - d) * 100) / 100) : 0;
-  function adicionar() {
+  const frac = item && fracionada(item.unidade), disp = (p: any) => (p.semEstoque ? 1e9 : saldos[p.id] || 0);
+  const q = frac ? Math.max(0.001, Math.round((Number(String(qtd).replace(',', '.')) || 1) * 1000) / 1000) : Math.max(1, Math.floor(Number(qtd) || 1)), d = Math.max(0, Number(String(desc).replace(',', '.')) || 0), totalItem = item ? Math.max(0, Math.round((item.preco * q - d) * 100) / 100) : 0;
+  function adicionar(receita?: any) {
     if (!item) return toast('Informe a referência do produto.', true);
-    if (item.itemTipo === 'ACESSORIO' && q > (saldos[item.id] || 0)) return toast(`Saldo disponível: ${saldos[item.id] || 0}.`, true);
+    if (item.itemTipo === 'ACESSORIO' && q > disp(item)) return toast(`Saldo disponível: ${saldos[item.id] || 0}.`, true);
+    // farmácia: medicamento controlado só entra com os dados da receita
+    if (item.controlado && !receita) { setReceitaPara({ paciente: cliente?.nome || '', prescritor: '', registro: '', numero: '', data: '', tipo: 'Receita de controle especial' }); return; }
     if (d > item.preco * q) return toast('Desconto maior que o valor do item.', true);
     const ja = carrinho.find((c) => c.itemId === item.id);
     if (ja && item.itemTipo === 'APARELHO') return toast('Este aparelho já está no pedido.', true);
-    if (ja) setCarrinho(carrinho.map((c) => c.itemId === item.id ? { ...c, qtd: Math.min(c.qtd + q, saldos[item.id] || c.qtd + q), desconto: String((Number(c.desconto) || 0) + d) } : c));
-    else setCarrinho([...carrinho, { itemTipo: item.itemTipo, itemId: item.id, codigo: item.codigo, descricao: descricaoDe(item), imei: item.imei, grupo: grupoDe(item), precoUnit: item.preco, qtd: item.itemTipo === 'APARELHO' ? 1 : q, desconto: d ? String(d) : '' }]);
+    if (ja && item.controlado) return toast('Medicamento controlado: lance a quantidade toda de uma vez (uma receita por item).', true);
+    if (ja) setCarrinho(carrinho.map((c) => c.itemId === item.id ? { ...c, qtd: Math.round(Math.min(c.qtd + q, disp(item)) * 1000) / 1000, desconto: String((Number(c.desconto) || 0) + d) } : c));
+    else setCarrinho([...carrinho, { itemTipo: item.itemTipo, itemId: item.id, codigo: item.codigo, descricao: descricaoDe(item), imei: item.imei, grupo: grupoDe(item), precoUnit: item.preco, qtd: item.itemTipo === 'APARELHO' ? 1 : q, desconto: d ? String(d) : '', unidade: item.unidade, ...(receita ? { receita } : {}) }]);
+    setReceitaPara(null);
     setItem(null); setRef(''); setQtd('1'); setDesc('0');
   }
 
@@ -189,6 +201,7 @@ export function Vendas() {
   }
   async function avancarCliente() {
     if (cliente) return ir(3);
+    if (semCli && !novoCli) return ir(3);
     if (orc && !novoCli) return ir(3);
     if (!novoCli) throw new Error('Informe o CPF do cliente e clique em Buscar.');
     const f = novoCli, falta = [['nome', 'Nome'], ['cep', 'CEP'], ['logradouro', 'Endereço'], ['numero', 'Nº'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'UF'], ['email', 'E-mail'], ['telefone', 'Telefone'], ['celular', 'Celular']].filter(([k]) => !String(f[k] || '').trim()).map(([, t]) => t);
@@ -201,9 +214,9 @@ export function Vendas() {
   // ---- envio
   async function enviar() {
     const tipo = orc ? 'ORCAMENTO' : 'VENDA';
-    const dados = { tipo, lojaId: L.loja, clienteId: cliente?.id || null, clienteNomeOrcamento: nomeOrc, itens: carrinho.map((c) => ({ itemTipo: c.itemTipo, itemId: c.itemId, qtd: c.qtd, desconto: Number(c.desconto) || 0 })), descontoGeral: Number(descGeral) || 0, pagamentos: !orc && aPagar > 0 ? pagamentos : [], reservar: reservarOrc, trocaDe: trocaDe || null, obs: obs.trim() || undefined };
+    const dados = { tipo, lojaId: L.loja, clienteId: cliente?.id || null, clienteNomeOrcamento: nomeOrc, itens: carrinho.map((c) => ({ itemTipo: c.itemTipo, itemId: c.itemId, qtd: c.qtd, desconto: Number(c.desconto) || 0, ...(c.receita ? { receita: c.receita } : {}) })), descontoGeral: Number(descGeral) || 0, pagamentos: !orc && aPagar > 0 ? pagamentos : [], reservar: reservarOrc, trocaDe: trocaDe || null, obs: obs.trim() || undefined };
     if (!navigator.onLine) {
-      if (tipo === 'VENDA' && !cliente) throw new Error('Sem internet só dá para vender a cliente já escolhido neste aparelho.');
+      if (tipo === 'VENDA' && !cliente && !semCli) throw new Error('Sem internet só dá para vender a cliente já escolhido neste aparelho.');
       await enfileirar('criarVenda', dados, `${orc ? 'Orçamento' : 'Venda'} · ${carrinho.length} item(ns) · ${brl(tot.total)}`, s.tid!);
       toast('Sem internet: registrado neste aparelho. O protocolo sai quando a conexão voltar.'); reiniciar(); return;
     }
@@ -211,42 +224,53 @@ export function Vendas() {
     setRes(r); toast(`${orc ? 'Orçamento' : 'Venda'} ${r.protocolo} registrado`);
   }
 
-  if (!L.loja) return <div className="col"><Topo titulo="Vendas e ativações" /><div className="linha">{L.seletor}</div><Aviso>Escolha a loja da venda.</Aviso></div>;
-  const podeIr = [true, Boolean(tipoVenda), carrinho.length > 0, Boolean(cliente) || orc, carrinho.length > 0, carrinho.length > 0 && !erroPag];
+  if (!L.loja) return <div className="col"><Topo titulo="Vendas" /><div className="linha">{L.seletor}</div><Aviso>Escolha a loja da venda.</Aviso></div>;
+  const podeIr = [true, Boolean(tipoVenda), carrinho.length > 0, Boolean(cliente) || orc || semCli, carrinho.length > 0, carrinho.length > 0 && !erroPag];
   const Rodape = ({ proximo, rotulo = 'Próximo' }: { proximo?: () => Promise<unknown> | void; rotulo?: string }) => <div className="linha fim" style={{ marginTop: 8 }}>
     {etapa > 0 && <button className="btn sec" onClick={() => ir(etapa - 1)}>Anterior</button>}
     {proximo && <BotaoAcao classe="btn" acao={async () => { await proximo(); }}>{rotulo}</BotaoAcao>}
   </div>;
   return <div className="col">
-    <Topo titulo="Vendas e ativações" sub="O estoque fica reservado quando a venda é enviada ao caixa e baixa quando o caixa confirma o pagamento." acoes={L.seletor} />
+    <Topo titulo="Vendas" sub="O estoque fica reservado quando a venda é enviada ao caixa e baixa quando o caixa confirma o pagamento." acoes={L.seletor} />
     {trocaDe && troca && <Aviso tipo="info">Troca da venda {troca.protocolo}: crédito disponível de <b>{brl(credito)}</b>, usado automaticamente nesta venda.</Aviso>}
     <div className="card ds-wiz">
       <nav className="ds-passos">{ETAPAS.map((t, n) => <button key={t} className={(n === etapa ? 'atual ' : '') + (n <= feitas ? 'feita' : '')} disabled={n > feitas || Boolean(res)} onClick={() => setEtapa(n)}>{t}</button>)}</nav>
       <div className="ds-corpo">
         {etapa === 0 && <div className="col">
           <h2 className="ds-titulo">Tipo de venda</h2>
-          <div className="ds-tiles">{TIPOS_VENDA.filter((t) => !trocaDe || t.k !== 'ORCAMENTO').map((t) => <button key={t.k} className={'ds-tile' + (tipoVenda === t.k ? ' on' : '')} onClick={() => { setTipoVenda(t.k); setCarrinho(carrinho.filter((c) => t.tipos.includes(c.itemTipo))); }}><span>{t.t}</span><i>{tipoVenda === t.k ? '✓' : ''}</i></button>)}</div>
+          <div className="ds-tiles">{tiposVenda.filter((t) => !trocaDe || t.k !== 'ORCAMENTO').map((t) => <button key={t.k} className={'ds-tile' + (tipoVenda === t.k ? ' on' : '')} onClick={() => { setTipoVenda(t.k); setCarrinho(carrinho.filter((c) => t.tipos.includes(c.itemTipo))); }}><span>{t.t}</span><i>{tipoVenda === t.k ? '✓' : ''}</i></button>)}</div>
           <Rodape proximo={() => { if (!tipoVenda) throw new Error('Escolha o tipo de venda.'); ir(1); }} />
         </div>}
 
         {etapa === 1 && <div className="col">
           <h2 className="ds-titulo">Itens do pedido</h2>
           <div className="ds-faixa forte">{tv?.t.toUpperCase()}</div>
-          <div className="ds-faixa">{tiposOk.map((x) => (x === 'APARELHO' ? 'Aparelhos' : 'Capas / películas / acessórios')).join(' / ')}</div>
+          <div className="ds-faixa">{tiposOk.map((x) => (x === 'APARELHO' ? 'Aparelhos' : ramo.imei ? 'Capas / películas / acessórios' : ramo.produtos)).join(' / ')}</div>
           <div className="ds-itemlinha">
-            <Campo rotulo="* Referência / IMEI"><div className="linha" style={{ gap: 0, flexWrap: 'nowrap' }}><input className="inp" style={{ borderRadius: '6px 0 0 6px' }} autoFocus value={ref} onChange={(e) => { setRef(e.target.value); setItem(null); }} onKeyDown={(e) => { if (e.key === 'Enter') lerReferencia().catch((er) => toast(er.message, true)); }} onBlur={() => { if (ref.trim() && !item) lerReferencia().catch((er) => toast(er.message, true)); }} /><button className="btn" style={{ borderRadius: '0 6px 6px 0' }} title="Pesquisar produtos" aria-label="Pesquisar produtos" onClick={() => setPesquisa(true)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg></button></div></Campo>
+            <Campo rotulo={ramo.imei ? '* Referência / IMEI' : '* Código ou código de barras'}><div className="linha" style={{ gap: 0, flexWrap: 'nowrap' }}><input className="inp" style={{ borderRadius: '6px 0 0 6px' }} autoFocus value={ref} onChange={(e) => { setRef(e.target.value); setItem(null); }} onKeyDown={(e) => { if (e.key === 'Enter') lerReferencia().catch((er) => toast(er.message, true)); }} onBlur={() => { if (ref.trim() && !item) lerReferencia().catch((er) => toast(er.message, true)); }} /><button className="btn" style={{ borderRadius: '0 6px 6px 0' }} title="Pesquisar produtos" aria-label="Pesquisar produtos" onClick={() => setPesquisa(true)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg></button></div></Campo>
             <Campo rotulo="Descrição"><input className="inp" readOnly value={item ? descricaoDe(item) : ''} /></Campo>
-            <Campo rotulo="* Qtde"><input className="inp" type="number" min={1} disabled={item?.itemTipo === 'APARELHO'} value={item?.itemTipo === 'APARELHO' ? 1 : qtd} onChange={(e) => setQtd(e.target.value)} /></Campo>
+            <Campo rotulo="* Qtde"><input className="inp" type="number" min={frac ? 0.001 : 1} step={frac ? '0.001' : '1'} disabled={item?.itemTipo === 'APARELHO'} value={item?.itemTipo === 'APARELHO' ? 1 : qtd} onChange={(e) => setQtd(e.target.value)} />{frac && <span className="peq mut">{UNIDADES[item.unidade]?.nome}</span>}</Campo>
             <Campo rotulo="Desconto (R$)"><input className="inp" inputMode="decimal" value={desc} onChange={(e) => setDesc(e.target.value)} /></Campo>
             <Campo rotulo="* Valor"><input className="inp" readOnly value={item ? brl(item.preco) : ''} /></Campo>
             <Campo rotulo="Total"><input className="inp" readOnly value={item ? brl(totalItem) : ''} /></Campo>
           </div>
-          <div><button className="btn" onClick={adicionar}>+ Adicionar item</button></div>
+          <div><button className="btn" onClick={() => adicionar()}>Adicionar item</button></div>
           {carrinho.length > 0 && <div className="rolagem"><table className="tab"><thead><tr><th>Referência</th><th>Descrição</th><th>Grupo</th><th>Qtde</th><th style={{ textAlign: 'right' }}>Valor</th><th style={{ textAlign: 'right' }}>Desconto</th><th style={{ textAlign: 'right' }}>Total</th><th></th></tr></thead><tbody>
-            {carrinho.map((c, n) => <tr key={c.itemId}><td className="mono">{c.codigo}{c.imei && <div className="peq mut">{c.imei}</div>}</td><td>{c.descricao}</td><td>{GRUPOS[c.grupo] || ''}</td><td>{c.qtd}</td><td style={{ textAlign: 'right' }}>{brl(c.precoUnit)}</td><td style={{ textAlign: 'right' }}>{brl(Number(c.desconto) || 0)}</td><td style={{ textAlign: 'right' }}><b>{brl(c.precoUnit * c.qtd - (Number(c.desconto) || 0))}</b></td><td><button className="btn sec sm" onClick={() => setCarrinho(carrinho.filter((_, k) => k !== n))}>Remover</button></td></tr>)}
+            {carrinho.map((c, n) => <tr key={c.itemId}><td className="mono">{c.codigo}{c.imei && <div className="peq mut">{c.imei}</div>}</td><td>{c.descricao}</td><td>{GRUPOS[c.grupo] || c.grupo || ''}{c.receita && <div className="peq mut">Receita: {c.receita.prescritor}</div>}</td><td>{c.qtd}{c.unidade && c.unidade !== 'UN' ? ' ' + c.unidade : ''}</td><td style={{ textAlign: 'right' }}>{brl(c.precoUnit)}</td><td style={{ textAlign: 'right' }}>{brl(Number(c.desconto) || 0)}</td><td style={{ textAlign: 'right' }}><b>{brl(c.precoUnit * c.qtd - (Number(c.desconto) || 0))}</b></td><td><button className="btn sec sm" onClick={() => setCarrinho(carrinho.filter((_, k) => k !== n))}>Remover</button></td></tr>)}
             <tr><td colSpan={6} style={{ textAlign: 'right' }}><b>Total dos itens</b></td><td style={{ textAlign: 'right' }}><b>{brl(tot.total + (Number(descGeral) || 0))}</b></td><td></td></tr>
           </tbody></table></div>}
           <Rodape proximo={() => { if (!carrinho.length) throw new Error('Adicione ao menos um item.'); ir(2); }} />
+          {receitaPara && <Modal titulo={`Receita: ${item?.descricao || ''}`} aoFechar={() => setReceitaPara(null)} rodape={<BotaoAcao acao={async () => { adicionar(receitaPara); }}>Adicionar com a receita</BotaoAcao>}>
+            <Aviso>Medicamento controlado: confira a receita original e registre os dados abaixo. A receita fica guardada junto da venda.</Aviso>
+            <div className="grade g2" style={{ marginTop: 10 }}>
+              <Campo rotulo="Paciente (nome completo)"><input className="inp" value={receitaPara.paciente} onChange={(e) => setReceitaPara({ ...receitaPara, paciente: e.target.value })} /></Campo>
+              <Campo rotulo="Tipo de receita"><select className="inp" value={receitaPara.tipo} onChange={(e) => setReceitaPara({ ...receitaPara, tipo: e.target.value })}>{['Receita de controle especial', 'Notificação de receita A (amarela)', 'Notificação de receita B (azul)', 'Antimicrobiano (2 vias)'].map((x) => <option key={x}>{x}</option>)}</select></Campo>
+              <Campo rotulo="Prescritor"><input className="inp" value={receitaPara.prescritor} onChange={(e) => setReceitaPara({ ...receitaPara, prescritor: e.target.value })} /></Campo>
+              <Campo rotulo="Registro (ex.: CRM 12345)"><input className="inp" value={receitaPara.registro} onChange={(e) => setReceitaPara({ ...receitaPara, registro: e.target.value.toUpperCase() })} /></Campo>
+              <Campo rotulo="Nº da receita ou notificação (opcional)"><input className="inp" value={receitaPara.numero} onChange={(e) => setReceitaPara({ ...receitaPara, numero: e.target.value })} /></Campo>
+              <Campo rotulo="Data da receita"><input className="inp" type="date" value={receitaPara.data} onChange={(e) => setReceitaPara({ ...receitaPara, data: e.target.value })} /></Campo>
+            </div>
+          </Modal>}
           {pesquisa && <PesquisaProdutos produtos={produtos} tipos={tiposOk} saldos={saldos} aoEscolher={escolher} aoFechar={() => setPesquisa(false)} />}
         </div>}
 
@@ -260,6 +284,7 @@ export function Vendas() {
               <Campo rotulo="Data nasc."><input className="inp" type="date" disabled={!novoCli} value={novoCli?.nascimento || ''} onChange={upC('nascimento')} /></Campo>
             </div>
             {!novoCli && <p className="peq mut" style={{ margin: 0 }}>Digite o CPF e clique em Buscar. Se o cliente já tiver cadastro, ele é usado na hora; se não, preencha os dados abaixo.{orc ? ' No orçamento o cliente é opcional.' : ''}</p>}
+            {!novoCli && !orc && !ramo.imei && <label className="linha peq"><input type="checkbox" checked={semCli} onChange={(e) => setSemCli(e.target.checked)} /> Venda para consumidor final, sem cadastro (o CPF pode ir na nota pelo caixa)</label>}
             {orc && !novoCli && <Campo rotulo="Nome para o orçamento (opcional)"><input className="inp" value={nomeOrc} onChange={(e) => setNomeOrc(e.target.value)} /></Campo>}
             {novoCli && <>
               <div className="ds-faixa">Dados de endereço</div>
@@ -304,7 +329,7 @@ export function Vendas() {
           <h2 className="ds-titulo">Conferência do pedido</h2>
           <div className="grade g3">
             <div className="card col" style={{ background: 'var(--fundo)', gap: 4 }}><span className="peq mut">Tipo de venda</span><b>{tv?.t}</b></div>
-            <div className="card col" style={{ background: 'var(--fundo)', gap: 4 }}><span className="peq mut">Cliente</span><b>{cliente ? cliente.nome : nomeOrc || 'Sem cliente (orçamento)'}</b>{cliente && <span className="peq mut">CPF {cliente.cpfMasc}</span>}</div>
+            <div className="card col" style={{ background: 'var(--fundo)', gap: 4 }}><span className="peq mut">Cliente</span><b>{cliente ? cliente.nome : nomeOrc || (semCli ? 'Consumidor final' : 'Sem cliente (orçamento)')}</b>{cliente && <span className="peq mut">CPF {cliente.cpfMasc}</span>}</div>
             <div className="card col" style={{ background: 'var(--fundo)', gap: 4 }}><span className="peq mut">Loja · vendedor</span><b>{L.nomeLoja(L.loja)}</b><span className="peq mut">{s.membro?.nome}</span></div>
           </div>
           <div className="rolagem"><table className="tab"><thead><tr><th>Referência</th><th>Descrição</th><th>Qtde</th><th style={{ textAlign: 'right' }}>Valor</th><th style={{ textAlign: 'right' }}>Desconto</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead><tbody>

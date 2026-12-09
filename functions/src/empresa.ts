@@ -1,4 +1,5 @@
 /** PARTE 1 (item 3) e PARTE 3 (item 10) — administração da própria empresa: configuração, permissões e lojas. */
+import { ramoDe } from './lib/ramos';
 import { db, erro, exigirEmpresa, exigirPermissao, agora } from './contexto';
 import { chamada } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
@@ -19,6 +20,11 @@ export const salvarConfiguracoes = chamada('salvarConfiguracoes', async (req) =>
     validadeOrcamentoDias: Math.max(1, Math.min(60, Number(d.validadeOrcamentoDias) || 7)),
     reservaMinutos: Math.max(10, Math.min(72 * 60, Number(d.reservaMinutos) || 60)),
     garantiaDias: Math.max(90, Math.min(1095, Number(d.garantiaDias) || 90)),
+    // ramo do negócio: muda menus, nomes e regras (os dados já cadastrados continuam)
+    ramo: ramoDe(d.ramo),
+    taxaServicoPct: Math.max(0, Math.min(20, Number(d.taxaServicoPct) || 0)),
+    taxaEntrega: Math.max(0, Math.min(500, Math.round((Number(d.taxaEntrega) || 0) * 100) / 100)),
+    alertaValidadeDias: Math.max(7, Math.min(180, Math.floor(Number(d.alertaValidadeDias) || 60))),
   };
   const permissoes = limparOverrides(d.permissoes);
   // senha do caixa (padrão datacon123): guardada só como resumo (hash), nunca em texto

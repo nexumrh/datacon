@@ -4,6 +4,8 @@
  * O estoque fica RESERVADO enquanto a venda está pendente; a BAIXA DEFINITIVA só acontece com o pagamento confirmado.
  * Nenhuma ordem desaparece: cancelamentos, perdas e devoluções ficam no histórico.
  */
+import { consumirLotes } from './estoque';
+import { ramoDe, qtdValida, fracionada, unidadeDe, receitaValida, arred3 } from './lib/ramos';
 import { FieldValue } from 'firebase-admin/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, erro, exigirEmpresa, exigirPermissao, exigirLoja, exigirPlataforma, CtxEmpresa, agora, REGIAO } from './contexto';
@@ -19,16 +21,19 @@ import { caixaDoOperador } from './caixa';
 
 type Tx = FirebaseFirestore.Transaction;
 type Ref = FirebaseFirestore.DocumentReference;
-const MAX_ITENS = 30;
+const MAX_ITENS = 60;
 const MOTIVOS_PERDA: Record<string, string> = { PRECO: 'Preço', SEM_ESTOQUE: 'Sem o produto desejado', CREDITO_NEGADO: 'Crédito ou financiamento negado', DESISTENCIA: 'Cliente desistiu', CONCORRENCIA: 'Comprou na concorrência', PAGAMENTO_NAO_CONFIRMADO: 'Pagamento não confirmado', OUTRO: 'Outro' };
 const evento = (quem: { uid: string; nome: string }, ev: string, obs?: string | null) => ({ evento: ev, em: agora(), uid: quem.uid, por: quem.nome, obs: obs || null });
 
 /** Lê (dentro da transação) os aparelhos e saldos dos itens da ordem. */
 async function lerItens(tx: Tx, T: Ref, v: any) {
-  const aps = v.itens.filter((i: any) => i.itemTipo === 'APARELHO'), acs = v.itens.filter((i: any) => i.itemTipo === 'ACESSORIO');
+  // itens sem estoque (pratos, serviços, taxas) não reservam nem baixam saldo
+  const aps = v.itens.filter((i: any) => i.itemTipo === 'APARELHO'), acs = v.itens.filter((i: any) => i.itemTipo === 'ACESSORIO' && !i.semEstoque);
   const sAp = aps.length ? await tx.getAll(...aps.map((i: any) => T.collection('aparelhos').doc(i.itemId))) : [];
   const sSd = acs.length ? await tx.getAll(...acs.map((i: any) => T.collection('saldos').doc(`${v.lojaId}_${i.itemId}`))) : [];
-  return { aps, acs, sAp, sSd };
+  // lotes abertos (farmácia): baixa pelo que vence primeiro
+  const lotes = await Promise.all(acs.map((i: any) => (i.usaLote ? tx.get(T.collection('lotes').where('acessorioId', '==', i.itemId).where('lojaId', '==', v.lojaId).where('qtd', '>', 0)).then((q) => q.docs) : Promise.resolve([]))));
+  return { aps, acs, sAp, sSd, lotes };
 }
 type Lidos = Awaited<ReturnType<typeof lerItens>>;
 
@@ -63,7 +68,7 @@ function liberar(tx: Tx, T: Ref, v: any, id: string, L: Lidos, quem: { uid: stri
 }
 
 /** Itens com preço do cadastro (o navegador não define preço). */
-async function montarItens(c: CtxEmpresa, lojaId: string, entrada: any[]) {
+async function montarItens(c: CtxEmpresa, lojaId: string, entrada: any[], precos?: Record<string, number>) {
   if (!entrada.length || entrada.length > MAX_ITENS) throw erro('invalid-argument', `Informe de 1 a ${MAX_ITENS} itens.`);
   const itens: any[] = [], vistos = new Set<string>();
   for (const e of entrada) {
@@ -72,14 +77,17 @@ async function montarItens(c: CtxEmpresa, lojaId: string, entrada: any[]) {
     vistos.add(id);
     const s = await c.tenantRef.collection(tipo === 'APARELHO' ? 'aparelhos' : 'acessorios').doc(id).get();
     if (!s.exists) throw erro('invalid-argument', 'Produto não encontrado.');
-    const qtd = tipo === 'APARELHO' ? 1 : Math.floor(Number(e.qtd));
-    if (!(qtd >= 1 && qtd <= 1000)) throw erro('invalid-argument', 'Quantidade inválida.');
+    const qtd = tipo === 'APARELHO' ? 1 : qtdValida(e.qtd, s.get('unidade'), 1000);
+    if (!qtd) throw erro('invalid-argument', `Quantidade inválida${fracionada(s.get('unidade')) ? ' (até 3 casas decimais)' : ''}.`);
+    let receita: any = null;
+    if (tipo === 'ACESSORIO' && s.get('controlado') === true) { const rv = receitaValida(e.receita); if (!rv.ok) throw erro('invalid-argument', `${s.get('codigo')} é controlado: ${rv.erro}`); receita = rv.dados; }
     if (tipo === 'APARELHO' && s.get('lojaId') !== lojaId) throw erro('failed-precondition', `${s.get('codigo')} está em outra loja.`);
-    const precoUnit = Number(s.get('preco')) || 0, desconto = r2(Math.max(0, Number(e.desconto) || 0));
+    const precoUnit = precos?.[id] !== undefined ? r2(precos[id]) : Number(s.get('preco')) || 0, desconto = r2(Math.max(0, Number(e.desconto) || 0));
     if (desconto > precoUnit * qtd) throw erro('invalid-argument', 'Desconto maior que o valor do item.');
     itens.push(tipo === 'APARELHO'
       ? { itemTipo: tipo, itemId: id, codigo: s.get('codigo'), marca: String(s.get('marca') || '').toUpperCase(), descricao: `${s.get('marca')} ${s.get('modelo')} ${s.get('capacidade') || ''} ${s.get('cor') || ''}`.trim(), imei: s.get('imei'), imei2: s.get('imei2') || null, serial: s.get('serial') || null, qtd, precoUnit, desconto, total: r2(precoUnit - desconto) }
-      : { itemTipo: tipo, itemId: id, codigo: s.get('codigo'), descricao: s.get('descricao') || `${s.get('tipoProduto') || ''} ${s.get('modeloCompativel') || ''}`.trim(), qtd, precoUnit, desconto, total: r2(precoUnit * qtd - desconto) });
+      : { itemTipo: tipo, itemId: id, codigo: s.get('codigo'), descricao: s.get('descricao') || `${s.get('tipoProduto') || ''} ${s.get('modeloCompativel') || ''}`.trim(), qtd, precoUnit, desconto, total: r2(precoUnit * qtd - desconto),
+        unidade: unidadeDe(s.get('unidade')), ...(s.get('semEstoque') === true ? { semEstoque: true } : {}), ...(s.get('usaLote') === true ? { usaLote: true } : {}), ...(receita ? { controlado: true, receita } : {}), ...(e.obs ? { obs: texto(e.obs, 140) } : {}) });
   }
   return itens;
 }
@@ -99,20 +107,24 @@ function exigirVendasLiberadas(t: FirebaseFirestore.DocumentSnapshot) {
   if (b?.ativo) throw erro('failed-precondition', `As vendas desta empresa estão bloqueadas pelo Suporte DATACON (${b.motivo || 'sem motivo'}). O administrador da empresa deve falar com o Suporte DATACON.`);
 }
 
-export const criarVenda = chamada('criarVenda', async (req) => {
-  const c = await exigirEmpresa(req), d = req.data || {};
-  exigirPermissao(c, 'vendas.cadastrar');
+export const criarVenda = chamada('criarVenda', async (req) => criarVendaInterna(await exigirEmpresa(req), req.data || {}));
+
+/** Registra venda ou orçamento. Também usado no fechamento da comanda (restaurante). */
+export async function criarVendaInterna(c: CtxEmpresa, d: any, extra: Record<string, unknown> = {}, interno?: { precos: Record<string, number> }) {
+  if (!interno) exigirPermissao(c, 'vendas.cadastrar');
   const lojaId = String(d.lojaId || ''); exigirLoja(c, lojaId);
   const ehOrc = d.tipo === 'ORCAMENTO', reservarOrc = ehOrc && d.reservar === true, obs = texto(d.obs, 300);
   const [loja, t] = await Promise.all([c.tenantRef.collection('lojas').doc(lojaId).get(), c.tenantRef.get()]);
   exigirVendasLiberadas(t);
   if (!loja.exists || loja.get('situacao') !== 'ATIVA') throw erro('invalid-argument', 'Loja inválida.');
   const cfg = t.get('config') || {};
-  const itens = await montarItens(c, lojaId, Array.isArray(d.itens) ? d.itens : []);
+  const itens = await montarItens(c, lojaId, Array.isArray(d.itens) ? d.itens : [], interno?.precos);
   const tot = totais(itens, Number(d.descontoGeral) || 0);
   let cliente: any = null;
   if (d.clienteId) { const cl = await c.tenantRef.collection('clientes').doc(String(d.clienteId)).get(); if (!cl.exists || cl.get('anonimizado')) throw erro('invalid-argument', 'Cliente não encontrado.'); cliente = { id: cl.id, nome: cl.get('nome'), cpfMasc: cl.get('cpfMasc') }; }
-  if (!ehOrc && !cliente) throw erro('invalid-argument', 'Selecione o cliente da venda.');
+  // fora do ramo de celulares (venda com IMEI e garantia), a venda pode ser para consumidor final sem cadastro
+  const semCliente = !cliente && ramoDe(cfg.ramo) !== 'CELULARES' && !itens.some((i) => i.itemTipo === 'APARELHO');
+  if (!ehOrc && !cliente && !semCliente) throw erro('invalid-argument', 'Selecione o cliente da venda.');
   // crédito de troca (item 12): o valor devolvido na troca entra como pagamento já confirmado
   let credito = 0, trocaDe: any = null;
   if (d.trocaDe) {
@@ -139,12 +151,12 @@ export const criarVenda = chamada('criarVenda', async (req) => {
     const status = ehOrc ? 'ORCAMENTO' : precisaAut ? 'DESCONTO_PENDENTE' : 'AGUARDANDO_PAGAMENTO';
     const doc: any = {
       protocolo, tipo: ehOrc ? 'ORCAMENTO' : 'VENDA', status, lojaId, lojaNome: loja.get('nome'), vendedorUid: c.uid, vendedorNome: c.nome, vendedorPapel: c.papel,
-      gerenteUid: gerente.uid, gerenteNome: gerente.nome, clienteId: cliente?.id || null, clienteNome: cliente?.nome || texto(d.clienteNomeOrcamento, 120) || null, clienteCpfMasc: cliente?.cpfMasc || '',
+      gerenteUid: gerente.uid, gerenteNome: gerente.nome, clienteId: cliente?.id || null, clienteNome: cliente?.nome || texto(d.clienteNomeOrcamento, 120) || (semCliente && !ehOrc ? 'Consumidor final' : null), clienteCpfMasc: cliente?.cpfMasc || '',
       itens, ...tot, descontoGeral: r2(Number(d.descontoGeral) || 0), descontoAutorizado: !precisaAut, limiteDescontoPct: limite,
       pagamentosPrevistos: pagamentos, pagamentos: [], valorPago: 0, pagamentosConfirmados: 0, obs, contingencia: Number(d._offlineEm) > 0 && Number(d._offlineEm) <= agora() ? { registradoNoAparelhoEm: Number(d._offlineEm), sincronizadoEm: agora() } : null,
       validadeEm: ehOrc ? agora() + (Number(cfg.validadeOrcamentoDias) || 7) * DIA : null,
       reservado: reservaAgora, reservaAte: reservaAgora ? agora() + (Number(cfg.reservaMinutos) || 60) * 60e3 : null,
-      criadoEm: agora(), atualizadoEm: agora(), historico: [evento(c, ehOrc ? 'Orçamento emitido' : 'Venda registrada', obs)], devolucoes: [], trocaDe,
+      criadoEm: agora(), atualizadoEm: agora(), historico: [evento(c, ehOrc ? 'Orçamento emitido' : 'Venda registrada', obs)], devolucoes: [], trocaDe, ...extra,
     };
     if (credito > 0) {
       doc.pagamentos = [{ id: 'troca', forma: 'CREDITO_TROCA', valor: credito, parcelas: 1, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: 'CREDITO_INTERNO', referencia: trocaDe.protocolo }];
@@ -157,14 +169,14 @@ export const criarVenda = chamada('criarVenda', async (req) => {
     tx.set(c.tenantRef.collection('indices').doc('prot_' + protocolo), { tipo: 'VENDA', id: ref.id });
     if (L && quitadaPorCredito) {
       baixarEstoque(tx, c.tenantRef, { ...doc, reservado: false }, ref.id, L, c, Number(cfg.garantiaDias) || 90);
-      tx.set(c.tenantRef.collection('clientes').doc(cliente.id), { compras: FieldValue.increment(1), ultimaCompraEm: agora() }, { merge: true });
+      if (cliente) tx.set(c.tenantRef.collection('clientes').doc(cliente.id), { compras: FieldValue.increment(1), ultimaCompraEm: agora() }, { merge: true });
     } else if (L) reservar(tx, c.tenantRef, { ...doc }, ref.id, L, c);
     if (precisaAut && !ehOrc) notificar(tx, c.tid, 'LOJA', 'DESCONTO', `${c.nome} pediu autorização de desconto de ${tot.descontoPct}% na venda ${protocolo}.`, ref.id, lojaId);
     a.registrar({ operacao: ehOrc ? 'Orçamento emitido' : 'Venda registrada', uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: protocolo, protocolo, depois: { total: tot.total, desconto: tot.descontoTotal, itens: itens.map((i) => `${i.codigo}${i.imei ? ' ' + i.imei : ''} x${i.qtd}`), status } });
     a.fechar();
     return { id: ref.id, protocolo, status: doc.status, total: tot.total };
   });
-});
+}
 
 /** Converte orçamento em venda: confere a validade e a disponibilidade, aplica o desconto final e reserva. */
 export const converterOrcamento = chamada('converterOrcamento', async (req) => {
@@ -179,7 +191,7 @@ export const converterOrcamento = chamada('converterOrcamento', async (req) => {
     if (c.escopo === 'proprio' && v.vendedorUid !== c.uid) throw erro('permission-denied', 'Este orçamento é de outro vendedor.');
     if (v.status !== 'ORCAMENTO') throw erro('failed-precondition', 'Só orçamento em aberto pode ser convertido.');
     if (v.validadeEm < agora()) throw erro('failed-precondition', 'Orçamento vencido. Emita um novo.');
-    if (!v.clienteId && !d.clienteId) throw erro('invalid-argument', 'Selecione o cliente da venda.');
+    if (!v.clienteId && !d.clienteId && (ramoDe(cfg.ramo) === 'CELULARES' || v.itens.some((i: any) => i.itemTipo === 'APARELHO'))) throw erro('invalid-argument', 'Selecione o cliente da venda.');
     let cliente = null;
     if (d.clienteId) { const cl = await tx.get(c.tenantRef.collection('clientes').doc(String(d.clienteId))); if (!cl.exists || cl.get('anonimizado')) throw erro('invalid-argument', 'Cliente não encontrado.'); cliente = { clienteId: cl.id, clienteNome: cl.get('nome'), clienteCpfMasc: cl.get('cpfMasc') }; }
     const itens = v.itens.map((i: any) => { const ds = d.descontos?.[i.itemId]; const desconto = ds !== undefined ? r2(Math.max(0, Number(ds) || 0)) : i.desconto; if (desconto > i.precoUnit * i.qtd) throw erro('invalid-argument', 'Desconto maior que o item.'); return { ...i, desconto, total: r2(i.precoUnit * i.qtd - desconto) }; });
@@ -230,7 +242,8 @@ function baixarEstoque(tx: Tx, T: Ref, v: any, id: string, L: Lidos, quem: { uid
   L.acs.forEach((i: any, n: number) => {
     const s = L.sSd[n], antes = Number(s.get('qtd')) || 0, depois = antes - i.qtd;
     if (depois < 0) throw erro('failed-precondition', `${i.codigo}: saldo insuficiente para a baixa.`);
-    tx.update(s.ref, { qtd: depois, reservado: Math.max(0, (Number(s.get('reservado')) || 0) - (v.reservado ? i.qtd : 0)), atualizadoEm: agora() });
+    tx.update(s.ref, { qtd: arred3(depois), reservado: Math.max(0, arred3((Number(s.get('reservado')) || 0) - (v.reservado ? i.qtd : 0))), atualizadoEm: agora() });
+    if (L.lotes[n]?.length) consumirLotes(tx, L.lotes[n], i.qtd);
     tx.create(T.collection('movimentacoes').doc(), { tipo: 'VENDA', itemTipo: 'ACESSORIO', itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: -i.qtd, saldoAntes: antes, saldoDepois: depois, protocolo: v.protocolo, vendedorUid: v.vendedorUid, uid: quem.uid, nome: quem.nome, papel: quem.papel || '', em: agora() });
   });
 }
@@ -400,16 +413,16 @@ export const registrarDevolucao = chamada('registrarDevolucao', async (req) => {
     const v: any = s.data(); exigirLoja(c, v.lojaId);
     if (!['PAGA', 'DEVOLVIDA_PARCIAL'].includes(v.status)) throw erro('failed-precondition', 'Só venda paga pode ter devolução ou troca.');
     const ja: Record<string, number> = {}; (v.devolucoes || []).forEach((x: any) => x.itens.forEach((i: any) => { ja[i.itemId] = (ja[i.itemId] || 0) + i.qtd; }));
-    const pedidos = (Array.isArray(d.itens) ? d.itens : []).map((i: any) => ({ itemId: String(i?.itemId || ''), qtd: Math.floor(Number(i?.qtd) || 0), defeituoso: i?.defeituoso === true })).filter((i: any) => i.qtd > 0);
+    const pedidos = (Array.isArray(d.itens) ? d.itens : []).map((i: any) => ({ itemId: String(i?.itemId || ''), qtd: arred3(Number(i?.qtd) || 0), defeituoso: i?.defeituoso === true })).filter((i: any) => i.qtd > 0);
     if (!pedidos.length) throw erro('invalid-argument', 'Escolha os itens devolvidos.');
     const fator = v.subtotal - v.descontoTotal > 0 ? (v.total / Math.max(0.01, v.itens.reduce((s2: number, i: any) => s2 + i.total, 0))) : 0; // rateio do desconto geral
     const itensDev = pedidos.map((p: any) => {
       const it = v.itens.find((i: any) => i.itemId === p.itemId); if (!it) throw erro('invalid-argument', 'Item não pertence à venda.');
       if (p.qtd > it.qtd - (ja[p.itemId] || 0)) throw erro('invalid-argument', `${it.codigo}: quantidade maior que a vendida.`);
-      return { ...p, itemTipo: it.itemTipo, codigo: it.codigo, descricao: it.descricao, valor: r2((it.total / it.qtd) * p.qtd * fator) };
+      return { ...p, itemTipo: it.itemTipo, semEstoque: it.semEstoque === true, codigo: it.codigo, descricao: it.descricao, valor: r2((it.total / it.qtd) * p.qtd * fator) };
     });
     const aps = await Promise.all(itensDev.filter((i: any) => i.itemTipo === 'APARELHO').map((i: any) => tx.get(c.tenantRef.collection('aparelhos').doc(i.itemId))));
-    const sds = await Promise.all(itensDev.filter((i: any) => i.itemTipo === 'ACESSORIO' && !i.defeituoso).map((i: any) => tx.get(c.tenantRef.collection('saldos').doc(`${v.lojaId}_${i.itemId}`))));
+    const sds = await Promise.all(itensDev.filter((i: any) => i.itemTipo === 'ACESSORIO' && !i.semEstoque && !i.defeituoso).map((i: any) => tx.get(c.tenantRef.collection('saldos').doc(`${v.lojaId}_${i.itemId}`))));
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     const valor = r2(itensDev.reduce((s2: number, i: any) => s2 + i.valor, 0)), base = { protocolo: v.protocolo, uid: c.uid, nome: c.nome, papel: c.papel, em: agora(), motivo };
     aps.forEach((ap) => {
@@ -417,7 +430,7 @@ export const registrarDevolucao = chamada('registrarDevolucao', async (req) => {
       tx.update(ap.ref, { status: para, lojaId: v.lojaId, lojaNome: v.lojaNome, venda: FieldValue.delete(), devolvidoEm: agora(), ultimaMovEm: agora() });
       tx.create(c.tenantRef.collection('movimentacoes').doc(), { ...base, tipo: i.defeituoso ? 'DEVOLUCAO_DEFEITO' : 'DEVOLUCAO_VENDA', itemTipo: 'APARELHO', itemId: ap.id, codigo: ap.get('codigo'), imei: ap.get('imei'), descricao: i.descricao, lojaId: v.lojaId, qtd: 1, statusAntes: 'VENDIDO', statusDepois: para });
     });
-    itensDev.filter((i: any) => i.itemTipo === 'ACESSORIO').forEach((i: any) => {
+    itensDev.filter((i: any) => i.itemTipo === 'ACESSORIO' && !i.semEstoque).forEach((i: any) => {
       if (i.defeituoso) { tx.create(c.tenantRef.collection('movimentacoes').doc(), { ...base, tipo: 'DEVOLUCAO_DEFEITO', itemTipo: 'ACESSORIO', itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: 0, motivo: `${i.qtd} unidade(s) defeituosa(s) devolvida(s): ${motivo}` }); return; }
       const sd = sds.find((x) => x.id === `${v.lojaId}_${i.itemId}`)!, antes = sd.exists ? Number(sd.get('qtd')) || 0 : 0;
       tx.set(sd.ref, { lojaId: v.lojaId, acessorioId: i.itemId, codigo: i.codigo, qtd: antes + i.qtd, atualizadoEm: agora() }, { merge: true });

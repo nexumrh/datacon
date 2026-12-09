@@ -26,6 +26,7 @@ export const MODULOS: Record<string, string> = {
   financeiro: 'Financeiro', comissoes: 'Comissões', metas: 'Minhas Metas', campanhas: 'Campanhas', ranking: 'Ranking',
   suporte: 'Suporte DATACON', relatorios: 'Relatórios', auditoria: 'Auditoria', intelligence: 'DATACON Intelligence',
   administracao: 'Administração empresarial', configuracoes: 'Configurações', acessoSuporte: 'Acesso do suporte aos dados', documentos: 'Documentos digitais',
+  restaurante: 'Restaurante (mesas, comandas, cozinha e delivery)',
 };
 
 export type Chave = `${string}.${Acao}`;
@@ -47,6 +48,7 @@ export const PADRAO: Matriz = {
     ...P('protocolos', 'ver'), ...P('clientes', 'ver', 'cadastrar', 'alterar'), ...P('garantias', 'ver', 'cadastrar'),
     ...P('metas', 'ver'), ...P('campanhas', 'ver'), ...P('ranking', 'ver'), ...P('comissoes', 'ver'),
     ...P('suporte', 'ver', 'cadastrar'), ...P('relatorios', 'ver'), ...P('intelligence', 'ver'), ...P('documentos', 'ver', 'cadastrar'),
+    ...P('restaurante', 'ver', 'cadastrar', 'alterar', 'cancelar', 'receber'),
   ],
   VENDEDOR: [
     ...P('lojas', 'ver'), ...P('vendas', 'ver', 'cadastrar'), ...P('estoque', 'ver'), ...P('protocolos', 'ver'),
@@ -54,10 +56,12 @@ export const PADRAO: Matriz = {
     ...P('caixa', 'ver', 'cadastrar', 'receber'),
     ...P('clientes', 'ver', 'cadastrar'), ...P('garantias', 'ver'), ...P('metas', 'ver'), ...P('comissoes', 'ver'),
     ...P('campanhas', 'ver'), ...P('suporte', 'ver', 'cadastrar'),
+    // no restaurante o vendedor é o garçom: abre comanda e lança pedidos
+    ...P('restaurante', 'ver', 'cadastrar'),
   ],
   CAIXA: [
     ...P('lojas', 'ver'), ...P('caixa', 'ver', 'cadastrar', 'receber'), ...P('estoque', 'ver'), ...P('vendas', 'ver'), ...P('protocolos', 'ver'), ...P('clientes', 'ver'),
-    ...P('suporte', 'ver', 'cadastrar'),
+    ...P('suporte', 'ver', 'cadastrar'), ...P('restaurante', 'ver', 'cadastrar', 'receber'),
   ],
   FINANCEIRO: [
     ...P('financeiro', 'ver', 'cadastrar', 'alterar', 'aprovar', 'relatorios'), ...P('custos', 'ver'), ...P('estoque', 'ver'), ...P('movimentacoes', 'ver'), ...P('caixa', 'ver', 'relatorios'),

@@ -2,6 +2,7 @@
  * ADMIN MASTER — telas profissionais: solicitações de empresas, empresas e assinaturas (ficha com a equipe e os
  * logins, reenvio de acesso), liberação de usuários, planos (com o site de vendas), auditoria legível e logs técnicos.
  */
+import { RAMOS, ramoDe } from '@nucleo/ramos';
 import { useEffect, useMemo, useState, ReactNode } from 'react';
 import { collection, doc, query, orderBy, limit, where } from 'firebase/firestore';
 import { Building2, Users, KeyRound, Mail, Phone, Search, ShieldCheck, Store, CheckCircle2, XCircle, Clock, ExternalLink, Globe, Star, AlertTriangle, Activity, LogIn, Send, Copy } from 'lucide-react';
@@ -42,7 +43,7 @@ export function Solicitacoes() {
       : <div className="m2-cards">{l.map((s: any) => <div key={s.id} className="card m2-sol" onClick={() => s.status === 'PENDENTE' && setSel(s)} style={{ cursor: s.status === 'PENDENTE' ? 'pointer' : 'default' }}>
         <div className="linha" style={{ gap: 12, flexWrap: 'nowrap' }}><Av nome={s.nomeFantasia || s.razaoSocial} t={46} /><div className="col" style={{ gap: 2, minWidth: 0, flex: 1 }}><b style={{ fontSize: 16 }}>{s.nomeFantasia || s.razaoSocial}</b><span className="peq mut">{s.razaoSocial}</span><span className="peq mono">{fmtCnpj(s.cnpj)}</span></div>
           <span className={'selo ' + (s.status === 'PENDENTE' ? 'alerta' : s.status === 'APROVADA' ? 'ok' : 'erro')}>{s.status === 'PENDENTE' ? 'Aguardando' : s.status === 'APROVADA' ? `Aprovada · ${codigoEmpresa(s.tenantId)}` : 'Reprovada'}</span></div>
-        <div className="m2-grade3"><Kv k="Cidade" v={`${s.cidade}/${s.uf}`} /><Kv k="Lojas" v={s.qtdLojas} /><Kv k="Plano desejado" v={s.planoDesejado} /><Kv k="Responsável" v={s.responsavel?.nome} /><Kv k="Contato" v={s.responsavel?.telefone ? fmtTel(s.responsavel.telefone) : s.responsavel?.email} /><Kv k="Enviada" v={`${fmtData(s.criadoEm).slice(0, 10)} (${dias(s.criadoEm)})`} /></div>
+        <div className="m2-grade3"><Kv k="Cidade" v={`${s.cidade}/${s.uf}`} /><Kv k="Lojas" v={s.qtdLojas} /><Kv k="Plano desejado" v={s.planoDesejado} /><Kv k="Ramo" v={RAMOS[ramoDe(s.ramo)].nome} /><Kv k="Responsável" v={s.responsavel?.nome} /><Kv k="Contato" v={s.responsavel?.telefone ? fmtTel(s.responsavel.telefone) : s.responsavel?.email} /><Kv k="Enviada" v={`${fmtData(s.criadoEm).slice(0, 10)} (${dias(s.criadoEm)})`} /></div>
         {s.status === 'REPROVADA' && s.motivo && <Aviso tipo="erro">Motivo: {s.motivo}</Aviso>}
         {s.status === 'PENDENTE' && <div className="linha fim"><button className="btn">Analisar</button></div>}</div>)}</div>}
     {env && <EnviarMensagem modelo="cadastro" aoFechar={() => setEnv(false)} />}

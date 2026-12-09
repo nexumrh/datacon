@@ -1,3 +1,4 @@
+import { RAMOS, ramoDe } from './lib/ramos';
 import { normMatricula } from './matriculas';
 import { publicarPlanosSite } from './masterExtra';
 /**
@@ -29,7 +30,7 @@ export const solicitarCadastroEmpresa = chamada('solicitarCadastroEmpresa', asyn
   const s = {
     razaoSocial: texto(d.razaoSocial, 150), nomeFantasia: texto(d.nomeFantasia, 100), cnpj: soDigitos(d.cnpj),
     cidade: texto(d.cidade, 80), uf: texto(d.uf, 2).toUpperCase(), qtdLojas: Math.max(1, Math.min(999, Number(d.qtdLojas) || 1)),
-    planoDesejado: texto(d.planoDesejado, 40),
+    planoDesejado: texto(d.planoDesejado, 40), ramo: ramoDe(d.ramo),
     responsavel: { nome: texto(d.responsavelNome, 120), cpf: soDigitos(d.responsavelCpf), telefone: soDigitos(d.responsavelTelefone), email: String(req.auth!.token.email || '').toLowerCase() },
   };
   if (s.razaoSocial.length < 3) throw erro('invalid-argument', 'Informe a razão social.');
@@ -49,7 +50,7 @@ export const solicitarCadastroEmpresa = chamada('solicitarCadastroEmpresa', asyn
     tx.create(CNPJS.doc(s.cnpj), { situacao: 'SOLICITADO', solicitacaoId: ref.id, em: agora() });
     tx.create(ref, { ...s, status: 'PENDENTE', solicitanteUid: uid, criadoEm: agora(), aceiteTermosEm: agora() });
     tx.set(db.collection('contas').doc(uid), { email: s.responsavel.email, nome: s.responsavel.nome }, { merge: true });
-    a.registrar({ operacao: 'Solicitação de cadastro de empresa', uid, nome: s.responsavel.nome, alvo: ref.id, depois: { razaoSocial: s.razaoSocial, cnpj: s.cnpj } });
+    a.registrar({ operacao: 'Solicitação de cadastro de empresa', uid, nome: s.responsavel.nome, alvo: ref.id, depois: { razaoSocial: s.razaoSocial, cnpj: s.cnpj, ramo: RAMOS[s.ramo].nome } });
     a.fechar();
   });
   // e-mails automáticos: confirmação para a empresa e aviso para o proprietário aprovar
@@ -57,7 +58,7 @@ export const solicitarCadastroEmpresa = chamada('solicitarCadastroEmpresa', asyn
   await enviarModelo('recebido', { nome: s.responsavel.nome, empresa, email: s.responsavel.email }, 'solicitacao:' + ref.id);
   const donos = await db.collection('plataforma').doc('equipe').collection('usuarios').where('papel', '==', 'OWNER').get().catch(() => null);
   for (const d of donos?.docs || []) if (d.get('email') && d.get('teste') !== true && d.get('ativo') !== false)
-    await enviarEmail(d.get('email'), `Nova empresa para aprovar: ${empresa}`, `Olá!\n\nA empresa ${empresa} (CNPJ ${s.cnpj}) pediu cadastro no DATACON.\nResponsável: ${s.responsavel.nome} · ${s.responsavel.email}\n\nAnalise em Solicitações de empresas:\n${links().sistema}plataforma\n\nEquipe DATACON`, 'aviso-dono:' + ref.id);
+    await enviarEmail(d.get('email'), `Nova empresa para aprovar: ${empresa}`, `Olá!\n\nA empresa ${empresa} (CNPJ ${s.cnpj}) pediu cadastro no DATACON.\nRamo: ${RAMOS[s.ramo].nome}\nResponsável: ${s.responsavel.nome} · ${s.responsavel.email}\n\nAnalise em Solicitações de empresas:\n${links().sistema}plataforma\n\nEquipe DATACON`, 'aviso-dono:' + ref.id);
   return { id: ref.id };
 });
 
@@ -79,7 +80,7 @@ export const aprovarEmpresa = chamada('aprovarEmpresa', async (req) => {
     tx.set(cnt, { tenant: n }, { merge: true });
     tx.create(T, {
       nome, codigo: codigoEmpresa(tid), situacao: 'ATIVA', criadoEm: agora(), permissoes: {},
-      config: { vendedorExigeAprovacaoAdmin: true, descontoMaxVendedorPct: 0, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60 },
+      config: { vendedorExigeAprovacaoAdmin: true, descontoMaxVendedorPct: 0, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60, ramo: ramoDe(sol.ramo), taxaServicoPct: ramoDe(sol.ramo) === 'RESTAURANTE' ? 10 : 0 },
     });
     tx.create(T.collection('membros').doc(adminUid), { nome: resp.nome, cpf: resp.cpf, email: resp.email, papel: 'ADMIN', lojas: [], status: 'ATIVO', criadoEm: agora(), origem: 'CADASTRO_EMPRESA' });
     tx.create(T.collection('cpfs').doc(resp.cpf), { uid: adminUid });
