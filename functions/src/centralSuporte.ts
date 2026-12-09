@@ -584,6 +584,6 @@ export const enviarConversaEmail = chamada('enviarConversaEmail', async (req) =>
 export const enviarChatEquipe = chamada('enviarChatEquipe', async (req) => {
   const a = await atendente(req), t = texto(req.data?.texto, 1000);
   if (!t) throw erro('invalid-argument', 'Escreva a mensagem.');
-  await db.collection('plataforma').doc('equipe').collection('chat').add({ uid: a.uid, nome: a.nome, matricula: a.matricula, papel: a.papel, t, em: agora() });
+  await db.collection('plataforma').doc('equipe').collection('chat').add({ uid: a.uid, nome: a.nome, matricula: a.matricula, papel: a.papel, t, em: agora(), tipo: req.data?.tipo === 'turno' ? 'turno' : 'msg' });
   return { ok: true };
 });

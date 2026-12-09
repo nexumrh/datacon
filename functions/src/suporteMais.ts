@@ -500,7 +500,7 @@ export const salvarAvisoPlataforma = chamada('salvarAvisoPlataforma', async (req
   const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {};
   const tidAlvo = d.tid ? String(d.tid) : null, empAlvo = tidAlvo ? await db.collection('tenants').doc(tidAlvo).get() : null;
   if (tidAlvo && !empAlvo?.exists) throw erro('not-found', 'Empresa não encontrada.');
-  const av = { tid: tidAlvo, empresaNome: empAlvo?.get('nome') || null, autor: p.nome, titulo: texto(d.titulo, 80), texto: texto(d.texto, 400), tipo: TIPOS_AVISO.includes(d.tipo) ? d.tipo : 'INFO', inicio: Number(d.inicio) || agora(), fim: Number(d.fim) || agora() + 7 * DIA,
+  const av = { tid: tidAlvo, empresaNome: empAlvo?.get('nome') || null, autor: p.nome, itens: (Array.isArray(d.itens) ? d.itens : String(d.itens || '').split('\n')).map((x: any) => texto(x, 160)).filter(Boolean).slice(0, 12), titulo: texto(d.titulo, 80), texto: texto(d.texto, 400), tipo: TIPOS_AVISO.includes(d.tipo) ? d.tipo : 'INFO', inicio: Number(d.inicio) || agora(), fim: Number(d.fim) || agora() + 7 * DIA,
     portais: (Array.isArray(d.portais) ? d.portais : PORTAIS).filter((x: string) => PORTAIS.includes(x)), ativo: d.ativo !== false, link: /^https:\/\//.test(String(d.link || '')) ? String(d.link).slice(0, 300) : null, imagem: /^[a-z0-9]{6,40}$/.test(String(d.imagem?.id || '')) ? { id: String(d.imagem.id), nome: texto(d.imagem.nome, 120) } : null, popup: d.popup === true || !!d.imagem?.id, atualizadoEm: agora(), por: p.nome };
   if (av.titulo.length < 3 && !av.imagem) throw erro('invalid-argument', 'Escreva o título do aviso ou anexe a imagem.');
   if (!av.portais.length) throw erro('invalid-argument', 'Escolha ao menos um portal.');

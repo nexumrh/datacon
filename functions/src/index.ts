@@ -44,3 +44,4 @@ export { salvarMesas, abrirComanda, lancarPedido, statusPedido, statusEntrega, c
 export { entrarEmpresaTeste, sairEmpresaTeste } from './demo';
 export { meuBloqueio, pedirDesbloqueio, listarPedidosDesbloqueio, concluirPedidoDesbloqueio } from './bloqueioEmpresa';
 export { aprendizadoSuporte, aprenderAgora, statusAprendizado } from './suporteMais';
+export { agendarRetorno, retornosSuporte, consultarImeiSuporte, salvarEscala, saudeEmpresas, enviarTutorial } from './solutionMais';

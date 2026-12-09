@@ -45,6 +45,18 @@ async function situacaoOrdemBot(c: CtxEmpresa, prot: string): Promise<{ t: strin
   const venc = ['AGUARDANDO_PAGAMENTO', 'DESCONTO_PENDENTE'].includes(v.status) && v.reservaAte ? `\nPrazo para pagar: até ${dataB(v.reservaAte)}` : '';
   return { ok: true, t: `Ordem ${v.protocolo}\nSituação: ${STATUS_VENDA[v.status]?.rotulo || v.status}\nLoja: ${v.lojaNome || '—'} · vendedor ${v.vendedorNome || '—'}\nCriada em ${dataB(v.criadoEm)}\nTotal: ${brlB(v.total)}${pago ? ` · pago ${brlB(pago)}` : ''}${venc}${itens ? `\n\nItens:\n${itens}` : ''}\n\n${PROXIMO[v.status] || ''}${v.canceladaPeloSolution ? '\nCancelada pelo SOLUTION.' : ''}`.trim() };
 }
+/** Sinais de cliente em risco: irritação, ameaça de cancelar, Procon, urgência com prejuízo. */
+const SINAIS_RISCO: [RegExp, string][] = [
+  [/cancel\w* (o |meu )?(contrato|plano|sistema|assinatura)|vou (sair|trocar de sistema)|nao quero mais o sistema/, 'Falou em cancelar o sistema'],
+  [/procon|advogad|processar|reclame ?aqui|justica/, 'Falou em Procon, Reclame Aqui ou justiça'],
+  [/absurd|pessim|horrivel|ridicul|vergonh|palhacada|incompeten|descaso|lixo de sistema/, 'Está irritado(a)'],
+  [/perdendo (venda|cliente|dinheiro)|loja parada|nao consigo vender|prejuizo/, 'Diz que está perdendo vendas'],
+  [/ja (falei|pedi|abri) (varias|mil|muitas)|de novo esse|toda vez|ninguem resolve|ninguem responde/, 'Problema que se repete'],
+];
+export function sinaisDeRisco(t: string): string[] {
+  const x = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return SINAIS_RISCO.filter(([r]) => r.test(x)).map(([, m]) => m);
+}
 const BOTOES_ORDEM: Botao[] = [{ id: 'ordem', t: 'Consultar outra ordem' }, { id: 'cancelar', t: 'Preciso cancelar esta ordem' }, { id: 'resolvido', t: 'Resolveu' }, { id: 'atendente', t: 'Falar com um atendente' }];
 const MAX_MSGS = 300;
 type Botao = { id: string; t: string };
@@ -89,6 +101,9 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
   const inicio = d.inicio === true;
   const categoria = d.categoria in CATEGORIAS_SUPORTE ? d.categoria : 'OUTRO', assunto = inicio ? 'Atendimento pelo chat' : texto(d.assunto, 120), msg = inicio ? '' : texto(d.mensagem, 4000);
   if (!assunto || (!msg && !inicio)) throw erro('invalid-argument', 'Escreva o assunto e a mensagem.');
+  const histUser = await CH.where('uid', '==', c.uid).orderBy('criadoEm', 'desc').limit(12).get().catch(() => null);
+  const motivosRisco = [...(histUser?.docs.some((h) => (h.get('avaliacao')?.nota || 5) <= 2 && (h.get('criadoEm') || 0) > agora() - 60 * 864e5) ? ['Deu nota baixa em atendimento recente'] : []),
+    ...((histUser?.docs.filter((h) => (h.get('criadoEm') || 0) > agora() - 7 * 864e5).length || 0) >= 4 ? ['Muitos chamados nos últimos 7 dias'] : []), ...sinaisDeRisco(`${assunto} ${msg}`)];
   // mesmo índice da lista (uid + criadoEm decrescente): os 10 últimos chamados, contando os da última hora
   if ((await CH.where('uid', '==', c.uid).orderBy('criadoEm', 'desc').limit(50).get()).docs.filter((x) => Number(x.get('criadoEm')) >= agora() - 3600e3).length >= ((await configSuporte()).maxChamadosHora || 10)) throw erro('resource-exhausted', 'Você já abriu muitos chamados na última hora. Continue nos que estão abertos.');
   let lojaId: string | null = null, lojaNome: string | null = null;
@@ -109,7 +124,7 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
     const p = null;
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     if (inicio) msgs.push({ de: 'bot', t: `Olá, ${c.nome.split(' ')[0]}! Seja bem-vindo(a) ao atendimento do DATACON.\n\nComo posso ajudar? Escolha um assunto abaixo ou escreva a sua dúvida. Se for sobre uma venda, informe o número da ordem (ex.: VEN-000123).`, em: agora(), por: ASSISTENTE, botoes: MENU_CHAT });
-    tx.create(ref, { protocolo: p, tid: c.tid, empresaCodigo: codigoEmpresa(c.tid), empresaId: c.empresaId || (await garantirIdEmpresa(c.tid).catch(() => '')), empresaNome: c.empresaNome, origemChat: inicio, lojaId, lojaNome, uid: c.uid, nome: c.nome, papel: c.papel, categoria, assunto,
+    tx.create(ref, { ...(motivosRisco.length ? { risco: { nivel: 'ALTO', motivos: motivosRisco, em: agora() }, prioridade: 'ALTA' } : {}), protocolo: p, tid: c.tid, empresaCodigo: codigoEmpresa(c.tid), empresaId: c.empresaId || (await garantirIdEmpresa(c.tid).catch(() => '')), empresaNome: c.empresaNome, origemChat: inicio, lojaId, lojaNome, uid: c.uid, nome: c.nome, papel: c.papel, categoria, assunto,
       referencia: texto(d.referencia, 40) || null, ordemProtocolo: ordemNoTexto(`${d.referencia || ''} ${assunto} ${msg}`) || null, status: humano ? 'HUMANO' : 'BOT', msgs, artigos: auto?.artigos || [], criadoEm: agora(), atualizadoEm: agora(),
       ...(humano ? { encaminhadoEm: agora(), naoLidoEquipe: true } : {}), naoLidoUsuario: false });
     if (categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} abriu uma solicitação de cancelamento no SOLUTION${d.referencia ? ` (ref. ${texto(d.referencia, 40)})` : ''}.`, ref.id);
@@ -179,7 +194,9 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
       if (!auto && !viaIA) status = 'HUMANO';
     }
     const ord = !interno && !s.get('ordemProtocolo') ? ordemNoTexto(t) : '';
-    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(ordemBot ? { aguardaOrdem: false, ...(ordemBot.ok ? { ordemProtocolo: protBot, referencia: s.get('referencia') || protBot } : {}) } : {}), ...(ord ? { ordemProtocolo: ord, referencia: s.get('referencia') || ord } : {}), ...(status === 'HUMANO' ? { naoLidoEquipe: !interno || s.get('naoLidoEquipe') } : {}),
+    const sinais = !interno ? sinaisDeRisco(t) : [], riscoAnt = s.get('risco')?.motivos || [];
+    const risco = sinais.some((x) => !riscoAnt.includes(x)) ? { nivel: 'ALTO', motivos: [...new Set([...riscoAnt, ...sinais])].slice(0, 6), em: agora() } : null;
+    tx.update(ref, { ...(risco ? { risco, ...(['BAIXA', 'NORMAL', undefined, null].includes(s.get('prioridade')) ? { prioridade: 'ALTA' } : {}) } : {}), msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(ordemBot ? { aguardaOrdem: false, ...(ordemBot.ok ? { ordemProtocolo: protBot, referencia: s.get('referencia') || protBot } : {}) } : {}), ...(ord ? { ordemProtocolo: ord, referencia: s.get('referencia') || ord } : {}), ...(status === 'HUMANO' ? { naoLidoEquipe: !interno || s.get('naoLidoEquipe') } : {}),
       ...(status === 'HUMANO' && s.get('status') !== 'HUMANO' ? { encaminhadoEm: agora(), concluidoEm: null } : {}),
       ...(interno ? { naoLidoUsuario: true } : {}) });
     if (interno) notificar(tx, c.tid, s.get('uid'), 'CHAMADO_RESPONDIDO', `Atendimento${s.get('protocolo') ? ` ${s.get('protocolo')}` : ''} respondido pelo suporte interno da empresa.`, ref.id);
@@ -219,8 +236,8 @@ export const avaliarChamado = chamada('avaliarChamado', async (req) => {
     if (!s.exists || s.get('tid') !== c.tid || !ehDono(c, s)) throw erro('permission-denied', 'Só quem abriu avalia o chamado.');
     if (s.get('status') !== 'CONCLUIDO') throw erro('failed-precondition', 'A avaliação abre quando o chamado for concluído.');
     if (s.get('avaliacao')) throw erro('already-exists', 'Chamado já avaliado.');
-    const avaliacao = { nota, resolvido: d.resolvido === undefined ? null : !!d.resolvido, comentario: texto(d.comentario, 500), em: agora() };
-    tx.update(ref, { avaliacao });
+    const avaliacao = { nota, resolvido: d.resolvido === undefined ? null : !!d.resolvido, comentario: texto(d.comentario, 500), motivo: texto(d.motivo, 60) || null, em: agora() };
+    tx.update(ref, { avaliacao, ...(nota <= 2 ? { alertaNotaBaixa: true } : {}) });
   });
   return { ok: true };
 });

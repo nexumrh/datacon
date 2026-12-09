@@ -18,6 +18,7 @@ import { Administracao } from './administracao';
 import { Campanhas, RankingPag } from './metas';
 import { Garantias, Documentos, Suporte, CentralNotificacoes } from './etapa8';
 import ChatSuporte from './chat';
+import { TourGuiado } from '../tours';
 import { AvisosFaixa, GuiaTela, PesquisaNps, ExportarDados } from './extras';
 import { Intelligence, Fraudes } from './intel';
 import { MinhasAtividades, Contingencia } from './movel';
@@ -109,6 +110,6 @@ export default function AppEmpresa() {
       <Route path="conta" element={<Seguranca />} />
       <Route path="*" element={<Navigate to="/app" replace />} />
     </Routes>
-    <ChatSuporte /><PesquisaNps />
+    <ChatSuporte /><PesquisaNps /><TourGuiado />
   </Casca>;
 }
