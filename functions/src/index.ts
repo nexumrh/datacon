@@ -47,4 +47,4 @@ export { aprendizadoSuporte, aprenderAgora, statusAprendizado } from './suporteM
 export { agendarRetorno, retornosSuporte, consultarImeiSuporte, salvarEscala, saudeEmpresas, enviarTutorial } from './solutionMais';
 export { enviarNovoAutenticador, lerNovoAutenticador } from './doisfatores';
 export { resetarSistemaUsuario } from './centralSuporte';
-export { diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, salvarModeloTecnico, artigoDaSolucao } from './tecnicoFerramentas';
+export { diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, salvarModeloTecnico, artigoDaSolucao, definirManutencao } from './tecnicoFerramentas';

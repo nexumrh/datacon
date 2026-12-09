@@ -6,8 +6,8 @@
  */
 import { createHash } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
-import { db, auth, erro, agora } from './contexto';
-import { chamada, notificar, APP_URL } from './comum';
+import { db, auth, erro, agora, exigirPlataforma } from './contexto';
+import { chamada, notificar, APP_URL, esquecerManutencao } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { texto, emailValido } from './lib/valida';
 import { atendente } from './centralSuporte';
@@ -248,4 +248,16 @@ export const artigoDaSolucao = chamada('artigoDaSolucao', async (req) => {
     palavras, origem: `tec:${t.id}`, criadoEm: agora(), criadoPor: `${a.nome} (equipe técnica)`, atualizadoEm: agora(), atualizadoPor: a.nome, usos: 0, util: 0, naoUtil: 0 });
   await t.ref.update({ artigoId: ref.id, msgs: FieldValue.arrayUnion({ de: 'sistema', t: `Solução publicada na base de conhecimento: "${titulo}". O assistente do chat já pode usar.`, em: agora(), por: 'Sistema' }) });
   return { id: ref.id, titulo };
+});
+
+// ------------------------------------------------------------------------------------------------ manutenção geral
+/** Admin Master liga ou desliga a manutenção de todos os sistemas das empresas (portais, Gestor e caixa). Admin Master e SOLUTION continuam. */
+export const definirManutencao = chamada('definirManutencao', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']), d = req.data || {}, ativo = !!d.ativo, ref = db.collection('statusSistema').doc('manutencao');
+  const ant = await ref.get(), hist = (ant.get('historico') || []).slice(-19);
+  const reg = { ativo, mensagem: ativo ? String(d.mensagem || '').slice(0, 400) : '', previsao: ativo ? String(d.previsao || '').slice(0, 40) : '', em: agora(), por: p.nome || 'Admin Master',
+    ...(ativo ? { inicio: agora() } : { inicio: ant.get('inicio') || null, fim: agora() }) };
+  await ref.set({ ...reg, historico: [...hist, { ativo, em: agora(), por: reg.por, mensagem: reg.mensagem }] });
+  esquecerManutencao();
+  return { ok: true, ativo };
 });

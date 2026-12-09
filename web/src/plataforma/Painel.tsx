@@ -4,7 +4,7 @@ import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
 import { MesaEmbutida } from './central';
-import { ProvedorIA, Bloqueios, Equipe, CancelamentoAdm, TecnicosPlataforma, BotaoTecnicos } from './admin2';
+import { ProvedorIA, Bloqueios, Equipe, CancelamentoAdm, TecnicosPlataforma, BotaoTecnicos, BotaoManutencao, FaixaManutencao } from './admin2';
 import { LinksDatacon } from './links';
 import { EmpresaTeste } from './teste';
 import { IncidentesFaixa } from './central';
@@ -44,7 +44,8 @@ export default function Painel() {
     { para: '/plataforma/seguranca', rotulo: 'Minha conta', icone: <ShieldCheck /> },
   ];
   if (!s.doisFatores) return <Casca itens={[]} sub="Plataforma SaaS"><Seguranca obrigatorio /></Casca>;
-  return <Casca itens={itens} sub={owner ? 'Proprietário da plataforma' : 'Suporte da plataforma'}>
+  return <Casca itens={itens} sub={owner ? 'Proprietário da plataforma' : 'Suporte da plataforma'} topo={<BotaoManutencao />}>
+    <FaixaManutencao />
     {owner && <div style={{ margin: '-8px 0 12px' }}><IncidentesFaixa motivos={['Erro do sistema', 'Outro']} /></div>}
     <Routes>
       {owner ? <Route index element={<Solicitacoes />} /> : <Route index element={<MesaEmbutida />} />}
