@@ -155,7 +155,7 @@ export async function criarVendaInterna(c: CtxEmpresa, d: any, extra: Record<str
       itens, ...tot, descontoGeral: r2(Number(d.descontoGeral) || 0), descontoAutorizado: !precisaAut, limiteDescontoPct: limite,
       pagamentosPrevistos: pagamentos, pagamentos: [], valorPago: 0, pagamentosConfirmados: 0, obs, contingencia: Number(d._offlineEm) > 0 && Number(d._offlineEm) <= agora() ? { registradoNoAparelhoEm: Number(d._offlineEm), sincronizadoEm: agora() } : null,
       validadeEm: ehOrc ? agora() + (Number(cfg.validadeOrcamentoDias) || 7) * DIA : null,
-      reservado: reservaAgora, reservaAte: reservaAgora ? agora() + (Number(cfg.reservaMinutos) || 60) * 60e3 : null,
+      reservado: reservaAgora, reservaAte: reservaAgora ? agora() + Math.min(60, Number(cfg.reservaMinutos) || 60) * 60e3 : null,
       criadoEm: agora(), atualizadoEm: agora(), historico: [evento(c, ehOrc ? 'Orçamento emitido' : 'Venda registrada', obs)], devolucoes: [], trocaDe, ...extra,
     };
     if (credito > 0) {
@@ -202,7 +202,7 @@ export const converterOrcamento = chamada('converterOrcamento', async (req) => {
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     const limite = limiteDesconto(c.papel, cfg), precisaAut = tot.descontoPct > limite + 0.001, status = precisaAut ? 'DESCONTO_PENDENTE' : 'AGUARDANDO_PAGAMENTO';
     reservar(tx, c.tenantRef, v, ref.id, L, c);
-    tx.update(ref, { ...(cliente || {}), tipo: 'VENDA', status, itens, ...tot, descontoGeral: r2(Number(d.descontoGeral ?? v.descontoGeral) || 0), descontoAutorizado: !precisaAut, limiteDescontoPct: limite, pagamentosPrevistos: pagamentos, reservado: true, reservaAte: agora() + (Number(cfg.reservaMinutos) || 60) * 60e3, convertidoEm: agora(), atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, 'Orçamento convertido em venda')) });
+    tx.update(ref, { ...(cliente || {}), tipo: 'VENDA', status, itens, ...tot, descontoGeral: r2(Number(d.descontoGeral ?? v.descontoGeral) || 0), descontoAutorizado: !precisaAut, limiteDescontoPct: limite, pagamentosPrevistos: pagamentos, reservado: true, reservaAte: agora() + Math.min(60, Number(cfg.reservaMinutos) || 60) * 60e3, convertidoEm: agora(), atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, 'Orçamento convertido em venda')) });
     if (precisaAut) notificar(tx, c.tid, 'LOJA', 'DESCONTO', `${c.nome} pediu autorização de desconto de ${tot.descontoPct}% na venda ${v.protocolo}.`, ref.id, v.lojaId);
     a.registrar({ operacao: 'Orçamento convertido em venda', uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, antes: { total: v.total }, depois: { total: tot.total, status } });
     a.fechar();
@@ -353,6 +353,7 @@ export const reativarReserva = chamada('reativarReserva', async (req) => {
 export const cancelarVenda = chamada('cancelarVenda', async (req) => {
   const c = await exigirEmpresa(req), motivo = texto(req.data?.motivo, 300);
   exigirPermissao(c, 'protocolos.cancelar');
+  throw erro('failed-precondition', 'O cancelamento de ordens é feito só pelo SOLUTION. Abra o chat, toque em "Cancelar uma venda" e informe o número da ordem e o motivo. Ordem sem pagamento é cancelada sozinha em 1 hora.');
   if (motivo.length < 5) throw erro('invalid-argument', 'Informe o motivo do cancelamento.');
   const ref = c.tenantRef.collection('vendas').doc(String(req.data?.vendaId || ''));
   await db.runTransaction(async (tx) => {
@@ -401,9 +402,9 @@ export const solicitarCancelamento = chamada('solicitarCancelamento', async (req
  * (pendente no caixa) ou crédito de troca para uma nova venda. Estorno exige autorização ("devolucoes.aprovar").
  */
 export const registrarDevolucao = chamada('registrarDevolucao', async (req) => {
-  const c = await exigirEmpresa(req), d = req.data || {}, tipo = d.tipo === 'TROCA' ? 'TROCA' : 'DEVOLUCAO', motivo = texto(d.motivo, 300);
+  const c = await exigirEmpresa(req), d = req.data || {}, tipo: string = d.tipo === 'TROCA' ? 'TROCA' : 'DEVOLUCAO', motivo = texto(d.motivo, 300);
   exigirPermissao(c, 'devolucoes.cadastrar');
-  if (tipo === 'DEVOLUCAO') exigirPermissao(c, 'devolucoes.aprovar');
+  if (tipo === 'DEVOLUCAO') throw erro('failed-precondition', 'Devolução com dinheiro de volta é um cancelamento: é feita só pelo SOLUTION. Abra o chat e toque em "Cancelar uma venda". A troca (crédito para nova venda) continua aqui.');
   if (motivo.length < 5) throw erro('invalid-argument', 'Informe o motivo.');
   const estornoForma = String(d.estornoForma || '');
   if (tipo === 'DEVOLUCAO' && !['DINHEIRO', 'PIX', 'ESTORNO_CARTAO', 'FINANCIAMENTO'].includes(estornoForma)) throw erro('invalid-argument', 'Escolha como o valor será devolvido.');
@@ -451,6 +452,14 @@ export const expirarVendas = onSchedule({ schedule: 'every 10 minutes', region: 
   const sis = { uid: 'sistema', nome: 'DATACON (automático)', papel: 'SISTEMA' };
   const venc = await db.collectionGroup('vendas').where('status', '==', 'ORCAMENTO').where('validadeEm', '<', agora()).limit(300).get();
   const res = await db.collectionGroup('vendas').where('status', 'in', RESERVAM).where('reservaAte', '<', agora()).limit(300).get();
+  const velhas = await db.collectionGroup('vendas').where('status', '==', 'RESERVA_VENCIDA').limit(300).get();
+  for (const d of velhas.docs) {
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(d.ref), v: any = s.data();
+      if (v.status !== 'RESERVA_VENCIDA' || (v.pagamentos || []).length) return;
+      tx.update(d.ref, { status: 'CANCELADA', reservado: false, canceladoPor: sis.nome, canceladoEm: agora(), motivoCancelamento: 'Sem pagamento em até 1 hora', atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(sis, 'Ordem cancelada', 'Sem pagamento em até 1 hora')) });
+    });
+  }
   for (const d of [...venc.docs, ...res.docs]) {
     const T = d.ref.parent.parent!;
     await db.runTransaction(async (tx) => {
@@ -459,8 +468,11 @@ export const expirarVendas = onSchedule({ schedule: 'every 10 minutes', region: 
       if (!orc && !reserva) return;
       const L = v.reservado ? await lerItens(tx, T, v) : null;
       if (L) liberar(tx, T, v, d.id, L, sis, orc ? 'Orçamento vencido' : 'Reserva vencida');
-      tx.update(d.ref, { status: orc ? 'ORCAMENTO_VENCIDO' : 'RESERVA_VENCIDA', reservado: false, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(sis, orc ? 'Orçamento vencido' : 'Reserva vencida: produtos liberados')) });
-      if (reserva) notificar(tx, T.id, v.vendedorUid, 'RESERVA_VENCIDA', `A reserva da venda ${v.protocolo} venceu e os produtos foram liberados. Reative ou registre como perdida.`, d.id);
+      // sem nenhum pagamento em 1 hora: a ordem é cancelada e some do caixa; com pagamento parcial fica "reserva vencida" para o SOLUTION resolver
+      const cancela = reserva && !(v.pagamentos || []).length;
+      tx.update(d.ref, { status: orc ? 'ORCAMENTO_VENCIDO' : cancela ? 'CANCELADA' : 'RESERVA_VENCIDA', reservado: false, atualizadoEm: agora(), ...(cancela ? { canceladoPor: sis.nome, canceladoEm: agora(), motivoCancelamento: 'Sem pagamento em até 1 hora' } : {}),
+        historico: FieldValue.arrayUnion(evento(sis, orc ? 'Orçamento vencido' : cancela ? 'Ordem cancelada' : 'Reserva vencida: produtos liberados', cancela ? 'Sem pagamento em até 1 hora: produtos de volta ao estoque' : null)) });
+      if (reserva) notificar(tx, T.id, v.vendedorUid, cancela ? 'CANCELAMENTO' : 'RESERVA_VENCIDA', cancela ? `A ordem ${v.protocolo} foi cancelada: sem pagamento em até 1 hora. Os produtos voltaram ao estoque.` : `A reserva da venda ${v.protocolo} venceu com pagamento parcial. Fale com o SOLUTION.`, d.id);
     });
   }
 });
@@ -528,10 +540,12 @@ export const consultarVendaSolution = chamada('consultarVendaSolution', async (r
   const { ref } = await ordemPorProtocolo(String(ch.get('tid')), String(req.data?.protocolo || ''));
   const v: any = (await ref.get()).data();
   const credito = r2((v.pagamentos || []).filter((p: any) => p.forma === 'CREDITO_TROCA').reduce((s: number, p: any) => s + p.valor, 0));
+  const pagoDin = r2((v.pagamentos || []).filter((p: any) => p.forma !== 'CREDITO_TROCA').reduce((s: number, p: any) => s + p.valor, 0));
   return { protocolo: v.protocolo, situacao: STATUS_VENDA[v.status]?.rotulo || v.status, status: v.status, loja: v.lojaNome, vendedor: v.vendedorNome || null, cliente: v.cliente?.nome || null, total: v.total,
-    pagamentos: (v.pagamentos || []).map((p: any) => ({ forma: p.forma, valor: p.valor })), estornoDinheiro: r2(v.total - credito), creditoDevolvido: credito,
+    pagamentos: (v.pagamentos || []).map((p: any) => ({ forma: p.forma, valor: p.valor })), estornoDinheiro: STATUS_VENDA[v.status]?.aberta ? pagoDin : r2(v.total - credito), creditoDevolvido: credito,
     itens: (v.itens || []).map((i: any) => ({ codigo: i.codigo, descricao: i.descricao, qtd: i.qtd, total: i.total })), pagaEm: v.pagaEm || null,
-    motivoInelegivel: v.status !== 'PAGA' ? (v.status === 'DEVOLVIDA_PARCIAL' ? 'Esta venda já teve devolução parcial: o restante é feito na loja, pela devolução.' : `A venda está "${STATUS_VENDA[v.status]?.rotulo || v.status}": só venda paga é cancelada por aqui.`) : null };
+    aberta: STATUS_VENDA[v.status]?.aberta === true,
+    motivoInelegivel: v.status === 'PAGA' || STATUS_VENDA[v.status]?.aberta ? null : `A ordem está "${STATUS_VENDA[v.status]?.rotulo || v.status}": não há o que cancelar.` };
 });
 
 export const cancelarVendaSolution = chamada('cancelarVendaSolution', async (req) => {
@@ -548,8 +562,32 @@ export const cancelarVendaSolution = chamada('cancelarVendaSolution', async (req
   const quem = { uid: p.uid, nome: `SOLUTION (${p.nome})`, papel: 'PLATAFORMA' };
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref), v: any = s.data();
-    if (v.status !== 'PAGA') throw erro('failed-precondition', 'Só venda paga, sem devolução anterior, é cancelada pelo SOLUTION.');
+    const aberta = STATUS_VENDA[v.status]?.aberta === true;
+    if (v.status !== 'PAGA' && !aberta) throw erro('failed-precondition', 'Só ordem aberta ou venda paga (sem devolução anterior) é cancelada pelo SOLUTION.');
     const cx = abertos.length ? await tx.get(abertos[0].ref) : null, caixaOk = cx?.exists && cx.get('status') === 'ABERTO';
+    if (aberta) {
+      // ordem aberta: libera a reserva; o que já foi pago (menos crédito de troca) volta em dinheiro pelo caixa
+      const pagos = (v.pagamentos || []).filter((x: any) => x.forma !== 'CREDITO_TROCA'), cred = (v.pagamentos || []).filter((x: any) => x.forma === 'CREDITO_TROCA');
+      const vEst = r2(pagos.reduce((a: number, x: any) => a + x.valor, 0)), vCred = r2(cred.reduce((a: number, x: any) => a + x.valor, 0));
+      const orig = v.trocaDe && vCred ? await tx.get(T.collection('vendas').doc(v.trocaDe.id)) : null;
+      const L = await lerItens(tx, T, v);
+      const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+      liberar(tx, T, v, ref.id, L, quem, 'Cancelada pelo SOLUTION');
+      if (orig?.exists) tx.update(orig.ref, { creditoTrocaUsado: r2(Math.max(0, (orig.get('creditoTrocaUsado') || 0) - vCred)), historico: FieldValue.arrayUnion(evento(quem, 'Crédito de troca devolvido', `${v.protocolo} cancelada: R$ ${vCred.toFixed(2)}`)) });
+      const pg = Boolean(caixaOk && vEst > 0);
+      tx.update(ref, { status: 'CANCELADA', reservado: false, canceladoPor: quem.nome, canceladoUid: p.uid, canceladoEm: agora(), motivoCancelamento: motivo, canceladaPeloSolution: { referencia, atendente: p.nome, motivo, em: agora() }, atualizadoEm: agora(),
+        ...(vEst ? { estornoPendente: !pg, estornoCancelamento: { valor: vEst, forma: 'DINHEIRO', solution: true, pagamentos: pagos.map((x: any) => ({ forma: x.forma, valor: x.valor })), status: pg ? 'PAGO' : 'PENDENTE_CAIXA', autorizadoPor: quem.nome, autorizadoUid: p.uid, ...(pg ? { pagoPor: 'Automático (SOLUTION)', pagoEm: agora(), caixaId: cx!.id, comprovante: referencia } : {}) } } : {}),
+        historico: FieldValue.arrayUnion(evento(quem, 'Ordem cancelada pelo SOLUTION', `${motivo}${vEst ? ` · estorno de R$ ${vEst.toFixed(2)} em dinheiro ${pg ? `descontado do caixa ${cx!.get('codigo')}` : 'pendente no caixa'}` : ''}`)) });
+      if (pg) tx.create(T.collection('lancamentosCaixa').doc(), { caixaId: cx!.id, lojaId: v.lojaId, tipo: 'ESTORNO', forma: 'DINHEIRO', valor: -vEst, vendaId: ref.id, protocolo: v.protocolo, comprovante: referencia, automatico: true, uid: p.uid, nome: quem.nome, em: agora() });
+      const msgC = !vEst ? '' : pg ? ` Devolva R$ ${vEst.toFixed(2)} em dinheiro ao cliente: o valor já saiu do caixa ${cx!.get('codigo')}.` : ` O estorno de R$ ${vEst.toFixed(2)} em dinheiro sai sozinho do caixa quando ele for aberto.`;
+      notificar(tx, tid, 'LOJA', 'ORDEM_CANCELADA_ADM', `Ordem ${v.protocolo} cancelada pelo SOLUTION (${referencia}): ${motivo}. Não receba pagamento desta ordem.${msgC}`, ref.id, v.lojaId);
+      if (v.vendedorUid) notificar(tx, tid, v.vendedorUid, 'CANCELAMENTO', `Ordem ${v.protocolo} cancelada pelo SOLUTION: ${motivo}`, ref.id);
+      tx.update(chRef, { msgs: FieldValue.arrayUnion({ de: 'atendente', auto: true, t: `Ordem ${v.protocolo} cancelada (${motivo}). Os produtos voltaram ao estoque.${vEst ? ` Estorno de R$ ${vEst.toFixed(2)} em dinheiro ${pg ? 'já descontado do caixa da loja' : 'sai do caixa da loja quando ele for aberto'}.` : ''}`, em: agora(), por: p.nome }), atualizadoEm: agora() });
+      aP.registrar({ operacao: 'SOLUTION: cancelamento de ordem aberta', uid: p.uid, nome: p.nome, papel: p.papel, alvo: `${tid}/${v.protocolo}`, motivo, autorizacao: referencia, protocolo: v.protocolo });
+      aT.registrar({ operacao: 'Ordem cancelada pelo SOLUTION', uid: p.uid, nome: quem.nome, papel: 'PLATAFORMA', loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo, autorizacao: referencia, antes: { status: v.status }, depois: { status: 'CANCELADA', estorno: vEst } });
+      aP.fechar(); aT.fechar();
+      return { protocolo: v.protocolo, valor: vEst, credito: vCred, pago: pg, caixa: pg ? cx!.get('codigo') : null };
+    }
     const creditos = (v.pagamentos || []).filter((x: any) => x.forma === 'CREDITO_TROCA'), valorCredito = r2(creditos.reduce((a: number, x: any) => a + x.valor, 0));
     const valor = r2(v.total - valorCredito);
     const origem = v.trocaDe && valorCredito ? await tx.get(T.collection('vendas').doc(v.trocaDe.id)) : null;

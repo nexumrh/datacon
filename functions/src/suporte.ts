@@ -18,9 +18,34 @@ import { codigoEmpresa } from './lib/valida';
 import { salvarAnexo, Arquivo } from './centralSuporte';
 import { artigosDaBase, avisoForaDoHorario, respostaIAChat, configSuporte } from './suporteMais';
 import { normOrdem } from './suporteExtra';
+import { STATUS_VENDA } from './lib/vendas';
 const ordemNoTexto = (t: string) => { const m = String(t || '').match(/\bVEN[\s-]?\d{1,6}\b/i); return m ? normOrdem(m[0]) : ''; };
 
 const CH = db.collection('suporteChamados');
+const brlB = (v: number) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const dataB = (ms?: number) => (ms ? new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const PROXIMO: Record<string, string> = {
+  ORCAMENTO: 'É um orçamento: para virar venda, abra em Ordens e protocolos e toque em "Converter em venda".',
+  DESCONTO_PENDENTE: 'O desconto está aguardando a autorização do gerente ou do administrador. Sem pagamento em até 1 hora, a ordem é cancelada sozinha.',
+  AGUARDANDO_PAGAMENTO: 'O cliente paga no caixa da loja. Sem pagamento em até 1 hora, a ordem é cancelada sozinha e os produtos voltam ao estoque.',
+  PAGA: 'Venda concluída. O comprovante e a guia de garantia podem ser gerados de novo em Ordens e protocolos.',
+  CANCELADA: 'A ordem foi cancelada e os produtos voltaram ao estoque.',
+  DEVOLVIDA: 'Os produtos voltaram ao estoque e o valor foi devolvido ao cliente.',
+};
+/** O assistente responde a situação da ordem, respeitando o que o perfil da pessoa pode ver. */
+async function situacaoOrdemBot(c: CtxEmpresa, prot: string): Promise<{ t: string; ok: boolean }> {
+  const ix = await db.collection('tenants').doc(c.tid).collection('indices').doc('prot_' + prot).get();
+  if (!ix.exists) return { ok: false, t: `Não encontrei a ordem ${prot} na ${c.empresaNome}. Confira o número no comprovante ou em Ordens e protocolos e me mande de novo.` };
+  const v: any = (await db.collection('tenants').doc(c.tid).collection('vendas').doc(String(ix.get('id'))).get()).data();
+  if (!v) return { ok: false, t: `Não encontrei a ordem ${prot}.` };
+  if (c.escopo === 'proprio' && v.vendedorUid !== c.uid) return { ok: false, t: `A ordem ${prot} é de outro vendedor, então não posso mostrar os detalhes para você. Peça ao seu gerente.` };
+  if (c.escopo === 'lojas' && !(c.lojas || []).includes(v.lojaId)) return { ok: false, t: `A ordem ${prot} é de uma loja que não é sua.` };
+  const pago = (v.pagamentos || []).reduce((a: number, p: any) => a + (Number(p.valor) || 0), 0);
+  const itens = (v.itens || []).slice(0, 6).map((i: any) => `• ${i.qtd > 1 ? `${i.qtd}x ` : ''}${i.descricao} (${brlB(i.total)})`).join('\n');
+  const venc = ['AGUARDANDO_PAGAMENTO', 'DESCONTO_PENDENTE'].includes(v.status) && v.reservaAte ? `\nPrazo para pagar: até ${dataB(v.reservaAte)}` : '';
+  return { ok: true, t: `Ordem ${v.protocolo}\nSituação: ${STATUS_VENDA[v.status]?.rotulo || v.status}\nLoja: ${v.lojaNome || '—'} · vendedor ${v.vendedorNome || '—'}\nCriada em ${dataB(v.criadoEm)}\nTotal: ${brlB(v.total)}${pago ? ` · pago ${brlB(pago)}` : ''}${venc}${itens ? `\n\nItens:\n${itens}` : ''}\n\n${PROXIMO[v.status] || ''}${v.canceladaPeloSolution ? '\nCancelada pelo SOLUTION.' : ''}`.trim() };
+}
+const BOTOES_ORDEM: Botao[] = [{ id: 'ordem', t: 'Consultar outra ordem' }, { id: 'cancelar', t: 'Preciso cancelar esta ordem' }, { id: 'resolvido', t: 'Resolveu' }, { id: 'atendente', t: 'Falar com um atendente' }];
 const MAX_MSGS = 300;
 type Botao = { id: string; t: string };
 type Msg = { de: 'user' | 'bot' | 'atendente' | 'interno'; t: string; em: number; por: string; botoes?: Botao[]; arquivo?: Arquivo; auto?: boolean; artigo?: string; ia?: boolean };
@@ -29,11 +54,12 @@ const comArtigo = (ids: string[]) => (ids?.[0]?.startsWith('kb_') ? { artigo: id
 // ---------------------------------------------------------------------------- chat (igual ao da NexumCell e do NEXUM RH)
 // O assistente responde primeiro, pelos assuntos do menu e pela base de ajuda; o atendente humano entra só em último caso.
 const MENU_CHAT: Botao[] = [
-  { id: 'venda', t: 'Fazer uma venda' }, { id: 'caixa', t: 'Caixa e pagamento' }, { id: 'estoque', t: 'Estoque e IMEI' }, { id: 'cliente', t: 'Cadastro de cliente' },
+  { id: 'ordem', t: 'Consultar ordem' }, { id: 'venda', t: 'Fazer uma venda' }, { id: 'caixa', t: 'Caixa e pagamento' }, { id: 'estoque', t: 'Estoque e IMEI' }, { id: 'cliente', t: 'Cadastro de cliente' },
   { id: 'acesso', t: 'Acesso e senha' }, { id: 'metas', t: 'Minhas Metas e comissões' }, { id: 'troca', t: 'Troca e devolução' }, { id: 'cancelar', t: 'Cancelar uma venda' },
   { id: 'erro', t: 'Erro no sistema' }, { id: 'outro', t: 'Outro assunto' }, { id: 'atendente', t: 'Falar com um atendente' },
 ];
 const OPCOES: Record<string, { categoria: string; artigo?: string; pede?: string }> = {
+  ordem: { categoria: 'FUNCIONALIDADE', pede: 'Me passe o número da ordem (está no comprovante e em Ordens e protocolos). Pode ser VEN-000123 ou só o número, por exemplo 123.' },
   venda: { categoria: 'FUNCIONALIDADE', artigo: 'venda' }, caixa: { categoria: 'FUNCIONALIDADE', artigo: 'caixa' }, estoque: { categoria: 'FUNCIONALIDADE', artigo: 'estoque' },
   cliente: { categoria: 'CADASTRO', pede: 'Qual é a dúvida sobre o cadastro do cliente? (Não escreva CPF nem telefone do cliente aqui.)' }, acesso: { categoria: 'LOGIN', artigo: 'login' },
   metas: { categoria: 'FUNCIONALIDADE', artigo: 'metas' }, troca: { categoria: 'FUNCIONALIDADE', artigo: 'devolucao' }, cancelar: { categoria: 'CANCELAMENTO', artigo: 'cancelamento' },
@@ -107,10 +133,16 @@ export const opcaoChamado = chamada('opcaoChamado', async (req) => {
     if (s.get('status') !== 'BOT') throw erro('failed-precondition', 'O chamado já está com um atendente ou foi concluído.');
     const msgs: Msg[] = [{ de: 'user', t: rotulo, em: agora(), por: c.nome }], up: any = { atualizadoEm: agora() };
     if (opcao === 'atendente') { msgs.push(msgHumano(null, fora)); Object.assign(up, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true }); }
+    else if (opcao === 'cancelar') {
+      // cancelamento de ordem (aberta ou já paga) é feito só pelo SOLUTION: vai direto para um atendente
+      msgs.push({ de: 'bot', t: `Cancelamento de ordem é feito pela equipe do SOLUTION.${s.get('ordemProtocolo') ? ` Já deixei a ordem ${s.get('ordemProtocolo')} separada para o atendente.` : ' Escreva aqui o número da ordem e o motivo (por exemplo: desistência do cliente).'}\n\nSe a venda já foi paga, os produtos voltam ao estoque e o valor é devolvido ao cliente em dinheiro, saindo do caixa da loja.`, em: agora() + 1, por: ASSISTENTE }, msgHumano(null, fora));
+      Object.assign(up, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true, categoria: 'CANCELAMENTO', prioridade: 'ALTA', ...(s.get('assunto') === 'Atendimento pelo chat' ? { assunto: 'Cancelar uma venda' } : {}) });
+      notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} pediu o cancelamento de uma ordem ao SOLUTION${s.get('ordemProtocolo') ? ` (${s.get('ordemProtocolo')})` : ''}.`, ref.id);
+    }
     else if (opcao === 'menu') msgs.push({ de: 'bot', t: 'Certo! Sobre o que você quer falar?', em: agora() + 1, por: ASSISTENTE, botoes: MENU_CHAT });
     else {
       const o = OPCOES[opcao], art = kb || (o.artigo ? ARTIGOS.find((x) => x.id === o.artigo) : null);
-      Object.assign(up, { categoria: o.categoria, ...(s.get('assunto') === 'Atendimento pelo chat' ? { assunto: rotulo } : {}) });
+      Object.assign(up, { categoria: o.categoria, aguardaOrdem: opcao === 'ordem', ...(s.get('assunto') === 'Atendimento pelo chat' ? { assunto: rotulo } : {}) });
       msgs.push(art ? { de: 'bot', t: `${art.titulo}\n${art.texto}\n\nIsso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...(kb ? { artigo: kb.id.slice(3) } : {}) }
         : { de: 'bot', t: o.pede || 'Pode escrever.', em: agora() + 1, por: ASSISTENTE, botoes: [{ id: 'menu', t: 'Outro assunto' }] });
       if (o.categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} pediu ajuda para cancelar uma venda pelo chat do SOLUTION.`, ref.id);
@@ -130,20 +162,24 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
   const arquivo = d.anexo ? await salvarAnexo(`suporte/${ref.id}`, d.anexo, c.uid) : null;
   const base = await artigosDaBase(), fora = await avisoForaDoHorario();
   // ainda com o assistente e sem artigo que sirva: a IA tenta responder antes de chamar o atendente
-  const s1 = await ref.get(), viaIA = s1.get('status') === 'BOT' && ehDono(c, s1) && t && !arquivo && !pedeHumano(t) && !respostaAutomatica(t, base) ? await respostaIAChat(t) : null;
+  const s1 = await ref.get();
+  const protBot = s1.get('status') === 'BOT' && ehDono(c, s1) && t && !arquivo ? (ordemNoTexto(t) || (s1.get('aguardaOrdem') && /\d/.test(t) ? normOrdem(t) : '')) : '';
+  const ordemBot = protBot ? await situacaoOrdemBot(c, protBot) : null;
+  const viaIA = !ordemBot && s1.get('status') === 'BOT' && ehDono(c, s1) && t && !arquivo && !pedeHumano(t) && !respostaAutomatica(t, base) ? await respostaIAChat(t) : null;
   const r = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); exigirChamado(c, s);
     if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento foi encerrado. Para continuar, inicie um novo chat.');
     const interno = !ehDono(c, s); // suporte interno da empresa respondendo um colega
     const msgs: Msg[] = [{ de: interno ? 'interno' : 'user', t: t || (arquivo ? `Arquivo: ${arquivo.nome}` : ''), em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome, ...(arquivo ? { arquivo } : {}) }];
     let status = s.get('status');
-    if (status === 'BOT' && !interno) {
+    if (status === 'BOT' && !interno && ordemBot) msgs.push({ de: 'bot', t: ordemBot.t, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_ORDEM });
+    else if (status === 'BOT' && !interno) {
       const auto = arquivo || pedeHumano(t) ? null : respostaAutomatica(t, base);
       msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos) } : viaIA ? { de: 'bot', t: `${viaIA}\n\nIsso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ia: true } as Msg : msgHumano(null, fora));
       if (!auto && !viaIA) status = 'HUMANO';
     }
     const ord = !interno && !s.get('ordemProtocolo') ? ordemNoTexto(t) : '';
-    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(ord ? { ordemProtocolo: ord, referencia: s.get('referencia') || ord } : {}), ...(status === 'HUMANO' ? { naoLidoEquipe: !interno || s.get('naoLidoEquipe') } : {}),
+    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(ordemBot ? { aguardaOrdem: false, ...(ordemBot.ok ? { ordemProtocolo: protBot, referencia: s.get('referencia') || protBot } : {}) } : {}), ...(ord ? { ordemProtocolo: ord, referencia: s.get('referencia') || ord } : {}), ...(status === 'HUMANO' ? { naoLidoEquipe: !interno || s.get('naoLidoEquipe') } : {}),
       ...(status === 'HUMANO' && s.get('status') !== 'HUMANO' ? { encaminhadoEm: agora(), concluidoEm: null } : {}),
       ...(interno ? { naoLidoUsuario: true } : {}) });
     if (interno) notificar(tx, c.tid, s.get('uid'), 'CHAMADO_RESPONDIDO', `Atendimento${s.get('protocolo') ? ` ${s.get('protocolo')}` : ''} respondido pelo suporte interno da empresa.`, ref.id);

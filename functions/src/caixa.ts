@@ -32,7 +32,7 @@ export const abrirCaixa = chamada('abrirCaixa', async (req) => {
   const ab = await col(c, 'caixas').where('operadorUid', '==', c.uid).where('status', '==', 'ABERTO').limit(1).get();
   if (!ab.empty) throw erro('failed-precondition', `Você já tem o caixa ${ab.docs[0].get('codigo')} aberto. Feche-o antes.`);
   const ref = col(c, 'caixas').doc();
-  return db.runTransaction(async (tx) => {
+  const r = await db.runTransaction(async (tx) => {
     const ct = await tx.get(col(c, 'meta').doc('contadores')), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     const n = (Number(ct.get('CX')) || 0) + 1, cod = codigo('CX', n, 6);
     tx.set(col(c, 'meta').doc('contadores'), { CX: n }, { merge: true });
@@ -41,7 +41,43 @@ export const abrirCaixa = chamada('abrirCaixa', async (req) => {
     a.fechar();
     return { id: ref.id, codigo: cod };
   });
+  const estornos = await descontarEstornosSolution(c, ref.id, lojaId).catch(() => ({ qtd: 0, total: 0 }));
+  return { ...r, estornos };
 });
+
+/**
+ * Estornos de cancelamentos feitos pelo SOLUTION quando a loja estava sem caixa aberto:
+ * saem sozinhos, em dinheiro, do caixa que acabou de abrir (não há tela de estorno no caixa).
+ */
+async function descontarEstornosSolution(c: CtxEmpresa, caixaId: string, lojaId: string) {
+  const vs = await col(c, 'vendas').where('lojaId', '==', lojaId).where('estornoPendente', '==', true).limit(100).get();
+  let qtd = 0, total = 0;
+  for (const d of vs.docs) {
+    const v0: any = d.data();
+    const temSolution = (v0.devolucoes || []).some((x: any) => x.solution && x.estorno?.status === 'PENDENTE_CAIXA') || (v0.estornoCancelamento?.solution && v0.estornoCancelamento.status === 'PENDENTE_CAIXA');
+    if (!temSolution) continue;
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(d.ref), v: any = s.data(), cx = await tx.get(col(c, 'caixas').doc(caixaId));
+      if (cx.get('status') !== 'ABERTO') return;
+      let valor = 0; const upd: any = { atualizadoEm: agora() };
+      const devs = (v.devolucoes || []).map((x: any) => { if (x.solution && x.estorno?.status === 'PENDENTE_CAIXA') { valor += x.estorno.valor; return { ...x, estorno: { ...x.estorno, status: 'PAGO', forma: 'DINHEIRO', pagoPor: 'Automático (abertura do caixa)', pagoEm: agora(), caixaId } }; } return x; });
+      if ((v.devolucoes || []).length) upd.devolucoes = devs;
+      let canc = v.estornoCancelamento;
+      if (canc?.solution && canc.status === 'PENDENTE_CAIXA') { valor += canc.valor; canc = { ...canc, status: 'PAGO', forma: 'DINHEIRO', pagoPor: 'Automático (abertura do caixa)', pagoEm: agora(), caixaId }; upd.estornoCancelamento = canc; }
+      valor = r2(valor); if (!valor) return;
+      upd.estornoPendente = devs.some((x: any) => x.estorno?.status === 'PENDENTE_CAIXA') || canc?.status === 'PENDENTE_CAIXA';
+      upd.historico = FieldValue.arrayUnion({ evento: `Estorno pago: R$ ${valor.toFixed(2)} (DINHEIRO)`, em: agora(), uid: 'sistema', por: 'DATACON (automático)', obs: `Descontado na abertura do caixa ${cx.get('codigo')}` });
+      const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+      tx.update(d.ref, upd);
+      tx.create(col(c, 'lancamentosCaixa').doc(), { caixaId, lojaId, tipo: 'ESTORNO', forma: 'DINHEIRO', valor: -valor, vendaId: d.id, protocolo: v.protocolo, comprovante: 'SOLUTION', automatico: true, uid: c.uid, nome: c.nome, em: agora() });
+      notificar(tx, c.tid, c.uid, 'ESTORNO', `Estorno de R$ ${valor.toFixed(2)} da ordem ${v.protocolo} (cancelada pelo SOLUTION) descontado do caixa ${cx.get('codigo')}: entregue o valor em dinheiro ao cliente.`, d.id);
+      a.registrar({ operacao: 'Estorno do SOLUTION descontado na abertura do caixa', uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: v.protocolo, protocolo: v.protocolo, depois: { valor, forma: 'DINHEIRO', caixa: cx.get('codigo') } });
+      a.fechar();
+      qtd++; total += valor;
+    });
+  }
+  return { qtd, total: r2(total) };
+}
 
 export const caixaAtual = chamada('caixaAtual', async (req) => {
   const c = await exigirEmpresa(req);
@@ -88,6 +124,7 @@ export const pagarEstorno = chamada('pagarEstorno', async (req) => {
     let valor = 0; const upd: any = { atualizadoEm: agora() };
     if (d.origem === 'CANCELAMENTO') {
       if (v.estornoCancelamento?.status !== 'PENDENTE_CAIXA') throw erro('failed-precondition', 'Não há estorno de cancelamento pendente.');
+      if (v.estornoCancelamento.solution && forma !== 'DINHEIRO') throw erro('failed-precondition', 'Cancelamento feito pelo SOLUTION: o estorno é em dinheiro.');
       valor = v.estornoCancelamento.valor;
       upd.estornoCancelamento = { ...v.estornoCancelamento, status: 'PAGO', forma, comprovante: comprovante || null, pagoPor: c.nome, pagoUid: c.uid, pagoEm: agora(), caixaId: cx.id };
     } else {
