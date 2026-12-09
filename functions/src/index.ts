@@ -8,7 +8,7 @@ export { abrirInventario, registrarContagem, definirContagem, finalizarInventari
 export { solicitarTransferencia, aprovarTransferencia, separarTransferencia, enviarTransferencia, receberTransferencia, cancelarTransferencia } from './transferencias';
 export { relatorioEstoque, alertasIdadeEstoque } from './relatorios';
 export { salvarCliente, buscarClientePorCpf, verCliente, anonimizarCliente, historicoCliente } from './clientes';
-export { criarVenda, converterOrcamento, autorizarDesconto, confirmarPagamento, marcarPerdida, reativarReserva, cancelarVenda, solicitarCancelamento, registrarDevolucao, expirarVendas, consultarOrdemAdministrativa, cancelamentoAdministrativo } from './vendas';
+export { criarVenda, converterOrcamento, autorizarDesconto, confirmarPagamento, marcarPerdida, reativarReserva, cancelarVenda, solicitarCancelamento, registrarDevolucao, expirarVendas, consultarOrdemAdministrativa, cancelamentoAdministrativo, consultarVendaSolution, cancelarVendaSolution } from './vendas';
 export { abrirCaixa, caixaAtual, movimentoCaixa, pagarEstorno, fecharCaixa, destinatariosFechamento, enviarFechamentoCaixa, relatorioCaixa } from './caixa';
 export { lojasDoCaixa, entrarCaixa } from './caixaEntrada';
 export { salvarTitulo, baixarTitulo, cancelarTitulo, registrarAntecipacao, fluxoCaixa, salvarTaxas } from './financeiro';

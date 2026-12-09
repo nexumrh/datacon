@@ -93,6 +93,7 @@ export const pagarEstorno = chamada('pagarEstorno', async (req) => {
     } else {
       const i = (v.devolucoes || []).findIndex((x: any) => x.id === String(d.devolucaoId) && x.estorno?.status === 'PENDENTE_CAIXA');
       if (i < 0) throw erro('failed-precondition', 'Não há estorno pendente para esta devolução.');
+      if (v.devolucoes[i].solution && forma !== 'DINHEIRO') throw erro('failed-precondition', 'Cancelamento feito pelo SOLUTION: o estorno é em dinheiro.');
       valor = v.devolucoes[i].estorno.valor;
       upd.devolucoes = v.devolucoes.map((x: any, k: number) => k === i ? { ...x, estorno: { ...x.estorno, status: 'PAGO', forma, comprovante: comprovante || null, pagoPor: c.nome, pagoUid: c.uid, pagoEm: agora(), caixaId: cx.id } } : x);
     }

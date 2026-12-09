@@ -447,7 +447,7 @@ const FORMA: Record<string, string> = { DINHEIRO: 'Dinheiro', PIX: 'PIX', CREDIT
 
 /** Ordem (venda/orçamento) do atendimento: consulta pelo número, liga ao chamado e mostra os outros chamados da mesma ordem. */
 function OrdemPainel({ c }: { c: any }) {
-  const toast = useToast(), [p, setP] = useState(c.ordemProtocolo || ''), [r, setR] = useState<any>(null), [oc, setOc] = useState(false);
+  const toast = useToast(), [p, setP] = useState(c.ordemProtocolo || ''), [r, setR] = useState<any>(null), [oc, setOc] = useState(false), [canc, setCanc] = useState(false);
   const ver = async (vincular = false, prot = p) => { if (!String(prot).trim()) return; setOc(true); try { const x: any = await api('ordemSuporte', { id: c.id, protocolo: prot, vincular }); setR(x); if (vincular) toast(`Ordem ${x.ordem.protocolo} ligada ao atendimento`); } catch (e: any) { setR(null); toast(e.message, true); } finally { setOc(false); } };
   useEffect(() => { setR(null); setP(c.ordemProtocolo || ''); if (c.ordemProtocolo) ver(false, c.ordemProtocolo); }, [c.id, c.ordemProtocolo]);
   const o = r?.ordem;
@@ -462,9 +462,33 @@ function OrdemPainel({ c }: { c: any }) {
       {o.pagamentos.length > 0 && <><b className="peq" style={{ display: 'block', marginTop: 8 }}>Pagamentos</b>{o.pagamentos.map((x: any, k: number) => <div key={k} className="cs-hist"><span>{FORMA[x.forma] || x.forma}{x.parcelas > 1 ? ` ${x.parcelas}x` : ''} · {brl(x.valor)}</span><small>{fmtData(x.em).slice(0, 16)}{x.por ? ` · ${x.por}` : ''}</small></div>)}</>}
       {o.historico.length > 0 && <><b className="peq" style={{ display: 'block', marginTop: 8 }}>Histórico</b>{o.historico.slice().reverse().map((h: any, k: number) => <div key={k} className="cs-hist"><span>{h.evento}{h.obs ? `: ${h.obs}` : ''}</span><small>{fmtData(h.em).slice(0, 16)} · {h.por}</small></div>)}</>}
       {c.ordemProtocolo !== o.protocolo && <BotaoAcao classe="btn sm" acao={() => ver(true, o.protocolo)}>Ligar esta ordem ao atendimento</BotaoAcao>}
+      {o.status === 'PAGA' && <button className="btn sm perigo" style={{ marginTop: 8, width: '100%' }} onClick={() => setCanc(true)}><Ban size={15} />Cancelar venda e estornar</button>}
+      {canc && <CancelarVendaPaga chamadoId={c.id} protocolo={o.protocolo} aoFechar={(ok) => { setCanc(false); if (ok) ver(false, o.protocolo); }} />}
       {r.chamados.length > 0 && <><b className="peq" style={{ display: 'block', marginTop: 8 }}>Outros chamados desta ordem</b>{r.chamados.map((h: any) => <div key={h.id} className="cs-hist"><span>{protFmt(h.protocolo)} · {h.assunto}</span><small>{h.nome} · {ST[h.status]?.[0] || h.status}</small></div>)}</>}
       <p className="peq mut" style={{ margin: '8px 0 0' }}>A consulta fica na auditoria da empresa. O cliente aparece só com o primeiro nome e o CPF mascarado.</p></>}
   </div>;
+}
+
+/** Cancelamento de venda paga por desistência: produtos voltam ao estoque e o estorno sai em dinheiro do caixa da loja. */
+function CancelarVendaPaga({ chamadoId, protocolo, aoFechar }: { chamadoId: string; protocolo: string; aoFechar: (ok?: boolean) => void }) {
+  const toast = useToast(), [v, setV] = useState<any>(null), [erro, setErro] = useState(''), [motivo, setMotivo] = useState('Desistência do cliente'), [ciente, setCiente] = useState(false);
+  useEffect(() => { api('consultarVendaSolution', { chamadoId, protocolo }).then(setV).catch((e: any) => setErro(e.message)); }, []);
+  return <Modal titulo="Cancelar venda paga" sub={`Ordem ${protocolo} · a pedido da loja, neste atendimento`} icone={<Ban />} tom="erro" aoFechar={() => aoFechar()}
+    rodape={v && !v.motivoInelegivel && <BotaoAcao classe="btn perigo" desabilitado={!ciente || motivo.trim().length < 5} acao={async () => {
+      const r: any = await api('cancelarVendaSolution', { chamadoId, protocolo, motivo });
+      toast(r.valor ? (r.pago ? `Venda cancelada. ${brl(r.valor)} descontados do caixa ${r.caixa}.` : `Venda cancelada. Estorno de ${brl(r.valor)} pendente no caixa da loja.`) : 'Venda cancelada.'); aoFechar(true);
+    }}>Cancelar a venda e estornar</BotaoAcao>}>
+    {erro ? <Aviso tipo="erro">{erro}</Aviso> : !v ? <p className="mut">Consultando a venda…</p> : <div className="col">
+      <div className="grade g2"><div><span className="peq mut">Loja</span><div><b>{v.loja}</b></div></div><div><span className="peq mut">Vendedor</span><div><b>{v.vendedor || '—'}</b></div></div>
+        <div><span className="peq mut">Cliente</span><div><b>{v.cliente || '—'}</b></div></div><div><span className="peq mut">Situação</span><div><b>{v.situacao}</b></div></div></div>
+      <div className="card col" style={{ gap: 4 }}>{v.itens.map((i: any, k: number) => <div key={k} className="linha entre peq"><span>{i.qtd > 1 ? `${i.qtd}× ` : ''}{i.descricao} <span className="mut mono">{i.codigo}</span></span><b>{brl(i.total)}</b></div>)}
+        <div className="linha entre" style={{ borderTop: '1px solid var(--linha)', paddingTop: 6, marginTop: 4 }}><span>Pago com</span><span className="peq">{v.pagamentos.map((x: any) => `${FORMA[x.forma] || x.forma} ${brl(x.valor)}`).join(' + ')}</span></div></div>
+      {v.motivoInelegivel ? <Aviso tipo="alerta">{v.motivoInelegivel}</Aviso> : <>
+        <Aviso tipo="alerta">O estorno ao cliente é sempre em <b>dinheiro</b>, mesmo que a venda tenha sido paga em PIX ou cartão: <b>{brl(v.estornoDinheiro)}</b> saem do caixa aberto da loja e o caixa desconta sozinho. Se a loja estiver sem caixa aberto, o estorno fica pendente para o caixa pagar ao abrir.{v.creditoDevolvido > 0 ? ` O crédito de troca usado (${brl(v.creditoDevolvido)}) volta para a venda de origem.` : ''}</Aviso>
+        <Campo rotulo="Motivo"><input className="inp" value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Campo>
+        <label className="linha peq"><input type="checkbox" checked={ciente} onChange={(e) => setCiente(e.target.checked)} /> A loja pediu o cancelamento neste atendimento e os produtos voltaram para a loja.</label></>}
+    </div>}
+  </Modal>;
 }
 
 const MOTIVOS: Record<string, string> = { FALTA_PAGAMENTO: 'Falta de pagamento', FRAUDE: 'Suspeita de fraude', USO_INDEVIDO: 'Uso indevido', PEDIDO_EMPRESA: 'Pedido da empresa', SEGURANCA: 'Segurança', OUTRO: 'Outro motivo' };
