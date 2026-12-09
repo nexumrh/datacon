@@ -236,14 +236,21 @@ export class Firestore {
   batch() { return new WriteBatch(); }
   getAll(...refs) { return lerDocs(refs.flat()); }
   async runTransaction(fn) {
-    for (let t = 0; t < 6; t++) {
-      const { transaction } = await rest(`${raiz()}:beginTransaction`, {});
+    // disputa entre transações (409 ABORTED) pode vir na leitura ou no commit: tenta de novo, com prioridade (retryTransaction)
+    const disputa = (e) => e?.code === 'aborted' && !/already exists/i.test(String(e?.message || ''));
+    let ant = null;
+    for (let t = 0; t < 7; t++) {
+      const { transaction } = await rest(`${raiz()}:beginTransaction`, ant ? { options: { readWrite: { retryTransaction: ant } } } : {});
       const tx = new Transaction(transaction);
       let r;
       try { r = await fn(tx); }
-      catch (e) { await rest(`${raiz()}:rollback`, { transaction }).catch(() => null); throw e; }
+      catch (e) {
+        await rest(`${raiz()}:rollback`, { transaction }).catch(() => null);
+        if (!disputa(e) || t === 6) throw e;
+        ant = transaction; await new Promise((ok) => setTimeout(ok, 80 * 2 ** t + Math.random() * 150)); continue;
+      }
       try { await commit(tx.e, transaction); return r; }
-      catch (e) { if (e.code !== 'aborted' || t === 5) throw e; await new Promise((ok) => setTimeout(ok, 100 * 2 ** t + Math.random() * 100)); }
+      catch (e) { if (!disputa(e) || t === 6) throw e; ant = transaction; await new Promise((ok) => setTimeout(ok, 80 * 2 ** t + Math.random() * 150)); }
     }
   }
 }
