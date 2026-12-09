@@ -43,7 +43,8 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
       if (t.claims.tid !== l.tenantId) await api('selecionarEmpresa', { tenantId: l.tenantId });
       try { localStorage.setItem(CHAVE_LOJA(l.tenantId), l.lojaId); if (caixa) localStorage.setItem(CHAVE_CAIXA, JSON.stringify(l)); } catch { /* navegador sem armazenamento */ }
       await auth.currentUser!.getIdToken(true); await s.recarregar();
-      nav('/app', { replace: true });
+      let gestor = false; try { gestor = sessionStorage.getItem('dc.gestor') === '1'; } catch { /* sem armazenamento */ }
+      nav(gestor ? '/gestor' : '/app', { replace: true });
     } else nav('/empresas', { replace: true });
   }
   /** Senha (e código) conferidos: carrega as lojas da pessoa para a credencial. */

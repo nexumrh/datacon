@@ -19,9 +19,9 @@ const hora = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-d
 const dia = (t: number) => new Date(t).toLocaleDateString('pt-BR');
 const negrito = (t: string) => t.split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? <b key={i}>{x}</b> : x));
 
-export default function ChatSuporte() {
+export default function ChatSuporte({ embutido = false }: { embutido?: boolean } = {}) {
   const s = useSessao(), toast = useToast();
-  const [aberto, setAberto] = useState(false), [tela, setTela] = useState<'inicio' | 'lista' | 'chat'>('inicio'), [id, setId] = useState<string | null>(null);
+  const [aberto0, setAberto] = useState(false), aberto = embutido || aberto0, [tela, setTela] = useState<'inicio' | 'lista' | 'chat'>('inicio'), [id, setId] = useState<string | null>(null);
   const [verArt, setVerArt] = useState<string | null>(null), [busca, setBusca] = useState(''), [ordem, setOrdem] = useState(''), [form, setForm] = useState<Record<string, string>>({});
   const [notaBaixa, setNotaBaixa] = useState(0), [motivoNota, setMotivoNota] = useState(''), [comentNota, setComentNota] = useState('');
   const [t, setT] = useState(''), [ocupado, setOcupado] = useState(false), [anexo, setAnexo] = useState<File | null>(null), arq = useRef<HTMLInputElement>(null);
@@ -73,11 +73,11 @@ export default function ChatSuporte() {
   const msgs: any[] = ch?.msgs || [], ultimo = msgs[msgs.length - 1];
   let d0 = '';
   return <>
-    {aberto && <div className="dc-chat" role="dialog" aria-label="Atendimento DATACON">
+    {aberto && <div className={'dc-chat' + (embutido ? ' embutido' : '')} role="dialog" aria-label="Atendimento DATACON">
       <div className="h">
         <b>Atendimento DATACON<small>{tela === 'lista' ? 'Meus atendimentos' : tela === 'chat' && ch ? `${ch.protocolo ? `Protocolo ${ch.protocolo}` : 'Atendimento'}${ch.ordemProtocolo ? ` · Ordem ${ch.ordemProtocolo}` : ''} · ${ST[ch.status]}` : 'Tire suas dúvidas a qualquer hora'}</small></b>
         <button title="Meus atendimentos" aria-label="Meus atendimentos" onClick={() => setTela('lista')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
-        <button title="Fechar" aria-label="Fechar" onClick={() => setAberto(false)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+        {!embutido && <button title="Fechar" aria-label="Fechar" onClick={() => setAberto(false)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>}
       </div>
       <div className="c" ref={corpo}>
         {tela === 'lista' ? <div className="lst">
@@ -125,8 +125,8 @@ export default function ChatSuporte() {
       <div className="pw">Não escreva CPF nem telefone de clientes no chat.</div>
     </div>}
     {verArt && <ArtigoVisor id={verArt} aoFechar={() => setVerArt(null)} />}
-    <button className={'dc-chat-b' + (novo && !aberto ? ' novo' : '')} aria-label="Abrir o atendimento" title="Atendimento" onClick={() => setAberto(!aberto)}>
+    {!embutido && <button className={'dc-chat-b' + (novo && !aberto ? ' novo' : '')} aria-label="Abrir o atendimento" title="Atendimento" onClick={() => setAberto(!aberto)}>
       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" /><path d="M17 9h3a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-4a2 2 0 0 1-2-2v-1" /></svg><i />
-    </button>
+    </button>}
   </>;
 }

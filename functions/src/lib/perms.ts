@@ -43,8 +43,8 @@ export const PADRAO: Matriz = {
     ...P('estoque', 'ver', 'cadastrar', 'alterar'), ...P('etiquetas', 'ver', 'cadastrar'),
     ...P('movimentacoes', 'ver', 'cadastrar'), ...P('inventario', 'ver', 'cadastrar'),
     ...P('transferencias', 'ver', 'cadastrar', 'transferir'), ...P('vendas', 'ver', 'cadastrar', 'aprovar', 'relatorios'), ...P('devolucoes', 'ver', 'cadastrar'),
-    // na loja o gerente também abre, cobra e fecha o DATACON CAIXA
-    ...P('caixa', 'ver', 'cadastrar', 'receber', 'relatorios'),
+    // na loja o gerente também abre, cobra e fecha o DATACON CAIXA (inclusive o caixa esquecido aberto, pelo DATACON Gestor)
+    ...P('caixa', 'ver', 'cadastrar', 'receber', 'relatorios', 'aprovar'),
     ...P('protocolos', 'ver'), ...P('clientes', 'ver', 'cadastrar', 'alterar'), ...P('garantias', 'ver', 'cadastrar'),
     ...P('metas', 'ver'), ...P('campanhas', 'ver'), ...P('ranking', 'ver'), ...P('comissoes', 'ver'),
     ...P('suporte', 'ver', 'cadastrar'), ...P('relatorios', 'ver'), ...P('intelligence', 'ver'), ...P('documentos', 'ver', 'cadastrar'),

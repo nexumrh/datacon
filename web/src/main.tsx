@@ -12,6 +12,7 @@ import Empresas from './paginas/Empresas';
 import Painel from './plataforma/Painel';
 import CentralSuporte from './plataforma/central';
 import AppEmpresa from './empresa/App';
+import Gestor from './gestor';
 import { iniciarContingencia } from './contingencia';
 import { PortalCerto, PORTAL, EntrarTesteAuto } from './portal';
 import { GuardaBloqueio } from './bloqueio';
@@ -20,6 +21,13 @@ import { db } from './fb';
 import { useDoc } from './dados';
 
 iniciarContingencia();
+// DATACON Gestor (app de celular do administrador e do gerente): manifesto próprio e, depois do login, volta para o app
+if (location.pathname.includes('/gestor')) {
+  try { sessionStorage.setItem('dc.gestor', '1'); } catch { /* sem armazenamento */ }
+  const m = document.querySelector('link[rel="manifest"]'); if (m) m.setAttribute('href', `${import.meta.env.BASE_URL}manifest-gestor.webmanifest`);
+  document.title = 'DATACON Gestor';
+}
+const modoGestor = () => { try { return sessionStorage.getItem('dc.gestor') === '1'; } catch { return false; } };
 if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => { navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => null); });
 
 function Exige({ children, quem }: { children: JSX.Element; quem: 'logado' | 'plataforma' | 'empresa' }) {
@@ -40,6 +48,7 @@ function Raiz() {
   const s = useSessao();
   if (s.carregando) return null;
   const empresaTeste = s.plat && PORTAL && !['master', 'suporte'].includes(PORTAL);
+  if (s.user && s.tid && !s.plat && modoGestor()) return <Navigate to="/gestor" replace />;
   return <Navigate to={!s.user ? '/entrar' : empresaTeste ? '/app' : s.plat ? '/plataforma' : s.tid ? '/app' : '/empresas'} replace />;
 }
 
@@ -62,6 +71,7 @@ ReactDOM.createRoot(document.getElementById('raiz')!).render(
     <Route path="/empresas" element={<Exige quem="logado"><Empresas /></Exige>} />
     <Route path="/plataforma/*" element={<Exige quem="plataforma"><PortalCerto>{PORTAL === 'suporte' ? <CentralSuporte /> : <Painel />}</PortalCerto></Exige>} />
     <Route path="/app/*" element={<Exige quem="empresa"><PortalCerto><AppEmpresa /></PortalCerto></Exige>} />
+    {(!PORTAL || PORTAL === 'admin' || PORTAL === 'gerente') && <Route path="/gestor/*" element={<Exige quem="empresa"><Gestor /></Exige>} />}
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></BrowserRouter></ProvedorSessao></ProvedorToast></Manutencao></React.StrictMode>,
 );

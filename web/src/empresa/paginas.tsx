@@ -64,6 +64,7 @@ export function Inicio() {
       {s.pode('lojas.ver') && <Kpi rotulo={s.escopo === 'todas' ? 'Lojas da empresa' : 'Suas lojas'} valor={lojas?.length ?? '…'} icone={<Store />} />}
       {pend && <Kpi rotulo="Cadastros aguardando aprovação" valor={pend.length} icone={<UserPlus />} tom={pend.length ? 'alerta' : 'neutro'} />}
     </div>
+    {['ADMIN', 'GERENTE'].includes(s.membro!.papel) && <GestorNoCelular />}
     {s.membro!.papel === 'ADMIN' && lojas && !lojas.length && <Aviso>Próximo passo: cadastre as lojas da empresa em <b>Lojas</b>. Depois cadastre os gerentes em <b>Gerentes e vendedores</b>.</Aviso>}
   </div>;
 }
@@ -347,4 +348,16 @@ export function SinoNotificacoes() {
       {!itens ? <p className="mut peq" style={{ padding: 14 }}>Carregando…</p> : !itens.length ? <div className="vazio2"><Bell /><b>Nenhuma notificação</b></div> :
         <div className="sino-itens">{itens.slice(0, 30).map((n: any) => <button key={n.id} className={'sino-it' + (novas.some((x: any) => x.id === n.id) ? ' nova' : '')} onClick={() => { setAberto(false); if (n.tipo === 'APROVACAO_USUARIO') nav('/app/usuarios'); else if (n.tipo === 'COZINHA') nav('/app/cozinha'); }}>
           <span>{n.texto}</span><small>{fmtData(n.em)}</small></button>)}</div>}</div>}</div>;
+}
+
+/** Cartão do Início: instalar o DATACON Gestor (app do celular do administrador e do gerente). */
+function GestorNoCelular() {
+  const url = `${location.origin}${import.meta.env.BASE_URL}gestor`, [qr, setQr] = useState(''), [fechado, setFechado] = useState(() => { try { return localStorage.getItem('dc.gestorCard') === '1'; } catch { return false; } });
+  useEffect(() => { if (!fechado) import('qrcode').then((Q) => Q.default.toDataURL(url, { margin: 1, width: 220 })).then(setQr).catch(() => null); }, [fechado]);
+  if (fechado) return null;
+  return <div className="card linha" style={{ gap: 18, alignItems: 'center', flexWrap: 'wrap', borderLeft: '4px solid #1D4ED8' }}>
+    {qr && <img src={qr} alt="QR Code do DATACON Gestor" width={120} height={120} style={{ borderRadius: 10, border: '1px solid var(--linha)' }} />}
+    <div className="col" style={{ gap: 6, flex: 1, minWidth: 240 }}><b style={{ fontSize: 16 }}>DATACON Gestor no seu celular</b>
+      <span className="peq mut">Vendas do dia, abrir e fechar o caixa da loja e chat com o SOLUTION, sem abrir o sistema todo. Aponte a câmera para o QR Code e, no navegador do celular, toque em <b>Adicionar à tela inicial</b> (ou Instalar app).</span>
+      <div className="linha" style={{ gap: 8 }}><a className="btn sm" href={url} target="_blank" rel="noopener">Abrir o Gestor</a><button className="btn sec sm" onClick={() => { navigator.clipboard?.writeText(url); }}>Copiar o link</button><button className="btn sec sm" onClick={() => { setFechado(true); try { localStorage.setItem('dc.gestorCard', '1'); } catch { /* sem armazenamento */ } }}>Esconder</button></div></div></div>;
 }
