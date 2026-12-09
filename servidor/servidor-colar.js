@@ -8765,6 +8765,7 @@ var cancelarVendaSolution = chamada("cancelarVendaSolution", async (req) => {
   const chRef = db.collection("suporteChamados").doc(String(req.data?.chamadoId || "")), ch = await chRef.get();
   if (!ch.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
   const tid = String(ch.get("tid")), referencia = String(ch.get("protocolo") || ch.id);
+  if (!["ADMIN", "GERENTE"].includes(String(ch.get("papel")))) throw erro("failed-precondition", "Este atendimento foi aberto por um vendedor ou caixa. O cancelamento s\xF3 pode ser pedido pelo gerente ou pelo administrador da loja: pe\xE7a para o gerente chamar o SOLUTION.");
   const { T: T14, ref } = await ordemPorProtocolo(tid, String(req.data?.protocolo || ""));
   const pre = (await ref.get()).data();
   const abertos = (await T14.collection("caixas").where("lojaId", "==", pre.lojaId).where("status", "==", "ABERTO").get()).docs.sort((a, b) => (b.get("abertoEm") || 0) - (a.get("abertoEm") || 0));
@@ -10532,6 +10533,9 @@ function sinaisDeRisco(t) {
 var BOTOES_ORDEM = [{ id: "ordem", t: "Consultar outra ordem" }, { id: "cancelar", t: "Preciso cancelar esta ordem" }, { id: "resolvido", t: "Resolveu" }, { id: "atendente", t: "Falar com um atendente" }];
 var MAX_MSGS4 = 300;
 var comArtigo = (ids) => ids?.[0]?.startsWith("kb_") ? { artigo: ids[0].slice(3) } : {};
+var podeCancelar = (papel) => ["ADMIN", "GERENTE"].includes(papel);
+var menuPara = (papel) => MENU_CHAT.filter((b) => b.id !== "cancelar" || podeCancelar(papel));
+var botoesOrdem = (papel) => BOTOES_ORDEM.filter((b) => b.id !== "cancelar" || podeCancelar(papel));
 var MENU_CHAT = [
   { id: "ordem", t: "Consultar ordem" },
   { id: "venda", t: "Fazer uma venda" },
@@ -10613,7 +10617,7 @@ var abrirChamado = chamada("abrirChamado", async (req) => {
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     if (inicio) msgs.push({ de: "bot", t: `Ol\xE1, ${c.nome.split(" ")[0]}! Seja bem-vindo(a) ao atendimento do DATACON.
 
-Como posso ajudar? Escolha um assunto abaixo ou escreva a sua d\xFAvida. Se for sobre uma venda, informe o n\xFAmero da ordem (ex.: VEN-000123).`, em: agora(), por: ASSISTENTE, botoes: MENU_CHAT });
+Como posso ajudar? Escolha um assunto abaixo ou escreva a sua d\xFAvida. Se for sobre uma venda, informe o n\xFAmero da ordem (ex.: VEN-000123).`, em: agora(), por: ASSISTENTE, botoes: menuPara(c.papel) });
     tx.create(ref, {
       ...motivosRisco.length ? { risco: { nivel: "ALTO", motivos: motivosRisco, em: agora() }, prioridade: "ALTA" } : {},
       protocolo: p,
@@ -10661,13 +10665,15 @@ var opcaoChamado = chamada("opcaoChamado", async (req) => {
     if (opcao === "atendente") {
       msgs.push(msgHumano(null, fora));
       Object.assign(up, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true });
+    } else if (opcao === "cancelar" && !podeCancelar(c.papel)) {
+      msgs.push({ de: "bot", t: "O cancelamento de uma venda s\xF3 pode ser pedido pelo gerente ou pelo administrador da loja. Pe\xE7a ao seu gerente para chamar o SOLUTION com o n\xFAmero da ordem e o motivo.", em: agora() + 1, por: ASSISTENTE, botoes: [{ id: "ordem", t: "Consultar uma ordem" }, { id: "menu", t: "Outro assunto" }] });
     } else if (opcao === "cancelar") {
       msgs.push({ de: "bot", t: `Cancelamento de ordem \xE9 feito pela equipe do SOLUTION.${s.get("ordemProtocolo") ? ` J\xE1 deixei a ordem ${s.get("ordemProtocolo")} separada para o atendente.` : " Escreva aqui o n\xFAmero da ordem e o motivo (por exemplo: desist\xEAncia do cliente)."}
 
 Se a venda j\xE1 foi paga, os produtos voltam ao estoque e o valor \xE9 devolvido ao cliente em dinheiro, saindo do caixa da loja.`, em: agora() + 1, por: ASSISTENTE }, msgHumano(null, fora));
       Object.assign(up, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true, categoria: "CANCELAMENTO", prioridade: "ALTA", ...s.get("assunto") === "Atendimento pelo chat" ? { assunto: "Cancelar uma venda" } : {} });
       notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} pediu o cancelamento de uma ordem ao SOLUTION${s.get("ordemProtocolo") ? ` (${s.get("ordemProtocolo")})` : ""}.`, ref.id);
-    } else if (opcao === "menu") msgs.push({ de: "bot", t: "Certo! Sobre o que voc\xEA quer falar?", em: agora() + 1, por: ASSISTENTE, botoes: MENU_CHAT });
+    } else if (opcao === "menu") msgs.push({ de: "bot", t: "Certo! Sobre o que voc\xEA quer falar?", em: agora() + 1, por: ASSISTENTE, botoes: menuPara(c.papel) });
     else {
       const o = OPCOES[opcao], art = kb || (o.artigo ? ARTIGOS.find((x) => x.id === o.artigo) : null);
       Object.assign(up, { categoria: o.categoria, aguardaOrdem: opcao === "ordem", ...s.get("assunto") === "Atendimento pelo chat" ? { assunto: rotulo } : {} });
@@ -10705,7 +10711,7 @@ var mensagemChamado = chamada("mensagemChamado", async (req) => {
     const interno = !ehDono(c, s);
     const msgs = [{ de: interno ? "interno" : "user", t: t || (arquivo2 ? `Arquivo: ${arquivo2.nome}` : ""), em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome, ...arquivo2 ? { arquivo: arquivo2 } : {} }];
     let status = s.get("status");
-    if (status === "BOT" && !interno && ordemBot) msgs.push({ de: "bot", t: ordemBot.t, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_ORDEM });
+    if (status === "BOT" && !interno && ordemBot) msgs.push({ de: "bot", t: ordemBot.t, em: agora() + 1, por: ASSISTENTE, botoes: botoesOrdem(c.papel) });
     else if (status === "BOT" && !interno) {
       const auto = arquivo2 || pedeHumano(t) ? null : respostaAutomatica(t, base);
       msgs.push(auto ? { de: "bot", t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos) } : viaIA ? { de: "bot", t: `${viaIA}
