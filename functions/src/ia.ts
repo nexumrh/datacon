@@ -189,11 +189,14 @@ export async function modelo() {
 }
 /** Modelos de reserva (Groq) quando o configurado foi desativado pelo provedor. */
 const RESERVA = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant', 'meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3-32b'];
-async function chamarModelo(m: { url: string; modelo: string; chave: string }, modeloNome: string, sistema: string, usuario: string, json: boolean) {
-  const r = await fetch(m.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${m.chave}` }, signal: AbortSignal.timeout(20000),
-    body: JSON.stringify({ model: modeloNome, temperature: 0.1, max_tokens: 600, ...(json ? { response_format: { type: 'json_object' } } : {}), messages: [{ role: 'system', content: sistema }, { role: 'user', content: usuario }] }) });
+async function chamarModelo(m: { url: string; modelo: string; chave: string }, modeloNome: string, sistema: string, usuario: string, json: boolean, maxTokens = 600) {
+  const r = await fetch(m.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${m.chave}` }, signal: AbortSignal.timeout(maxTokens > 600 ? 40000 : 20000),
+    body: JSON.stringify({ model: modeloNome, temperature: 0.1, max_tokens: maxTokens, ...(/gpt-oss/.test(modeloNome) ? { reasoning_effort: 'low' } : {}), ...(json ? { response_format: { type: 'json_object' } } : {}), messages: [{ role: 'system', content: sistema }, { role: 'user', content: usuario }] }) });
   if (!r.ok) { const corpo = await r.text().catch(() => ''); const e: any = new Error(`HTTP ${r.status}${corpo ? `: ${corpo.slice(0, 160)}` : ''}`); e.status = r.status; e.corpo = corpo; throw e; }
-  const j: any = await r.json(); return String(j.choices?.[0]?.message?.content || '');
+  const j: any = await r.json(), txt = String(j.choices?.[0]?.message?.content || '');
+  // cortou no limite: termina na última frase completa em vez de deixar a resposta pela metade
+  if (j.choices?.[0]?.finish_reason === 'length' && !json) { const k = Math.max(txt.lastIndexOf('.\n'), txt.lastIndexOf('. '), txt.lastIndexOf('.')); return k > txt.length * 0.5 ? txt.slice(0, k + 1) : txt; }
+  return txt;
 }
 /** Provedor da plataforma para uso interno (suporte): vale com a chave salva, mesmo sem oferecer às empresas. */
 export async function modeloPlataforma() {
@@ -201,12 +204,12 @@ export async function modeloPlataforma() {
   if (!s.get('chave') || !s.get('url')) return null;
   return { url: String(s.get('url')), modelo: String(s.get('modelo') || 'llama-3.3-70b-versatile'), chave: decifrar<string>(await chaveDaPlataforma(), s.get('chave')) };
 }
-export async function chat(m: { url: string; modelo: string; chave: string }, sistema: string, usuario: string, json = false) {
-  try { return await chamarModelo(m, m.modelo, sistema, usuario, json); }
+export async function chat(m: { url: string; modelo: string; chave: string }, sistema: string, usuario: string, json = false, maxTokens = 600) {
+  try { return await chamarModelo(m, m.modelo, sistema, usuario, json, maxTokens); }
   catch (e: any) {
     // modelo desativado/inexistente: tenta os de reserva do mesmo provedor
     if (!((e?.status === 400 || e?.status === 404) && /model/i.test(String(e?.corpo || '')))) throw e;
-    for (const alt of RESERVA.filter((x) => x !== m.modelo)) { try { return await chamarModelo(m, alt, sistema, usuario, json); } catch { /* próximo */ } }
+    for (const alt of RESERVA.filter((x) => x !== m.modelo)) { try { return await chamarModelo(m, alt, sistema, usuario, json, maxTokens); } catch { /* próximo */ } }
     throw e;
   }
 }
