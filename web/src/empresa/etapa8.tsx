@@ -1,20 +1,19 @@
 import { visivelNaEmpresa } from './chat';
 import { useEffect, useMemo, useState } from 'react';
-import { collection, query, orderBy, limit, where, doc, updateDoc, writeBatch } from 'firebase/firestore';
-import { Paperclip, Star } from 'lucide-react';
+import { collection, query, orderBy, limit, where, doc, updateDoc, writeBatch, getDocs } from 'firebase/firestore';
+import { Paperclip, Star, FileText, FolderOpen } from 'lucide-react';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, useToast } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, useToast, Kpi } from '../ui';
 import { useLojas, useNotificacoes } from './paginas';
 import { useLojaSel } from './estoque';
-import { pdfAssistencia } from '../documentos';
+import { pdfAssistencia, pdfGuiaGarantia, TEXTO_GARANTIA_PADRAO } from '../documentos';
 import { enfileirar, novaChave } from '../contingencia';
 import { ARTIGOS } from '@nucleo/ajuda';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
 import { lerArquivo, baixarArquivo, ChipArquivo, ACEITA } from '../anexos';
-import { StatusSistema } from './extras';
 const Carregando = () => <p className="mut">Carregando…</p>;
 const dia = (ms?: number | null) => (ms ? fmtData(ms).slice(0, 10) : '—');
 
@@ -95,7 +94,8 @@ export function Documentos() {
   const l = (itens || []).filter((d: any) => (!cat || d.categoria === cat) && (!q || `${d.nome} ${d.descricao || ''} ${d.vinculo?.rotulo || ''}`.toLowerCase().includes(q.toLowerCase())));
   return <div className="col">
     <Topo titulo="Documentos" sub="Notas fiscais, comprovantes, documentos de fornecedores, pedidos, termos e transferências. Cada download fica registrado na auditoria." acoes={s.pode('documentos.cadastrar') && <button className="btn" onClick={() => setNovo(true)}>Enviar documento</button>} />
-    <div className="linha">{L.seletor}<select className="inp" style={{ width: 'auto' }} value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Todas as categorias</option>{Object.entries(CATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select><input className="inp" style={{ maxWidth: 260 }} placeholder="Buscar por nome ou protocolo" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+    {itens && <div className="kpis"><Kpi rotulo="Documentos" valor={itens.length} icone={<FileText />} /><Kpi rotulo="Neste mês" valor={itens.filter((d: any) => (d.em || d.criadoEm || 0) >= new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()).length} icone={<Paperclip />} tom="ok" /><Kpi rotulo="Categorias em uso" valor={new Set(itens.map((d: any) => d.categoria)).size} icone={<FolderOpen />} tom="neutro" /></div>}
+    <div className="linha">{L.seletor}<select className="inp" style={{ width: 'auto' }} value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Todas as categorias</option>{Object.entries(CATS).map(([k, v]) => <option key={k} value={k}>{v as string}{itens ? ` (${itens.filter((d: any) => d.categoria === k).length})` : ''}</option>)}</select><input className="inp" style={{ maxWidth: 260 }} placeholder="Buscar por nome ou protocolo" value={q} onChange={(e) => setQ(e.target.value)} /></div>
     <div className="card rolagem">{!itens ? (L.loja || ['ADMIN', 'FINANCEIRO'].includes(s.membro?.papel || '') ? <Carregando /> : <div className="vazio">Escolha a loja.</div>) : <TabelaDocs itens={l} podeExcluir={s.pode('documentos.alterar')} />}</div>
     {novo && <EnviarDocumento lojas={L.lojas} inicial={{ categoria: '', nome: '', lojaId: L.loja || (s.escopo === 'todas' ? '' : L.lojas[0]?.id) }} aoFechar={() => setNovo(false)} />}
   </div>;
@@ -117,7 +117,8 @@ export function Garantias() {
   async function consultar() { const t = busca.trim(), d = t.replace(/\D/g, ''); setG(null); setG(await api('consultarGarantia', d.length === 15 ? { imei: d } : /^[A-Z]{3}-\d+$/i.test(t) ? { codigo: t } : { protocolo: t })); }
   return <div className="col">
     <Topo titulo="Garantias e assistência" sub="Consulta pelo IMEI, código do aparelho ou protocolo da venda. A assistência registra o defeito, gera o termo e controla o prazo legal de 30 dias." />
-    <div className="abas" style={{ maxWidth: 520 }}>{[['consulta', 'Consultar garantia'], ...(s.pode('garantias.cadastrar') ? [['assistencias', 'Assistências']] : []), ['vencendo', 'Vencendo em 30 dias']].map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{t}</button>)}</div>
+    <div className="abas" style={{ maxWidth: 520 }}>{[['consulta', 'Consultar garantia'], ['guia', 'Guia de garantia'], ...(s.pode('garantias.cadastrar') ? [['assistencias', 'Assistências']] : []), ['vencendo', 'Vencendo em 30 dias']].map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{t}</button>)}</div>
+    {aba === 'guia' && <GuiaGarantia />}
     {aba === 'consulta' && <>
       <div className="card linha"><input className="inp mono" style={{ flex: 1 }} autoFocus placeholder="IMEI, APA-00001 ou protocolo da venda" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && busca.trim()) consultar().catch((x) => toast(x.message, true)); }} /><BotaoAcao desabilitado={!busca.trim()} acao={consultar}>Consultar</BotaoAcao></div>
       {g && <div className="card col">
@@ -208,7 +209,6 @@ export function Suporte() {
   const artigos = [...kb.map((k) => ({ id: 'kb_' + k.id, titulo: k.titulo, texto: k.texto, palavras: k.palavras || [] })), ...ARTIGOS].filter((a) => !nb || `${a.titulo} ${a.texto} ${(a.palavras || []).join(' ')}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(nb)).slice(0, nb ? 8 : 6);
   return <div className="col">
     <Topo titulo="SOLUTION" sub="Ajuda na hora com o assistente, atendimento humano quando precisar e o histórico de todos os seus atendimentos." />
-    <StatusSistema />
     <div className="sup-hero">
       <div className="col" style={{ gap: 6, flex: 1, minWidth: 260 }}>
         <b style={{ fontSize: 20 }}>Como podemos ajudar, {(s.membro?.nome || '').split(' ')[0]}?</b>
@@ -337,4 +337,43 @@ function WebhookAvisos() {
     <div className="grade g3">{Object.entries(TIPOS).map(([k, v]) => <label key={k} className="linha peq"><input type="checkbox" checked={f.tipos.includes(k)} onChange={(e) => setF({ ...f, tipos: e.target.checked ? [...f.tipos, k] : f.tipos.filter((x: string) => x !== k) })} />{v.nome}</label>)}</div>
     {st.ultimoEnvio && <Aviso tipo={st.ultimoEnvio.ok ? 'ok' : 'erro'}>Último envio {fmtData(st.ultimoEnvio.em)} ({TIPOS[st.ultimoEnvio.tipo]?.nome || st.ultimoEnvio.tipo}): {st.ultimoEnvio.mensagem}</Aviso>}
     <div><BotaoAcao acao={async () => { await api('salvarWebhookAvisos', f); toast('Integração salva'); setN(n + 1); }}>Salvar</BotaoAcao></div></div>;
+}
+
+/** Guia (certificado) de garantia em PDF: emitir pela venda e, para o administrador, logo, texto e prazos. */
+function GuiaGarantia() {
+  const s = useSessao(), toast = useToast(), g0 = (s.empresa as any)?.guiaGarantia || {}, admin = s.pode('configuracoes.alterar');
+  const [prot, setProt] = useState(''), [f, setF] = useState<any>({ titulo: g0.titulo || 'Certificado de garantia', texto: g0.texto || TEXTO_GARANTIA_PADRAO, rodape: g0.rodape || '', logo: g0.logo || null,
+    diasLojaAparelho: g0.diasLojaAparelho ?? 90, diasFabricanteAparelho: g0.diasFabricanteAparelho ?? 365, diasLojaAcessorio: g0.diasLojaAcessorio ?? 90, diasFabricanteAcessorio: g0.diasFabricanteAcessorio ?? 0 });
+  const abrir = (v: any) => window.open(URL.createObjectURL(pdfGuiaGarantia(v, s.empresa!.nome, { ...g0, ...(admin ? f : {}) }).output('blob')), '_blank');
+  async function emitir() {
+    const r = await getDocs(query(T(s.tid!, 'vendas'), where('protocolo', '==', prot.trim().toUpperCase()), limit(1)));
+    if (r.empty) throw new Error('Venda não encontrada. Confira o protocolo (ex.: VEN-000123).');
+    const v: any = { id: r.docs[0].id, ...r.docs[0].data() };
+    if (v.status !== 'PAGA') throw new Error('A guia de garantia sai só para venda paga.');
+    abrir(v);
+  }
+  async function logo(e: any) {
+    const a = e.target.files?.[0]; e.target.value = ''; if (!a) return;
+    const img = new Image(); img.src = URL.createObjectURL(a); await img.decode();
+    const k = Math.min(1, 600 / img.width, 300 / img.height), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    const x = c.getContext('2d')!; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/jpeg', .85); if (url.length > 200000) return toast('Imagem grande demais mesmo reduzida. Use uma logo mais simples.', true);
+    setF({ ...f, logo: url });
+  }
+  const exemplo = { protocolo: 'VEN-000000', criadoEm: Date.now(), lojaNome: 'Loja exemplo', vendedorNome: s.membro?.nome, clienteNome: 'Nome do cliente', clienteCpfMasc: '***.123.***-00', itens: [{ itemTipo: 'APARELHO', qtd: 1, descricao: 'Apple iPhone 15 128 GB Preto', imei: '356789012345678', codigo: 'APA-00001' }, { itemTipo: 'ACESSORIO', qtd: 1, descricao: 'Capa anti-impacto iPhone 15', codigo: 'CAP-00001' }] };
+  return <div className="grade g2" style={{ alignItems: 'start' }}>
+    <div className="card col"><h2>Emitir a guia</h2><span className="peq mut">Digite o protocolo da venda paga. A guia sai em PDF com a logo e o texto da loja, pronta para imprimir e entregar ao cliente.</span>
+      <div className="linha" style={{ flexWrap: 'nowrap' }}><input className="inp mono" placeholder="VEN-000123" value={prot} onChange={(e) => setProt(e.target.value.toUpperCase())} /><BotaoAcao desabilitado={!prot.trim()} acao={emitir}>Emitir guia</BotaoAcao></div>
+      <span className="peq mut">A guia também sai pelo botão "Guia de garantia" no comprovante, ao finalizar a venda.</span></div>
+    {admin ? <div className="card col"><div className="linha entre"><h2>Como a guia aparece</h2><button className="btn sec sm" onClick={() => abrir(exemplo)}>Ver exemplo</button></div>
+      <div className="linha" style={{ gap: 12 }}>{f.logo ? <img src={f.logo} alt="Logo da loja" style={{ maxHeight: 60, maxWidth: 180, border: '1px solid var(--linha)', borderRadius: 8, padding: 4 }} /> : <span className="peq mut">Sem logo</span>}
+        <label className="btn sec sm">Enviar logo<input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={logo} /></label>{f.logo && <button className="btn sec sm" onClick={() => setF({ ...f, logo: null })}>Tirar</button>}</div>
+      <Campo rotulo="Título"><input className="inp" value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Campo>
+      <div className="grade g2"><Campo rotulo="Aparelhos: garantia da loja (dias)"><input className="inp" type="number" value={f.diasLojaAparelho} onChange={(e) => setF({ ...f, diasLojaAparelho: e.target.value })} /></Campo><Campo rotulo="Aparelhos: garantia do fabricante (dias)"><input className="inp" type="number" value={f.diasFabricanteAparelho} onChange={(e) => setF({ ...f, diasFabricanteAparelho: e.target.value })} /></Campo>
+        <Campo rotulo="Acessórios: garantia da loja (dias)"><input className="inp" type="number" value={f.diasLojaAcessorio} onChange={(e) => setF({ ...f, diasLojaAcessorio: e.target.value })} /></Campo><Campo rotulo="Acessórios: garantia do fabricante (dias)" dica="0 = conforme o fabricante"><input className="inp" type="number" value={f.diasFabricanteAcessorio} onChange={(e) => setF({ ...f, diasFabricanteAcessorio: e.target.value })} /></Campo></div>
+      <Campo rotulo="Texto da garantia" dica="Use {loja} e {cliente}: o sistema troca pelos nomes."><textarea className="inp" rows={8} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} /></Campo>
+      <Campo rotulo="Rodapé (opcional)"><input className="inp" value={f.rodape} onChange={(e) => setF({ ...f, rodape: e.target.value })} placeholder="Ex.: Assistência: (45) 99999-9999 · Rua..., Centro" /></Campo>
+      <div className="linha fim"><button className="btn sec sm" onClick={() => setF({ ...f, texto: TEXTO_GARANTIA_PADRAO })}>Texto padrão</button><BotaoAcao acao={async () => { await api('salvarGuiaGarantia', f); toast('Guia de garantia salva'); }}>Salvar</BotaoAcao></div></div>
+      : <div className="card col"><b>Logo, texto e prazos</b><span className="peq mut">Quem define é o administrador da empresa.</span></div>}
+  </div>;
 }

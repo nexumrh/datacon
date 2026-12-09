@@ -78,8 +78,9 @@ export const cadastrarUsuario = chamada('cadastrarUsuario', async (req) => {
   const nome = texto(d.nome, 120), cpf = soDigitos(d.cpf), email = String(d.email || '').trim().toLowerCase(), telefone = soDigitos(d.telefone);
   if (nome.split(' ').length < 2) throw erro('invalid-argument', 'Informe o nome completo.');
   if (!cpfValido(cpf)) throw erro('invalid-argument', 'CPF inválido.');
-  if (loginPorEmail(papel) && !emailValido(email)) throw erro('invalid-argument', 'O administrador entra com e-mail: informe um e-mail válido.');
-  if (email && !emailValido(email)) throw erro('invalid-argument', 'E-mail inválido.');
+  // todos os dados são obrigatórios: o e-mail recebe a matrícula e o link de acesso
+  if (!emailValido(email)) throw erro('invalid-argument', 'Informe um e-mail válido: é por ele que a pessoa recebe a matrícula e o acesso.');
+  if (telefone.length < 10) throw erro('invalid-argument', 'Informe o telefone (WhatsApp) com DDD.');
   const lojas = await lojasValidas(c, d.lojas, papel);
   const conv = c.tenantRef.collection('convites').doc();
   const out = await db.runTransaction(async (tx) => {

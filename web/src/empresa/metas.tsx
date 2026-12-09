@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ImageIcon } from 'lucide-react';
 import { collection, query, orderBy, limit, where } from 'firebase/firestore';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista } from '../dados';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, brl, useToast, BotoesRelatorio } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, brl, useToast, BotoesRelatorio, Carregando } from '../ui';
 import { pdfRelatorio, entregarPdf } from '../documentos';
 import { useLojas } from './paginas';
 import { Ranking } from '../graficos';
@@ -14,7 +16,7 @@ const mesHoje = () => hojeIso().slice(0, 7);
 const mesNome = (k: string) => { const [y, m] = k.split('-'); return `${['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'][+m - 1]} de ${y}`; };
 const mesesProx = (n: number, desde = -6) => Array.from({ length: n }, (_, i) => { const d = new Date(Date.now() - 3 * 3600e3); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + desde + i); return d.toISOString().slice(0, 7); }).reverse();
 const num = (v: number, tipo?: string) => (tipo === 'rs' ? brl(v) : String(v).replace('.', ','));
-const Carregando = () => <p className="mut">Carregando…</p>;
+
 
 const CAT: Record<string, string> = { TODAS: 'Todos os produtos', APARELHO: 'Aparelhos', CAPA: 'Capas', PELICULA: 'Películas', ACESSORIO: 'Acessórios' };
 const IND: Record<string, [string, string]> = { faturamento: ['Faturamento total', 'rs'], aparelhos: ['Aparelhos (quantidade)', 'qtd'], aparelhosValor: ['Aparelhos (R$)', 'rs'], capas: ['Capas', 'qtd'], peliculas: ['Películas', 'qtd'], acessorios: ['Acessórios (quantidade)', 'qtd'], acessoriosValor: ['Capas, películas e acessórios (R$)', 'rs'] };
@@ -223,6 +225,7 @@ function CartaoCampanha({ k, lojas, onClick }: { k: any; lojas: any[]; onClick: 
   const total = Math.max(1, k.ate - k.de), passou = Math.min(100, Math.max(0, ((Date.now() - k.de) / total) * 100)), faltam = diasEntre(Date.now(), k.ate);
   const lider = r?.classificacao?.[0], eu = r?.classificacao?.find((x: any) => x.id === s.user?.uid);
   return <div className={'camp-card ' + cls} onClick={onClick}>
+    {k.imagem && <img src={k.imagem} alt="" style={{ width: 'calc(100% + 36px)', margin: '-18px -18px 4px', maxHeight: 180, objectFit: 'cover', borderRadius: '12px 12px 0 0' }} />}
     <div className="camp-topo"><div><b className="camp-nome">{k.nome}</b>{k.descricao && <div className="peq mut">{k.descricao}</div>}</div><span className={'selo ' + cls}>{tx}</span></div>
     <div className="camp-chips"><span>{descCrit(k)}</span><span>{k.participantes === 'LOJA' ? 'Lojas' : k.participantes === 'GERENTE' ? 'Gerentes' : 'Vendedores'}</span><span>{k.lojaIds?.length ? k.lojaIds.map((l: string) => lojas.find((x) => x.id === l)?.nome || l).join(', ') : 'Todas as lojas'}</span>{k.metaMinima > 0 && <span>Mínimo {fmtCrit(k, k.metaMinima)}</span>}</div>
     <div className="col" style={{ gap: 4 }}>
@@ -273,6 +276,9 @@ export function Campanhas() {
       </div>
       <span className="peq mut">Sem loja marcada, vale para todas. Segure Ctrl para marcar mais de uma.</span>
       <div className="sec-form">Comunicação</div>
+      <div className="linha" style={{ gap: 12, alignItems: 'flex-start' }}>{f.imagem ? <img src={f.imagem} alt="Arte da campanha" style={{ maxHeight: 140, maxWidth: 260, borderRadius: 10, border: '1px solid var(--linha)' }} /> : <div className="vazio2" style={{ padding: 16, border: '1.5px dashed var(--linha)', borderRadius: 12, minWidth: 220 }}><ImageIcon /><span className="peq">Sem imagem</span></div>}
+        <div className="col" style={{ gap: 6 }}><b className="peq">Arte da campanha (opcional)</b><span className="peq mut">Aparece no início do sistema dos gerentes e vendedores das lojas participantes.</span>
+          <div className="linha"><label className="btn sec sm">Anexar imagem<input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={async (e) => { const a = e.target.files?.[0]; e.target.value = ''; if (!a) return; const img = new Image(); img.src = URL.createObjectURL(a); await img.decode(); const k2 = Math.min(1, 1200 / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * k2); c.height = Math.round(img.height * k2); c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height); setF({ ...f, imagem: c.toDataURL('image/jpeg', .82) }); }} /></label>{f.imagem && <button className="btn sec sm" onClick={() => setF({ ...f, imagem: null })}>Tirar</button>}</div></div></div>
       <Campo rotulo="Descrição"><input className="inp" value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></Campo>
       <Campo rotulo="Regras (texto que a equipe vê)"><textarea className="inp" rows={3} value={f.regras} onChange={(e) => setF({ ...f, regras: e.target.value })} /></Campo>
       <div className="sec-form">Premiação</div>{f.premios.map((p: any, i: number) => <div key={i} className="linha"><input className="inp" type="number" style={{ width: 80 }} value={p.posicao} onChange={(e) => setF({ ...f, premios: f.premios.map((x: any, k: number) => (k === i ? { ...x, posicao: e.target.value } : x)) })} />º lugar
@@ -394,4 +400,16 @@ export function RankingPag() {
         <Campo rotulo="Mensagem junto dos parabéns (opcional)"><textarea className="inp" rows={2} maxLength={300} value={edit.mensagem} onChange={(e) => setEdit({ ...edit, mensagem: e.target.value })} placeholder="Ex.: O prêmio é pago junto com o salário." /></Campo>
       </div></Modal>}
   </div>;
+}
+
+/** Início do gerente e do vendedor: campanhas em andamento das lojas deles, com a arte. */
+export function CampanhasDaLoja() {
+  const s = useSessao(), nav = useNavigate();
+  const { itens } = useLista(s.pode('campanhas.ver') ? query(T(s.tid!, 'campanhas'), where('status', '==', 'ATIVA'), limit(30)) : null, [s.tid]);
+  const agora = Date.now(), minhas = (itens || []).filter((k: any) => agora >= k.de && agora <= k.ate && (s.escopo === 'todas' || !k.lojaIds?.length || k.lojaIds.some((l: string) => (s.membro?.lojas || []).includes(l))));
+  if (!minhas.length) return null;
+  return <div className="col" style={{ gap: 8 }}><div className="secao"><h2>Campanhas da sua loja</h2><button className="btn sec sm" onClick={() => nav('/app/campanhas')}>Ver todas</button></div>
+    <div className="grade g3">{minhas.slice(0, 3).map((k: any) => <button key={k.id} className="card col" style={{ padding: 0, overflow: 'hidden', textAlign: 'left', cursor: 'pointer', gap: 0 }} onClick={() => nav('/app/campanhas')}>
+      {k.imagem && <img src={k.imagem} alt="" style={{ width: '100%', maxHeight: 160, objectFit: 'cover' }} />}
+      <div style={{ padding: 14 }}><b>{k.nome}</b>{k.descricao && <div className="peq mut">{k.descricao}</div>}<div className="peq" style={{ marginTop: 6 }}>Até {dataBr(k.dataAte)}</div></div></button>)}</div></div>;
 }

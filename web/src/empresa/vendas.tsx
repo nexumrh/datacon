@@ -5,9 +5,10 @@ import { collection, query, orderBy, limit, where, doc } from 'firebase/firestor
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
+import { FileDown, ShieldCheck } from 'lucide-react';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, brl, mascaraCpf, mascaraTel, useToast } from '../ui';
 import { useLojaSel } from './estoque';
-import { pdfOrdem } from '../documentos';
+import { pdfOrdem, pdfGuiaGarantia } from '../documentos';
 import { ReceberVenda, NotaInfo } from './caixa';
 import { totais, limiteDesconto, validarPagamentos, FORMAS, STATUS_VENDA } from '@nucleo/vendas';
 import { cpfValido, UFS } from '@nucleo/valida';
@@ -371,8 +372,7 @@ export function Vendas() {
             <div className="linha fim"><button className="btn sec" onClick={() => ir(orc ? 3 : 4)}>Anterior</button><BotaoAcao classe="btn verde" desabilitado={!carrinho.length || (!orc && !cliente) || Boolean(erroPag)} acao={enviar}>{orc ? `Salvar orçamento (válido por ${cfg.validadeOrcamentoDias || 7} dias)` : 'Enviar para o caixa'}</BotaoAcao></div>
           </> : <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: '10px 0' }}>
             <SeloVenda s={res.status} />
-            <div><span className="mut">Protocolo</span><div className="mono" style={{ fontSize: 28, fontWeight: 800 }}>{res.protocolo}</div></div>
-            <p style={{ margin: 0 }}>Total {brl(res.total)}</p>
+            <CupomVenda id={res.id} />
             {res.status === 'AGUARDANDO_PAGAMENTO' && <Aviso tipo="ok">Venda enviada ao caixa. Oriente o cliente a ir ao caixa e informar o protocolo <b>{res.protocolo}</b>.</Aviso>}
             {res.status === 'DESCONTO_PENDENTE' && <Aviso tipo="alerta">Aguardando a autorização do desconto. Depois de autorizada, a venda vai sozinha para o caixa.</Aviso>}
             {res.status === 'ORCAMENTO' && <Aviso tipo="info">Orçamento salvo. Ele aparece em Ordens e protocolos para virar venda.</Aviso>}
@@ -507,5 +507,34 @@ export function Clientes() {
         {det.assistencias?.length > 0 && <><b>Atendimentos de assistência</b><table className="tab"><tbody>{det.assistencias.map((a: any) => <tr key={a.id}><td className="mono">{a.codigo}</td><td>{a.aparelho}<div className="peq mut">{a.defeito}</div></td><td className="peq">{fmtData(a.criadoEm).slice(0, 10)}</td><td className="peq">{a.status}</td></tr>)}</tbody></table></>}
         <p className="peq mut">Notas fiscais, garantias e atendimentos aparecem aqui conforme os módulos de NFC-e, garantias e suporte forem entregues.</p></div>
     </Modal>}
+  </div>;
+}
+
+/** Cupom da venda na tela, no estilo de nota: itens, valores, pagamento e protocolo (com o PDF para imprimir). */
+export function CupomVenda({ id }: { id: string }) {
+  const s = useSessao(), v: any = useDoc(doc(db, 'tenants', s.tid!, 'vendas', id), [id]);
+  if (!v) return <p className="mut">Carregando o cupom…</p>;
+  const venda = { id, ...v }, pags = v.pagamentos?.length ? v.pagamentos : v.pagamentosPrevistos || [];
+  return <div className="col" style={{ alignItems: 'center', gap: 10 }}>
+    <div className="cupom">
+      <div className="cupom-cab"><span className="cupom-logo">D</span><div><b>DATACON</b><small>{s.empresa?.nome}</small></div></div>
+      <div className="cupom-sub">{v.lojaNome}<br />{v.tipo === 'ORCAMENTO' ? 'ORÇAMENTO' : v.status === 'PAGA' ? 'COMPROVANTE DE VENDA' : 'PEDIDO DE VENDA'} · {v.protocolo}<br />{new Date(v.criadoEm).toLocaleString('pt-BR')}</div>
+      <div className="cupom-sep" />
+      <div className="cupom-lin cab"><span>Descrição</span><span>Total</span></div>
+      {v.itens.map((i: any, n: number) => <div key={n} className="cupom-item"><div className="cupom-lin"><span>{i.descricao}</span><span>{brl(i.total)}</span></div>
+        <small>{i.qtd}{i.unidade && i.unidade !== 'UN' ? ' ' + i.unidade : ''} x {brl(i.precoUnit)}{i.desconto ? ` · desconto ${brl(i.desconto)}` : ''} · {i.codigo}{i.imei ? ` · IMEI ${i.imei}` : ''}</small></div>)}
+      <div className="cupom-sep" />
+      <div className="cupom-lin"><span>Subtotal</span><span>{brl(v.subtotal)}</span></div>
+      {v.descontoTotal > 0 && <div className="cupom-lin"><span>Descontos</span><span>- {brl(v.descontoTotal)}</span></div>}
+      <div className="cupom-lin total"><span>TOTAL</span><span>{brl(v.total)}</span></div>
+      <div className="cupom-sep" />
+      {pags.map((p: any, n: number) => <div key={n} className="cupom-lin"><span>{({ DINHEIRO: 'Dinheiro', PIX: 'PIX', DEBITO: 'Cartão de débito', CREDITO: 'Cartão de crédito', FINANCIAMENTO: 'Financeira', CREDITO_TROCA: 'Crédito de troca' } as any)[p.forma] || p.forma}{p.parcelas > 1 ? ` ${p.parcelas}x` : ''}</span><span>{brl(p.valor)}</span></div>)}
+      <div className="cupom-sep" />
+      <div className="cupom-sub">Cliente: {v.clienteNome || 'Consumidor'}{v.clienteCpfMasc ? ` · CPF ${v.clienteCpfMasc}` : ''}<br />Vendedor: {v.vendedorNome}</div>
+      <div className="cupom-prot">{v.protocolo}</div>
+      <div className="cupom-sub" style={{ fontSize: 10.5 }}>Documento auxiliar de venda, sem valor fiscal.</div>
+    </div>
+    <div className="linha"><button className="btn sec" onClick={() => abrirPdf(venda, s.empresa!.nome)}><FileDown size={15} />Comprovante em PDF</button>
+      {v.status === 'PAGA' && <button className="btn sec" onClick={() => window.open(URL.createObjectURL(pdfGuiaGarantia(venda, s.empresa!.nome, (s.empresa as any)?.guiaGarantia).output('blob')), '_blank')}><ShieldCheck size={15} />Guia de garantia</button>}</div>
   </div>;
 }

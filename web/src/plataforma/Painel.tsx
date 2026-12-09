@@ -29,7 +29,6 @@ export default function Painel() {
       { para: '/plataforma/desempenho', rotulo: 'Desempenho do suporte', icone: <BarChart3 /> },
       { para: '/plataforma/base', rotulo: 'Base de conhecimento', icone: <BookOpen /> },
       { para: '/plataforma/config-suporte', rotulo: 'Configurações do SOLUTION', icone: <SlidersHorizontal /> },] : []),
-    { para: '/plataforma/delegacoes', rotulo: 'Acessos autorizados', icone: <KeyRound /> },
     ...(owner ? [{ para: '/plataforma/cancelamento', rotulo: 'Cancelamento administrativo', icone: <Ban /> },
       { para: '/plataforma/mensalidades', rotulo: 'Mensalidades', icone: <Wallet />, grupo: 'Clientes' },
       { para: '/plataforma/avisos', rotulo: 'Avisos gerais', icone: <Megaphone /> },

@@ -10,7 +10,7 @@ import { PORTAL } from './portal';
 
 export interface ItemMenu { para: string; rotulo: string; icone: ReactNode; grupo?: string }
 
-export default function Casca({ itens, sub, rodape, children }: { itens: ItemMenu[]; sub: string; rodape?: ReactNode; children: ReactNode }) {
+export default function Casca({ itens, sub, rodape, topo, children }: { itens: ItemMenu[]; sub: string; rodape?: ReactNode; topo?: ReactNode; children: ReactNode }) {
   const s = useSessao(), [aberta, setAberta] = useState(false), loc = useLocation();
   let grupo = '';
   return <>
@@ -32,7 +32,7 @@ export default function Casca({ itens, sub, rodape, children }: { itens: ItemMen
       </aside>
       <main className="conteudo" key={loc.pathname}>
         <button className="btn sec sm menu-movel" style={{ marginBottom: 12 }} onClick={() => setAberta(true)}><Menu size={16} /> Menu</button>
-        <FaixaUsuario />
+        <FaixaUsuario extra={topo} />
         {children}
       </main>
     </div>
@@ -50,7 +50,7 @@ function FaixaContingencia() {
 
 const PERFIL: Record<string, string> = { ADMIN: 'Administrador', GERENTE: 'Gerente', VENDEDOR: 'Vendedor', CAIXA: 'Caixa', FINANCEIRO: 'Financeiro', SUPORTE_INT: 'Suporte interno', OWNER: 'Admin Master', SUPORTE: 'SOLUTION' };
 /** Matrícula, nome e perfil de quem está no sistema, no topo de todas as telas. */
-function FaixaUsuario() {
+function FaixaUsuario({ extra }: { extra?: ReactNode }) {
   const s = useSessao(), chave = `dc-mat-${s.user?.uid}-${s.plat ? 'plat' : s.tid}`;
   const [mat, setMat] = useState<string>(() => (s.plat ? '' : (s.membro as any)?.matricula) || sessionStorage.getItem(chave) || '');
   useEffect(() => {
@@ -61,7 +61,7 @@ function FaixaUsuario() {
   if (!s.user) return null;
   const membro = s.plat && (PORTAL === 'master' || PORTAL === 'suporte') ? null : s.membro;
   const nome = membro?.nome || s.user.displayName || s.user.email || '', perfil = membro ? PERFIL[membro.papel] || membro.papel : s.plat ? PERFIL[s.plat] : '';
-  return <div className="faixa-user"><div className="fu" title="Sua matrícula: use os números para entrar">
+  return <div className="faixa-user">{extra}<div className="fu" title="Sua matrícula: use os números para entrar">
     <span className="av">{iniciais(nome)}</span>{mat && <span className="mt">MATRÍCULA {mat}</span>}<span className="nm">{nome}</span>{perfil && <span className="pf">· {perfil}{s.empresa?.nome && membro ? ` · ${s.empresa.nome}` : ''}</span>}
   </div></div>;
 }

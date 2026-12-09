@@ -721,6 +721,8 @@ var init_perms = __esm({
       VENDEDOR: "proprio"
     };
     NUNCA = {
+      // só o administrador da empresa cadastra lojas, gerentes e vendedores
+      GERENTE: ["usuarios.cadastrar", "usuarios.alterar", "lojas.cadastrar", "lojas.alterar"],
       VENDEDOR: ["custos.ver", "protocolos.cancelar", "protocolos.excluir", "vendas.excluir", "auditoria.ver", "financeiro.ver", "administracao.ver", "acessoSuporte.ver", "configuracoes.ver", "ranking.ver"]
     };
     NINGUEM = ["auditoria.alterar", "auditoria.excluir", "auditoria.cadastrar"];
@@ -4873,6 +4875,7 @@ __export(src_exports, {
   salvarConfiguracoes: () => salvarConfiguracoes,
   salvarFornecedor: () => salvarFornecedor,
   salvarGrade: () => salvarGrade,
+  salvarGuiaGarantia: () => salvarGuiaGarantia,
   salvarIntegracaoMetas: () => salvarIntegracaoMetas,
   salvarLoja: () => salvarLoja,
   salvarMembroPlataforma: () => salvarMembroPlataforma,
@@ -5550,6 +5553,32 @@ var lojasDaEmpresa = chamada("lojasDaEmpresa", async (req) => {
   const s = await c.tenantRef.collection("lojas").orderBy("codigo").get();
   return { lojas: s.docs.map((d) => ({ id: d.id, codigo: d.get("codigo"), nome: d.get("nome"), situacao: d.get("situacao"), minha: c.escopo === "todas" || c.lojas.includes(d.id) })) };
 });
+var salvarGuiaGarantia = chamada("salvarGuiaGarantia", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "configuracoes.alterar");
+  const d = req.data || {}, n = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+  const logo = typeof d.logo === "string" && /^data:image\/(png|jpeg|webp);base64,/.test(d.logo) && d.logo.length <= 2e5 ? d.logo : d.logo === null ? null : void 0;
+  if (typeof d.logo === "string" && logo === void 0) throw erro("invalid-argument", "Logo inv\xE1lida ou grande demais (at\xE9 150 KB).");
+  const g = {
+    titulo: texto(d.titulo, 80) || "Certificado de garantia",
+    texto: String(d.texto || "").slice(0, 2500).trim(),
+    rodape: texto(d.rodape, 300),
+    diasLojaAparelho: n(d.diasLojaAparelho, 1095),
+    diasFabricanteAparelho: n(d.diasFabricanteAparelho, 1095),
+    diasLojaAcessorio: n(d.diasLojaAcessorio, 1095),
+    diasFabricanteAcessorio: n(d.diasFabricanteAcessorio, 1095),
+    ...logo !== void 0 ? { logo } : {},
+    atualizadoEm: agora()
+  };
+  if (g.texto.length < 20) throw erro("invalid-argument", "Escreva o texto da garantia.");
+  await db.runTransaction(async (tx) => {
+    const t = await tx.get(c.tenantRef), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(c.tenantRef, { guiaGarantia: { ...t.get("guiaGarantia") || {}, ...g } });
+    a.registrar({ operacao: "Guia de garantia alterada", uid: c.uid, nome: c.nome, papel: c.papel, depois: { ...g, logo: logo ? "(imagem)" : logo } });
+    a.fechar();
+  });
+  return { ok: true };
+});
 
 // ../functions/src/usuarios.ts
 init_matriculas();
@@ -5615,8 +5644,8 @@ var cadastrarUsuario = chamada("cadastrarUsuario", async (req) => {
   const nome = texto(d.nome, 120), cpf = soDigitos(d.cpf), email = String(d.email || "").trim().toLowerCase(), telefone = soDigitos(d.telefone);
   if (nome.split(" ").length < 2) throw erro("invalid-argument", "Informe o nome completo.");
   if (!cpfValido(cpf)) throw erro("invalid-argument", "CPF inv\xE1lido.");
-  if (loginPorEmail(papel) && !emailValido(email)) throw erro("invalid-argument", "O administrador entra com e-mail: informe um e-mail v\xE1lido.");
-  if (email && !emailValido(email)) throw erro("invalid-argument", "E-mail inv\xE1lido.");
+  if (!emailValido(email)) throw erro("invalid-argument", "Informe um e-mail v\xE1lido: \xE9 por ele que a pessoa recebe a matr\xEDcula e o acesso.");
+  if (telefone.length < 10) throw erro("invalid-argument", "Informe o telefone (WhatsApp) com DDD.");
   const lojas = await lojasValidas(c, d.lojas, papel);
   const conv = c.tenantRef.collection("convites").doc();
   const out = await db.runTransaction(async (tx) => {
@@ -5937,6 +5966,7 @@ var CONSULTAS = {
 };
 var MODULOS_DELEGAVEIS = Object.keys(CONSULTAS);
 var concederAcessoSuporte = chamada("concederAcessoSuporte", async (req) => {
+  throw erro("failed-precondition", "O acesso do suporte aos dados da empresa foi desativado. S\xF3 o administrador da empresa acessa o sistema.");
   const c = await exigirEmpresa(req);
   exigirPermissao(c, "acessoSuporte.cadastrar");
   const d = req.data || {}, email = String(d.emailSuporte || "").trim().toLowerCase();
@@ -5981,6 +6011,7 @@ var revogarAcessoSuporte = chamada("revogarAcessoSuporte", async (req) => {
   return { ok: true };
 });
 var consultaDelegada = chamada("consultaDelegada", async (req) => {
+  throw erro("failed-precondition", "O acesso do suporte aos dados das empresas foi desativado.");
   const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
   const tid = String(req.data?.tenantId || ""), id2 = String(req.data?.delegacaoId || ""), modulo = String(req.data?.modulo || "");
   const T13 = db.collection("tenants").doc(tid), g = await T13.collection("acessosDelegados").doc(id2).get();
@@ -6422,6 +6453,7 @@ var salvarAcessorio = chamada("salvarAcessorio", async (req) => {
   if (f.semEstoque && f.usaLote) throw erro("invalid-argument", "Item sem controle de estoque n\xE3o usa lote.");
   if (f.ncm && f.ncm.length !== 8) throw erro("invalid-argument", "NCM precisa ter 8 d\xEDgitos.");
   if (!(f.preco > 0)) throw erro("invalid-argument", "Informe o pre\xE7o de venda.");
+  if (tipo === "OUTRO" && !f.descricao && f.tipoProduto) f.descricao = [f.tipoProduto, f.marca].filter(Boolean).join(" ");
   if (tipo === "OUTRO" ? !f.categoria || !f.descricao : !f.modeloCompativel) throw erro("invalid-argument", tipo === "OUTRO" ? "Informe a categoria e a descri\xE7\xE3o." : "Informe o modelo compat\xEDvel.");
   if (f.codigoBarras && (f.codigoBarras.length < 8 || f.codigoBarras.length > 14)) throw erro("invalid-argument", "C\xF3digo de barras do fabricante inv\xE1lido (8 a 14 n\xFAmeros).");
   const forn = await fornecedorDe(c, d.fornecedorId);
@@ -9321,7 +9353,9 @@ var salvarCampanha = chamada("salvarCampanha", async (req) => {
     filtro: { categoria: d.filtro?.categoria in CATEGORIAS ? d.filtro.categoria : null, marca: texto(d.filtro?.marca, 40).toUpperCase() || null },
     metaMinima: r2(Math.max(0, Number(d.metaMinima) || 0)),
     premios: (Array.isArray(d.premios) ? d.premios : []).slice(0, 10).map((p) => ({ posicao: Math.max(1, Math.floor(Number(p?.posicao) || 1)), descricao: texto(p?.descricao, 120), valor: r2(Math.max(0, Number(p?.valor) || 0)) })).filter((p) => p.descricao || p.valor),
-    comissaoExtra: cx
+    comissaoExtra: cx,
+    // arte da campanha (aparece para os gerentes e vendedores das lojas participantes)
+    imagem: typeof d.imagem === "string" && /^data:image\/(png|jpeg|webp);base64,/.test(d.imagem) && d.imagem.length <= 45e4 ? d.imagem : null
   };
   if (!camp.nome) throw erro("invalid-argument", "D\xEA um nome \xE0 campanha.");
   if (!camp.premios.length && !cx) throw erro("invalid-argument", "Defina a premia\xE7\xE3o ou a comiss\xE3o extra da campanha.");

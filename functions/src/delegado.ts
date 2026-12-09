@@ -19,6 +19,8 @@ const CONSULTAS: Record<string, { col: string; campos: string[] }> = {
 export const MODULOS_DELEGAVEIS = Object.keys(CONSULTAS);
 
 export const concederAcessoSuporte = chamada('concederAcessoSuporte', async (req) => {
+  // acesso delegado desligado: ninguém de fora (nem o SOLUTION) acessa os dados da empresa; só o administrador da loja
+  throw erro('failed-precondition', 'O acesso do suporte aos dados da empresa foi desativado. Só o administrador da empresa acessa o sistema.');
   const c = await exigirEmpresa(req);
   exigirPermissao(c, 'acessoSuporte.cadastrar');
   const d = req.data || {}, email = String(d.emailSuporte || '').trim().toLowerCase();
@@ -63,6 +65,7 @@ export const revogarAcessoSuporte = chamada('revogarAcessoSuporte', async (req) 
 });
 
 export const consultaDelegada = chamada('consultaDelegada', async (req) => {
+  throw erro('failed-precondition', 'O acesso do suporte aos dados das empresas foi desativado.');
   const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
   const tid = String(req.data?.tenantId || ''), id = String(req.data?.delegacaoId || ''), modulo = String(req.data?.modulo || '');
   const T = db.collection('tenants').doc(tid), g = await T.collection('acessosDelegados').doc(id).get();

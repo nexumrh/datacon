@@ -1,12 +1,15 @@
 import { RAMOS, ramoDe } from '@nucleo/ramos';
 import { IntegracaoMinhasMetas } from './metas';
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { CampanhasDaLoja } from './metas';
+import { Bell, ScrollText, Users, AlertTriangle, UserPlus, Store, MapPin, Phone, User } from 'lucide-react';
 import { collection, doc, query, orderBy, limit, where, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
 import { Atalhos } from './movel';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCpf, fmtTel, fmtCnpj, mascaraCpf, mascaraTel, mascaraCnpj, useToast, codigoEmpresa } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCpf, fmtTel, fmtCnpj, mascaraCpf, mascaraTel, mascaraCnpj, useToast, codigoEmpresa, Kpi, Abas, Vazio } from '../ui';
 import { TabelaAuditoria } from '../plataforma/paginas';
 import { NOME_PAPEL, PAPEIS_EMPRESA, MODULOS, ACOES, PADRAO, NUNCA, NINGUEM, PapelEmpresa, Chave, podeCadastrarPapel } from '@nucleo/perms';
 import { UFS, cpfValido } from '@nucleo/valida';
@@ -57,6 +60,7 @@ export function Inicio() {
   return <div className="col">
     <Topo titulo={`Olá, ${s.membro!.nome.split(' ')[0]}`} sub={`${NOME_PAPEL[s.membro!.papel]} · ${s.empresa!.nome}`} />
     <Atalhos />
+    <CampanhasDaLoja />
     <div className="grade g3">
       {s.pode('lojas.ver') && <div className="card kpi"><b>{lojas?.length ?? '…'}</b><span>{s.escopo === 'todas' ? 'Lojas da empresa' : 'Suas lojas'}</span></div>}
       {pend && <div className="card kpi"><b>{pend.length}</b><span>Cadastros aguardando a sua aprovação</span></div>}
@@ -74,14 +78,16 @@ export function Lojas() {
   const vazio = { nome: '', cnpj: '', logradouro: '', numero: '', bairro: '', cidade: '', uf: 'PR', cep: '', telefone: '', responsavel: '' };
   return <div className="col">
     <Topo titulo="Lojas" sub="Lojas e filiais da empresa. Cada loja tem os próprios registros operacionais." acoes={s.pode('lojas.cadastrar') && <button className="btn" onClick={() => setF(vazio)}>Nova loja</button>} />
-    <div className="card rolagem">{!lojas ? <Carregando /> : !lojas.length ? <div className="vazio">Nenhuma loja.</div> :
-      <table className="tab"><thead><tr><th>Código</th><th>Loja</th><th>Endereço</th><th>Responsável</th><th>Situação</th><th></th></tr></thead><tbody>
-        {lojas.map((l) => <tr key={l.id}><td className="mono">{l.codigo}</td><td><b>{l.nome}</b>{l.cnpj && <div className="peq mut">{fmtCnpj(l.cnpj)}</div>}</td>
-          <td className="peq">{l.endereco?.logradouro}, {l.endereco?.numero} · {l.endereco?.bairro}<br />{l.endereco?.cidade}/{l.endereco?.uf}</td><td>{l.responsavel || '—'}<div className="peq mut">{fmtTel(l.telefone)}</div></td>
-          <td><SeloStatus s={l.situacao} /></td>
-          <td>{s.pode('lojas.alterar') && <div className="linha fim"><button className="btn sec sm" onClick={() => setF({ id: l.id, nome: l.nome, cnpj: l.cnpj ? mascaraCnpj(l.cnpj) : '', ...l.endereco, telefone: mascaraTel(l.telefone || ''), responsavel: l.responsavel })}>Alterar</button>
-            <button className={'btn sm ' + (l.situacao === 'ATIVA' ? 'perigo' : 'sec')} onClick={() => { setSit(l); setMotivo(''); }}>{l.situacao === 'ATIVA' ? 'Desativar' : 'Reativar'}</button></div>}</td></tr>)}
-      </tbody></table>}</div>
+    {lojas && <div className="kpis"><Kpi rotulo="Lojas" valor={lojas.length} icone={<Store />} /><Kpi rotulo="Ativas" valor={lojas.filter((l) => l.situacao === 'ATIVA').length} icone={<Store />} tom="ok" /><Kpi rotulo="Desativadas" valor={lojas.filter((l) => l.situacao !== 'ATIVA').length} icone={<Store />} tom="neutro" /></div>}
+    {!lojas ? <Carregando /> : !lojas.length ? <div className="card"><Vazio icone={<Store />} titulo="Nenhuma loja">Cadastre a primeira loja em “Nova loja”.</Vazio></div> :
+      <div className="grade g3">
+        {lojas.map((l) => <div key={l.id} className="card col loja-card" style={{ gap: 10, opacity: l.situacao === 'ATIVA' ? 1 : .7 }}>
+          <div className="linha entre" style={{ alignItems: 'flex-start' }}><div className="linha" style={{ gap: 10 }}><span className="kpi-ic"><Store size={18} /></span><div className="col" style={{ gap: 0 }}><b>{l.nome}</b><span className="peq mut mono">{l.codigo}{l.cnpj ? ` · ${fmtCnpj(l.cnpj)}` : ''}</span></div></div><SeloStatus s={l.situacao} /></div>
+          <div className="peq linha" style={{ gap: 6, alignItems: 'flex-start' }}><MapPin size={14} style={{ flexShrink: 0, marginTop: 2 }} /><span>{l.endereco?.logradouro}, {l.endereco?.numero} · {l.endereco?.bairro} · {l.endereco?.cidade}/{l.endereco?.uf}</span></div>
+          <div className="peq linha" style={{ gap: 14 }}><span className="linha" style={{ gap: 6 }}><User size={14} />{l.responsavel || 'Sem responsável'}</span>{l.telefone && <span className="linha" style={{ gap: 6 }}><Phone size={14} />{fmtTel(l.telefone)}</span>}</div>
+          <div>{s.pode('lojas.alterar') && <div className="linha fim"><button className="btn sec sm" onClick={() => setF({ id: l.id, nome: l.nome, cnpj: l.cnpj ? mascaraCnpj(l.cnpj) : '', ...l.endereco, telefone: mascaraTel(l.telefone || ''), responsavel: l.responsavel })}>Alterar</button>
+            <button className={'btn sm ' + (l.situacao === 'ATIVA' ? 'perigo' : 'sec')} onClick={() => { setSit(l); setMotivo(''); }}>{l.situacao === 'ATIVA' ? 'Desativar' : 'Reativar'}</button></div>}</div></div>)}
+      </div>}
     {f && <Modal larga titulo={f.id ? 'Alterar loja' : 'Nova loja'} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => { await api('salvarLoja', f); toast('Loja salva'); setF(null); }}>Salvar</BotaoAcao>}>
       <div className="grade g3">
         <Campo rotulo="Nome da loja"><input className="inp" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo>
@@ -108,14 +114,15 @@ function NovoUsuario({ aoFechar, lojas }: { aoFechar: () => void; lojas: any[] }
   const [f, setF] = useState({ nome: '', cpf: '', email: '', telefone: '', papel: papeis.includes('GERENTE') ? 'GERENTE' : papeis[0], lojas: [] as string[] });
   const [res, setRes] = useState<any>(null);
   const precisaLoja = !['ADMIN', 'FINANCEIRO', 'SUPORTE_INT'].includes(f.papel);
-  return <Modal titulo="Cadastrar usuário" aoFechar={aoFechar} rodape={!res && <BotaoAcao desabilitado={!cpfValido(f.cpf)} acao={async () => { setRes(await api('cadastrarUsuario', f)); toast('Usuário cadastrado'); }}>Cadastrar</BotaoAcao>}>
+  const completo = f.nome.trim().split(/\s+/).length >= 2 && cpfValido(f.cpf) && /^\S+@\S+\.\S+$/.test(f.email) && f.telefone.replace(/\D/g, '').length >= 10 && (!precisaLoja || f.lojas.length > 0);
+  return <Modal larga titulo="Cadastrar usuário" sub="Todos os campos são obrigatórios. A matrícula e o acesso vão por e-mail." icone={<UserPlus />} aoFechar={aoFechar} rodape={!res && <BotaoAcao desabilitado={!completo} acao={async () => { setRes(await api('cadastrarUsuario', f)); toast('Usuário cadastrado'); }}>Cadastrar</BotaoAcao>}>
     {!res ? <div className="col">
       <div className="grade g2">
         <Campo rotulo="Nome completo"><input className="inp" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo>
         <Campo rotulo="CPF" dica={f.papel === 'ADMIN' ? undefined : 'É com o CPF e a senha que a pessoa vai entrar.'}><input className="inp" inputMode="numeric" value={f.cpf} onChange={(e) => setF({ ...f, cpf: mascaraCpf(e.target.value) })} /></Campo>
         <Campo rotulo="Perfil"><select className="inp" value={f.papel} onChange={(e) => setF({ ...f, papel: e.target.value as PapelEmpresa })}>{papeis.map((p) => <option key={p} value={p}>{NOME_PAPEL[p]}</option>)}</select></Campo>
         <Campo rotulo="Telefone (WhatsApp)"><input className="inp" value={f.telefone} onChange={(e) => setF({ ...f, telefone: mascaraTel(e.target.value) })} /></Campo>
-        <Campo rotulo={f.papel === 'ADMIN' ? 'E-mail (login do administrador)' : 'E-mail (opcional)'}><input className="inp" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Campo>
+        <Campo rotulo={f.papel === 'ADMIN' ? 'E-mail (login do administrador)' : 'E-mail'} dica="Recebe a matrícula e o link para criar a senha."><input className="inp" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Campo>
       </div>
       {precisaLoja && <div><div className="peq" style={{ fontWeight: 600, marginBottom: 6 }}>Lojas autorizadas</div><div className="grade g2">{lojas.filter((l) => l.situacao === 'ATIVA').map((l) => <label key={l.id} className="linha"><input type="checkbox" checked={f.lojas.includes(l.id)} onChange={(e) => setF({ ...f, lojas: e.target.checked ? [...f.lojas, l.id] : f.lojas.filter((x) => x !== l.id) })} />{l.codigo} · {l.nome}</label>)}</div></div>}
     </div> : <div className="col">
@@ -189,13 +196,25 @@ export function Usuarios() {
 }
 
 export function Auditoria() {
-  const s = useSessao();
-  const { itens } = useLista(query(T(s.tid!, 'auditoria'), orderBy('seq', 'desc'), limit(300)), [s.tid]);
+  const s = useSessao(), toast = useToast(), podeTudo = s.pode('auditoria.ver');
+  const [dias, setDias] = useState(7), [de, setDe] = useState(''), [ate, setAte] = useState(''), [quem, setQuem] = useState<'empresa' | 'minhas'>(podeTudo ? 'empresa' : 'minhas');
+  const ini = dias > 0 ? Date.now() - dias * 864e5 : de ? new Date(de + 'T00:00:00').getTime() : 0, fim = dias === 0 && ate ? new Date(ate + 'T23:59:59').getTime() : 0;
+  const q = useMemo(() => (podeTudo ? query(T(s.tid!, 'auditoria'), ...(ini ? [where('em', '>=', ini)] : []), ...(fim ? [where('em', '<=', fim)] : []), orderBy('em', 'desc'), limit(1000)) : null), [s.tid, ini, fim, podeTudo]);
+  const { itens } = useLista(q, [q]);
+  const [minhas, setMinhas] = useState<any[] | null>(null);
+  useEffect(() => { if (quem === 'minhas' && !podeTudo) api('minhasAtividades').then((r: any) => setMinhas(r.itens)).catch((e) => { toast(e.message, true); setMinhas([]); }); }, [quem]);
+  const lista = quem === 'minhas' ? (podeTudo ? (itens || []).filter((r: any) => r.uid === s.user?.uid) : (minhas || []).filter((r: any) => (!ini || r.em >= ini) && (!fim || r.em <= fim))) : itens;
   const [v, setV] = useState<any>(null);
   return <div className="col">
-    <Topo titulo="Auditoria da empresa" sub="Tudo o que foi feito na empresa: quem, quando, o quê, o motivo, os valores antes e depois. Os registros não podem ser alterados nem apagados." acoes={<BotaoAcao classe="btn sec" acao={async () => setV(await api('verificarAuditoria'))}>Verificar integridade</BotaoAcao>} />
+    <Topo titulo={podeTudo ? 'Auditoria e atividades' : 'Minhas atividades'} sub="Quem fez, quando, o quê e o motivo. Os registros não podem ser alterados nem apagados." acoes={podeTudo && <BotaoAcao classe="btn sec" acao={async () => setV(await api('verificarAuditoria'))}>Verificar integridade</BotaoAcao>} />
     {v && <Aviso tipo={v.ok ? 'ok' : 'erro'}>{v.ok ? `Íntegra: ${v.total} registros conferidos, nenhuma alteração ou exclusão.` : `ALTERAÇÃO DETECTADA no registro ${v.quebraEm}: ${v.motivo}.`}</Aviso>}
-    <TabelaAuditoria itens={itens} />
+    <div className="linha entre">
+      <div className="linha">{podeTudo && <Abas valor={quem} aoMudar={setQuem} opcoes={[{ k: 'empresa', t: 'Da empresa' }, { k: 'minhas', t: 'Minhas atividades' }]} />}
+        <Abas valor={String(dias) as any} aoMudar={(k: string) => setDias(Number(k))} opcoes={[{ k: '1', t: 'Hoje' }, { k: '7', t: '7 dias' }, { k: '30', t: '30 dias' }, { k: '90', t: '90 dias' }, { k: '0', t: 'Período' }] as any} /></div>
+      {dias === 0 && <div className="linha"><input className="inp" type="date" style={{ width: 160 }} value={de} onChange={(e) => setDe(e.target.value)} /><span className="mut">até</span><input className="inp" type="date" style={{ width: 160 }} value={ate} onChange={(e) => setAte(e.target.value)} /></div>}</div>
+    <div className="kpis"><Kpi rotulo="Registros no período" valor={lista ? lista.length : '…'} icone={<ScrollText />} tom="neutro" /><Kpi rotulo="Pessoas" valor={lista ? new Set(lista.map((r: any) => r.uid)).size : '…'} icone={<Users />} tom="neutro" />
+      <Kpi rotulo="Ações sensíveis" valor={lista ? lista.filter((r: any) => /cancel|exclu|bloque|desconto|estorno|ajuste/i.test(r.operacao || '')).length : '…'} det="cancelamentos, descontos, ajustes" icone={<AlertTriangle />} tom="alerta" /></div>
+    <TabelaAuditoria itens={lista} />
   </div>;
 }
 
@@ -230,8 +249,11 @@ export function Configuracoes() {
   const efetivo = (p: PapelEmpresa, k: Chave) => perm[p]?.[k] ?? (PADRAO[p]?.includes(k) ?? false);
   const travado = (p: PapelEmpresa, k: Chave) => Boolean(NUNCA[p]?.includes(k) || NINGUEM.includes(k));
   const marcar = (p: PapelEmpresa, k: Chave, v: boolean) => { const n = { ...perm, [p]: { ...(perm[p] || {}) } }; if (v === (PADRAO[p]?.includes(k) ?? false)) delete n[p][k]; else n[p][k] = v; setPerm(n); };
+  const [sec, setSec] = useState<'empresa' | 'vendas' | 'integracoes' | 'financeiro' | 'permissoes'>('empresa');
   return <div className="col">
-    <Topo titulo="Configurações da empresa" sub="Fluxo de aprovação, limites comerciais e matriz de permissões. O administrador tem acesso total à própria empresa." acoes={podeAlterar && <BotaoAcao acao={async () => { await api('salvarConfiguracoes', { ...c, permissoes: perm }); toast('Configurações salvas'); }}>Salvar</BotaoAcao>} />
+    <Topo titulo="Configurações da empresa" sub="Dados da empresa, regras de venda, integrações, financeiro e permissões de cada perfil." acoes={podeAlterar && <BotaoAcao acao={async () => { await api('salvarConfiguracoes', { ...c, permissoes: perm }); toast('Configurações salvas'); }}>Salvar</BotaoAcao>} />
+    <Abas valor={sec} aoMudar={setSec} opcoes={[{ k: 'empresa', t: 'Empresa e ramo' }, { k: 'vendas', t: 'Vendas e cadastro' }, { k: 'integracoes', t: 'Integrações' }, ...(s.pode('financeiro.aprovar') || s.membro?.papel === 'ADMIN' ? [{ k: 'financeiro' as const, t: 'Financeiro e fiscal' }] : []), { k: 'permissoes', t: 'Permissões' }]} />
+    {sec === 'empresa' && <>
     <div className="card linha entre" style={{ flexWrap: 'wrap' }}>
       <div className="col" style={{ gap: 2 }}><span className="peq mut">Empresa</span><b style={{ fontSize: 18 }}>{s.empresa?.nome}</b></div>
       <div className="col" style={{ gap: 2, textAlign: 'right' }}><span className="peq mut">Código da empresa</span><b className="mono" style={{ fontSize: 26, letterSpacing: 2 }}>{codigoEmpresa(s.tid, s.empresa?.codigo)}</b>{(s.empresa as any)?.idEmpresa && <span className="peq mut">ID da empresa <b className="mono" style={{ color: 'var(--texto)' }}>{(s.empresa as any).idEmpresa}</b></span>}<span className="peq mut">Informe este código ao SOLUTION.</span></div>
@@ -248,12 +270,13 @@ export function Configuracoes() {
         {RAMOS[ramoDe(c.ramo)].lotes && <Campo rotulo="Alerta de validade (dias antes)"><input className="inp" type="number" disabled={!podeAlterar} value={c.alertaValidadeDias ?? 60} onChange={(e) => setC({ ...c, alertaValidadeDias: e.target.value })} /></Campo>}
       </div>
     </div>
-    {RAMOS[ramoDe(c.ramo)].imei && <IntegracaoMinhasMetas />}
-    <MaquininhaIntegrada />
-    <div className="card col">
+    </>}
+    {sec === 'integracoes' && <>{RAMOS[ramoDe(c.ramo)].imei && <IntegracaoMinhasMetas />}
+    <MaquininhaIntegrada /></>}
+    {sec === 'vendas' && <div className="card col">
       <h2>Fluxo de cadastro</h2>
       <label className="linha"><input type="checkbox" disabled={!podeAlterar} checked={c.vendedorExigeAprovacaoAdmin} onChange={(e) => setC({ ...c, vendedorExigeAprovacaoAdmin: e.target.checked })} /> Vendedores cadastrados por gerentes precisam da aprovação do administrador</label>
-      <h2 style={{ marginTop: 8 }}>Vendas (usado a partir da etapa de vendas)</h2>
+      <h2 style={{ marginTop: 8 }}>Regras de venda</h2>
       <div className="grade g4">
         <Campo rotulo="Desconto máx. do vendedor (%)"><input className="inp" type="number" disabled={!podeAlterar} value={c.descontoMaxVendedorPct} onChange={(e) => setC({ ...c, descontoMaxVendedorPct: e.target.value })} /></Campo>
         <Campo rotulo="Desconto máx. do gerente (%)"><input className="inp" type="number" disabled={!podeAlterar} value={c.descontoMaxGerentePct} onChange={(e) => setC({ ...c, descontoMaxGerentePct: e.target.value })} /></Campo>
@@ -262,17 +285,17 @@ export function Configuracoes() {
         <Campo rotulo={RAMOS[ramoDe(c.ramo)].imei ? 'Garantia dos aparelhos (dias)' : 'Garantia dos produtos (dias)'} dica="Mínimo legal de 90 dias (CDC)"><input className="inp" type="number" disabled={!podeAlterar} value={c.garantiaDias ?? 90} onChange={(e) => setC({ ...c, garantiaDias: e.target.value })} /></Campo>
         <Campo rotulo="Reserva de produto (minutos)"><input className="inp" type="number" disabled={!podeAlterar} value={c.reservaMinutos} onChange={(e) => setC({ ...c, reservaMinutos: e.target.value })} /></Campo>
       </div>
-    </div>
-    {s.pode('financeiro.aprovar') && <TaxasCartao />}
-    {s.membro?.papel === 'ADMIN' && <ConfigFiscal />}
-    <div className="card col">
+    </div>}
+    {sec === 'financeiro' && <>{s.pode('financeiro.aprovar') && <TaxasCartao />}
+    {s.membro?.papel === 'ADMIN' && <ConfigFiscal />}</>}
+    {sec === 'permissoes' && <div className="card col">
       <h2>Matriz de permissões</h2>
       <p className="mut peq" style={{ margin: 0 }}>Marque o que cada perfil pode fazer. As caixas cinzas são travas fixas do DATACON (por exemplo: vendedor nunca cancela ordem nem exclui protocolo; ninguém altera a auditoria). A matriz vale no servidor e no banco de dados, não só na tela.</p>
       <div className="rolagem"><table className="tab matriz"><thead><tr><th>Módulo / ação</th>{papeis.map((p) => <th key={p}>{NOME_PAPEL[p]}</th>)}</tr></thead><tbody>
         {Object.entries(MODULOS).flatMap(([m, nome]) => ACOES.map((a, i) => { const k = `${m}.${a}` as Chave; return <tr key={k}><td>{i === 0 ? <b>{nome}</b> : null}<span className="peq mut" style={{ marginLeft: i === 0 ? 8 : 0 }}>{a}</span></td>
           {papeis.map((p) => <td key={p}><input type="checkbox" disabled={!podeAlterar || travado(p, k)} checked={!travado(p, k) && efetivo(p, k)} onChange={(e) => marcar(p, k, e.target.checked)} /></td>)}</tr>; }))}
       </tbody></table></div>
-    </div>
+    </div>}
   </div>;
 }
 
@@ -312,4 +335,20 @@ function ConfigFiscal() {
       <Campo rotulo="Origem da mercadoria"><input className="inp" value={f.origem} onChange={(e) => setF({ ...f, origem: e.target.value })} /></Campo>
       {[['APARELHO', 'NCM aparelhos'], ['CAPA', 'NCM capas'], ['PELICULA', 'NCM películas'], ['OUTRO', 'NCM outros acessórios']].map(([k, r]) => <Campo key={k} rotulo={r}><input className="inp mono" value={f.ncm[k]} onChange={(e) => setF({ ...f, ncm: { ...f.ncm, [k]: e.target.value } })} /></Campo>)}
     </div></div>;
+}
+
+/** Sininho de notificações: abre a lista e marca como lidas na hora (o menu Notificações saiu). */
+export function SinoNotificacoes() {
+  const s = useSessao(), itens = useNotificacoes(40), [aberto, setAberto] = useState(false), nav = useNavigate();
+  const novas = (itens || []).filter((n: any) => !n.lida);
+  const abrir = () => {
+    const ab = !aberto; setAberto(ab);
+    if (ab) for (const n of novas) updateDoc(doc(db, 'tenants', s.tid!, 'notificacoes', n.id), { lida: true }).catch(() => null);
+  };
+  useEffect(() => { if (!aberto) return; const f = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.sino')) setAberto(false); }; addEventListener('mousedown', f); return () => removeEventListener('mousedown', f); }, [aberto]);
+  return <div className="sino"><button className="sino-bt" aria-label={`Notificações${novas.length ? `: ${novas.length} nova(s)` : ''}`} onClick={abrir}><Bell size={18} />{novas.length > 0 && <i>{novas.length > 9 ? '9+' : novas.length}</i>}</button>
+    {aberto && <div className="sino-lista"><div className="sino-cab"><b>Notificações</b><span className="peq mut">{novas.length ? `${novas.length} nova(s)` : 'tudo lido'}</span></div>
+      {!itens ? <p className="mut peq" style={{ padding: 14 }}>Carregando…</p> : !itens.length ? <div className="vazio2"><Bell /><b>Nenhuma notificação</b></div> :
+        <div className="sino-itens">{itens.slice(0, 30).map((n: any) => <button key={n.id} className={'sino-it' + (novas.some((x: any) => x.id === n.id) ? ' nova' : '')} onClick={() => { setAberto(false); if (n.tipo === 'APROVACAO_USUARIO') nav('/app/usuarios'); else if (n.tipo === 'COZINHA') nav('/app/cozinha'); }}>
+          <span>{n.texto}</span><small>{fmtData(n.em)}</small></button>)}</div>}</div>}</div>;
 }

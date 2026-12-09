@@ -93,3 +93,4 @@ export function Vazio({ icone, titulo, children }: { icone?: ReactNode; titulo: 
   return <div className="vazio2">{icone}<b>{titulo}</b>{children && <span className="peq">{children}</span>}</div>;
 }
 export const iniciais = (n?: string) => String(n || '?').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase() || '?';
+export const Carregando = () => <div className="vazio2 mut" style={{ padding: 24 }}>Carregando…</div>;

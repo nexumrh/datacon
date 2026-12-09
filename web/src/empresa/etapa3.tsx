@@ -5,7 +5,9 @@ import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, brl, useToast } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, brl, useToast, Kpi, Abas } from '../ui';
+import { Repeat2, Printer, Truck, AlertTriangle, FileBarChart } from 'lucide-react';
+import { pdfTransferencia } from '../documentos';
 import { useLojaSel, NOME_STATUS } from './estoque';
 import { STATUS_TRANSF, ETAPAS_TRANSFERENCIA, NOME_ETAPA, NOME_FAIXA, divergencia } from '@nucleo/analise';
 
@@ -124,7 +126,9 @@ export function Transferencias() {
   const lista = useTransferencias(status);
   return <div className="col">
     <Topo titulo="Transferências entre lojas" sub="Solicitação, aprovação, separação, reserva, envio, confirmação de recebimento e atualização do estoque, com protocolo." acoes={s.pode('transferencias.cadastrar') && <button className="btn" onClick={() => setNova(true)}>Solicitar transferência</button>} />
-    <div className="abas" style={{ maxWidth: 520 }}>{[['ABERTAS', 'Em andamento'], ['RECEBIDA', 'Recebidas'], ['', 'Todas']].map(([k, t]) => <button key={k} className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>{t}</button>)}</div>
+    <div className="kpis"><Kpi rotulo="Em andamento" valor={status === 'ABERTAS' && lista ? lista.length : '—'} icone={<Repeat2 />} tom="neutro" /><Kpi rotulo="Em trânsito" valor={lista ? lista.filter((t: any) => t.status === 'EM_TRANSITO').length : '…'} icone={<Truck />} tom="alerta" /><Kpi rotulo="Com divergência" valor={lista ? lista.filter((t: any) => t.divergencias?.length).length : '…'} icone={<AlertTriangle />} tom="erro" /></div>
+    <Abas valor={status as any} aoMudar={(k: string) => setStatus(k)} opcoes={[{ k: 'ABERTAS', t: 'Em andamento' }, { k: 'RECEBIDA', t: 'Recebidas' }, { k: '', t: 'Todas' }] as any} />
+    <Aviso>Ao enviar, imprima o romaneio (PDF) e mande junto com a mercadoria. A loja de destino confere cada item no sistema antes de dar entrada.</Aviso>
     <div className="card rolagem">{!lista ? <Carregando /> : !lista.length ? <div className="vazio">Nenhuma transferência.</div> :
       <table className="tab"><thead><tr><th>Protocolo</th><th>Origem → destino</th><th>Itens</th><th>Situação</th><th>Atualizada</th></tr></thead><tbody>
         {lista.map((t: any) => <tr key={t.id} style={{ cursor: 'pointer' }} onClick={() => setSel(t.id)}><td className="mono">{t.protocolo}</td><td>{t.origemNome} → {t.destinoNome}</td><td className="peq">{t.linhas.map((l: any) => l.tipo === 'MODELO' ? `${l.qtd}x ${l.marca} ${l.modelo}` : l.tipo === 'APARELHO' ? l.codigo : `${l.qtd}x ${l.codigo}`).join(', ')}</td>
@@ -170,7 +174,8 @@ function DetalheTransferencia({ id, aoFechar }: { id: string; aoFechar: () => vo
   const naLoja = (l: string) => s.escopo === 'todas' || (s.membro?.lojas || []).includes(l);
   const feitas = new Set(t.etapas.map((e: any) => e.etapa));
   const acs = t.linhas.filter((l: any) => l.tipo === 'ACESSORIO');
-  return <Modal larga titulo={`Transferência ${t.protocolo}`} aoFechar={aoFechar} rodape={<>
+  return <Modal larga titulo={`Transferência ${t.protocolo}`} sub={`${t.origemNome} para ${t.destinoNome} · ${STATUS_TRANSF[t.status].rotulo}`} icone={<Repeat2 />} aoFechar={aoFechar} rodape={<>
+    <button className="btn sec" onClick={() => window.open(URL.createObjectURL(pdfTransferencia(t, s.empresa!.nome).output('blob')), '_blank')}><Printer size={15} />Romaneio (PDF)</button>
     {['SOLICITADA', 'APROVADA', 'SEPARADA'].includes(t.status) && (t.solicitadoPor === s.user!.uid || s.pode('transferencias.aprovar')) && <BotaoAcao classe="btn perigo" acao={async () => { const m = prompt('Motivo do cancelamento:'); if (!m) return; await api('cancelarTransferencia', { id, motivo: m }); toast('Cancelada'); }}>Cancelar</BotaoAcao>}
     {t.status === 'SOLICITADA' && s.pode('transferencias.aprovar') && <><BotaoAcao classe="btn sec" acao={async () => { const m = prompt('Motivo da recusa:'); if (!m) return; await api('aprovarTransferencia', { id, aprovar: false, motivo: m }); }}>Recusar</BotaoAcao><BotaoAcao acao={() => api('aprovarTransferencia', { id, aprovar: true })}>Aprovar</BotaoAcao></>}
     {t.status === 'APROVADA' && naLoja(t.origemId) && s.pode('transferencias.transferir') && <BotaoAcao acao={async () => { await api('separarTransferencia', { id, aparelhos: sep.map((x) => x.id) }); toast('Separada e reservada'); }}>Confirmar separação e reservar</BotaoAcao>}
@@ -221,9 +226,9 @@ export function RelatoriosEstoque() {
   const L = useLojaSel(); const [tipo, setTipo] = useState('IDADE'); const [ordem, setOrdem] = useState<'antigo' | 'novo'>('antigo'); const [dias, setDias] = useState(60); const [periodo, setPeriodo] = useState(30); const [cob, setCob] = useState(15); const [r, setR] = useState<any>(null);
   const aparelhos = r?.aparelhos ? [...r.aparelhos].sort((a: any, b: any) => (ordem === 'antigo' ? 1 : -1) * ((a.entrada || 0) - (b.entrada || 0))) : null;
   return <div className="col">
-    <Topo titulo="Relatórios de estoque" sub="Estoque atual, idade (recente, intermediário, antigo, parado), perdas, divergências, estoque baixo e sugestão de reposição." />
-    <div className="card linha">
-      <select className="inp" style={{ width: 'auto' }} value={tipo} onChange={(e) => { setTipo(e.target.value); setR(null); }}>{Object.entries(RELATORIOS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>{L.seletor}
+    <Topo titulo="Relatórios de estoque" sub="Escolha o relatório, a loja e gere. Toda tabela pode ser baixada em planilha." />
+    <div className="rel-grade">{Object.entries(RELATORIOS).map(([k, t]) => <button key={k} type="button" className={'rel-card' + (tipo === k ? ' on' : '')} onClick={() => { setTipo(k); setR(null); }}><FileBarChart size={18} /><span>{t}</span></button>)}</div>
+    <div className="card linha"><b style={{ marginRight: 'auto' }}>{RELATORIOS[tipo]}</b>{L.seletor}
       {tipo === 'SEM_MOVIMENTACAO' && <label className="linha peq">Sem movimentação há <input className="inp" type="number" style={{ width: 80 }} value={dias} onChange={(e) => setDias(Number(e.target.value))} /> dias</label>}
       {tipo === 'REPOSICAO' && <><label className="linha peq">Vendas dos últimos <input className="inp" type="number" style={{ width: 80 }} value={periodo} onChange={(e) => setPeriodo(Number(e.target.value))} /> dias</label><label className="linha peq">Cobrir <input className="inp" type="number" style={{ width: 80 }} value={cob} onChange={(e) => setCob(Number(e.target.value))} /> dias</label></>}
       <BotaoAcao acao={async () => setR(await api('relatorioEstoque', { tipo, lojaId: L.loja, dias, periodo, cobertura: cob }))}>Gerar</BotaoAcao>
