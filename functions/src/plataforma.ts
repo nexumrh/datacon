@@ -1,4 +1,5 @@
 import { RAMOS, ramoDe } from './lib/ramos';
+import { garantirMatriculaMembro } from './matriculas';
 import { normMatricula } from './matriculas';
 import { publicarPlanosSite } from './masterExtra';
 /**
@@ -53,8 +54,13 @@ export const solicitarCadastroEmpresa = chamada('solicitarCadastroEmpresa', asyn
     a.registrar({ operacao: 'Solicitação de cadastro de empresa', uid, nome: s.responsavel.nome, alvo: ref.id, depois: { razaoSocial: s.razaoSocial, cnpj: s.cnpj, ramo: RAMOS[s.ramo].nome } });
     a.fechar();
   });
-  // e-mails automáticos: confirmação para a empresa e aviso para o proprietário aprovar
   const empresa = s.nomeFantasia || s.razaoSocial;
+  // aprovação automática (padrão): a empresa já recebe o ambiente, a matrícula e as boas-vindas por e-mail
+  if ((await CONFIG.get()).get('aprovarEmpresasAuto') !== false) {
+    const r = await aprovarSolicitacao(ref.id, { uid: 'SISTEMA', nome: 'Aprovação automática', papel: 'PLATAFORMA' }).catch(() => null);
+    if (r) return { id: ref.id, aprovada: true, tid: r.tid, matricula: r.matricula };
+  }
+  // e-mails automáticos: confirmação para a empresa e aviso para o proprietário aprovar
   await enviarModelo('recebido', { nome: s.responsavel.nome, empresa, email: s.responsavel.email }, 'solicitacao:' + ref.id);
   const donos = await db.collection('plataforma').doc('equipe').collection('usuarios').where('papel', '==', 'OWNER').get().catch(() => null);
   for (const d of donos?.docs || []) if (d.get('email') && d.get('teste') !== true && d.get('ativo') !== false)
@@ -67,6 +73,11 @@ export const aprovarEmpresa = chamada('aprovarEmpresa', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']);
   const id = String(req.data?.solicitacaoId || '');
   if (!id) throw erro('invalid-argument', 'Solicitação não informada.');
+  return aprovarSolicitacao(id, { uid: p.uid, nome: p.nome, papel: 'OWNER' });
+});
+
+/** Cria o ambiente da empresa a partir da solicitação (aprovação manual ou automática), gera a matrícula do administrador e manda as boas-vindas. */
+async function aprovarSolicitacao(id: string, p: { uid: string; nome: string; papel: string }) {
   const r = await db.runTransaction(async (tx) => {
     const sRef = SOLIC.doc(id), cnt = CONTADORES;
     const [s, c] = await Promise.all([tx.get(sRef), tx.get(cnt)]);
@@ -92,16 +103,18 @@ export const aprovarEmpresa = chamada('aprovarEmpresa', async (req) => {
     tx.set(CNPJS.doc(sol.cnpj), { situacao: 'ATIVO', tenantId: tid }, { merge: true });
     tx.update(sRef, { status: 'APROVADA', analisadoPor: p.uid, analisadoEm: agora(), tenantId: tid });
     tx.set(db.collection('contas').doc(adminUid), { tenants: FieldValue.arrayUnion(tid) }, { merge: true });
-    aP.registrar({ operacao: 'Empresa aprovada e ambiente criado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: tid, depois: { solicitacaoId: id, razaoSocial: sol.razaoSocial } });
+    aP.registrar({ operacao: p.uid === 'SISTEMA' ? 'Empresa aprovada automaticamente e ambiente criado' : 'Empresa aprovada e ambiente criado', uid: p.uid, nome: p.nome, papel: p.papel, alvo: tid, depois: { solicitacaoId: id, razaoSocial: sol.razaoSocial } });
     aT.registrar({ operacao: 'Ambiente da empresa criado', uid: p.uid, nome: 'Plataforma DATACON', papel: 'PLATAFORMA', alvo: tid, depois: { administrador: resp.nome } });
     notificar(tx, tid, adminUid, 'APROVACAO_CADASTRO', `Cadastro aprovado. A empresa ${nome} (código ${codigoEmpresa(tid)}) está pronto: configure a empresa e cadastre as lojas.`);
     aP.fechar(); aT.fechar();
-    return { tid, resp, nome };
+    return { tid, resp, nome, adminUid };
   });
-  // boas-vindas por e-mail, sozinho (se o Brevo estiver configurado)
-  const em = await enviarModelo('aprovada', { nome: r.resp?.nome, empresa: r.nome, email: r.resp?.email }, 'aprovacao:' + r.tid);
-  return { tid: r.tid, emailEnviado: em.ok };
-});
+  // matrícula do administrador já na aprovação; boas-vindas com a matrícula por e-mail (se o Brevo estiver configurado)
+  const matricula = await garantirMatriculaMembro(r.tid, r.adminUid).catch(() => '');
+  const em = await enviarModelo('aprovada', { nome: r.resp?.nome, empresa: r.nome, email: r.resp?.email, matricula }, 'aprovacao:' + r.tid);
+  return { tid: r.tid, matricula, emailEnviado: em.ok };
+}
+
 
 export const reprovarEmpresa = chamada('reprovarEmpresa', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']);
@@ -269,7 +282,7 @@ export const bloquearAcessoPlataforma = chamada('bloquearAcessoPlataforma', asyn
 /** Configuração geral: exigir aprovação da plataforma para novos gerentes e vendedores (item 2, "conforme o fluxo definido"). */
 export const salvarConfigPlataforma = chamada('salvarConfigPlataforma', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']);
-  const cfg = { aprovarUsuariosEmpresas: req.data?.aprovarUsuariosEmpresas === true, atualizadoEm: agora() };
+  const cfg = { aprovarUsuariosEmpresas: req.data?.aprovarUsuariosEmpresas === true, aprovarEmpresasAuto: req.data?.aprovarEmpresasAuto !== false, atualizadoEm: agora() };
   await db.runTransaction(async (tx) => {
     const ant = await tx.get(CONFIG), a = await prepararAuditoria(db, tx, 'plataforma');
     tx.set(CONFIG, cfg, { merge: true });

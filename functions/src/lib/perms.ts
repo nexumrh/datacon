@@ -24,7 +24,7 @@ export const MODULOS: Record<string, string> = {
   protocolos: 'Ordens e protocolos', devolucoes: 'Trocas, devoluções e estornos', caixa: 'DATACON CAIXA', clientes: 'Clientes', garantias: 'Garantias e assistência',
   lojas: 'Lojas', usuarios: 'Gerentes e vendedores', fornecedores: 'Fornecedores', compras: 'Compras',
   financeiro: 'Financeiro', comissoes: 'Comissões', metas: 'Minhas Metas', campanhas: 'Campanhas', ranking: 'Ranking',
-  suporte: 'Suporte DATACON', relatorios: 'Relatórios', auditoria: 'Auditoria', intelligence: 'DATACON Intelligence',
+  suporte: 'SOLUTION', relatorios: 'Relatórios', auditoria: 'Auditoria', intelligence: 'DATACON Intelligence',
   administracao: 'Administração empresarial', configuracoes: 'Configurações', acessoSuporte: 'Acesso do suporte aos dados', documentos: 'Documentos digitais',
   restaurante: 'Restaurante (mesas, comandas, cozinha e delivery)',
 };

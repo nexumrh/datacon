@@ -75,7 +75,7 @@ export default function AppEmpresa() {
     ...(p('acessoSuporte.cadastrar') ? [{ para: '/app/acesso-suporte', rotulo: 'Acesso do suporte', icone: <KeyRound /> }] : []),
     ...(s.membro?.papel === 'ADMIN' ? [{ para: '/app/exportar', rotulo: 'Exportar dados', icone: <Download /> }] : []),
     ...(p('configuracoes.ver') ? [{ para: '/app/configuracoes', rotulo: 'Configurações', icone: <Settings /> }] : []),
-    ...(p('suporte.ver') ? [{ para: '/app/suporte', rotulo: 'Suporte DATACON', icone: <LifeBuoy />, grupo: 'Conta' }] : []),
+    ...(p('suporte.ver') ? [{ para: '/app/suporte', rotulo: 'SOLUTION', icone: <LifeBuoy />, grupo: 'Conta' }] : []),
     { para: '/app/atividades', rotulo: 'Minhas atividades', icone: <History />, grupo: 'Conta' },
     { para: '/app/notificacoes', rotulo: 'Notificações', icone: <Bell />, grupo: 'Conta' },
     { para: '/app/conta', rotulo: 'Minha conta', icone: <ShieldCheck /> },

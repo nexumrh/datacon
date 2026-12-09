@@ -1,4 +1,4 @@
-import { garantirMatriculaMembro } from './matriculas';
+import { garantirMatriculaMembro, reservarMatriculaConvite, vincularMatriculaReservada } from './matriculas';
 /**
  * PARTE 2 — Usuários das empresas. Fluxo (item 5, passos 8-11): empresa cadastra gerentes; gerentes cadastram vendedores;
  * o cadastro passa pela aprovação definida (administrador da empresa e, se ligada, a plataforma); depois a pessoa ativa
@@ -25,7 +25,7 @@ const loginPorEmail = (papel: string) => papel === 'ADMIN';
  * recebe o link do DATACON CAIXA; os demais, o do sistema. Sem Brevo configurado ou sem e-mail, só não envia
  * (quem cadastrou continua com o link na tela para mandar pelo WhatsApp).
  */
-async function emailAcesso(d: { email?: string | null; nome: string; papel: string; empresa: string; link: string; expiraEm: number }) {
+async function emailAcesso(d: { email?: string | null; nome: string; papel: string; empresa: string; link: string; expiraEm: number; matricula?: string | null }) {
   if (!d.email) return { emailEnviado: false, emailErro: 'Cadastro sem e-mail.' };
   const L = links(), caixa = d.papel === 'CAIXA';
   // cada perfil tem o seu portal (como na NexumCell): administrador, gerente-datacon, vendedor-datacon e datacon-caixa
@@ -41,9 +41,9 @@ ${d.empresa || 'A sua empresa'} cadastrou você no DATACON como ${NOME_PAPEL[d.p
 1. Crie a sua senha neste link (vale até ${ate}):
 ${d.link}
 
-2. Depois, entre ${caixa ? 'no DATACON CAIXA' : 'no seu portal do DATACON'} com ${login} e a senha que você criou:
+2. Depois, entre ${caixa ? 'no DATACON CAIXA' : 'no seu portal do DATACON'} com ${d.matricula ? `a sua matrícula ${d.matricula} (digite só os números: ${d.matricula.slice(1)}) ou ${login}` : login} e a senha que você criou:
 ${entrar}
-
+${d.matricula ? `\nSua matrícula: ${d.matricula}\n` : ''}
 Se você não esperava este e-mail, ignore. Não compartilhe o link com ninguém.`;
   const r = await enviarEmail(d.email, caixa ? 'Seu acesso ao DATACON CAIXA' : 'Seu acesso ao DATACON', corpo, 'acesso-usuario');
   return { emailEnviado: r.ok, emailErro: r.ok ? null : r.erro || null };
@@ -102,7 +102,9 @@ export const cadastrarUsuario = chamada('cadastrarUsuario', async (req) => {
     return { conviteId: conv.id, status, link: ativ?.link || null, expiraEm: ativ?.expiraEm || null };
   });
   if (!out.link) return { ...out, emailEnviado: false, emailErro: null };
-  return { ...out, ...(await emailAcesso({ email, nome, papel, empresa: c.empresaNome, link: out.link, expiraEm: out.expiraEm! })) };
+  // aprovado na hora: a matrícula já é criada e vai no e-mail
+  const matricula = await reservarMatriculaConvite(c.tid, out.conviteId, email).catch(() => null);
+  return { ...out, matricula, ...(await emailAcesso({ email, nome, papel, empresa: c.empresaNome, link: out.link, expiraEm: out.expiraEm!, matricula })) };
 });
 
 /** Administrador da empresa aprova ou reprova o cadastro feito pelo gerente. */
@@ -139,7 +141,8 @@ export const aprovarConvite = chamada('aprovarConvite', async (req) => {
   });
   const d = dest as Dest | null;
   if (!d || !res.link) return res;
-  return { ...res, ...(await emailAcesso({ ...d, empresa: c.empresaNome, link: res.link })) };
+  const matricula = await reservarMatriculaConvite(c.tid, id, d.email || '').catch(() => null);
+  return { ...res, matricula, ...(await emailAcesso({ ...d, empresa: c.empresaNome, link: res.link, matricula })) };
 });
 
 /** Etapa opcional da plataforma: vê só nome, perfil e nome da empresa (nenhum dado comercial). */
@@ -147,6 +150,7 @@ export const aprovarUsuarioPlataforma = chamada('aprovarUsuarioPlataforma', asyn
   const p = await exigirPlataforma(req, ['OWNER']);
   const id = String(req.data?.id || ''), aprovar = req.data?.aprovar === true, motivo = texto(req.data?.motivo, 300);
   if (!aprovar && motivo.length < 3) throw erro('invalid-argument', 'Informe o motivo.');
+  let envio: any = null;
   await db.runTransaction(async (tx) => {
     const apRef = REFS.CONFIG.collection('aprovacoesUsuarios').doc(id), ap = await tx.get(apRef);
     if (!ap.exists || ap.get('status') !== 'PENDENTE') throw erro('failed-precondition', 'Aprovação não está pendente.');
@@ -156,8 +160,9 @@ export const aprovarUsuarioPlataforma = chamada('aprovarUsuarioPlataforma', asyn
     tx.update(apRef, { status: aprovar ? 'APROVADO' : 'REPROVADO', motivo: motivo || null, analisadoPor: p.uid, analisadoEm: agora() });
     if (aprovar) {
       const at = emitirAtivacao(tx, tid, cRef.id);
-      tx.update(cRef, { status: 'AGUARDANDO_ATIVACAO', tokenHash: at.hash, ativacaoExpira: at.expiraEm, linkPendente: true });
-      notificar(tx, tid, String(cv.get('criadoPor')), 'APROVACAO_USUARIO', `A plataforma liberou o acesso de ${ap.get('nome')}. Gere o link de ativação em Gerentes e vendedores.`, cRef.id);
+      tx.update(cRef, { status: 'AGUARDANDO_ATIVACAO', tokenHash: at.hash, ativacaoExpira: at.expiraEm, linkPendente: !cv.get('email') });
+      envio = { tid, conviteId: cRef.id, email: cv.get('email') || null, nome: String(cv.get('nome')), papel: String(cv.get('papel')), empresa: String(ap.get('empresaNome') || ''), link: at.link, expiraEm: at.expiraEm };
+      notificar(tx, tid, String(cv.get('criadoPor')), 'APROVACAO_USUARIO', `A plataforma liberou o acesso de ${ap.get('nome')}.${cv.get('email') ? ' O acesso e a matrícula foram enviados por e-mail.' : ' Gere o link de ativação em Gerentes e vendedores.'}`, cRef.id);
     } else {
       tx.update(cRef, { status: 'REPROVADO', motivo });
       tx.delete(db.collection('tenants').doc(tid).collection('cpfs').doc(String(cv.get('cpf'))));
@@ -166,6 +171,7 @@ export const aprovarUsuarioPlataforma = chamada('aprovarUsuarioPlataforma', asyn
     aT.registrar({ operacao: aprovar ? 'Plataforma liberou o usuário' : 'Plataforma reprovou o usuário', uid: p.uid, nome: 'Plataforma DATACON', papel: 'PLATAFORMA', alvo: cRef.id, motivo: motivo || null });
     aP.fechar(); aT.fechar();
   });
+  if (envio) { const matricula = await reservarMatriculaConvite(envio.tid, envio.conviteId, envio.email || '').catch(() => null); if (envio.email) await emailAcesso({ ...envio, matricula }).catch(() => null); return { ok: true, matricula }; }
   return { ok: true };
 });
 
@@ -189,7 +195,8 @@ export const novoLinkAtivacao = chamada('novoLinkAtivacao', async (req) => {
     a.fechar();
     return { link: at.link, expiraEm: at.expiraEm };
   });
-  return { ...res, ...(await emailAcesso({ ...dest, empresa: c.empresaNome, link: res.link, expiraEm: res.expiraEm })) };
+  const matricula = await reservarMatriculaConvite(c.tid, id, dest.email || '').catch(() => null);
+  return { ...res, matricula, ...(await emailAcesso({ ...dest, empresa: c.empresaNome, link: res.link, expiraEm: res.expiraEm, matricula })) };
 });
 
 /** Consulta pública do link: mostra só o primeiro nome, o perfil e a empresa, para a pessoa conferir. */
@@ -245,6 +252,8 @@ export const ativarConta = chamada('ativarConta', async (req: CallableRequest) =
     a.registrar({ operacao: 'Conta ativada', uid, nome, papel, loja: (cv.get('lojas') || [])[0] || null, alvo: uid });
     a.fechar();
   });
+  const reservada = (await T.collection('convites').doc(cRef.id).get()).get('matricula');
+  if (reservada) await vincularMatriculaReservada(tid, uid, reservada).catch(() => null);
   const matricula = await garantirMatriculaMembro(tid, uid).catch(() => null);
   return { ok: true, login: loginPorEmail(papel) ? login : null, matricula };
 });
@@ -285,7 +294,7 @@ export const bloquearUsuario = chamada('bloquearUsuario', async (req) => {
   await db.runTransaction(async (tx) => {
     const ref = c.tenantRef.collection('membros').doc(uid), m = await tx.get(ref);
     if (!m.exists) throw erro('not-found', 'Usuário não encontrado.');
-    if (!bloquear && m.get('suspensoPlataforma')) throw erro('failed-precondition', `Este usuário foi suspenso pelo Suporte DATACON (${m.get('bloqueioMotivo') || 'sem motivo'}). Fale com o Suporte DATACON para reativar.`);
+    if (!bloquear && m.get('suspensoPlataforma')) throw erro('failed-precondition', `Este usuário foi suspenso pelo SOLUTION (${m.get('bloqueioMotivo') || 'sem motivo'}). Fale com o SOLUTION para reativar.`);
     if (bloquear && m.get('papel') === 'ADMIN') {
       const adm = await tx.get(c.tenantRef.collection('membros').where('papel', '==', 'ADMIN').where('status', '==', 'ATIVO'));
       if (adm.size <= 1) throw erro('failed-precondition', 'A empresa precisa ter ao menos um administrador ativo.');

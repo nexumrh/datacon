@@ -1,5 +1,5 @@
 /**
- * Treinamento da equipe do Suporte DATACON (portal suporte-datacon). Mesmo conteúdo no navegador e no servidor
+ * Treinamento da equipe do SOLUTION (portal suporte-datacon). Mesmo conteúdo no navegador e no servidor
  * (o servidor corrige o teste). Nota mínima: 75%.
  */
 export interface ModuloTreino { id: string; titulo: string; min: number; secoes: { t: string; texto: string }[]; quiz: { p: string; op: string[]; c: number }[] }
@@ -9,7 +9,7 @@ export const MODULOS_SUPORTE: ModuloTreino[] = [
   {
     id: 'st1', titulo: '1. O portal do suporte e a fila', min: 6,
     secoes: [
-      { t: 'Para que serve o portal', texto: 'O Suporte DATACON atende administradores, gerentes, vendedores e operadores de caixa de todas as empresas que usam o DATACON. Tudo chega pelo chat do sistema: primeiro o assistente responde pela base de conhecimento; quando ele não resolve, o chamado vem para a equipe.' },
+      { t: 'Para que serve o portal', texto: 'O SOLUTION atende administradores, gerentes, vendedores e operadores de caixa de todas as empresas que usam o DATACON. Tudo chega pelo chat do sistema: primeiro o assistente responde pela base de conhecimento; quando ele não resolve, o chamado vem para a equipe.' },
       { t: 'As filas', texto: 'Caixa de entrada: chamados esperando um atendente, do mais antigo para o mais novo. Meus atendimentos: os que estão com você. Todos em atendimento: a visão da equipe inteira. Com o assistente: conversas que ainda não pediram atendente. Concluídos: o histórico.' },
       { t: 'Presença e distribuição', texto: 'No rodapé do menu fica a sua presença: Disponível, Em pausa ou Offline. Com a distribuição automática ligada, o chamado novo vai para quem está Disponível e tem menos atendimentos abertos. Vai almoçar ou sair? Troque para Em pausa ou Offline: assim ninguém fica esperando por você.' },
       { t: 'Prazos', texto: 'Cada chamado mostra há quanto tempo a pessoa espera. Amarelo: perto do prazo. Vermelho: prazo estourado. Se você estiver em pausa ou offline e o prazo estourar, o chamado passa sozinho para outra pessoa. Com o dobro do prazo sem resposta, também passa.' },

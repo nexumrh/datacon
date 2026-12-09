@@ -6,6 +6,8 @@ import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, fmtTel, useToast, codigoEmpresa, mascaraTel, mascaraCpf, Abas } from '../ui';
 import { ListaEmpresasControle, PedidosDesbloqueio } from './controle';
+import { Users, UserCheck, UserX, UserPlus, Headphones, KeyRound, Wrench, Search, Check, Ban, CalendarDays, ShieldCheck } from 'lucide-react';
+import { Kpi as KpiN } from '../ui';
 import { ChamadosTecnicos, ChipArquivo, baixarArquivo } from './central';
 import { PORTAIS } from '../portal';
 import { MODULOS_SUPORTE } from '@nucleo/treinoSuporte';
@@ -14,7 +16,7 @@ const Carregando = () => <p className="mut">Carregando…</p>;
 const iniciais = (n: string) => String(n || '?').replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
 const Avatar = ({ nome, cor = '#1D4ED8' }: { nome: string; cor?: string }) => <span className="am-avatar" style={{ background: cor }}>{iniciais(nome)}</span>;
 const Kpi = ({ r, v, cor }: { r: string; v: any; cor?: string }) => <div className="card col am-kpi"><span className="peq mut">{r}</span><b style={{ color: cor }}>{v}</b></div>;
-const Passo = ({ n, t, on, ok }: { n: number; t: string; on: boolean; ok: boolean }) => <div className={'am-passo' + (on ? ' on' : '') + (ok ? ' ok' : '')}><i>{ok ? '✓' : n}</i><span>{t}</span></div>;
+const Passo = ({ n, t, on, ok }: { n: number; t: string; on: boolean; ok: boolean }) => <div className={'am-passo' + (on ? ' on' : '') + (ok ? ' ok' : '')}><i>{ok ? <Check size={12} /> : n}</i><span>{t}</span></div>;
 
 // ====================================================================================================== Bloqueio de acesso
 /** Bloqueio de acesso: todas as empresas (ficha com empresa, vendas, lojas e pessoas), pedidos de desbloqueio e contas bloqueadas em todo o DATACON. */
@@ -92,10 +94,10 @@ export function Equipe() {
   const todos = itens || [], b = busca.trim().toLowerCase(), lista = todos.filter((u: any) => !b || `${u.nome} ${u.email} ${u.matricula || ''}`.toLowerCase().includes(b)).sort((a: any, c: any) => (a.papel === 'OWNER' ? -1 : c.papel === 'OWNER' ? 1 : Number(ativo(c)) - Number(ativo(a)) || String(a.nome).localeCompare(c.nome)));
   const pres = (u: any) => (u.presenca === 'disponivel' ? ['Disponível', '#16A34A'] : u.presenca === 'pausa' ? ['Em pausa', '#D97706'] : ['Offline', '#94A3B8']);
   return <div className="col">
-    <Topo titulo="Equipe de suporte" sub="Atendentes do portal SUPORTE DATACON. Você cadastra; o sistema gera a matrícula e a senha provisória e manda o acesso por e-mail e WhatsApp. No primeiro acesso o atendente troca a senha e ativa o Google Authenticator." acoes={<><a className="btn sec" href={PORTAIS.suporte.url} target="_blank" rel="noopener">Abrir o portal do suporte</a><button className="btn" onClick={() => setF({ nome: '', email: '', telefone: '', cpf: '' })}>Novo atendente</button></>} />
-    <div className="grade g4"><Kpi r="Na equipe" v={todos.length} /><Kpi r="Ativos" v={todos.filter(ativo).length} cor="#16A34A" /><Kpi r="Disponíveis agora" v={todos.filter((u: any) => ativo(u) && u.presenca === 'disponivel').length} cor="#1D4ED8" /><Kpi r="Desativados" v={todos.filter((u: any) => !ativo(u)).length} /></div>
+    <Topo titulo="Equipe SOLUTION" sub="Atendentes do SOLUTION, o suporte do DATACON. Você cadastra; o sistema gera a matrícula e a senha provisória e manda o acesso por e-mail e WhatsApp. No primeiro acesso o atendente troca a senha e ativa o Google Authenticator." acoes={<><a className="btn sec" href={PORTAIS.suporte.url} target="_blank" rel="noopener">Abrir o portal do suporte</a><button className="btn" onClick={() => setF({ nome: '', email: '', telefone: '', cpf: '' })}>Novo atendente</button></>} />
+    <div className="kpis"><KpiN rotulo="Na equipe" valor={todos.length} icone={<Users />} tom="neutro" /><KpiN rotulo="Ativos" valor={todos.filter(ativo).length} icone={<UserCheck />} tom="ok" /><KpiN rotulo="Disponíveis agora" valor={todos.filter((u: any) => ativo(u) && u.presenca === 'disponivel').length} icone={<Headphones />} /><KpiN rotulo="Desativados" valor={todos.filter((u: any) => !ativo(u)).length} icone={<UserX />} tom={todos.some((u: any) => !ativo(u)) ? 'alerta' : 'neutro'} /></div>
     <div className="card col">
-      <div className="linha entre"><b>Atendentes</b><input className="inp" style={{ maxWidth: 280 }} placeholder="Nome, e-mail ou matrícula" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+      <div className="linha entre"><div><h2 style={{ margin: 0 }}>Atendentes</h2><span className="peq mut">Matrícula, presença, treinamento e acesso de cada pessoa.</span></div><label className="m2-busca"><Search size={16} /><input placeholder="Nome, e-mail ou matrícula" value={busca} onChange={(e) => setBusca(e.target.value)} /></label></div>
       {!itens ? <Carregando /> : <div className="am-equipe">{lista.map((u: any) => <div key={u.id} className={'am-membro' + (ativo(u) ? '' : ' off')}>
         <div className="linha" style={{ gap: 12, alignItems: 'flex-start', flexWrap: 'nowrap' }}><Avatar nome={u.nome} cor={u.papel === 'OWNER' ? '#7C3AED' : ativo(u) ? '#1D4ED8' : '#94A3B8'} />
         <div className="col" style={{ gap: 2, flex: 1, minWidth: 0 }}><b>{u.nome}{u.id === s.user?.uid ? ' (você)' : ''}</b><span className="peq mut" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.email}</span>
@@ -108,17 +110,17 @@ export function Equipe() {
           <button className="btn sec sm" onClick={() => setFicha(u)}>Ficha</button>{ativo(u) && <BotaoAcao classe="btn sec sm" confirmar={`Gerar uma senha provisória nova para ${u.nome} e enviar por e-mail? A senha atual deixa de valer.`} acao={async () => setAcesso(await api('cadastrarAtendente', { uid: u.id }))}>Reenviar acesso</BotaoAcao>}</div>}
       </div>)}</div>}
     </div>
-    <div className="card col peq" style={{ gap: 4 }}><b>O que o atendente pode fazer no portal do suporte</b><span className="mut">Atender os chamados de todas as empresas (com saudação automática com o nome e a matrícula), enviar e receber arquivos, ver a ficha de quem abriu o chamado (nome, matrícula, CPF, telefone e e-mail — cada consulta fica na auditoria), bloquear vendas, suspender lojas, usuários ou empresas (com motivo) e abrir chamados para a equipe técnica (você responde em Chamados técnicos).</span></div>
-    {f && <Modal titulo="Novo atendente do suporte" aoFechar={() => setF(null)} rodape={<BotaoAcao desabilitado={f.nome.trim().split(/\s+/).length < 2 || !/^\S+@\S+\.\S+$/.test(f.email) || f.telefone.replace(/\D/g, '').length < 10} acao={async () => { const r = await api('cadastrarAtendente', f); setF(null); setAcesso(r); toast('Atendente cadastrado'); }}>Cadastrar e gerar acesso</BotaoAcao>}>
+    <div className="card col peq" style={{ gap: 4 }}><b>O que o atendente do SOLUTION pode fazer</b><span className="mut">Atender os chamados de todas as empresas (com saudação automática com o nome e a matrícula), enviar e receber arquivos, ver a ficha de quem abriu o chamado (nome, matrícula, CPF, telefone e e-mail — cada consulta fica na auditoria), bloquear vendas, suspender lojas, usuários ou empresas (com motivo) e abrir chamados para a equipe técnica (você responde em Chamados técnicos).</span></div>
+    {f && <Modal larga titulo="Novo atendente do SOLUTION" sub="A matrícula e a senha provisória são geradas na hora" icone={<UserPlus />} aoFechar={() => setF(null)} rodape={<BotaoAcao desabilitado={f.nome.trim().split(/\s+/).length < 2 || !/^\S+@\S+\.\S+$/.test(f.email) || f.telefone.replace(/\D/g, '').length < 10} acao={async () => { const r = await api('cadastrarAtendente', f); setF(null); setAcesso(r); toast('Atendente cadastrado'); }}>Cadastrar e gerar acesso</BotaoAcao>}>
       <div className="col"><div className="grade g2"><Campo rotulo="Nome completo"><input className="inp" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo><Campo rotulo="CPF (opcional)"><input className="inp" value={f.cpf} onChange={(e) => setF({ ...f, cpf: mascaraCpf(e.target.value) })} /></Campo>
         <Campo rotulo="E-mail (é o login)"><input className="inp" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Campo><Campo rotulo="WhatsApp com DDD"><input className="inp" value={f.telefone} onChange={(e) => setF({ ...f, telefone: mascaraTel(e.target.value) })} placeholder="(45) 99999-9999" /></Campo></div>
         <span className="peq mut">Use um e-mail que não seja de usuário de empresa. O sistema cria a matrícula (SUP-0001…) e uma senha provisória. Você vê o acesso uma vez e manda por e-mail (automático) e WhatsApp.</span></div>
     </Modal>}
-    {ficha && <Modal titulo={`Ficha · ${ficha.nome}`} aoFechar={() => setFicha(null)} rodape={ficha.papel !== 'OWNER' && <BotaoAcao confirmar={`Gerar uma senha provisória nova para ${ficha.nome} e enviar por e-mail?`} acao={async () => { setAcesso(await api('cadastrarAtendente', { uid: ficha.id })); setFicha(null); }}>Reenviar acesso por e-mail</BotaoAcao>}>
-      <div className="col"><div className="m2-ficha-top"><Avatar nome={ficha.nome} cor="#1D4ED8" /><div className="col" style={{ gap: 2 }}><b style={{ fontSize: 17 }}>{ficha.nome}</b><span className="peq mut">{ficha.papel === 'OWNER' ? 'Admin Master' : 'Atendente do Suporte DATACON'}</span></div></div>
+    {ficha && <Modal larga titulo={ficha.nome} sub={ficha.papel === 'OWNER' ? 'Admin Master' : `Atendente do SOLUTION · matrícula ${ficha.matricula || '—'}`} icone={<Headphones />} aoFechar={() => setFicha(null)} rodape={ficha.papel !== 'OWNER' && <BotaoAcao confirmar={`Gerar uma senha provisória nova para ${ficha.nome} e enviar por e-mail?`} acao={async () => { setAcesso(await api('cadastrarAtendente', { uid: ficha.id })); setFicha(null); }}>Reenviar acesso por e-mail</BotaoAcao>}>
+      <div className="col"><div className="m2-ficha-top"><Avatar nome={ficha.nome} cor="#1D4ED8" /><div className="col" style={{ gap: 2 }}><b style={{ fontSize: 17 }}>{ficha.nome}</b><span className="peq mut">{ficha.papel === 'OWNER' ? 'Admin Master' : 'Atendente do SOLUTION'}</span></div></div>
         <div className="m2-sec">{[['Matrícula', ficha.matricula || '—'], ['Entrada no portal', ficha.matricula ? `matrícula (só os números: ${String(ficha.matricula).replace(/^M/, '')}) ou e-mail` : 'e-mail'], ['E-mail', ficha.email], ['WhatsApp', ficha.telefone ? fmtTel(ficha.telefone) : '—'], ['CPF', ficha.cpf ? mascaraCpf(ficha.cpf) : '—'], ['Situação', ficha.ativo || ficha.papel === 'OWNER' ? 'Ativo' : 'Desativado'], ['Primeiro acesso', ficha.trocarSenha ? 'Ainda não fez (senha provisória)' : 'Feito'], ['Acesso enviado em', ficha.acessoEnviadoEm ? fmtData(ficha.acessoEnviadoEm) : '—'], ['Na equipe desde', ficha.criadoEm ? fmtData(ficha.criadoEm).slice(0, 10) : '—'], ['Treinamento', `${MODULOS_SUPORTE.filter((m) => ficha.treino?.[m.id]?.aprovado).length}/${MODULOS_SUPORTE.length} módulos`]].map(([k, v]) => <div key={k} className="m2-kv"><span>{k}</span><b>{v}</b></div>)}</div>
         <span className="peq mut">A senha não aparece. “Reenviar acesso” gera uma senha provisória nova e manda por e-mail (e o texto para o WhatsApp); no primeiro acesso a pessoa troca a senha e ativa o Google Authenticator.</span></div></Modal>}
-    {acesso && <Modal titulo="Acesso do atendente" aoFechar={() => setAcesso(null)}>
+    {acesso && <Modal larga titulo="Acesso do atendente" sub="Mostrado uma única vez" icone={<KeyRound />} tom="ok" aoFechar={() => setAcesso(null)}>
       <div className="col">
         {acesso.emailEnviado ? <Aviso tipo="ok">Enviamos o acesso para <b>{acesso.login}</b>. Mande também pelo WhatsApp.</Aviso> : <Aviso tipo="alerta">O e-mail automático não foi enviado ({acesso.emailErro || 'sem detalhes'}). Mande pelo WhatsApp ou copie a mensagem.</Aviso>}
         <div className="am-ficha" style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '6px 12px' }}>
@@ -128,7 +130,7 @@ export function Equipe() {
         <div className="linha">
           {acesso.telefone && <a className="btn" target="_blank" rel="noopener" href={`https://wa.me/${acesso.telefone.length <= 11 ? '55' : ''}${acesso.telefone}?text=${encodeURIComponent(acesso.mensagem)}`}>Enviar pelo WhatsApp</a>}
           <button className="btn sec" onClick={() => navigator.clipboard.writeText(acesso.mensagem).then(() => toast('Mensagem copiada'))}>Copiar a mensagem</button>
-          {!acesso.emailEnviado && <a className="btn sec" href={`mailto:${acesso.login}?subject=${encodeURIComponent('Seu acesso ao Suporte DATACON')}&body=${encodeURIComponent(acesso.mensagem)}`}>Abrir no e-mail</a>}</div>
+          {!acesso.emailEnviado && <a className="btn sec" href={`mailto:${acesso.login}?subject=${encodeURIComponent('Seu acesso ao SOLUTION')}&body=${encodeURIComponent(acesso.mensagem)}`}>Abrir no e-mail</a>}</div>
       </div></Modal>}
   </div>;
 }
@@ -143,8 +145,8 @@ export function BotaoTecnicos() {
   const cons = useMemo(() => query(collection(db, 'chamadosTecnicos'), orderBy('atualizadoEm', 'desc'), limit(200)), []);
   const itens = useLista(cons, [cons]).itens || [], [aberto, setAberto] = useState(false), novos = itens.filter((t: any) => t.naoLidoTecnico).length, abertos = itens.filter((t: any) => t.status === 'ABERTO').length;
   return <>
-    <button className="am-tec-flu" onClick={() => setAberto(true)} title="Chamados técnicos do suporte">🛠️ Chamados técnicos{(novos || abertos) ? <em className={novos ? 'r' : ''}>{novos || abertos}</em> : null}</button>
-    {aberto && <Modal larga titulo="Chamados técnicos da equipe do suporte" aoFechar={() => setAberto(false)}><div className="am-tec-modal"><TecnicosPlataforma /></div></Modal>}
+    <button className="am-tec-flu" onClick={() => setAberto(true)} title="Chamados técnicos do SOLUTION"><Wrench size={15} /> Chamados técnicos{(novos || abertos) ? <em className={novos ? 'r' : ''}>{novos || abertos}</em> : null}</button>
+    {aberto && <Modal xl titulo="Chamados técnicos" sub="Dúvidas que a equipe SOLUTION manda para o Admin Master" icone={<Wrench />} aoFechar={() => setAberto(false)}><div className="am-tec-modal"><TecnicosPlataforma /></div></Modal>}
   </>;
 }
 
@@ -154,7 +156,7 @@ const ST: Record<string, [string, string]> = { BOT: ['Com o assistente', '#7C3AE
 const PAPEL: Record<string, string> = { ADMIN: 'Administrador', GERENTE: 'Gerente', VENDEDOR: 'Vendedor', CAIXA: 'Caixa', FINANCEIRO: 'Financeiro', SUPORTE_INT: 'Suporte interno' };
 const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p);
 const espera = (t: number) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`; };
-const PRONTAS = ['Olá! Sou do Suporte DATACON e já estou com o seu chamado. Pode me contar um pouco mais?', 'Pode mandar um print da tela com a mensagem que apareceu? (Sem dados de clientes.)', 'Tente sair e entrar de novo no sistema e me diga se o problema continua.', 'Resolvido por aqui. Se precisar, é só responder neste mesmo protocolo.'];
+const PRONTAS = ['Olá! Sou do SOLUTION e já estou com o seu chamado. Pode me contar um pouco mais?', 'Pode mandar um print da tela com a mensagem que apareceu? (Sem dados de clientes.)', 'Tente sair e entrar de novo no sistema e me diga se o problema continua.', 'Resolvido por aqui. Se precisar, é só responder neste mesmo protocolo.'];
 
 export function SuportePlataforma() {
   const s = useSessao(), [st, setSt] = useState('HUMANO'), [sel, setSel] = useState<string | null>(null), [q, setQ] = useState('');
@@ -164,7 +166,7 @@ export function SuportePlataforma() {
   const notas = todos.filter((c: any) => c.avaliacao).map((c: any) => c.avaliacao.nota);
   const l = todos.filter((c: any) => (!st || c.status === st) && (!q || `${c.protocolo} ${c.empresaNome} ${c.nome} ${c.assunto}`.toLowerCase().includes(q.toLowerCase())));
   return <div className="col">
-    <Topo titulo="Chamados do Suporte DATACON" sub="Visão geral dos atendimentos de todas as empresas. A equipe atende pelo portal SUPORTE DATACON, com ficha, arquivos e ações." acoes={s.plat === 'OWNER' && <a className="btn" href={PORTAIS.suporte.url} target="_blank" rel="noopener">Abrir o portal do suporte</a>} />
+    <Topo titulo="Chamados do SOLUTION" sub="Visão geral dos atendimentos de todas as empresas. A equipe atende pelo portal SOLUTION, com ficha, arquivos e ações." acoes={s.plat === 'OWNER' && <a className="btn" href={PORTAIS.suporte.url} target="_blank" rel="noopener">Abrir o portal do suporte</a>} />
     <div className="grade g4"><Kpi r="Aguardando a equipe" v={cont('HUMANO')} cor={cont('HUMANO') ? '#D97706' : undefined} /><Kpi r="Com o assistente" v={cont('BOT')} /><Kpi r="Concluídos" v={cont('CONCLUIDO')} cor="#16A34A" /><Kpi r="Avaliação média" v={notas.length ? `${(notas.reduce((a: number, x: number) => a + x, 0) / notas.length).toFixed(1).replace('.', ',')} / 5` : '—'} /></div>
     <div className="card col">
       <div className="linha entre" style={{ flexWrap: 'wrap' }}><div className="abas am-abas">{[['HUMANO', `Aguardando (${cont('HUMANO')})`], ['BOT', 'Com o assistente'], ['CONCLUIDO', 'Concluídos'], ['', 'Todos']].map(([k, t]) => <button key={k} className={st === k ? 'on' : ''} onClick={() => setSt(k)}>{t}</button>)}</div>
@@ -191,7 +193,7 @@ function ChatPlataforma({ id, aoFechar }: { id: string; aoFechar: () => void }) 
       <div className="am-ficha"><Avatar nome={c.nome} /><div className="col" style={{ gap: 2, flex: 1 }}><b>{c.nome} <span className="peq mut">· {PAPEL[c.papel] || c.papel}</span></b><span className="peq">{c.empresaNome}{c.empresaCodigo ? ` (código ${c.empresaCodigo})` : c.tid ? ` (código ${codigoEmpresa(c.tid)})` : ''}{c.lojaNome ? ` · ${c.lojaNome}` : ''}</span><span className="peq mut">{CAT[c.categoria]}{c.referencia ? ` · ref. ${c.referencia}` : ''} · aberto em {fmtData(c.criadoEm)}</span></div>
         <span className="am-st" style={{ color: ST[c.status][1], background: ST[c.status][1] + '18' }}>{ST[c.status][0]}</span></div>
       <div className="am-conversa">{(c.msgs || []).map((m: any, n: number) => { const lado = m.de === 'atendente' ? 'eu' : m.de === 'user' ? 'ele' : 'bot';
-        return <div key={n} className={'am-msg ' + lado}><div className="peq" style={{ fontWeight: 700 }}>{lado === 'eu' ? m.por || 'Suporte DATACON' : lado === 'bot' ? 'Assistente DATACON' : m.por || c.nome}</div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div>{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id, arquivo: m.arquivo.id })} />}<div className="peq" style={{ opacity: .7, textAlign: 'right' }}>{fmtData(m.em)}</div></div>; })}</div>
+        return <div key={n} className={'am-msg ' + lado}><div className="peq" style={{ fontWeight: 700 }}>{lado === 'eu' ? m.por || 'SOLUTION' : lado === 'bot' ? 'Assistente DATACON' : m.por || c.nome}</div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div>{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id, arquivo: m.arquivo.id })} />}<div className="peq" style={{ opacity: .7, textAlign: 'right' }}>{fmtData(m.em)}</div></div>; })}</div>
       {c.avaliacao && <Aviso tipo="ok">Avaliação: {'★'.repeat(c.avaliacao.nota)}{'☆'.repeat(5 - c.avaliacao.nota)}{c.avaliacao.comentario ? ` · "${c.avaliacao.comentario}"` : ''}</Aviso>}
       {c.status !== 'CONCLUIDO' && <>
         <div className="am-chips">{PRONTAS.map((x) => <button key={x} title={x} onClick={() => setT(x)}>{x.length > 48 ? x.slice(0, 46) + '…' : x}</button>)}</div>
@@ -214,12 +216,15 @@ export function CancelamentoAdm() {
   const emps = (empresas || []).filter((e: any) => !buscaEmp || `${e.nomeFantasia} ${e.razaoSocial} ${codigoEmpresa(e.tenantId, e.codigo)}`.toLowerCase().includes(buscaEmp.toLowerCase()));
   const recomecar = () => { setConf(''); setF({ tenantId: '', protocolo: '', motivo: '', referencia: '', acao: 'CANCELAR' }); setO(null); setFeito(null); };
   return <div className="col">
-    <Topo titulo="Cancelamento administrativo de ordens" sub="Só para ordens abertas (sem pagamento confirmado e sem nota fiscal), a pedido da empresa. Você vê o mínimo necessário; tudo fica na auditoria da plataforma e da empresa, que é avisada na hora." />
+    <Topo titulo="Cancelamento administrativo" sub="Cancela ou exclui uma ordem aberta que a empresa não consegue cancelar sozinha, sempre a pedido dela. Em 4 passos, com registro na auditoria." />
+    <div className="kpis"><KpiN rotulo="Últimos 30 dias" valor={hist.filter((r: any) => Date.now() - r.em < 30 * 864e5).length} icone={<Ban />} tom="neutro" det="cancelamentos administrativos" />
+      <KpiN rotulo="Este mês" valor={hist.filter((r: any) => new Date(r.em).getMonth() === new Date().getMonth() && new Date(r.em).getFullYear() === new Date().getFullYear()).length} icone={<CalendarDays />} tom="neutro" />
+      <KpiN rotulo="Pode cancelar" valor="Só ordem aberta" det="sem pagamento e sem nota fiscal" icone={<ShieldCheck />} tom="ok" /></div>
     <div className="am-passos"><Passo n={1} t="Empresa" on={passo === 1} ok={passo > 1} /><Passo n={2} t="Ordem" on={passo === 2} ok={passo > 2} /><Passo n={3} t="Motivo e confirmação" on={passo === 3} ok={passo > 3} /><Passo n={4} t="Concluído" on={passo === 4} ok={false} /></div>
     <div className="grade g2" style={{ alignItems: 'start' }}>
       <div className="card col">
         {feito ? <div className="col" style={{ alignItems: 'center', textAlign: 'center', padding: 10 }}>
-          <span className="am-ok">✓</span><b style={{ fontSize: 18 }}>{f.acao === 'EXCLUIR' ? 'Ordem excluída' : 'Ordem cancelada'}</b>
+          <span className="am-ok"><Check size={26} /></span><b style={{ fontSize: 18 }}>{f.acao === 'EXCLUIR' ? 'Ordem excluída' : 'Ordem cancelada'}</b>
           <span className="mut">Protocolo {feito.protocolo} · {emp?.nomeFantasia || emp?.razaoSocial}. A empresa foi notificada e o registro está na auditoria.</span>
           <button className="btn" onClick={recomecar}>Novo cancelamento</button></div> : <>
           <b>1. Empresa</b>
@@ -247,11 +252,14 @@ export function CancelamentoAdm() {
           </>}
         </>}
       </div>
-      <div className="card col peq" style={{ gap: 6 }}><b>Quando usar</b>
-        <span>• A empresa pediu (pelo chamado de cancelamento ou por documento) e a ordem ainda está aberta.</span>
-        <span>• Ordem com pagamento confirmado ou com nota fiscal não pode ser cancelada aqui: a empresa segue as regras de estorno dela.</span>
-        <span>• Você não vê cliente, produtos nem valores: só o protocolo, a situação e a loja.</span>
-        <span>• A empresa recebe uma notificação e o registro entra na auditoria das duas partes.</span></div>
+      <div className="col">
+        <div className="card col" style={{ gap: 10 }}><b>Como funciona</b>
+          {[['Escolha a empresa', 'Pelo nome ou pelo código (ex.: 1001).'], ['Informe o protocolo da ordem', 'O sistema confere se ela ainda pode ser cancelada.'], ['Motivo e referência', 'O protocolo do chamado ou o documento em que a empresa pediu.'], ['Confirme digitando o número', 'A empresa e o caixa da loja são avisados na hora.']].map(([t, d], i) =>
+            <div key={t} className="linha" style={{ gap: 10, alignItems: 'flex-start', flexWrap: 'nowrap' }}><span style={{ width: 26, height: 26, borderRadius: 8, background: '#EEF3FF', color: 'var(--pri)', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 13, flex: 'none' }}>{i + 1}</span><div><b className="peq">{t}</b><div className="peq mut">{d}</div></div></div>)}</div>
+        <div className="grade g2"><div className="card col" style={{ gap: 4, borderColor: '#BBF7D0' }}><b className="peq" style={{ color: 'var(--ok)' }}>Pode</b><span className="peq">Ordem aberta, venda aguardando pagamento ou orçamento.</span></div>
+          <div className="card col" style={{ gap: 4, borderColor: '#F3C4C4' }}><b className="peq" style={{ color: 'var(--erro)' }}>Não pode</b><span className="peq">Pagamento confirmado ou nota fiscal emitida: a empresa faz o estorno pelas regras dela.</span></div></div>
+        <Aviso>Você vê só o protocolo, a situação e a loja: nada de cliente, produtos ou valores.</Aviso>
+      </div>
     </div>
     <div className="card col"><b>Últimos cancelamentos administrativos</b>
       <div className="rolagem">{!aud ? <Carregando /> : !hist.length ? <div className="vazio">Nenhum cancelamento administrativo ainda.</div> : <table className="tab"><thead><tr><th>Data</th><th>Operação</th><th>Ordem</th><th>Motivo</th><th>Quem</th></tr></thead><tbody>

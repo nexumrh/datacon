@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link2, MessageCircle, Mail, Copy } from 'lucide-react';
+import { MessageCircle, Mail, Copy, Globe, FileSignature, BadgeCheck, Building2, UserCog, ShoppingBag, Receipt, Target, Headphones, ShieldCheck, LayoutGrid, ExternalLink, Send, Search } from 'lucide-react';
+import { PORTAIS } from '../portal';
 import { useEffect } from 'react';
 import { Topo, Modal, Campo, useToast, mascaraTel, Aviso, BotaoAcao } from '../ui';
 import { api } from '../fb';
@@ -51,27 +52,72 @@ export function EnviarMensagem({ modelo, destino = {}, aoFechar }: { modelo: Mod
   </Modal>;
 }
 
-/** Página do proprietário: todos os links do DATACON com mensagens prontas. */
-export function LinksDatacon() {
-  const toast = useToast(), L = LINKS(); const [env, setEnv] = useState<Modelo | null>(null), [q, setQ] = useState('');
-  const raiz = location.origin;
-  const grupos: [string, [Modelo | null, string, string, string, string][]][] = [
-    ['Para vender e cadastrar empresas', [[null, 'Site de vendas do DATACON', `${raiz}/nexum-hub/datacon/`, 'Página com os planos e os preços. Mande para quem quer conhecer o DATACON.', '🛒'], ['cadastro', 'Cadastro de empresas', L.cadastro, 'A empresa nova preenche os dados e o pedido aparece em Solicitações de empresas.', '📝'], ['aprovada', 'Boas-vindas (empresa aprovada)', L.sistema, 'Mensagem completa com o sistema, o portal do caixa e os primeiros passos.', '🎉']]],
-    ['Para as empresas usarem', [['sistema', 'Sistema DATACON', L.sistema, 'Entrada do administrador, gerentes e vendedores (matrícula, CPF ou e-mail).', '💻'], ['caixa', 'DATACON CAIXA', L.caixa, 'Entrada dos operadores de caixa, com a loja guardada no aparelho.', '🧾'], [null, 'Minhas Metas', `${raiz}/metas/`, 'Metas, comissões e ranking (entrada com o CPF).', '🎯']]],
-    ['Para a sua equipe', [[null, 'Portal do suporte', `${raiz}/suporte-datacon/`, 'Central de atendimento da equipe do Suporte DATACON.', '🎧'], [null, 'Admin Master', `${raiz}/admin-master/`, 'Este painel.', '🛡️'], [null, 'NEXUM HUB', `${raiz}/nexum-hub/`, 'Página com todos os sistemas.', '🧭']]],
+/** Cada portal: o que é, para quem, o que dá para fazer e como entrar (vai junto na mensagem). */
+interface Portal { id: string; grupo: string; titulo: string; url: string; icone: JSX.Element; para: string; resumo: string; recursos: string[]; entrada: string; modelo?: Modelo }
+function portais(): Portal[] {
+  const L = LINKS(), raiz = location.origin;
+  return [
+    { id: 'site', grupo: 'Vendas e cadastro', titulo: 'Site de vendas do DATACON', url: `${raiz}/nexum-hub/datacon/`, icone: <Globe />, para: 'Quem ainda não é cliente', resumo: 'Apresenta o DATACON, os ramos atendidos e os planos com preço.', recursos: ['Planos e preços por ramo', 'Comparativo e perguntas frequentes', 'Botão para cadastrar a empresa'], entrada: 'Acesso livre, sem login.' },
+    { id: 'cadastro', grupo: 'Vendas e cadastro', titulo: 'Cadastro de empresas', url: L.cadastro, icone: <FileSignature />, para: 'Empresa nova', resumo: 'A empresa escolhe o ramo, preenche os dados e o responsável. O pedido entra em Solicitações de empresas.', recursos: ['Escolha do ramo do negócio', 'Dados da empresa e do responsável', 'Aprovação com envio do acesso por e-mail'], entrada: 'Acesso livre. O responsável cria a senha no cadastro.', modelo: 'cadastro' },
+    { id: 'aprovada', grupo: 'Vendas e cadastro', titulo: 'Boas-vindas da empresa aprovada', url: L.sistema, icone: <BadgeCheck />, para: 'Administrador da empresa aprovada', resumo: 'Mensagem de boas-vindas com o endereço do sistema, o portal do caixa e os primeiros passos.', recursos: ['Primeiros passos da configuração', 'Endereços dos portais', 'Contato do suporte'], entrada: 'Matrícula, CPF ou e-mail e a senha.', modelo: 'aprovada' },
+    { id: 'admin', grupo: 'Portais das empresas', titulo: 'Portal do Administrador', url: PORTAIS.admin.url, icone: <Building2 />, para: 'Dono ou administrador da empresa', resumo: 'Gestão completa da empresa: lojas, usuários, estoque, vendas, financeiro, relatórios e configurações.', recursos: ['Lojas, gerentes, vendedores e caixa', 'Estoque, vendas e financeiro', 'Relatórios, metas e configurações do ramo'], entrada: 'Matrícula (só os números), CPF ou e-mail e a senha.', modelo: 'sistema' },
+    { id: 'gerente', grupo: 'Portais das empresas', titulo: 'Portal do Gerente', url: PORTAIS.gerente.url, icone: <UserCog />, para: 'Gerentes de loja', resumo: 'Acompanha a loja: aprova descontos e orçamentos, cuida do estoque e da equipe.', recursos: ['Aprovações de desconto e venda', 'Estoque e transferências', 'Desempenho da equipe da loja'], entrada: 'Matrícula, CPF ou e-mail e a senha.', modelo: 'sistema' },
+    { id: 'vendedor', grupo: 'Portais das empresas', titulo: 'Portal do Vendedor', url: PORTAIS.vendedor.url, icone: <ShoppingBag />, para: 'Vendedores e, no restaurante, garçons', resumo: 'Vendas, orçamentos e clientes. No restaurante, mesas, comandas e pedidos.', recursos: ['Venda e orçamento em poucos passos', 'Cadastro de clientes', 'Metas e comissões'], entrada: 'Matrícula, CPF ou e-mail e a senha.', modelo: 'sistema' },
+    { id: 'caixa', grupo: 'Portais das empresas', titulo: 'DATACON CAIXA', url: L.caixa, icone: <Receipt />, para: 'Operadores de caixa', resumo: 'Recebimento das vendas, abertura e fechamento do caixa, com a loja guardada no aparelho.', recursos: ['Recebimento em dinheiro, PIX e cartão', 'Abertura, sangria e fechamento', 'Comprovantes e nota fiscal'], entrada: 'Código da empresa, loja, CPF ou matrícula e a senha do caixa.', modelo: 'caixa' },
+    { id: 'metas', grupo: 'Portais das empresas', titulo: 'Minhas Metas', url: `${raiz}/metas/`, icone: <Target />, para: 'Vendedores e gerentes', resumo: 'Metas, comissões e ranking da equipe, atualizados com as vendas pagas.', recursos: ['Meta do mês e quanto falta', 'Comissão acumulada', 'Ranking da loja'], entrada: 'CPF e senha.' },
+    { id: 'solution', grupo: 'Equipe DATACON', titulo: 'SOLUTION (portal do suporte)', url: `${raiz}/suporte-datacon/`, icone: <Headphones />, para: 'Atendentes da equipe SOLUTION', resumo: 'Central de atendimento: chamados das empresas, bloqueios, base de conhecimento e chamados técnicos.', recursos: ['Fila e distribuição automática', 'Ficha da empresa e bloqueios com código', 'Respostas prontas e base de conhecimento'], entrada: 'Matrícula ou e-mail, senha e Google Authenticator.' },
+    { id: 'master', grupo: 'Equipe DATACON', titulo: 'Admin Master', url: `${raiz}/admin-master/`, icone: <ShieldCheck />, para: 'Proprietário da plataforma', resumo: 'Administração da plataforma: empresas, assinaturas, mensalidades, bloqueios, SOLUTION e auditoria.', recursos: ['Empresas, planos e mensalidades', 'Bloqueios e auditoria', 'Status e saúde do sistema'], entrada: 'E-mail ou matrícula, senha e Google Authenticator.' },
+    { id: 'hub', grupo: 'Equipe DATACON', titulo: 'NEXUM HUB', url: `${raiz}/nexum-hub/`, icone: <LayoutGrid />, para: 'Equipe NEXUM', resumo: 'Página central com os links de todos os sistemas NEXUM.', recursos: ['NEXUM RH, NexumCell e DATACON', 'Acesso rápido aos portais'], entrada: 'Login da equipe.' },
   ];
-  const k = q.trim().toLowerCase();
+}
+const textoPortal = (p: Portal) => `${p.titulo}\n\n${p.resumo}\n\nPara: ${p.para}\n\nO que dá para fazer:\n${p.recursos.map((r) => `- ${r}`).join('\n')}\n\nComo entrar: ${p.entrada}\n\nEndereço: ${p.url}`;
+
+/** Janela de um portal: explicação, link e envio pelo WhatsApp ou e-mail. */
+function EnviarPortal({ p, aoFechar }: { p: Portal; aoFechar: () => void }) {
+  const toast = useToast(), ligado = useEmailLigado();
+  const [tel, setTel] = useState(''), [email, setEmail] = useState(''), [assunto, setAssunto] = useState(`${p.titulo} · DATACON`), [texto, setTexto] = useState(textoPortal(p));
+  return <Modal xl titulo={p.titulo} sub={p.para} icone={p.icone} aoFechar={aoFechar} rodape={<>
+    <button className="btn sec" onClick={() => navigator.clipboard.writeText(texto).then(() => toast('Mensagem copiada'))}><Copy size={16} />Copiar mensagem</button>
+    {ligado ? <BotaoAcao classe="btn sec" desabilitado={!email.includes('@')} acao={async () => { await api('enviarEmailCliente', { para: email, assunto, texto }); toast('E-mail enviado'); }}><Mail size={16} />Enviar e-mail agora</BotaoAcao>
+      : <a className="btn sec" href={linkEmail(email, assunto, texto)}><Mail size={16} />Enviar por e-mail</a>}
+    <a className="btn" href={linkWhats(tel, texto)} target="_blank" rel="noreferrer"><MessageCircle size={16} />Enviar pelo WhatsApp</a></>}>
+    <div className="grade g2" style={{ alignItems: 'start' }}>
+      <div className="col">
+        <div className="cab-ficha"><span className="ava">{p.icone}</span><div style={{ minWidth: 0 }}><b>{p.titulo}</b><div className="peq mut">{p.resumo}</div></div></div>
+        <dl className="lista-ficha" style={{ gridTemplateColumns: '120px 1fr' }}><dt>Para quem</dt><dd>{p.para}</dd><dt>Como entrar</dt><dd>{p.entrada}</dd>
+          <dt>Endereço</dt><dd><a className="mono" href={p.url} target="_blank" rel="noopener">{p.url}</a></dd></dl>
+        <div><div className="secao"><h2>O que dá para fazer</h2></div><ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>{p.recursos.map((r) => <li key={r} className="peq">{r}</li>)}</ul></div>
+        <div className="linha"><button className="btn sec sm" onClick={() => navigator.clipboard.writeText(p.url).then(() => toast('Link copiado'))}><Copy size={14} />Copiar link</button><a className="btn sec sm" href={p.url} target="_blank" rel="noopener"><ExternalLink size={14} />Abrir</a></div>
+      </div>
+      <div className="col">
+        <div className="grade g2"><Campo rotulo="WhatsApp (com DDD)"><input className="inp" inputMode="tel" value={tel} onChange={(e) => setTel(mascaraTel(e.target.value))} placeholder="(45) 99999-9999" /></Campo>
+          <Campo rotulo="E-mail"><input className="inp" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="pessoa@empresa.com" /></Campo></div>
+        <Campo rotulo="Assunto do e-mail"><input className="inp" value={assunto} onChange={(e) => setAssunto(e.target.value)} /></Campo>
+        <Campo rotulo="Mensagem (pode editar)"><textarea className="inp" rows={13} value={texto} onChange={(e) => setTexto(e.target.value)} /></Campo>
+        {p.modelo && <button className="btn sec sm" style={{ alignSelf: 'flex-start' }} onClick={() => { const m = mensagem(p.modelo!); setTexto(m.texto); setAssunto(m.assunto); }}>Usar a mensagem completa de {p.modelo === 'aprovada' ? 'boas-vindas' : 'acesso'}</button>}
+      </div>
+    </div>
+  </Modal>;
+}
+
+/** Página do proprietário: todos os links do DATACON, com a explicação de cada portal e envio pronto. */
+export function LinksDatacon() {
+  const toast = useToast(), [q, setQ] = useState(''), [abrir, setAbrir] = useState<Portal | null>(null);
+  const k = q.trim().toLowerCase(), todos = portais().filter((p) => !k || `${p.titulo} ${p.resumo} ${p.para}`.toLowerCase().includes(k));
+  const grupos = [...new Set(todos.map((p) => p.grupo))];
   return <div className="col">
-    <Topo titulo="Links e mensagens" sub="Todos os endereços do DATACON, com mensagens prontas para mandar pelo WhatsApp ou e-mail." />
+    <Topo titulo="Links e mensagens" sub="Endereço de cada portal, com a explicação do que ele faz, pronta para mandar pelo WhatsApp ou por e-mail." acoes={<label className="m2-busca"><Search size={16} /><input placeholder="Procurar portal" value={q} onChange={(e) => setQ(e.target.value)} /></label>} />
     <StatusEmail />
-    <input className="inp" style={{ maxWidth: 420 }} placeholder="Procurar link" value={q} onChange={(e) => setQ(e.target.value)} />
-    {grupos.map(([g, itens]) => { const l = itens.filter(([, t, , d]) => !k || `${t} ${d}`.toLowerCase().includes(k)); if (!l.length) return null;
-      return <div key={g} className="col" style={{ gap: 8 }}><b className="peq" style={{ textTransform: 'uppercase', letterSpacing: '.06em', color: '#475569' }}>{g}</b>
-        <div className="m2-links">{l.map(([m, t, url, d, ic]) => <div key={t} className="card m2-link"><div className="linha" style={{ gap: 12, flexWrap: 'nowrap', alignItems: 'flex-start' }}><span className="m2-link-ic">{ic}</span><div className="col" style={{ gap: 3, minWidth: 0 }}><b>{t}</b><span className="peq mut">{d}</span><a className="mono peq" href={url} target="_blank" rel="noopener" style={{ wordBreak: 'break-all' }}>{url}</a></div></div>
-          <div className="linha" style={{ gap: 6 }}><button className="btn sec sm" onClick={() => navigator.clipboard.writeText(url).then(() => toast('Link copiado'))}><Copy size={14} /> Copiar</button>
-            <a className="btn sec sm" href={url} target="_blank" rel="noopener"><Link2 size={14} /> Abrir</a>
-            {m ? <button className="btn sm" onClick={() => setEnv(m)}><MessageCircle size={14} /> Enviar mensagem</button> : <a className="btn sm" target="_blank" rel="noopener" href={linkWhats('', `${t}: ${url}`)}><MessageCircle size={14} /> WhatsApp</a>}</div></div>)}</div></div>; })}
-    {env && <EnviarMensagem modelo={env} aoFechar={() => setEnv(null)} />}
+    {grupos.map((g) => <div key={g} className="col" style={{ gap: 10 }}><div className="secao"><h2>{g}</h2></div>
+      <div className="grade g3">{todos.filter((p) => p.grupo === g).map((p) => <div key={p.id} className="card col" style={{ gap: 10 }}>
+        <div className="linha" style={{ gap: 12, flexWrap: 'nowrap', alignItems: 'flex-start' }}><span className="m2-link-ic" style={{ display: 'grid', placeItems: 'center', color: 'var(--pri)' }}>{p.icone}</span>
+          <div style={{ minWidth: 0 }}><b>{p.titulo}</b><div className="peq mut">{p.resumo}</div></div></div>
+        <span className="mono peq" style={{ wordBreak: 'break-all', color: 'var(--pri)' }}>{p.url}</span>
+        <div className="linha" style={{ gap: 6, marginTop: 'auto' }}><button className="btn sec sm" onClick={() => navigator.clipboard.writeText(p.url).then(() => toast('Link copiado'))}><Copy size={14} />Copiar</button>
+          <a className="btn sec sm" href={p.url} target="_blank" rel="noopener"><ExternalLink size={14} />Abrir</a>
+          <button className="btn sm" onClick={() => setAbrir(p)}><Send size={14} />Enviar com explicação</button></div>
+      </div>)}</div></div>)}
+    {abrir && <EnviarPortal p={abrir} aoFechar={() => setAbrir(null)} />}
   </div>;
 }
 

@@ -1,5 +1,5 @@
 /**
- * Respostas automáticas do Suporte DATACON (item 37): base de ajuda sobre o próprio sistema.
+ * Respostas automáticas do SOLUTION (item 37): base de ajuda sobre o próprio sistema.
  * É uma busca por palavras-chave sobre textos escritos à mão — não inventa nada. Se nenhuma resposta servir,
  * o chamado vai para o atendimento humano.
  */

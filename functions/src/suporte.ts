@@ -1,6 +1,6 @@
 /**
- * SUPORTE DATACON (itens 7 e 37). Fluxo: o usuário abre o chamado → o sistema gera o protocolo → a assistente responde
- * pela base de ajuda → se não resolver, vai para o atendimento humano no portal SUPORTE DATACON (centralSuporte.ts)
+ * SOLUTION (itens 7 e 37). Fluxo: o usuário abre o chamado → o sistema gera o protocolo → a assistente responde
+ * pela base de ajuda → se não resolver, vai para o atendimento humano no portal SOLUTION (centralSuporte.ts)
  * → o atendente assume (saudação automática com nome e matrícula) e responde → o usuário é notificado.
  *
  * Privacidade: o chamado leva só o que a pessoa escreveu, o nome dela, o papel, a empresa e a loja. Nenhum dado de
@@ -73,7 +73,7 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
   const ref = CH.doc();
   const msgs: Msg[] = inicio ? [] : [{ de: 'user', t: msg, em: agora(), por: c.nome }];
   if (auto) msgs.push({ de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos) });
-  else if (!direto && !inicio) msgs.push({ de: 'bot', t: 'Não encontrei uma resposta pronta para isso. Estou passando para a equipe do Suporte DATACON.', em: agora() + 1, por: ASSISTENTE });
+  else if (!direto && !inicio) msgs.push({ de: 'bot', t: 'Não encontrei uma resposta pronta para isso. Estou passando para a equipe do SOLUTION.', em: agora() + 1, por: ASSISTENTE });
   const humano = !auto && !inicio;
   const fora = humano ? await avisoForaDoHorario() : null;
   if (fora) msgs.push({ de: 'bot', t: fora, em: agora() + 2, por: ASSISTENTE });
@@ -85,8 +85,8 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
     tx.create(ref, { protocolo: p, tid: c.tid, empresaCodigo: codigoEmpresa(c.tid), empresaNome: c.empresaNome, origemChat: inicio, lojaId, lojaNome, uid: c.uid, nome: c.nome, papel: c.papel, categoria, assunto,
       referencia: texto(d.referencia, 40) || null, ordemProtocolo: ordemNoTexto(`${d.referencia || ''} ${assunto} ${msg}`) || null, status: humano ? 'HUMANO' : 'BOT', msgs, artigos: auto?.artigos || [], criadoEm: agora(), atualizadoEm: agora(),
       ...(humano ? { encaminhadoEm: agora(), naoLidoEquipe: true } : {}), naoLidoUsuario: false });
-    if (categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} abriu uma solicitação de cancelamento no Suporte DATACON${d.referencia ? ` (ref. ${texto(d.referencia, 40)})` : ''}.`, ref.id);
-    if (!inicio) a.registrar({ operacao: 'Chamado aberto no Suporte DATACON', uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: assunto, depois: { categoria, assunto } });
+    if (categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} abriu uma solicitação de cancelamento no SOLUTION${d.referencia ? ` (ref. ${texto(d.referencia, 40)})` : ''}.`, ref.id);
+    if (!inicio) a.registrar({ operacao: 'Chamado aberto no SOLUTION', uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: assunto, depois: { categoria, assunto } });
     a.fechar();
   });
   return { id: ref.id, protocolo: null, status: humano ? 'HUMANO' : 'BOT' };
@@ -112,7 +112,7 @@ export const opcaoChamado = chamada('opcaoChamado', async (req) => {
       Object.assign(up, { categoria: o.categoria, ...(s.get('assunto') === 'Atendimento pelo chat' ? { assunto: rotulo } : {}) });
       msgs.push(art ? { de: 'bot', t: `${art.titulo}\n${art.texto}\n\nIsso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...(kb ? { artigo: kb.id.slice(3) } : {}) }
         : { de: 'bot', t: o.pede || 'Pode escrever.', em: agora() + 1, por: ASSISTENTE, botoes: [{ id: 'menu', t: 'Outro assunto' }] });
-      if (o.categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} pediu ajuda para cancelar uma venda pelo chat do Suporte DATACON.`, ref.id);
+      if (o.categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} pediu ajuda para cancelar uma venda pelo chat do SOLUTION.`, ref.id);
     }
     tx.update(ref, { ...up, msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS) });
     return up.status === 'HUMANO';
@@ -158,7 +158,7 @@ export const pedirAtendente = chamada('pedirAtendente', async (req) => {
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); exigirChamado(c, s);
     if (s.get('status') !== 'BOT') throw erro('failed-precondition', 'O chamado já está com a equipe ou foi concluído.');
-    tx.update(ref, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true, atualizadoEm: agora(), msgs: [...(s.get('msgs') || []), { de: 'bot', t: `Certo. Passei o seu chamado para a equipe do Suporte DATACON. Você recebe uma notificação quando responderem.${fora ? `\n\n${fora}` : ''}`, em: agora(), por: 'Assistente DATACON' }].slice(-MAX_MSGS) });
+    tx.update(ref, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true, atualizadoEm: agora(), msgs: [...(s.get('msgs') || []), { de: 'bot', t: `Certo. Passei o seu chamado para a equipe do SOLUTION. Você recebe uma notificação quando responderem.${fora ? `\n\n${fora}` : ''}`, em: agora(), por: 'Assistente DATACON' }].slice(-MAX_MSGS) });
   });
   return { ok: true };
 });

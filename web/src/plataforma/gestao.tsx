@@ -1,5 +1,5 @@
 /**
- * Gestão do Suporte DATACON (portal do suporte e Admin Master): desempenho da equipe, base de conhecimento,
+ * Gestão do SOLUTION (portal do suporte e Admin Master): desempenho da equipe, base de conhecimento,
  * mensalidades das empresas, configurações (prazos, distribuição, motivos, régua de cobrança), avisos gerais,
  * status do sistema e pesquisa de satisfação (NPS).
  */
@@ -8,7 +8,10 @@ import { collection, query, orderBy, limit, doc } from 'firebase/firestore';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
-import { Modal, Campo, Aviso, BotaoAcao, fmtData, brl, useToast } from '../ui';
+import { Modal, Campo, Aviso, BotaoAcao, fmtData, brl, useToast, Topo, Kpi as KpiG, Abas, Vazio, mascaraTel } from '../ui';
+import { Building2, CheckCircle2, AlertTriangle, Smartphone, Send, Megaphone, Activity, CalendarDays, ImageIcon, Bot } from 'lucide-react';
+import { ModalBloqueio } from './controle';
+import { useEmailLigado, linkEmail, linkWhats } from './links';
 import { ArtigoVisor, ImagemBase, prepararImagem } from '../artigoVisor';
 
 const DIA = 864e5;
@@ -93,7 +96,7 @@ export function BaseConhecimento({ aoUsar, aoEnviar }: { aoUsar?: (texto: string
           {a.resumo && <span className="peq">{a.resumo}</span>}
           <div className="peq" style={{ whiteSpace: 'pre-wrap', color: '#334155' }}>{ps.length ? ps.slice(0, 4).map((p, i) => `${i + 1}. ${p.texto}`).join('\n') + (ps.length > 4 ? `\n… +${ps.length - 4} passo(s)` : '') : a.texto}</div>
           {imgs.length > 0 && <div className="kb-thumbs">{imgs.slice(0, 5).map((p, i) => <ImagemBase key={i} id={p.imagem.id} onClick={() => setVer(a.id)} />)}</div>}
-          <span className="peq mut">{(a.palavras || []).length ? `Palavras-chave: ${(a.palavras || []).join(', ')} · ` : ''}👍 {a.util || 0} · 👎 {a.naoUtil || 0} · atualizado por {a.atualizadoPor} em {fmtData(a.atualizadoEm).slice(0, 10)}</span>
+          <span className="peq mut">{(a.palavras || []).length ? `Palavras-chave: ${(a.palavras || []).join(', ')} · ` : ''}úteis {a.util || 0} · não úteis {a.naoUtil || 0} · atualizado por {a.atualizadoPor} em {fmtData(a.atualizadoEm).slice(0, 10)}</span>
         </div>
         <div className="col" style={{ gap: 6, alignItems: 'stretch' }}>
           <button className="btn sec sm" onClick={() => setVer(a.id)}>Ver como a pessoa vê</button>
@@ -127,7 +130,7 @@ function EditorArtigo({ f, setF }: { f: any; setF: (x: any) => void }) {
           <button className="btn sec sm" onClick={() => setF({ ...f, passos: f.passos.filter((_: any, k: number) => k !== i) })}>Remover</button></span></div>
         <textarea className="inp" rows={2} value={p.texto} onPaste={colar(i)} onChange={(e) => passo(i, { texto: e.target.value })} placeholder="Ex.: Em Ordens e protocolos, toque na venda e em Imprimir." />
         {p.imagem?.id ? <div className="linha" style={{ alignItems: 'flex-start' }}><ImagemBase id={p.imagem.id} /><button className="btn sec sm" onClick={() => passo(i, { imagem: null })}>Tirar a imagem</button></div>
-          : <label className="btn sec sm" style={{ alignSelf: 'flex-start' }}>{sobe === i ? 'Enviando…' : '🖼 Imagem'}<input type="file" hidden accept="image/*" onChange={(e) => { imagem(i, e.target.files?.[0]); e.target.value = ''; }} /></label>}
+          : <label className="btn sec sm" style={{ alignSelf: 'flex-start' }}>{sobe === i ? 'Enviando…' : 'Imagem'}<input type="file" hidden accept="image/*" onChange={(e) => { imagem(i, e.target.files?.[0]); e.target.value = ''; }} /></label>}
       </div>)}
       {f.passos.length < 15 && <button className="btn sec sm" style={{ alignSelf: 'flex-start' }} onClick={() => setF({ ...f, passos: [...f.passos, { texto: '', imagem: null }] })}>+ Adicionar passo</button>}
       <Campo rotulo="Palavras-chave" dica="Separadas por vírgula. São as palavras que as pessoas escrevem no chat (ex.: comprovante, reimprimir, segunda via)."><input className="inp" value={f.palavras} onChange={(e) => setF({ ...f, palavras: e.target.value })} /></Campo>
@@ -156,17 +159,18 @@ export function BaixarCobranca({ c, aoFechar }: { c: any; aoFechar: (liberou?: b
       {!cancelar && <span className="peq mut">Se não sobrar nada em atraso, o que a cobrança automática bloqueou (vendas ou empresa) é liberado na hora.</span>}</div></Modal>;
 }
 export function Mensalidades() {
-  const toast = useToast(), [aba, setAba] = useState<'lista' | 'financeiro' | 'asaas'>('lista'), [st, setSt] = useState('ABERTA'), [r, setR] = useState<any[] | null>(null), [n, setN] = useState(0), [baixa, setBaixa] = useState<any>(null), [q, setQ] = useState(''), [bol, setBol] = useState<any>(null), [asa, setAsa] = useState<any>(null);
+  const toast = useToast(), [aba, setAba] = useState<'empresas' | 'lista' | 'financeiro' | 'asaas'>('empresas'), [st, setSt] = useState('ABERTA'), [r, setR] = useState<any[] | null>(null), [n, setN] = useState(0), [baixa, setBaixa] = useState<any>(null), [q, setQ] = useState(''), [bol, setBol] = useState<any>(null), [asa, setAsa] = useState<any>(null);
   useEffect(() => { setR(null); api('listarCobrancas', { situacao: st }).then((x: any) => setR(x.itens)).catch((e) => { toast(e.message, true); setR([]); }); }, [st, n]);
   useEffect(() => { api('statusAsaas').then(setAsa).catch(() => setAsa({ configurado: false })); }, [n]);
   const l = (r || []).filter((c) => !q || `${c.empresaNome} ${c.empresaCodigo} ${c.descricao}`.toLowerCase().includes(q.toLowerCase()));
   const atraso = (r || []).filter((c) => c.diasAtraso > 0), asaasOk = asa?.configurado && asa?.ativo;
   return <div className="col" style={{ maxWidth: 1200 }}>
-    <div className="linha entre"><div><h1>Mensalidades das empresas</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Geradas todo mês pelo valor da assinatura. Com o Asaas ligado, cada mensalidade tem boleto (com PIX) e a baixa é automática. A régua de cobrança avisa, bloqueia as vendas e suspende sozinha; o pagamento libera na hora.</p></div>
+    <div className="linha entre"><div><h1>Mensalidades</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Geradas todo mês pelo valor da assinatura. Com o Asaas ligado, cada mensalidade tem boleto (com PIX) e a baixa é automática. A régua de cobrança avisa, bloqueia as vendas e suspende sozinha; o pagamento libera na hora.</p></div>
       <div className="linha">{asaasOk && <BotaoAcao classe="btn sec" acao={async () => { const x: any = await api('conferirPagamentosAsaas'); toast(`${x.conferidos} boleto(s) conferido(s) · ${x.pagos} pago(s)`); setN(n + 1); }}>Conferir pagamentos</BotaoAcao>}
         {asaasOk && <BotaoAcao classe="btn sec" acao={async () => { const x: any = await api('gerarBoletoAsaas', { todas: true }); toast(`${x.gerados} boleto(s) gerado(s)${x.falhas.length ? ` · ${x.falhas.length} com erro` : ''}`, x.falhas.length > 0); if (x.falhas.length) console.warn(x.falhas); setN(n + 1); }}>Gerar boletos em aberto</BotaoAcao>}
         <BotaoAcao classe="btn" acao={async () => { const x: any = await api('gerarMensalidades', {}); toast(`${x.criadas} mensalidade(s) gerada(s) para ${x.competencia}`); setN(n + 1); }}>Gerar as do mês</BotaoAcao></div></div>
-    <div className="abas" style={{ maxWidth: 520 }}>{[['lista', 'Mensalidades'], ['financeiro', 'Financeiro'], ['asaas', `Asaas ${asaasOk ? '✓' : ''}`]].map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k as any)}>{t}</button>)}</div>
+    <Abas valor={aba} aoMudar={setAba} opcoes={[{ k: 'empresas', t: 'Empresas e Nexum Pay' }, { k: 'lista', t: 'Cobranças' }, { k: 'financeiro', t: 'Financeiro' }, { k: 'asaas', t: asaasOk ? 'Asaas (ligado)' : 'Asaas' }]} />
+    {aba === 'empresas' && <EmpresasMensalidades />}
     {aba === 'lista' && <>
       {st === 'ABERTA' && r && <div className="grade g4"><Kpi r="Em aberto" v={brl(r.reduce((t, c) => t + c.valor, 0))} sub={`${r.length} cobrança(s)`} /><Kpi r="Em atraso" v={brl(atraso.reduce((t, c) => t + c.valor, 0))} sub={`${new Set(atraso.map((c) => c.tid)).size} empresa(s)`} cor={atraso.length ? 'var(--erro)' : undefined} />
         <Kpi r="Maior atraso" v={atraso.length ? `${Math.max(...atraso.map((c) => c.diasAtraso))} dias` : '—'} /><Kpi r="Com boleto" v={`${r.filter((c) => c.asaas?.id).length}/${r.length}`} sub={asaasOk ? 'Asaas ligado' : 'Asaas desligado'} cor={asaasOk ? '#1D4ED8' : undefined} /></div>}
@@ -237,11 +241,17 @@ export function ConfigSuporte() {
   if (!f) return <p className="mut">Carregando…</p>;
   const c = f.cobranca, setC = (x: any) => setF({ ...f, cobranca: { ...c, ...x } });
   return <div className="col" style={{ maxWidth: 900 }}>
-    <div><h1>Configurações do suporte</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Prazos de atendimento, distribuição automática, motivos de conclusão e régua de cobrança das mensalidades.</p></div>
+    <Topo titulo="Configurações do SOLUTION" sub="Contato e bloqueios, prazos, distribuição automática, horário, motivos de conclusão e régua de cobrança." acoes={<BotaoAcao acao={async () => { await api('salvarConfigSuporte', { ...f, motivos: f.motivosTxt.split('\n').map((x: string) => x.trim()).filter(Boolean) }); toast('Configurações salvas'); }}>Salvar alterações</BotaoAcao>} />
+    <div className="card col"><b>Contato do SOLUTION e tela de bloqueio</b>
+      <span className="peq mut">Aparece para o administrador bloqueado, junto com o código do bloqueio e o botão de pedir o desbloqueio.</span>
+      <div className="grade g3"><Campo rotulo="WhatsApp do SOLUTION"><input className="inp" inputMode="tel" value={f.contatoWhatsapp || ''} onChange={(e) => setF({ ...f, contatoWhatsapp: e.target.value })} placeholder="(45) 99999-9999" /></Campo>
+        <Campo rotulo="E-mail do SOLUTION"><input className="inp" type="email" value={f.contatoEmail || ''} onChange={(e) => setF({ ...f, contatoEmail: e.target.value })} placeholder="solution@empresa.com" /></Campo>
+        <Campo rotulo="Chamados por pessoa por hora" dica="Limite contra abuso (1 a 50)."><input className="inp" type="number" value={f.maxChamadosHora ?? 10} onChange={(e) => setF({ ...f, maxChamadosHora: e.target.value })} /></Campo></div>
+      <Campo rotulo="Mensagem na tela de bloqueio (opcional)"><textarea className="inp" rows={2} value={f.mensagemBloqueio || ''} onChange={(e) => setF({ ...f, mensagemBloqueio: e.target.value })} placeholder="Ex.: Para regularizar, pague a mensalidade pelo app Nexum Pay e envie o comprovante." /></Campo></div>
     <div className="card col"><b>Prazos, mensagens e recursos do chat</b>
       <div className="grade g2"><Campo rotulo="Prazo de retorno ao cliente (horas)" dica="Aparece na mensagem quando o chat passa para o atendente."><input className="inp" type="number" value={f.prazoRetornoHoras ?? 72} onChange={(e) => setF({ ...f, prazoRetornoHoras: e.target.value })} /></Campo>
         <Campo rotulo="Prazo da equipe técnica (horas)" dica="Chamados técnicos para o Admin Master."><input className="inp" type="number" value={f.prazoTecnicoHoras ?? 72} onChange={(e) => setF({ ...f, prazoTecnicoHoras: e.target.value })} /></Campo></div>
-      <Campo rotulo="Saudação do atendente (opcional)" dica="Variáveis: {nome} {atendente} {protocolo}. Vazio usa a saudação padrão."><textarea className="inp" rows={2} value={f.saudacaoModelo || ''} onChange={(e) => setF({ ...f, saudacaoModelo: e.target.value })} placeholder="Olá, {nome}! Aqui é {atendente}, do Suporte DATACON. Seu protocolo é {protocolo}. Como posso ajudar?" /></Campo>
+      <Campo rotulo="Saudação do atendente (opcional)" dica="Variáveis: {nome} {atendente} {protocolo}. Vazio usa a saudação padrão."><textarea className="inp" rows={2} value={f.saudacaoModelo || ''} onChange={(e) => setF({ ...f, saudacaoModelo: e.target.value })} placeholder="Olá, {nome}! Aqui é {atendente}, do SOLUTION. Seu protocolo é {protocolo}. Como posso ajudar?" /></Campo>
       <div className="grade g2">{[['iaNoChat', 'IA no assistente do chat', 'Quando nenhum artigo serve, a IA tenta responder com a base de conhecimento antes de chamar um atendente.'], ['avisosFila', 'Mensagens automáticas da fila', 'Posição na fila, “continua na fila” e “desculpe a demora”.'], ['formularioAuto', 'Formulário de identificação automático', 'Ao assumir, a bolha com empresa, e-mail, matrícula, protocolo, motivo, data e ordem vai sozinha.'], ['pedirOrdem', 'Pedir o número da ordem ao abrir o chat', 'Campo opcional na abertura do chat para vendas.'], ['pesquisaSatisfacao', 'Pesquisa de satisfação ao concluir', 'Estrelas de 1 a 5 no fim do atendimento.']].map(([k, t, d]) => <label key={k} className="linha" style={{ alignItems: 'flex-start', gap: 8 }}><input type="checkbox" checked={f[k] !== false && (k !== 'formularioAuto' || f[k] === true)} onChange={(e) => setF({ ...f, [k]: e.target.checked })} /><span><b>{t}</b><br /><span className="peq mut">{d}</span></span></label>)}</div></div>
     <div className="card col"><b>Atendimento</b>
       <div className="grade g3"><Campo rotulo="Prazo da 1ª resposta (min)" dica="Passou disso, fica vermelho e pode ir para outra pessoa."><input className="inp" type="number" value={f.slaPrimeiraMin} onChange={(e) => setF({ ...f, slaPrimeiraMin: e.target.value })} /></Campo>
@@ -278,22 +288,27 @@ const TIPOS_AV: Record<string, [string, string]> = { INFO: ['Informação', '#1D
 const PORTS: Record<string, string> = { admin: 'Administrador', gerente: 'Gerente', vendedor: 'Vendedor', caixa: 'Caixa' };
 export function AvisosPlataforma() {
   const toast = useToast(), cons = useMemo(() => query(collection(db, 'avisosPlataforma'), orderBy('inicio', 'desc'), limit(100)), []);
-  const itens: any[] = useLista(cons, [cons]).itens || [], [f, setF] = useState<any>(null);
+  const itens: any[] = useLista(cons, [cons]).itens || [], [f, setF] = useState<any>(null), [fil, setFil] = useState<'no' | 'agenda' | 'fim' | 'todos'>('todos');
+  const sit = (a: any) => (!a.ativo || a.fim < Date.now() ? 'fim' : a.inicio > Date.now() ? 'agenda' : 'no');
+  const lista = itens.filter((a) => fil === 'todos' || sit(a) === fil);
   const novo = () => setF({ titulo: '', texto: '', tipo: 'INFO', ini: paraData(Date.now()), fimD: paraData(Date.now() + 7 * DIA), portais: Object.keys(PORTS), ativo: true, link: '' });
   return <div className="col" style={{ maxWidth: 1000 }}>
-    <div className="linha entre"><div><h1>Avisos gerais</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Faixa no topo dos portais e do caixa de todas as empresas: manutenção, novidades, alertas.</p></div><button className="btn" onClick={novo}>Novo aviso</button></div>
-    {!itens.length ? <div className="vazio card">Nenhum aviso.</div> : itens.map((a) => { const no = a.ativo && a.inicio <= Date.now() && a.fim >= Date.now();
+    <Topo titulo="Avisos gerais" sub="Comunicados para todas as empresas: faixa no topo dos portais e do caixa, ou arte em tela cheia ao entrar." acoes={<button className="btn" onClick={novo}><Megaphone size={16} />Novo aviso</button>} />
+    <div className="kpis"><KpiG rotulo="No ar agora" valor={itens.filter((a) => sit(a) === 'no').length} icone={<Megaphone />} tom="ok" /><KpiG rotulo="Agendados" valor={itens.filter((a) => sit(a) === 'agenda').length} icone={<CalendarDays />} tom="neutro" /><KpiG rotulo="Encerrados" valor={itens.filter((a) => sit(a) === 'fim').length} icone={<CheckCircle2 />} tom="neutro" /></div>
+    <Abas valor={fil} aoMudar={setFil} opcoes={[{ k: 'todos', t: 'Todos', n: itens.length }, { k: 'no', t: 'No ar' }, { k: 'agenda', t: 'Agendados' }, { k: 'fim', t: 'Encerrados' }]} />
+    {!lista.length ? <div className="card"><Vazio icone={<Megaphone />} titulo="Nenhum aviso nesta lista">Crie um aviso para avisar manutenção, novidade ou alerta.</Vazio></div> : lista.map((a) => { const no = a.ativo && a.inicio <= Date.now() && a.fim >= Date.now();
       return <div key={a.id} className="card col" style={{ gap: 6, borderLeft: `4px solid ${TIPOS_AV[a.tipo]?.[1]}` }}>{a.imagem?.id && <ImagemBase id={a.imagem.id} style={{ maxHeight: 160, width: 'auto', alignSelf: 'flex-start' }} />}<div className="linha entre"><b>{a.titulo}</b><span className="linha" style={{ gap: 6 }}><span className="selo" style={{ color: TIPOS_AV[a.tipo]?.[1] }}>{TIPOS_AV[a.tipo]?.[0]}</span><span className={'selo ' + (no ? 'ok' : '')}>{no ? 'No ar' : a.ativo ? (a.inicio > Date.now() ? 'Agendado' : 'Encerrado') : 'Desligado'}</span></span></div>
         {a.texto && <span>{a.texto}</span>}<span className="peq mut">{fmtData(a.inicio)} até {fmtData(a.fim)} · {(a.portais || []).map((p: string) => PORTS[p]).join(', ')}</span>
         <div className="linha"><button className="btn sec sm" onClick={() => setF({ ...a, ini: paraData(a.inicio), fimD: paraData(a.fim), link: a.link || '' })}>Editar</button><BotaoAcao classe="btn perigo sm" confirmar="Excluir o aviso?" acao={() => api('excluirAvisoPlataforma', { id: a.id })}>Excluir</BotaoAcao></div></div>; })}
-    {f && <Modal titulo={f.id ? 'Editar aviso' : 'Novo aviso'} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => { await api('salvarAvisoPlataforma', { ...f, inicio: new Date(f.ini + 'T00:00:00').getTime(), fim: deData(f.fimD) }); toast('Aviso salvo'); setF(null); }}>Salvar</BotaoAcao>}>
-      <div className="col"><div className="grade g2"><Campo rotulo="Título"><input className="inp" value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} placeholder="Ex.: Manutenção hoje às 22h" /></Campo>
+    {f && <Modal larga titulo={f.id ? 'Editar aviso' : 'Novo aviso'} sub="Prévia de como a empresa vai ver logo abaixo do título" icone={<Megaphone />} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => { await api('salvarAvisoPlataforma', { ...f, inicio: new Date(f.ini + 'T00:00:00').getTime(), fim: deData(f.fimD) }); toast('Aviso salvo'); setF(null); }}>Salvar</BotaoAcao>}>
+      <div className="col"><div className="faixa-amb" style={{ background: TIPOS_AV[f.tipo]?.[1], borderRadius: 10, textAlign: 'left' }}><b>{f.titulo || 'Título do aviso'}</b>{f.texto ? ` · ${f.texto}` : ''}</div>
+        <div className="grade g2"><Campo rotulo="Título"><input className="inp" value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} placeholder="Ex.: Manutenção hoje às 22h" /></Campo>
         <Campo rotulo="Tipo"><select className="inp" value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value })}>{Object.entries(TIPOS_AV).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select></Campo></div>
         <Campo rotulo="Texto"><textarea className="inp" rows={3} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} /></Campo>
         <Campo rotulo="Link (opcional, https)"><input className="inp" value={f.link} onChange={(e) => setF({ ...f, link: e.target.value })} /></Campo>
         <div className="m2-sec"><b className="peq">Imagem do aviso (aparece em tela cheia quando a pessoa entra no sistema e no caixa)</b>
           {f.imagem?.id ? <div className="linha" style={{ alignItems: 'flex-start' }}><ImagemBase id={f.imagem.id} style={{ maxHeight: 220 }} /><button className="btn sec sm" onClick={() => setF({ ...f, imagem: null })}>Tirar a imagem</button></div>
-            : <label className="btn sec" style={{ alignSelf: 'flex-start' }}>🖼 Anexar a imagem que você criou<input type="file" hidden accept="image/*" onChange={async (e) => { const a = e.target.files?.[0]; e.target.value = ''; if (!a) return; try { const img: any = await api('enviarImagemBase', { anexo: await prepararImagem(a) }); setF((x: any) => ({ ...x, imagem: img, popup: true })); } catch (er: any) { toast(er.message, true); } }} /></label>}
+            : <label className="btn sec" style={{ alignSelf: 'flex-start' }}><ImageIcon size={15} />Anexar a imagem que você criou<input type="file" hidden accept="image/*" onChange={async (e) => { const a = e.target.files?.[0]; e.target.value = ''; if (!a) return; try { const img: any = await api('enviarImagemBase', { anexo: await prepararImagem(a) }); setF((x: any) => ({ ...x, imagem: img, popup: true })); } catch (er: any) { toast(er.message, true); } }} /></label>}
           <label className="linha peq"><input type="checkbox" checked={!!f.popup} onChange={(e) => setF({ ...f, popup: e.target.checked })} /> Mostrar em tela cheia ao entrar (uma vez por pessoa)</label>
           <span className="peq mut">Dica: use uma arte no formato 1080 × 1080 ou 1200 × 800. Sem imagem, o aviso aparece como faixa no topo.</span></div>
         <div className="grade g2"><Campo rotulo="Começa em"><input className="inp" type="date" value={f.ini} onChange={(e) => setF({ ...f, ini: e.target.value })} /></Campo><Campo rotulo="Termina em"><input className="inp" type="date" value={f.fimD} onChange={(e) => setF({ ...f, fimD: e.target.value })} /></Campo></div>
@@ -312,18 +327,22 @@ export function StatusSistemaEditor() {
   if (!f) return <p className="mut">Carregando…</p>;
   const comp = st?.componentes || {}, auto = st?.auto || {}, problemas = Object.keys(NOME_COMP_ST).filter((k) => (comp[k] || 'OK') !== 'OK');
   return <div className="col" style={{ maxWidth: 900 }}>
-    <div className="linha entre"><div><h1>Status do sistema</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Automático: o servidor confere a cada 2 minutos os erros por serviço, os e-mails e os problemas gerais do suporte. As empresas veem em Suporte DATACON → Status do sistema.</p></div>
-      <BotaoAcao classe="btn sec" acao={async () => { await api('verificarStatusSistema'); toast('Verificado agora'); }}>Verificar agora</BotaoAcao></div>
-    <div className="card col">
-      <div className="linha entre"><b style={{ fontSize: 16 }}>{problemas.length ? `${problemas.length} serviço(s) com problema` : 'Tudo funcionando'}</b><span className="peq mut">{st?.verificadoEm ? `Última verificação: ${fmtData(st.verificadoEm)}${st.bancoMs ? ` · banco ${st.bancoMs} ms` : ''}` : 'Ainda não verificado'}</span></div>
+    <Topo titulo="Status do sistema" sub="O servidor confere a cada 2 minutos os erros por serviço, os e-mails e os problemas gerais. As empresas veem esta situação na página de status." acoes={<BotaoAcao classe="btn sec" acao={async () => { await api('verificarStatusSistema'); toast('Verificado agora'); }}><Activity size={15} />Verificar agora</BotaoAcao>} />
+    <div className="card linha" style={{ gap: 14, flexWrap: 'nowrap', background: problemas.length ? 'var(--errof)' : 'var(--okf)', borderColor: problemas.length ? '#F3C4C4' : '#BBF7D0' }}>
+      <span style={{ width: 46, height: 46, borderRadius: 14, background: '#fff', display: 'grid', placeItems: 'center', color: problemas.length ? 'var(--erro)' : 'var(--ok)', flex: 'none' }}>{problemas.length ? <AlertTriangle /> : <CheckCircle2 />}</span>
+      <div style={{ flex: 1 }}><b style={{ fontSize: 18 }}>{problemas.length ? `${problemas.length} serviço(s) com problema` : 'Todos os serviços funcionando'}</b><div className="peq mut">{st?.verificadoEm ? `Última verificação: ${fmtData(st.verificadoEm)}${st.bancoMs ? ` · resposta do banco ${st.bancoMs} ms` : ''}` : 'Ainda não verificado'}</div></div></div>
+    <div className="grade g3">{Object.entries(NOME_COMP_ST).map(([k, n]) => { const v = comp[k] || 'OK', a = auto[k] || { status: 'OK' };
+      return <div key={k} className="card col" style={{ gap: 6, borderTop: `3px solid ${ST_SIS[v]?.[1] || '#94A3B8'}` }}><div className="linha entre"><b>{n}</b><span className="selo" style={{ color: ST_SIS[v]?.[1] }}>{ST_SIS[v]?.[0] || v}</span></div>
+        <span className="peq mut">Automático: {ST_SIS[a.status]?.[0] || a.status}{a.motivo ? ` · ${a.motivo}` : ''}{st?.origem?.[k] === 'manual' ? ` · definido à mão até ${fmtData(st.manual[k].ate).slice(0, 16)}` : ''}</span></div>; })}</div>
+    <div className="card col"><b>Definir à mão</b><span className="peq mut">Use quando souber de um problema antes do robô (por exemplo, a SEFAZ fora do ar).</span>
       {st?.mensagemAuto && <Aviso tipo="alerta">{st.mensagemAuto}</Aviso>}
       <div className="rolagem"><table className="tab"><thead><tr><th>Serviço</th><th>Agora</th><th>Verificação automática</th><th>Definir à mão</th></tr></thead><tbody>
         {Object.entries(NOME_COMP_ST).map(([k, n]) => { const v = comp[k] || 'OK', a = auto[k] || { status: 'OK' };
-          return <tr key={k}><td><b>{n}</b></td><td><span style={{ color: ST_SIS[v]?.[1], fontWeight: 700 }}>● {ST_SIS[v]?.[0] || v}</span>{st?.origem?.[k] === 'manual' && <div className="peq mut">à mão até {fmtData(st.manual[k].ate).slice(0, 16)}</div>}</td>
+          return <tr key={k}><td><b>{n}</b></td><td><span style={{ color: ST_SIS[v]?.[1], fontWeight: 700 }}>{ST_SIS[v]?.[0] || v}</span>{st?.origem?.[k] === 'manual' && <div className="peq mut">à mão até {fmtData(st.manual[k].ate).slice(0, 16)}</div>}</td>
             <td className="peq">{ST_SIS[a.status]?.[0] || a.status}{a.motivo ? ` · ${a.motivo}` : ''}</td>
             <td><select className="inp" style={{ width: 170 }} value={f.componentes[k]} onChange={(e) => setF({ ...f, componentes: { ...f.componentes, [k]: e.target.value } })}><option value="AUTO">Automático</option>{Object.entries(ST_SIS).map(([s2, [t]]) => <option key={s2} value={s2}>{t}</option>)}</select></td></tr>; })}
       </tbody></table></div>
-      {st?.externos && <div className="m2-sec"><b className="peq">🤖 Robô de verificação (serviços externos, a cada 15 min)</b>{[['email', 'Brevo (e-mails)'], ['ia', 'Provedor de IA'], ['cobranca', 'Asaas (boletos)']].map(([k, n]) => { const x = st.externos[k]; return <div key={k} className="m2-kv"><span>{n}</span><b style={{ color: !x || x.ok === null ? '#64748B' : x.ok ? '#15803D' : '#B91C1C' }}>{!x || x.ok === null ? 'não configurado' : x.ok ? `respondendo · ${x.ms} ms` : `falhou${x.motivo ? ` · ${x.motivo}` : ''}`}</b></div>; })}{st.externosEm && <span className="peq mut">Último teste: {fmtData(st.externosEm)}</span>}</div>}
+      {st?.externos && <div className="m2-sec"><b className="peq"><Bot size={13} style={{ verticalAlign: -2 }} /> Verificação dos serviços externos (a cada 15 min)</b>{[['email', 'Brevo (e-mails)'], ['ia', 'Provedor de IA'], ['cobranca', 'Asaas (boletos)']].map(([k, n]) => { const x = st.externos[k]; return <div key={k} className="m2-kv"><span>{n}</span><b style={{ color: !x || x.ok === null ? '#64748B' : x.ok ? '#15803D' : '#B91C1C' }}>{!x || x.ok === null ? 'não configurado' : x.ok ? `respondendo · ${x.ms} ms` : `falhou${x.motivo ? ` · ${x.motivo}` : ''}`}</b></div>; })}{st.externosEm && <span className="peq mut">Último teste: {fmtData(st.externosEm)}</span>}</div>}
       <div className="grade g2"><Campo rotulo="Mensagem para as empresas (opcional)"><textarea className="inp" rows={3} value={f.mensagem} onChange={(e) => setF({ ...f, mensagem: e.target.value })} placeholder="Ex.: A emissão de NFC-e está lenta por instabilidade na SEFAZ-PR. Já estamos acompanhando." /></Campo>
         <Campo rotulo="O que for definido à mão vale por" dica="Depois volta para o automático."><select className="inp" value={f.horas} onChange={(e) => setF({ ...f, horas: Number(e.target.value) })}>{[1, 2, 4, 8, 12, 24, 48].map((h) => <option key={h} value={h}>{h} hora(s)</option>)}</select></Campo></div>
       <div><BotaoAcao acao={async () => { await api('salvarStatusSistema', { ...f, componentes: Object.fromEntries(Object.entries(f.componentes).filter(([, v]) => v !== 'AUTO')) }); toast('Status publicado'); }}>Publicar</BotaoAcao></div>
@@ -351,4 +370,53 @@ export function NpsResultados() {
     <div className="card">{!r ? <p className="mut">Carregando…</p> : !l.length ? <div className="vazio">Nenhuma resposta ainda.</div> : <div className="rolagem"><table className="tab"><thead><tr><th>Nota</th><th>Empresa</th><th>Quem</th><th>Comentário</th><th>Quando</th></tr></thead><tbody>
       {l.sort((a, b) => a.nota - b.nota).map((x) => <tr key={x.id}><td><b style={{ color: x.nota >= 9 ? '#15803D' : x.nota >= 7 ? '#B45309' : '#B91C1C', fontSize: 18 }}>{x.nota}</b></td><td>{x.empresaNome}<div className="peq mut">cód. {x.empresaCodigo}</div></td><td>{x.nome}<div className="peq mut">{x.papel}</div></td><td>{x.comentario || '—'}</td><td className="peq">{fmtData(x.em)}</td></tr>)}</tbody></table></div>}</div>
   </div>;
+}
+
+// ================================================================================================= mensalidades x Nexum Pay
+export const URL_NEXUM_PAY = 'https://pay.nexumdp.com.br/';
+/** Todas as empresas ativas: situação do pagamento, quem já usa o Nexum Pay, cobrança por WhatsApp/e-mail e bloqueio por falta de pagamento. */
+function EmpresasMensalidades() {
+  const toast = useToast(), [l, setL] = useState<any[] | null>(null), [n, setN] = useState(0), [f, setF] = useState<'todas' | 'dia' | 'atraso' | 'sem'>('todas'), [q, setQ] = useState(''), [cob, setCob] = useState<any>(null), [bloq, setBloq] = useState<any>(null);
+  useEffect(() => { api('listarEmpresasSuporte', {}).then((r: any) => setL(r.itens.filter((x: any) => !x.demo))).catch((e) => { toast(e.message, true); setL([]); }); }, [n]);
+  const ativas = (l || []).filter((e) => e.situacao === 'ATIVA' || e.emAtraso > 0 || e.bloqueioCodigo);
+  const vis = ativas.filter((e) => (f === 'todas' || (f === 'dia' && !e.emAtraso) || (f === 'atraso' && e.emAtraso > 0) || (f === 'sem' && !e.nexumPay)) && (!q || `${e.nome} ${e.codigo} ${e.responsavel}`.toLowerCase().includes(q.toLowerCase())));
+  const comApp = ativas.filter((e) => e.nexumPay).length, atraso = ativas.filter((e) => e.emAtraso > 0);
+  return <div className="col">
+    <div className="kpis"><KpiG rotulo="Empresas" valor={ativas.length} det="com assinatura ou cobrança" icone={<Building2 />} tom="neutro" />
+      <KpiG rotulo="Em dia" valor={ativas.length - atraso.length} icone={<CheckCircle2 />} tom="ok" />
+      <KpiG rotulo="Em atraso" valor={atraso.length} det={brl(atraso.reduce((t, e) => t + e.emAtraso, 0))} icone={<AlertTriangle />} tom={atraso.length ? 'erro' : 'neutro'} />
+      <KpiG rotulo="Com o app Nexum Pay" valor={`${comApp} de ${ativas.length}`} det="pagam pelo aplicativo" icone={<Smartphone />} /></div>
+    <div className="linha entre"><Abas valor={f} aoMudar={setF} opcoes={[{ k: 'todas', t: 'Todas', n: ativas.length }, { k: 'dia', t: 'Em dia', n: ativas.length - atraso.length }, { k: 'atraso', t: 'Em atraso', n: atraso.length }, { k: 'sem', t: 'Sem Nexum Pay', n: ativas.length - comApp }]} />
+      <input className="inp" style={{ maxWidth: 280 }} placeholder="Empresa, código ou responsável" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+    <div className="card" style={{ padding: 0 }}>{!l ? <p className="mut" style={{ padding: 14 }}>Carregando…</p> : !vis.length ? <Vazio icone={<Building2 />} titulo="Nenhuma empresa nesta lista" /> : <div className="rolagem"><table className="tab"><thead><tr><th>Empresa</th><th>Mensalidade</th><th>Pagamento</th><th>Nexum Pay</th><th>Acesso</th><th /></tr></thead><tbody>
+      {vis.map((e) => <tr key={e.tid}><td><b>{e.nome}</b><div className="peq mut">cód. {e.codigo} · {e.responsavel || 'sem responsável'}</div></td>
+        <td>{e.valorMensal ? <><b>{brl(e.valorMensal)}</b><div className="peq mut">{e.plano || 'plano'}{e.diaVencimento ? ` · dia ${e.diaVencimento}` : ''}</div></> : <span className="mut peq">Sem valor</span>}</td>
+        <td>{e.emAtraso > 0 ? <span className="selo erro">{brl(e.emAtraso)} · {e.diasAtraso} dia(s)</span> : <span className="selo ok">Em dia</span>}</td>
+        <td>{e.nexumPay ? <><span className="selo azul">Usa o app</span><div className="peq mut">{e.nexumPayUltimoPagamento?.em ? `pagou ${fmtData(e.nexumPayUltimoPagamento.em).slice(0, 10)}` : `matrícula ${e.nexumPayMatricula}`}</div></> : <span className="selo">Não tem</span>}</td>
+        <td>{e.situacao !== 'ATIVA' ? <span className="selo erro">Suspensa</span> : e.vendasBloqueadas ? <span className="selo alerta">Vendas bloqueadas</span> : <span className="selo ok">Liberado</span>}</td>
+        <td><div className="linha fim" style={{ gap: 4 }}><button className="btn sm" onClick={() => setCob(e)}><Send size={13} />{e.emAtraso > 0 ? 'Cobrar' : e.nexumPay ? 'Lembrete' : 'Convidar ao app'}</button>
+          {e.situacao === 'ATIVA' ? <button className="btn sm perigo" onClick={() => setBloq({ acao: 'EMPRESA', ativar: false, tid: e.tid, nome: e.nome })}>Bloquear</button> : <button className="btn sm sec" onClick={() => setBloq({ acao: 'EMPRESA', ativar: true, tid: e.tid, nome: e.nome })}>Liberar</button>}</div></td></tr>)}
+    </tbody></table></div>}</div>
+    <Aviso>Com a régua de cobrança ligada (Configurações do SOLUTION), o sistema avisa, bloqueia as vendas e suspende sozinho; o pagamento pelo Nexum Pay libera na hora.</Aviso>
+    {cob && <CobrarEmpresa e={cob} aoFechar={() => setCob(null)} />}
+    {bloq && <ModalBloqueio a={bloq} aoFechar={() => setBloq(null)} aoFeito={() => { setBloq(null); setN(n + 1); }} />}
+  </div>;
+}
+
+/** Mensagem de cobrança (ou convite ao app) com o link para baixar o Nexum Pay, por WhatsApp ou e-mail. */
+function CobrarEmpresa({ e, aoFechar }: { e: any; aoFechar: () => void }) {
+  const toast = useToast(), ligado = useEmailLigado(), nome = String(e.responsavel || '').split(' ')[0] || 'tudo bem';
+  const base = e.emAtraso > 0
+    ? `Olá, ${nome}! Aqui é do DATACON.\n\nA mensalidade da ${e.nome} (código ${e.codigo}) está em aberto: ${brl(e.emAtraso)}, com ${e.diasAtraso} dia(s) de atraso.\n\nPague pelo aplicativo Nexum Pay (boleto, PIX ou cartão) e o acesso é liberado na hora:\n${URL_NEXUM_PAY}\n\n${e.nexumPay ? `Entre com a sua matrícula ${e.nexumPayMatricula}.` : 'Para instalar, abra o link no celular e toque em "Adicionar à tela inicial".'}\n\nSe já pagou, desconsidere esta mensagem.`
+    : `Olá, ${nome}! Aqui é do DATACON.\n\nAs mensalidades da ${e.nome} (código ${e.codigo}) podem ser pagas pelo aplicativo Nexum Pay: boleto, PIX, cartão ou débito automático, com lembrete antes do vencimento.\n\nBaixe aqui: ${URL_NEXUM_PAY}\n\nNo celular, abra o link e toque em "Adicionar à tela inicial".`;
+  const [tel, setTel] = useState(e.telefone ? mascaraTel(e.telefone) : ''), [email, setEmail] = useState(e.email || ''), [texto, setTexto] = useState(base);
+  const assunto = e.emAtraso > 0 ? `Mensalidade em aberto · ${e.nome}` : `Pague o DATACON pelo app Nexum Pay · ${e.nome}`;
+  return <Modal larga titulo={e.emAtraso > 0 ? `Cobrar ${e.nome}` : `Convidar ${e.nome} ao Nexum Pay`} sub={e.emAtraso > 0 ? `${brl(e.emAtraso)} em atraso` : 'Mensalidade pelo aplicativo'} icone={<Send />} tom={e.emAtraso > 0 ? 'alerta' : undefined} aoFechar={aoFechar} rodape={<>
+    <button className="btn sec" onClick={() => navigator.clipboard.writeText(texto).then(() => toast('Mensagem copiada'))}>Copiar</button>
+    {ligado ? <BotaoAcao classe="btn sec" desabilitado={!email.includes('@')} acao={async () => { await api('enviarEmailCliente', { para: email, assunto, texto }); toast('E-mail enviado'); }}>Enviar e-mail agora</BotaoAcao> : <a className="btn sec" href={linkEmail(email, assunto, texto)}>Enviar por e-mail</a>}
+    <a className="btn" href={linkWhats(tel, texto)} target="_blank" rel="noreferrer">Enviar pelo WhatsApp</a></>}>
+    <div className="col"><div className="grade g2"><Campo rotulo="WhatsApp do responsável"><input className="inp" value={tel} onChange={(x) => setTel(mascaraTel(x.target.value))} /></Campo><Campo rotulo="E-mail do responsável"><input className="inp" value={email} onChange={(x) => setEmail(x.target.value)} /></Campo></div>
+      <Campo rotulo="Mensagem (pode editar)"><textarea className="inp" rows={11} value={texto} onChange={(x) => setTexto(x.target.value)} /></Campo>
+      <span className="peq mut">Link do aplicativo: <a href={URL_NEXUM_PAY} target="_blank" rel="noopener">{URL_NEXUM_PAY}</a></span></div>
+  </Modal>;
 }

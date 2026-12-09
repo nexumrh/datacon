@@ -1,6 +1,6 @@
 /**
  * Portais separados (um site por perfil, como na NexumCell): o mesmo aplicativo compilado com VITE_PORTAL.
- * master = proprietário da plataforma; suporte = equipe do Suporte DATACON (central de atendimento); admin = administrador e financeiro da empresa; gerente; vendedor.
+ * master = proprietário da plataforma; suporte = equipe do SOLUTION (central de atendimento); admin = administrador e financeiro da empresa; gerente; vendedor.
  * O operador de caixa usa o DATACON CAIXA. Sem VITE_PORTAL, é o sistema completo (todos os perfis).
  * Quem entra no portal errado vê o endereço do portal certo. A segurança continua no servidor e nas regras.
  */
@@ -13,7 +13,7 @@ export type ChavePortal = 'master' | 'suporte' | 'admin' | 'gerente' | 'vendedor
 const RAIZ = String(import.meta.env.VITE_URL_RAIZ || 'https://nexumrh.github.io/').replace(/\/?$/, '/');
 export const PORTAIS: Record<ChavePortal, { nome: string; url: string; papeis: string[] }> = {
   master: { nome: 'ADMIN MASTER', url: RAIZ + 'admin-master/', papeis: [] },
-  suporte: { nome: 'SUPORTE', url: RAIZ + 'suporte-datacon/', papeis: [] },
+  suporte: { nome: 'SOLUTION', url: RAIZ + 'suporte-datacon/', papeis: [] },
   admin: { nome: 'ADMINISTRADOR', url: RAIZ + 'administrador/', papeis: ['ADMIN', 'FINANCEIRO', 'SUPORTE_INT'] },
   gerente: { nome: 'GERENTE', url: RAIZ + 'gerente-datacon/', papeis: ['GERENTE'] },
   vendedor: { nome: 'VENDEDOR', url: RAIZ + 'vendedor-datacon/', papeis: ['VENDEDOR'] },

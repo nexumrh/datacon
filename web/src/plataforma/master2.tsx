@@ -5,11 +5,12 @@
 import { RAMOS, ramoDe } from '@nucleo/ramos';
 import { useEffect, useMemo, useState, ReactNode } from 'react';
 import { collection, doc, query, orderBy, limit, where } from 'firebase/firestore';
-import { Building2, Users, KeyRound, Mail, Phone, Search, ShieldCheck, Store, CheckCircle2, XCircle, Clock, ExternalLink, Globe, Star, AlertTriangle, Activity, LogIn, Send, Copy } from 'lucide-react';
+import { ScrollText, Building2, Users, KeyRound, Mail, Phone, Search, ShieldCheck, Store, CheckCircle2, XCircle, Clock, ExternalLink, Globe, Star, AlertTriangle, Activity, LogIn, Send, Copy } from 'lucide-react';
 import { db, api } from '../fb';
 import { useLista, useDoc } from '../dados';
 import { Abas } from '../ui';
 import { ControleEmpresa, ModalBloqueio } from './controle';
+import { Kpi as KpiN } from '../ui';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCnpj, fmtCpf, fmtTel, brl, useToast, codigoEmpresa } from '../ui';
 import { EnviarMensagem, Destino, LINKS } from './links';
 
@@ -224,7 +225,7 @@ function valor(v: any): ReactNode {
 }
 export function DetalheAuditoria({ r, aoFechar }: { r: any; aoFechar: () => void }) {
   const [tec, setTec] = useState(false), chaves = new Set([...Object.keys(r.antes || {}), ...Object.keys(r.depois || {})]);
-  return <Modal larga titulo={`Registro nº ${r.seq} · ${r.operacao}`} aoFechar={aoFechar}><div className="col">
+  return <Modal larga titulo={r.operacao} sub={`Registro nº ${r.seq} · ${fmtData(r.em)}`} icone={<ScrollText />} aoFechar={aoFechar}><div className="col">
     <div className="m2-duas"><div className="m2-sec"><h4>O que aconteceu</h4><Kv k="Operação" v={r.operacao} /><Kv k="Quando" v={fmtData(r.em)} /><Kv k="Quem" v={`${r.nome || ''}${r.papel ? ` (${r.papel})` : ''}`} /><Kv k="Sobre" v={String(r.alvo || '').replace(/^(TENANT-\d+)/, (t) => `empresa ${codigoEmpresa(t)}`)} />{r.motivo && <Kv k="Motivo" v={r.motivo} />}{r.loja && <Kv k="Loja" v={r.loja} />}</div>
       <div className="m2-sec"><h4>Segurança do registro</h4><Kv k="Número na cadeia" v={r.seq} /><Kv k="Registro imutável" v="Sim (encadeado ao anterior)" /><span className="peq mut">Cada registro guarda a impressão digital do anterior: qualquer alteração aparece em “Verificar integridade”.</span></div></div>
     {chaves.size > 0 && <div className="m2-sec"><h4>O que mudou</h4><table className="tab"><thead><tr><th>Campo</th><th>Antes</th><th>Depois</th></tr></thead><tbody>{[...chaves].map((k) => <tr key={k}><td><b>{rot(k)}</b></td><td className="peq">{valor(r.antes?.[k])}</td><td className="peq">{valor(r.depois?.[k])}</td></tr>)}</tbody></table></div>}
@@ -237,7 +238,8 @@ export function TabelaAuditoria({ itens }: { itens: any[] | null }) {
   return <><label className="m2-busca" style={{ maxWidth: 420 }}><Search size={16} /><input placeholder="Filtrar por operação, pessoa ou motivo" value={q} onChange={(e) => setQ(e.target.value)} /></label>
     <div className="card" style={{ padding: 0 }}>{!itens ? <Carregando /> : !l.length ? <div className="vazio">Sem registros.</div> :
       <div className="rolagem"><table className="tab"><thead><tr><th>Nº</th><th>Quando</th><th>Operação</th><th>Quem</th><th>Motivo</th><th></th></tr></thead><tbody>
-        {l.map((r: any) => <tr key={r.id} className="clic" onClick={() => setSel(r)}><td className="mono">{r.seq}</td><td className="peq">{fmtData(r.em)}</td><td><b>{r.operacao}</b></td><td>{r.nome}<div className="peq mut">{r.papel}</div></td><td className="peq">{r.motivo || '—'}</td><td><button className="btn sec sm">Detalhes</button></td></tr>)}
+        {l.map((r: any, i: number) => { const dia = fmtData(r.em).slice(0, 10), novoDia = i === 0 || fmtData(l[i - 1].em).slice(0, 10) !== dia; return [novoDia && <tr key={'d' + r.id}><td colSpan={6} style={{ background: '#F8FAFC', fontWeight: 700, fontSize: 12, color: 'var(--mut)', textTransform: 'uppercase', letterSpacing: '.05em' }}>{dia}</td></tr>,
+          <tr key={r.id} className="clic" onClick={() => setSel(r)}><td className="mono">{r.seq}</td><td className="peq">{fmtData(r.em)}</td><td><b>{r.operacao}</b></td><td>{r.nome}<div className="peq mut">{r.papel}</div></td><td className="peq">{r.motivo || '—'}</td><td><button className="btn sec sm">Detalhes</button></td></tr>]; })}
       </tbody></table></div>}</div>
     {sel && <DetalheAuditoria r={sel} aoFechar={() => setSel(null)} />}</>;
 }
@@ -255,10 +257,13 @@ export function Tecnico({ extra }: { extra?: ReactNode }) {
   const saude = erros24.length >= 20 || falhasEm.length >= 5 ? ['Atenção', '#B91C1C', 'Muitos erros nas últimas 24 horas: veja abaixo o que está falhando.'] : erros24.length || falhasEm.length ? ['Estável, com alertas', '#D97706', 'Alguns erros isolados: normalmente não afetam o uso.'] : ['Tudo funcionando', '#16A34A', 'Nenhum erro nas últimas 24 horas.'];
   return <div className="col">
     <Topo titulo="Saúde técnica do sistema" sub="Erros do servidor, e-mails enviados, entradas no sistema e backups, explicados em linguagem simples. Nenhum dado de empresa aparece aqui." />
-    <div className="card m2-saude" style={{ borderLeftColor: saude[1] }}><Activity size={26} color={saude[1]} /><div><b style={{ color: saude[1], fontSize: 18 }}>{saude[0]}</b><div className="peq mut">{saude[2]}</div></div></div>
-    <div className="grade g4"><Kpi r="Erros (24 h)" v={erros24.length} cor={erros24.length ? '#D97706' : '#16A34A'} ic={<AlertTriangle size={18} />} sub={`${(er || []).length} nos registros`} /><Kpi r="E-mails enviados (24 h)" v={em24.length} ic={<Mail size={18} />} sub={falhasEm.length ? `${falhasEm.length} falharam` : 'nenhuma falha'} cor={falhasEm.length ? '#B91C1C' : undefined} />
-      <Kpi r="Entradas registradas" v={(ac || []).length} ic={<LogIn size={18} />} sub={`${(ac || []).filter((a: any) => a.recusado).length} recusadas`} /><Kpi r="Funções com erro" v={grupos.length} ic={<Activity size={18} />} /></div>
-    <div className="abas" style={{ maxWidth: 640 }}>{[['resumo', 'O que está falhando'], ['erros', 'Todos os erros'], ['emails', 'E-mails'], ['logins', 'Entradas'], ['backup', 'Integridade e backup']].map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k as any)}>{t}</button>)}</div>
+    <div className="card linha" style={{ gap: 14, flexWrap: 'nowrap', borderLeft: `4px solid ${saude[1]}` }}><span style={{ width: 46, height: 46, borderRadius: 14, background: saude[1] + '18', color: saude[1], display: 'grid', placeItems: 'center', flex: 'none' }}><Activity size={24} /></span>
+      <div style={{ flex: 1 }}><b style={{ color: saude[1], fontSize: 18 }}>{saude[0]}</b><div className="peq mut">{saude[2]}</div></div>
+      <div title="Erros por dia (7 dias)" style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 44 }}>{Array.from({ length: 7 }, (_, i) => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); const ini = d0.getTime() - (6 - i) * 864e5, n = (er || []).filter((e: any) => e.em >= ini && e.em < ini + 864e5).length, max = Math.max(1, ...Array.from({ length: 7 }, (_2, j) => (er || []).filter((e: any) => e.em >= d0.getTime() - (6 - j) * 864e5 && e.em < d0.getTime() - (5 - j) * 864e5).length));
+        return <div key={i} title={`${new Date(ini).toLocaleDateString('pt-BR')}: ${n} erro(s)`} style={{ width: 10, height: Math.max(3, (n / max) * 44), borderRadius: 3, background: n ? '#F59E0B' : '#CBD5E1' }} />; })}</div></div>
+    <div className="kpis"><KpiN rotulo="Erros (24 h)" valor={erros24.length} tom={erros24.length ? 'alerta' : 'ok'} icone={<AlertTriangle />} det={`${(er || []).length} nos registros`} /><KpiN rotulo="E-mails (24 h)" valor={em24.length} icone={<Mail />} det={falhasEm.length ? `${falhasEm.length} falharam` : 'nenhuma falha'} tom={falhasEm.length ? 'erro' : 'neutro'} />
+      <KpiN rotulo="Entradas registradas" valor={(ac || []).length} icone={<LogIn />} det={`${(ac || []).filter((a: any) => a.recusado).length} recusadas`} tom="neutro" /><KpiN rotulo="Funções com erro" valor={grupos.length} icone={<Activity />} tom={grupos.length ? 'alerta' : 'ok'} /></div>
+    <Abas valor={aba} aoMudar={setAba} opcoes={[{ k: 'resumo', t: 'O que está falhando', n: grupos.length }, { k: 'erros', t: 'Todos os erros' }, { k: 'emails', t: 'E-mails' }, { k: 'logins', t: 'Entradas' }, { k: 'backup', t: 'Integridade e backup' }]} />
     {aba === 'resumo' && <div className="card col">{!er ? <Carregando /> : !grupos.length ? <div className="vazio"><CheckCircle2 size={30} color="#16A34A" /><br />Nenhum erro registrado.</div> : grupos.map(([f, g]) => <div key={f} className="m2-erro"><AlertTriangle size={18} color="#D97706" /><div style={{ flex: 1 }}><b>{FUNC[f] || f}</b> <span className="mono peq mut">({f})</span><div className="peq">{explicar(g.msg)}</div><div className="peq mut">{g.n} vez(es) · último em {fmtData(g.ult)}</div></div></div>)}
       <span className="peq mut">Quando um usuário vê “Código do erro: …”, procure esse código em “Todos os erros” para ver a causa.</span></div>}
     {aba === 'erros' && <div className="card" style={{ padding: 0 }}>{!er ? <Carregando /> : !er.length ? <div className="vazio">Nenhum erro.</div> : <div className="rolagem"><table className="tab"><thead><tr><th>Quando</th><th>Função</th><th>Explicação</th><th>Código</th><th /></tr></thead><tbody>{er.map((e: any) => <tr key={e.id}><td className="peq">{fmtData(e.em)}</td><td>{FUNC[e.funcao] || e.funcao}</td><td className="peq">{explicar(e.mensagem)}</td><td className="mono peq">{e.id}</td><td><button className="btn sec sm" onClick={() => setVer(e)}>Detalhes</button></td></tr>)}</tbody></table></div>}</div>}

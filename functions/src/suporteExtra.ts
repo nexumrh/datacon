@@ -1,5 +1,5 @@
 /**
- * SUPORTE DATACON — recursos extras da central de atendimento:
+ * SOLUTION — recursos extras da central de atendimento:
  * - Procurar chamado: por protocolo, número da ordem (VEN-…), chamado técnico (TEC-…), código da empresa, nome ou assunto.
  * - Ordem no atendimento: o suporte consulta a ordem (venda/orçamento) pelo número e liga ao chamado. Consulta auditada.
  * - Abrir chamado pelo suporte: o atendente abre o atendimento para uma pessoa da empresa (com ou sem número de ordem),
@@ -90,7 +90,7 @@ export const ordemSuporte = chamada('ordemSuporte', async (req) => {
   const outros = await CH.where('ordemProtocolo', '==', protocolo).limit(20).get();
   await db.runTransaction(async (tx) => {
     const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-    aT.registrar({ operacao: 'Suporte DATACON consultou uma ordem', uid: a.uid, nome: `${a.nome} (Suporte DATACON)`, papel: 'PLATAFORMA', alvo: protocolo, protocolo, motivo: ch ? `Atendimento ${protFmt(ch.get('protocolo'))}` : 'Atendimento do Suporte DATACON' });
+    aT.registrar({ operacao: 'SOLUTION consultou uma ordem', uid: a.uid, nome: `${a.nome} (SOLUTION)`, papel: 'PLATAFORMA', alvo: protocolo, protocolo, motivo: ch ? `Atendimento ${protFmt(ch.get('protocolo'))}` : 'Atendimento do SOLUTION' });
     if (ch && d.vincular) tx.update(ch.ref, { ordemProtocolo: protocolo, ordemId: v.id });
     aT.fechar();
   });
@@ -99,7 +99,7 @@ export const ordemSuporte = chamada('ordemSuporte', async (req) => {
 
 // ================================================================================================= abrir chamado pelo suporte
 const textoEmailProtocolo = (nome: string, protocolo: string, assunto: string, ordem: string, msg: string, atendenteNome: string) =>
-  `Olá, ${primeiro(nome)}!\n\nO Suporte DATACON abriu um atendimento para você.\n\nProtocolo: ${protFmt(protocolo)}\nAssunto: ${assunto}${ordem ? `\nOrdem: ${ordem}` : ''}\nAtendente: ${primeiro(atendenteNome)}\n\nMensagem:\n${msg}\n\nPara responder, entre no DATACON e toque no botão de atendimento (o balão no canto da tela): a conversa já está aberta lá.\n\nSuporte DATACON`;
+  `Olá, ${primeiro(nome)}!\n\nO SOLUTION abriu um atendimento para você.\n\nProtocolo: ${protFmt(protocolo)}\nAssunto: ${assunto}${ordem ? `\nOrdem: ${ordem}` : ''}\nAtendente: ${primeiro(atendenteNome)}\n\nMensagem:\n${msg}\n\nPara responder, entre no DATACON e toque no botão de atendimento (o balão no canto da tela): a conversa já está aberta lá.\n\nSOLUTION`;
 
 export const abrirChamadoSuporte = chamada('abrirChamadoSuporte', async (req) => {
   const a = await atendente(req), d = req.data || {};
@@ -116,16 +116,16 @@ export const abrirChamadoSuporte = chamada('abrirChamadoSuporte', async (req) =>
     const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
     tx.set(cont, { [`suporte_${ano}`]: n }, { merge: true });
     const msgs = [
-      { de: 'atendente', t: `Olá, ${primeiro(nome)}! Aqui é ${primeiro(a.nome)}, do Suporte DATACON. Abri este atendimento para você (protocolo ${protFmt(p)})${ordem ? `, sobre a ordem ${ordem}` : ''}.`, em: agora(), por: assinatura(a), auto: true },
+      { de: 'atendente', t: `Olá, ${primeiro(nome)}! Aqui é ${primeiro(a.nome)}, do SOLUTION. Abri este atendimento para você (protocolo ${protFmt(p)})${ordem ? `, sobre a ordem ${ordem}` : ''}.`, em: agora(), por: assinatura(a), auto: true },
       { de: 'atendente', t: msg, em: agora() + 1, por: assinatura(a) },
     ];
     tx.create(ref, { protocolo: p, tid, empresaCodigo: codigoEmpresa(tid), empresaNome: t.get('nome') || '', origemChat: true, abertoPeloSuporte: true, lojaId: v?.get('lojaId') || null, lojaNome: v?.get('lojaNome') || null,
       uid, nome, papel: m.get('papel') || '', categoria: d.categoria || 'OUTRO', assunto, referencia: ordem || null, ordemProtocolo: ordem || null, ordemId: v?.id || null,
       prioridade: PRIORIDADES.includes(d.prioridade) ? d.prioridade : 'NORMAL', status: 'HUMANO', msgs, criadoEm: agora(), atualizadoEm: agora(), encaminhadoEm: agora(), assumidoEm: agora(), primeiraRespostaEm: agora(), respondidoEm: agora(),
       atendente: { uid: a.uid, nome: a.nome, matricula: a.matricula, em: agora() }, naoLidoEquipe: false, naoLidoUsuario: true, prazoRespostaMin: 48 * 60 });
-    notificar(tx, tid, uid, 'CHAMADO_RESPONDIDO', `O Suporte DATACON abriu o atendimento ${protFmt(p)} para você: ${assunto}. Responda pelo chat.`, ref.id);
+    notificar(tx, tid, uid, 'CHAMADO_RESPONDIDO', `O SOLUTION abriu o atendimento ${protFmt(p)} para você: ${assunto}. Responda pelo chat.`, ref.id);
     aP.registrar({ operacao: 'Chamado aberto pelo suporte', uid: a.uid, nome: a.nome, papel: a.papel, alvo: p, depois: { empresa: t.get('nome'), pessoa: nome, assunto, ordem: ordem || null } });
-    aT.registrar({ operacao: 'Suporte DATACON abriu um atendimento', uid: a.uid, nome: `${a.nome} (Suporte DATACON)`, papel: 'PLATAFORMA', alvo: uid, protocolo: ordem || undefined, motivo: `Protocolo ${protFmt(p)}: ${assunto}` });
+    aT.registrar({ operacao: 'SOLUTION abriu um atendimento', uid: a.uid, nome: `${a.nome} (SOLUTION)`, papel: 'PLATAFORMA', alvo: uid, protocolo: ordem || undefined, motivo: `Protocolo ${protFmt(p)}: ${assunto}` });
     aP.fechar(); aT.fechar();
     return p;
   });
@@ -133,7 +133,7 @@ export const abrirChamadoSuporte = chamada('abrirChamadoSuporte', async (req) =>
   if (d.enviarEmail !== false) {
     if (!email) emailErro = 'A pessoa não tem e-mail cadastrado (o aviso foi só no sistema).';
     else if (!emailLigado()) emailErro = 'E-mail automático desligado (Brevo não configurado).';
-    else { const r = await enviarEmail(email, `Suporte DATACON · protocolo ${protFmt(protocolo)}`, textoEmailProtocolo(nome, protocolo, assunto, ordem, msg, a.nome), 'suporte-protocolo'); emailEnviado = r.ok; emailErro = r.ok ? null : r.erro || 'Falha no envio'; }
+    else { const r = await enviarEmail(email, `SOLUTION · protocolo ${protFmt(protocolo)}`, textoEmailProtocolo(nome, protocolo, assunto, ordem, msg, a.nome), 'suporte-protocolo'); emailEnviado = r.ok; emailErro = r.ok ? null : r.erro || 'Falha no envio'; }
   }
   return { id: ref.id, protocolo, emailEnviado, emailErro, email: email || null };
 });
@@ -164,9 +164,9 @@ export const enviarTranscricao = chamada('enviarTranscricao', async (req) => {
   if (!email) throw erro('failed-precondition', 'A pessoa não tem e-mail cadastrado.');
   if (!emailLigado()) throw erro('failed-precondition', 'E-mail automático desligado (Brevo não configurado).');
   const dt = (ms: number) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4})-(\d\d)-(\d\d)/, '$3/$2/$1');
-  const linhas = (s.get('msgs') || []).filter((m: any) => m.de !== 'interno').map((m: any) => `[${dt(Number(m.em))}] ${m.de === 'user' ? s.get('nome') : m.de === 'bot' ? 'Assistente DATACON' : String(m.por || 'Suporte DATACON').replace(/ · .*$/, ' (Suporte DATACON)')}:\n${m.t}${m.arquivo ? ` [arquivo: ${m.arquivo.nome}]` : ''}`);
-  const corpo = `Olá, ${primeiro(s.get('nome'))}!\n\nSegue a cópia do seu atendimento no Suporte DATACON.\n\nProtocolo: ${protFmt(s.get('protocolo'))}\nAssunto: ${s.get('assunto')}${s.get('ordemProtocolo') ? `\nOrdem: ${s.get('ordemProtocolo')}` : ''}\nAberto em: ${dt(s.get('criadoEm'))}\nSituação: ${s.get('status') === 'CONCLUIDO' ? 'Concluído' : 'Em atendimento'}\n\n────────────────────────\n${linhas.join('\n\n')}\n────────────────────────\n\nSuporte DATACON`;
-  const r = await enviarEmail(email, `Cópia do atendimento ${protFmt(s.get('protocolo'))} · Suporte DATACON`, corpo.slice(0, 90000), 'suporte-transcricao');
+  const linhas = (s.get('msgs') || []).filter((m: any) => m.de !== 'interno').map((m: any) => `[${dt(Number(m.em))}] ${m.de === 'user' ? s.get('nome') : m.de === 'bot' ? 'Assistente DATACON' : String(m.por || 'SOLUTION').replace(/ · .*$/, ' (SOLUTION)')}:\n${m.t}${m.arquivo ? ` [arquivo: ${m.arquivo.nome}]` : ''}`);
+  const corpo = `Olá, ${primeiro(s.get('nome'))}!\n\nSegue a cópia do seu atendimento no SOLUTION.\n\nProtocolo: ${protFmt(s.get('protocolo'))}\nAssunto: ${s.get('assunto')}${s.get('ordemProtocolo') ? `\nOrdem: ${s.get('ordemProtocolo')}` : ''}\nAberto em: ${dt(s.get('criadoEm'))}\nSituação: ${s.get('status') === 'CONCLUIDO' ? 'Concluído' : 'Em atendimento'}\n\n────────────────────────\n${linhas.join('\n\n')}\n────────────────────────\n\nSOLUTION`;
+  const r = await enviarEmail(email, `Cópia do atendimento ${protFmt(s.get('protocolo'))} · SOLUTION`, corpo.slice(0, 90000), 'suporte-transcricao');
   if (!r.ok) throw erro('failed-precondition', `Não foi possível enviar o e-mail: ${r.erro || 'falha'}`);
   const nRef = s.ref.collection('interno').doc('notas');
   await db.runTransaction(async (tx) => { const n = await tx.get(nRef); tx.set(nRef, { itens: [...(n.get('itens') || []), { t: `Cópia da conversa enviada por e-mail para ${email}`, em: agora(), por: assinatura(a), uid: a.uid, acao: true }].slice(-200) }); tx.update(s.ref, { transcricaoEnviadaEm: agora() }); });
@@ -187,8 +187,8 @@ export const encaminharRespostaTecnico = chamada('encaminharRespostaTecnico', as
   if (!email) emailErro = 'A pessoa não tem e-mail cadastrado: a resposta foi só pelo sistema.';
   else if (!emailLigado()) emailErro = 'E-mail automático desligado (Brevo não configurado): a resposta foi só pelo sistema.';
   else {
-    const corpo = `Olá, ${primeiro(ch.get('nome'))}!\n\nTemos a resposta do seu atendimento no Suporte DATACON.\n\nProtocolo: ${prot}\nAssunto: ${ch.get('assunto')}\n\nResposta:\n${msg}\n\nSe ainda precisar de ajuda, é só abrir o chat no DATACON e informar o protocolo ${prot}.\n\n${primeiro(a.nome)} · Suporte DATACON`;
-    const r = await enviarEmail(email, `Resposta do seu atendimento ${prot} · Suporte DATACON`, corpo, 'suporte-resposta-tecnica'); emailEnviado = r.ok; emailErro = r.ok ? null : r.erro || 'Falha no envio';
+    const corpo = `Olá, ${primeiro(ch.get('nome'))}!\n\nTemos a resposta do seu atendimento no SOLUTION.\n\nProtocolo: ${prot}\nAssunto: ${ch.get('assunto')}\n\nResposta:\n${msg}\n\nSe ainda precisar de ajuda, é só abrir o chat no DATACON e informar o protocolo ${prot}.\n\n${primeiro(a.nome)} · SOLUTION`;
+    const r = await enviarEmail(email, `Resposta do seu atendimento ${prot} · SOLUTION`, corpo, 'suporte-resposta-tecnica'); emailEnviado = r.ok; emailErro = r.ok ? null : r.erro || 'Falha no envio';
   }
   const nRef = ch.ref.collection('interno').doc('notas');
   await db.runTransaction(async (tx) => {
@@ -217,7 +217,7 @@ export const enviarCobrancaPessoa = chamada('enviarCobrancaPessoa', async (req) 
   const brl = (v: number) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
   const dt = (ms: number) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 10).split('-').reverse().join('/');
   const total = abertas.reduce((s, x) => s + (Number(x.valor) || 0), 0);
-  const corpo = `Olá, ${primeiro(nome)}!\n\nConsta em aberto na ${String((await T(tid).get()).get('nome') || 'sua empresa')} (código ${codigoEmpresa(tid)}):\n\n${abertas.map((x) => `• ${x.descricao}: ${brl(x.valor)}, vencimento ${dt(x.vencimento)}${x.diasAtraso ? ` (${x.diasAtraso} dia(s) de atraso)` : ''}`).join('\n')}\n\nTotal: ${brl(total)}\n\nAssim que o pagamento for confirmado, a baixa é feita na hora. Dúvidas: chat do Suporte DATACON, dentro do sistema.\n\n${primeiro(a.nome)} · Suporte DATACON`;
+  const corpo = `Olá, ${primeiro(nome)}!\n\nConsta em aberto na ${String((await T(tid).get()).get('nome') || 'sua empresa')} (código ${codigoEmpresa(tid)}):\n\n${abertas.map((x) => `• ${x.descricao}: ${brl(x.valor)}, vencimento ${dt(x.vencimento)}${x.diasAtraso ? ` (${x.diasAtraso} dia(s) de atraso)` : ''}`).join('\n')}\n\nTotal: ${brl(total)}\n\nAssim que o pagamento for confirmado, a baixa é feita na hora. Dúvidas: chat do SOLUTION, dentro do sistema.\n\n${primeiro(a.nome)} · SOLUTION`;
   let ok = false, motivo: string | null = null;
   if (!email) motivo = 'A pessoa não tem e-mail cadastrado: o aviso foi só no sistema.';
   else if (!emailLigado()) motivo = 'E-mail automático desligado (Brevo não configurado): o aviso foi só no sistema.';
@@ -225,7 +225,7 @@ export const enviarCobrancaPessoa = chamada('enviarCobrancaPessoa', async (req) 
   await db.runTransaction(async (tx) => {
     const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
     notificar(tx, tid, uid, 'SITUACAO_EMPRESA', `Mensalidade do DATACON em aberto: ${brl(total)}. Regularize para evitar bloqueios.`);
-    aT.registrar({ operacao: 'Suporte DATACON enviou a cobrança da mensalidade', uid: a.uid, nome: `${a.nome} (Suporte DATACON)`, papel: 'PLATAFORMA', alvo: uid, motivo: `${abertas.length} mensalidade(s), ${brl(total)}` });
+    aT.registrar({ operacao: 'SOLUTION enviou a cobrança da mensalidade', uid: a.uid, nome: `${a.nome} (SOLUTION)`, papel: 'PLATAFORMA', alvo: uid, motivo: `${abertas.length} mensalidade(s), ${brl(total)}` });
     aT.fechar();
   });
   return { ok: true, emailEnviado: ok, email: email || null, aviso: motivo, texto: corpo, telefone: soDigitos(m.get('telefone') || '') };

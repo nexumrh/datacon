@@ -14,7 +14,7 @@ import { PORTAL } from '../portal';
 
 const lerLS = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const gravarLS = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sem armazenamento */ } };
-const COR_AV: Record<string, [string, string, string]> = { INFO: ['#EFF6FF', '#1E3A8A', 'ℹ️'], NOVIDADE: ['#F5F3FF', '#5B21B6', '✨'], ALERTA: ['#FFFBEB', '#78350F', '⚠️'], MANUTENCAO: ['#FEF2F2', '#7F1D1D', '🛠️'] };
+const COR_AV: Record<string, [string, string, string]> = { INFO: ['#EFF6FF', '#1E3A8A', ''], NOVIDADE: ['#F5F3FF', '#5B21B6', ''], ALERTA: ['#FFFBEB', '#78350F', ''], MANUTENCAO: ['#FEF2F2', '#7F1D1D', ''] };
 
 // ------------------------------------------------------------------------------------------------ avisos
 export function AvisosFaixa() {
@@ -58,14 +58,14 @@ const GUIAS: Record<string, { t: string; passos: string[] }> = {
   recebimentos: { t: 'Recebimentos', passos: ['Mostra tudo o que entrou nos caixas, por forma de pagamento.', 'Financeiras aparecem com o nome de cada uma.', 'Escolha o período e a loja; imprima ou salve em PDF.'] },
   inventario: { t: 'Inventário', passos: ['Crie a contagem para a loja.', 'Bipe os IMEIs e conte os acessórios.', 'Ao concluir, o sistema mostra as divergências para o administrador aprovar.'] },
   transferencias: { t: 'Transferências', passos: ['A loja de origem cria a transferência com os itens.', 'A loja de destino confirma o recebimento bipando os itens.', 'Enquanto não for recebida, o item fica "em trânsito".'] },
-  suporte: { t: 'Suporte DATACON', passos: ['O assistente responde na hora pela base de ajuda.', 'Se não resolver, toque em "Falar com um atendente".', 'Você pode mandar prints e arquivos pelo clipe do chat.', 'Quando aparecer um erro, toque em "Reportar o erro": o print vai junto.'] },
+  suporte: { t: 'SOLUTION', passos: ['O assistente responde na hora pela base de ajuda.', 'Se não resolver, toque em "Falar com um atendente".', 'Você pode mandar prints e arquivos pelo clipe do chat.', 'Quando aparecer um erro, toque em "Reportar o erro": o print vai junto.'] },
 };
 export function GuiaTela() {
   const loc = useLocation(), chave = loc.pathname.replace(/\/+$/, '').split('/').pop() || '', g = GUIAS[chave];
   const [visto, setVisto] = useState(() => (lerLS('dc.guias') || '').split(','));
   if (!g || visto.includes(chave) || lerLS('dc.guiasDesligados') === '1') return null;
   const fechar = (todos = false) => { const n = [...visto, chave]; setVisto(n); gravarLS('dc.guias', n.join(',')); if (todos) gravarLS('dc.guiasDesligados', '1'); };
-  return <div className="dc-guia"><div className="linha entre"><b>💡 {g.t}</b><button className="x" onClick={() => fechar()} aria-label="Fechar">✕</button></div>
+  return <div className="dc-guia"><div className="linha entre"><b>{g.t}</b><button className="x" onClick={() => fechar()} aria-label="Fechar">✕</button></div>
     <ol>{g.passos.map((p) => <li key={p}>{p}</li>)}</ol>
     <div className="linha"><button className="btn sm" onClick={() => fechar()}>Entendi</button><button className="btn sm sec" onClick={() => fechar(true)}>Não mostrar mais guias</button></div></div>;
 }
