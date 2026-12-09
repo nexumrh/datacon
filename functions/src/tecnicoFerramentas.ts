@@ -94,10 +94,13 @@ async function diagnosticar(tid: string, uid: string): Promise<{ itens: Item[]; 
     if (t.get('bloqueioVendas')?.ativo) add({ id: 'vendas', status: 'erro', titulo: 'Vendas da empresa', detalhe: `Vendas bloqueadas pela plataforma${t.get('bloqueioVendas').motivo ? ` (${t.get('bloqueioVendas').motivo})` : ''}. Geralmente é mensalidade em atraso.` });
   }
   // erros recentes do sistema com esta pessoa
-  const recentes = (erros?.docs || []).map((d) => d.data() as any).filter((x) => agora() - (Number(x.em) || 0) < 48 * HORA).sort((a, b) => b.em - a.em);
+  const recentes = (erros?.docs || []).map((d) => ({ id: d.id, ...(d.data() as any) })).filter((x) => !x.resolvido && agora() - (Number(x.em) || 0) < 48 * HORA).sort((a, b) => b.em - a.em);
   if (recentes.length) {
     const por = new Map<string, number>(); recentes.forEach((x) => por.set(x.funcao, (por.get(x.funcao) || 0) + 1));
-    add({ id: 'erros', status: recentes.length >= 3 ? 'erro' : 'alerta', titulo: 'Erros do sistema (48 h)', detalhe: [...por.entries()].map(([f, n]) => `${f}: ${n}x`).join(' · ') + `. Último: ${String(recentes[0].mensagem || '').slice(0, 160)}` });
+    const passageiro = recentes.every((x) => /contention|ABORTED|409|DEADLINE|timeout|ETIMEDOUT|UNAVAILABLE|503/i.test(String(x.mensagem || '')));
+    add({ id: 'erros', status: passageiro ? 'alerta' : recentes.length >= 3 ? 'erro' : 'alerta', titulo: 'Erros do sistema (48 h)',
+      detalhe: `${[...por.entries()].map(([f, n]) => `${f}: ${n}x`).join(' · ')}. Último às ${quando(recentes[0].em)}: ${explicarErro(String(recentes[0].mensagem || ''))}`,
+      correcao: 'resolverErros', rotuloCorrecao: 'Marcar como resolvido' });
   } else add({ id: 'erros', status: 'ok', titulo: 'Erros do sistema (48 h)', detalhe: 'Nenhum erro do servidor registrado para esta pessoa.' });
   const nErro = itens.filter((i) => i.status === 'erro').length, nAl = itens.filter((i) => i.status === 'alerta').length;
   return { itens, resumo: nErro ? `${nErro} problema(s) e ${nAl} alerta(s) encontrados.` : nAl ? `Sem problemas graves; ${nAl} alerta(s).` : 'Tudo certo com a conta e o acesso desta pessoa.' };
@@ -124,6 +127,7 @@ export const corrigirDiagnostico = chamada('corrigirDiagnostico', async (req) =>
   const m = await T(tid).collection('membros').doc(uid).get();
   for (const x of acoes) {
     if (x === 'desbloquearCaixa' && m.get('cpf')) { await T(tid).collection('tentativasCaixa').doc(sha(String(m.get('cpf')).replace(/\D/g, ''))).delete().catch(() => null); feitas.push('Entrada no caixa desbloqueada'); }
+    if (x === 'resolverErros') { const er = await db.collection('plataforma').doc('tecnico').collection('erros').where('uid', '==', uid).limit(100).get(); const b = db.batch(); er.docs.filter((d) => !d.get('resolvido')).forEach((d) => b.update(d.ref, { resolvido: true, resolvidoEm: agora() })); await b.commit(); feitas.push('Erros marcados como resolvidos'); }
     if (x === 'desbloquearAutenticador') { await db.collection('segredos2fa').doc(uid).update({ falhas: 0, bloqueadoAte: 0 }).catch(() => null); feitas.push('Autenticador desbloqueado'); }
     if (x === 'matricula' && m.exists) { await garantirMatriculaMembro(tid, uid).catch(() => null); feitas.push('Matrícula gerada'); }
     if (x === 'revalidarAcesso' && m.exists && m.get('status') === 'ATIVO') { const u = await auth.getUser(uid); await auth.setCustomUserClaims(uid, { ...(u.customClaims || {}), tid }); feitas.push('Acesso ligado a esta empresa'); }
@@ -197,6 +201,16 @@ export const acaoTecnicaEmail = chamada('acaoTecnicaEmail', async (req) => {
 export async function diagnosticoParaIA(ch: FirebaseFirestore.DocumentSnapshot) {
   const d = await diagnosticar(String(ch.get('tid')), String(ch.get('uid')));
   return { em: agora(), por: 'Robô (automático)', resumo: d.resumo, itens: d.itens };
+}
+
+/** Erro do servidor em português simples (a mensagem técnica fica no painel de erros). */
+function explicarErro(m: string) {
+  if (/contention|ABORTED|409/i.test(m)) return 'duas operações gravaram a mesma informação ao mesmo tempo. Passageiro: o servidor já tenta de novo sozinho.';
+  if (/permission|PERMISSION_DENIED|403/i.test(m)) return 'falta de permissão no banco de dados.';
+  if (/index/i.test(m)) return 'falta um índice no banco de dados.';
+  if (/DEADLINE|timeout|ETIMEDOUT|UNAVAILABLE|503/i.test(m)) return 'demora ou queda momentânea de um serviço. Passageiro.';
+  if (/quota|RESOURCE_EXHAUSTED|429/i.test(m)) return 'limite de uso atingido no momento.';
+  return m.slice(0, 160);
 }
 
 // ------------------------------------------------------------------------------------------------ modelos de resposta do técnico

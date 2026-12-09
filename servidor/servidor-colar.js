@@ -4642,11 +4642,19 @@ async function diagnosticar(tid, uid) {
     add(t.get("situacao") === "ATIVA" ? { id: "empresa", status: "ok", titulo: "Empresa", detalhe: `${t.get("nome")} \xB7 ativa.` } : { id: "empresa", status: "erro", titulo: "Empresa", detalhe: `${t.get("nome")} \xB7 ${t.get("situacao")}: ningu\xE9m da empresa usa o sistema at\xE9 regularizar.` });
     if (t.get("bloqueioVendas")?.ativo) add({ id: "vendas", status: "erro", titulo: "Vendas da empresa", detalhe: `Vendas bloqueadas pela plataforma${t.get("bloqueioVendas").motivo ? ` (${t.get("bloqueioVendas").motivo})` : ""}. Geralmente \xE9 mensalidade em atraso.` });
   }
-  const recentes = (erros?.docs || []).map((d) => d.data()).filter((x) => agora() - (Number(x.em) || 0) < 48 * HORA).sort((a, b) => b.em - a.em);
+  const recentes = (erros?.docs || []).map((d) => ({ id: d.id, ...d.data() })).filter((x) => !x.resolvido && agora() - (Number(x.em) || 0) < 48 * HORA).sort((a, b) => b.em - a.em);
   if (recentes.length) {
     const por = /* @__PURE__ */ new Map();
     recentes.forEach((x) => por.set(x.funcao, (por.get(x.funcao) || 0) + 1));
-    add({ id: "erros", status: recentes.length >= 3 ? "erro" : "alerta", titulo: "Erros do sistema (48 h)", detalhe: [...por.entries()].map(([f, n]) => `${f}: ${n}x`).join(" \xB7 ") + `. \xDAltimo: ${String(recentes[0].mensagem || "").slice(0, 160)}` });
+    const passageiro = recentes.every((x) => /contention|ABORTED|409|DEADLINE|timeout|ETIMEDOUT|UNAVAILABLE|503/i.test(String(x.mensagem || "")));
+    add({
+      id: "erros",
+      status: passageiro ? "alerta" : recentes.length >= 3 ? "erro" : "alerta",
+      titulo: "Erros do sistema (48 h)",
+      detalhe: `${[...por.entries()].map(([f, n]) => `${f}: ${n}x`).join(" \xB7 ")}. \xDAltimo \xE0s ${quando(recentes[0].em)}: ${explicarErro(String(recentes[0].mensagem || ""))}`,
+      correcao: "resolverErros",
+      rotuloCorrecao: "Marcar como resolvido"
+    });
   } else add({ id: "erros", status: "ok", titulo: "Erros do sistema (48 h)", detalhe: "Nenhum erro do servidor registrado para esta pessoa." });
   const nErro = itens.filter((i) => i.status === "erro").length, nAl = itens.filter((i) => i.status === "alerta").length;
   return { itens, resumo: nErro ? `${nErro} problema(s) e ${nAl} alerta(s) encontrados.` : nAl ? `Sem problemas graves; ${nAl} alerta(s).` : "Tudo certo com a conta e o acesso desta pessoa." };
@@ -4660,6 +4668,14 @@ async function salvarDiagnostico(ch, d, por) {
 async function diagnosticoParaIA(ch) {
   const d = await diagnosticar(String(ch.get("tid")), String(ch.get("uid")));
   return { em: agora(), por: "Rob\xF4 (autom\xE1tico)", resumo: d.resumo, itens: d.itens };
+}
+function explicarErro(m) {
+  if (/contention|ABORTED|409/i.test(m)) return "duas opera\xE7\xF5es gravaram a mesma informa\xE7\xE3o ao mesmo tempo. Passageiro: o servidor j\xE1 tenta de novo sozinho.";
+  if (/permission|PERMISSION_DENIED|403/i.test(m)) return "falta de permiss\xE3o no banco de dados.";
+  if (/index/i.test(m)) return "falta um \xEDndice no banco de dados.";
+  if (/DEADLINE|timeout|ETIMEDOUT|UNAVAILABLE|503/i.test(m)) return "demora ou queda moment\xE2nea de um servi\xE7o. Passageiro.";
+  if (/quota|RESOURCE_EXHAUSTED|429/i.test(m)) return "limite de uso atingido no momento.";
+  return m.slice(0, 160);
 }
 var CH3, TEC2, T8, HORA, NOME_PAPEL2, PORTAL, RAIZ, sha, protFmt3, quando, diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, MODELOS, salvarModeloTecnico, artigoDaSolucao;
 var init_tecnicoFerramentas = __esm({
@@ -4706,6 +4722,13 @@ var init_tecnicoFerramentas = __esm({
         if (x === "desbloquearCaixa" && m.get("cpf")) {
           await T8(tid).collection("tentativasCaixa").doc(sha(String(m.get("cpf")).replace(/\D/g, ""))).delete().catch(() => null);
           feitas.push("Entrada no caixa desbloqueada");
+        }
+        if (x === "resolverErros") {
+          const er = await db.collection("plataforma").doc("tecnico").collection("erros").where("uid", "==", uid).limit(100).get();
+          const b = db.batch();
+          er.docs.filter((d2) => !d2.get("resolvido")).forEach((d2) => b.update(d2.ref, { resolvido: true, resolvidoEm: agora() }));
+          await b.commit();
+          feitas.push("Erros marcados como resolvidos");
         }
         if (x === "desbloquearAutenticador") {
           await db.collection("segredos2fa").doc(uid).update({ falhas: 0, bloqueadoAte: 0 }).catch(() => null);
