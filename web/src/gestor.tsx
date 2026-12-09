@@ -13,6 +13,7 @@ import { useLojas } from './empresa/paginas';
 import ChatSuporte from './empresa/chat';
 import { Modal, Campo, BotaoAcao, Aviso, brl, useToast } from './ui';
 import { esperadoCaixa } from '@nucleo/financeiro';
+import { PORTAL } from './portal';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
 const FORMA: Record<string, string> = { DINHEIRO: 'Dinheiro', PIX: 'PIX', DEBITO: 'Débito', CREDITO: 'Crédito', FINANCIAMENTO: 'Financiamento', CREDITO_TROCA: 'Crédito de troca' };
@@ -27,6 +28,14 @@ export default function Gestor() {
   const [aba, setAba] = useState<'hoje' | 'caixa' | 'solution'>(() => (location.pathname.endsWith('/solution') ? 'solution' : location.pathname.endsWith('/caixa') ? 'caixa' : 'hoje'));
   useEffect(() => { document.title = 'DATACON Gestor'; }, []);
   const papel = s.membro?.papel || '';
+  // Admin Master: abre o Gestor na Empresa de teste com o perfil deste portal (administrador ou gerente)
+  const [teste, setTeste] = useState('');
+  useEffect(() => {
+    if (!s.plat || ['ADMIN', 'GERENTE'].includes(papel) || teste) return;
+    setTeste('abrindo');
+    api('entrarEmpresaTeste', { papel: PORTAL === 'gerente' ? 'GERENTE' : 'ADMIN' }).then(() => s.recarregar()).catch((e: any) => setTeste(e?.message || 'Não foi possível abrir a Empresa de teste.'));
+  }, [s.plat, papel]);
+  if (s.plat && !['ADMIN', 'GERENTE'].includes(papel)) return <div className="gs-tela gs-centro"><Marca />{teste && teste !== 'abrindo' ? <><Aviso tipo="erro">{teste}</Aviso><button className="btn" onClick={() => location.reload()}>Tentar de novo</button></> : <p className="mut">Abrindo a Empresa de teste…</p>}</div>;
   if (!['ADMIN', 'GERENTE'].includes(papel)) return <div className="gs-tela gs-centro"><Marca /><Aviso tipo="alerta">O DATACON Gestor é do administrador e do gerente da loja.</Aviso><button className="btn sec" onClick={() => s.sair()}>Sair</button></div>;
   if (!lojas) return <div className="gs-tela gs-centro"><Marca /><p className="mut">Carregando as suas lojas…</p></div>;
   const ativas = lojas.filter((l: any) => l.situacao === 'ATIVA'), loja = ativas.find((l: any) => l.id === lojaId) || (ativas.length === 1 ? ativas[0] : null);
