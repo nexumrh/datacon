@@ -503,3 +503,8 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .gs-cx{border-left:4px solid #15803D}
 .gs-chat{height:calc(100dvh - 170px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
 .dc-chat.embutido{position:static;width:100%;height:100%;box-shadow:0 2px 12px rgba(15,23,42,.06);border:1px solid var(--linha)}
+/* chamados técnicos na janela do Admin Master: resumo em uma linha */
+.cs-tec.compacto{grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:14px}
+.cs-tec-res{display:flex;gap:6px;flex-wrap:wrap}.cs-tec-res span{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:99px;background:#F1F5F9;color:#475569;font-size:12.5px}
+.cs-tec-res b{color:#0F172A}.cs-tec-res .al{background:#FFFBEB;color:#B45309}.cs-tec-res .er{background:#FEF2F2;color:#B91C1C}.cs-tec-res .okk{background:#ECFDF3;color:#15803D}
+.cs-tec .kpis .kpi-t,.cs-tec .kpis span{overflow-wrap:anywhere}

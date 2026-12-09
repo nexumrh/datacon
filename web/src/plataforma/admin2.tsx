@@ -138,17 +138,17 @@ export function Equipe() {
 }
 
 /** Chamados técnicos: dúvidas que a equipe do suporte manda para o Admin Master (página e modal flutuante). */
-export function TecnicosPlataforma() {
+export function TecnicosPlataforma({ compacto = false }: { compacto?: boolean } = {}) {
   const cons = useMemo(() => query(collection(db, 'chamadosTecnicos'), orderBy('atualizadoEm', 'desc'), limit(200)), []);
   const itens = useLista(cons, [cons]).itens || [], [sel, setSel] = useState<string | null>(null);
-  return <ChamadosTecnicos itens={itens} sel={sel} setSel={setSel} />;
+  return <ChamadosTecnicos itens={itens} sel={sel} setSel={setSel} compacto={compacto} />;
 }
 export function BotaoTecnicos() {
   const cons = useMemo(() => query(collection(db, 'chamadosTecnicos'), orderBy('atualizadoEm', 'desc'), limit(200)), []);
   const itens = useLista(cons, [cons]).itens || [], [aberto, setAberto] = useState(false), novos = itens.filter((t: any) => t.naoLidoTecnico).length, abertos = itens.filter((t: any) => t.status === 'ABERTO').length;
   return <>
     <button className="am-tec-flu" onClick={() => setAberto(true)} title="Chamados técnicos do SOLUTION"><Wrench size={15} /> Chamados técnicos{(novos || abertos) ? <em className={novos ? 'r' : ''}>{novos || abertos}</em> : null}</button>
-    {aberto && <Modal xl titulo="Chamados técnicos" sub="Dúvidas que a equipe SOLUTION manda para o Admin Master" icone={<Wrench />} aoFechar={() => setAberto(false)}><div className="am-tec-modal"><TecnicosPlataforma /></div></Modal>}
+    {aberto && <Modal xl titulo="Chamados técnicos" sub="Dúvidas que a equipe SOLUTION manda para o Admin Master" icone={<Wrench />} aoFechar={() => setAberto(false)}><div className="am-tec-modal"><TecnicosPlataforma compacto /></div></Modal>}
   </>;
 }
 
