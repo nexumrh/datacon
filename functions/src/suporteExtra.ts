@@ -248,7 +248,9 @@ export const listarEmpresasSuporte = chamada('listarEmpresasSuporte', async (req
     return { tid: e.id, codigo: t.get('codigo') || codigoEmpresa(e.id), nome: String(t.get('nome') || e.get('nomeFantasia') || ''), razaoSocial: e.get('razaoSocial') || '', cnpj: e.get('cnpj') || '', cidade: [e.get('cidade'), e.get('uf')].filter(Boolean).join('/'),
       situacao: t.get('situacao') || 'ATIVA', situacaoMotivo: e.get('situacaoMotivo') || '', vendasBloqueadas: !!t.get('bloqueioVendas')?.ativo, bloqueioMotivo: t.get('bloqueioVendas')?.motivo || '',
       plano: e.get('plano') || null, assinatura: e.get('assinatura')?.situacao || null, valorMensal: Number(e.get('assinatura')?.valor) || 0, responsavel: e.get('responsavelNome') || '', telefone: soDigitos(e.get('responsavelTelefone') || ''),
-      emAtraso: at ? Math.round(at.valor * 100) / 100 : 0, diasAtraso: at?.dias || 0, qtdAtraso: at?.qtd || 0, criadoEm: e.get('criadoEm') || null };
+      emAtraso: at ? Math.round(at.valor * 100) / 100 : 0, diasAtraso: at?.dias || 0, qtdAtraso: at?.qtd || 0, criadoEm: e.get('criadoEm') || null,
+      email: e.get('responsavelEmail') || '', qtdLojas: Number(e.get('qtdLojas')) || 0, qtdUsuarios: Number(e.get('qtdUsuarios')) || 0, demo: e.get('demo') === true, bloqueioCodigo: e.get('bloqueioCodigo') || '',
+      nexumPay: !!e.get('nexumPayMatricula'), nexumPayMatricula: e.get('nexumPayMatricula') || '', nexumPayUltimoPagamento: e.get('nexumPayUltimoPagamento') || null, diaVencimento: Number(e.get('assinatura')?.diaVencimento) || null };
   }).filter(Boolean);
   return { itens: (itens as any[]).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo))) };
 });

@@ -13,7 +13,8 @@ import Painel from './plataforma/Painel';
 import CentralSuporte from './plataforma/central';
 import AppEmpresa from './empresa/App';
 import { iniciarContingencia } from './contingencia';
-import { PortalCerto, PORTAL } from './portal';
+import { PortalCerto, PORTAL, EntrarTesteAuto } from './portal';
+import { GuardaBloqueio } from './bloqueio';
 import { doc } from 'firebase/firestore';
 import { db } from './fb';
 import { useDoc } from './dados';
@@ -25,19 +26,21 @@ function Exige({ children, quem }: { children: JSX.Element; quem: 'logado' | 'pl
   const s = useSessao();
   if (s.carregando) return <div className="acesso"><div className="card"><p className="mut">Carregando…</p></div></div>;
   if (!s.user) return <Navigate to="/entrar" replace />;
-  // conta da plataforma aberta num portal de empresa: mostra o aviso do portal certo, sem pedir o código
-  if (s.precisaCodigo && !(PORTAL && !['master', 'suporte'].includes(PORTAL) && s.plat)) return <Codigo />;
+  if (s.precisaCodigo) return <Codigo />;
+  const portalEmpresa = !!PORTAL && !['master', 'suporte'].includes(PORTAL);
+  // Admin Master num portal de empresa (Administrador, Gerente, Vendedor, Caixa): vai para a empresa de teste, nunca para o Admin Master
+  if (quem === 'plataforma' && s.plat && portalEmpresa) return <Navigate to="/app" replace />;
   if (quem === 'plataforma' && !s.plat) return <Navigate to="/empresas" replace />;
-  // Admin Master só entra em portal de empresa com a empresa de teste dele (s.tid)
-  if (quem === 'empresa' && s.plat && !s.tid) return <Navigate to="/plataforma" replace />;
+  if (quem === 'empresa' && s.plat && !s.tid) return portalEmpresa ? <EntrarTesteAuto /> : <Navigate to="/plataforma" replace />;
   if (quem === 'empresa' && !s.tid) return <Navigate to="/empresas" replace />;
+  if (quem === 'empresa') return <GuardaBloqueio>{children}</GuardaBloqueio>;
   return children;
 }
 function Raiz() {
   const s = useSessao();
   if (s.carregando) return null;
-  const empresaTeste = s.plat && s.tid && PORTAL && !['master', 'suporte'].includes(PORTAL);
-  return <Navigate to={!s.user ? '/entrar' : s.plat && !empresaTeste ? '/plataforma' : s.tid ? '/app' : '/empresas'} replace />;
+  const empresaTeste = s.plat && PORTAL && !['master', 'suporte'].includes(PORTAL);
+  return <Navigate to={!s.user ? '/entrar' : empresaTeste ? '/app' : s.plat ? '/plataforma' : s.tid ? '/app' : '/empresas'} replace />;
 }
 
 /** Manutenção ligada pelo dono no Nexum Pay (statusSistema/manutencao): bloqueia os portais das empresas e o caixa; Admin Master e suporte continuam. */

@@ -340,7 +340,8 @@ export const minhasEmpresas = chamada('minhasEmpresas', async (req) => {
   for (const tid of tids.slice(0, 30)) {
     const [t, m] = await Promise.all([db.collection('tenants').doc(tid).get(), db.collection('tenants').doc(tid).collection('membros').doc(uid).get()]);
     if (!t.exists || !m.exists) continue;
-    empresas.push({ tenantId: tid, nome: t.get('nome'), codigo: t.get('codigo') || null, situacao: t.get('situacao'), papel: m.get('papel'), papelNome: NOME_PAPEL[m.get('papel') as PapelEmpresa], status: m.get('status') });
+    empresas.push({ tenantId: tid, nome: t.get('nome'), codigo: t.get('codigo') || null, situacao: t.get('situacao'), papel: m.get('papel'), papelNome: NOME_PAPEL[m.get('papel') as PapelEmpresa], status: m.get('status'),
+      bloqueio: t.get('situacao') !== 'ATIVA' ? (t.get('bloqueio')?.codigo || 'BLQ-E109') : m.get('status') === 'BLOQUEADO' ? (m.get('bloqueioCodigo') || 'BLQ-U105') : null });
   }
   return { empresas, ativa: req.auth!.token.tid || null };
 });
@@ -375,13 +376,15 @@ export const selecionarEmpresa = chamada('selecionarEmpresa', async (req) => {
   const T = db.collection('tenants').doc(tid);
   const [t, m] = await Promise.all([T.get(), T.collection('membros').doc(uid).get()]);
   if (!t.exists || !m.exists) throw erro('permission-denied', 'Você não tem acesso a esta empresa.');
-  if (t.get('situacao') !== 'ATIVA') throw erro('permission-denied', 'O ambiente desta empresa está suspenso.');
-  if (m.get('status') !== 'ATIVO') throw erro('permission-denied', 'Seu acesso a esta empresa está bloqueado.');
+  // empresa suspensa ou pessoa bloqueada: entra só para ver a tela de bloqueio (com o código); dados continuam fechados
+  const bloqueado = t.get('situacao') !== 'ATIVA' || m.get('status') === 'BLOQUEADO';
+  if (!['ATIVO', 'BLOQUEADO'].includes(m.get('status'))) throw erro('permission-denied', 'Seu acesso a esta empresa ainda não foi liberado.');
+  if (t.get('situacao') !== 'ATIVA' && t.get('situacao') !== 'SUSPENSA') throw erro('permission-denied', 'O ambiente desta empresa está encerrado.');
   const cl = (await auth.getUser(uid)).customClaims || {};
   await auth.setCustomUserClaims(uid, { ...(cl.exige2fa ? { exige2fa: true, mfa: cl.mfa } : {}), tid });
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
-    a.registrar({ operacao: 'Acesso à empresa', uid, nome: m.get('nome'), papel: m.get('papel'), alvo: uid });
+    a.registrar({ operacao: bloqueado ? 'Acesso com bloqueio (tela de bloqueio)' : 'Acesso à empresa', uid, nome: m.get('nome'), papel: m.get('papel'), alvo: uid });
     a.fechar();
   });
   return { ok: true };

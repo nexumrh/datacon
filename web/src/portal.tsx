@@ -4,7 +4,8 @@
  * O operador de caixa usa o DATACON CAIXA. Sem VITE_PORTAL, é o sistema completo (todos os perfis).
  * Quem entra no portal errado vê o endereço do portal certo. A segurança continua no servidor e nas regras.
  */
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
+import { api } from './fb';
 import { useSessao } from './sessao';
 import { Marca } from './ui';
 
@@ -39,7 +40,23 @@ export function PortalCerto({ children }: { children: ReactNode }) {
   if (!PORTAL) return <>{children}</>;
   if (PORTAL === 'master') return s.plat === 'SUPORTE' ? <Errado certo="suporte" /> : s.plat ? <>{children}</> : s.membro ? <Errado certo={portalDoPapel(s.membro.papel)} /> : <>{children}</>;
   if (PORTAL === 'suporte') return s.plat ? <>{children}</> : s.membro ? <Errado certo={portalDoPapel(s.membro.papel)} /> : <>{children}</>;
-  if (s.plat && !s.tid) return <Errado certo="master" />;
+  // Admin Master num portal de empresa: entra sozinho na empresa de teste com o perfil deste portal
+  if (s.plat && (!s.tid || (s.membro && !PORTAIS[PORTAL].papeis.includes(s.membro.papel)))) return <EntrarTesteAuto />;
   if (s.membro && !PORTAIS[PORTAL].papeis.includes(s.membro.papel)) return <Errado certo={portalDoPapel(s.membro.papel)} />;
   return <>{children}</>;
+}
+
+export const PAPEL_DO_PORTAL: Partial<Record<ChavePortal, string>> = { admin: 'ADMIN', gerente: 'GERENTE', vendedor: 'VENDEDOR', caixa: 'CAIXA' };
+/** Conta do Admin Master aberta no portal de uma empresa: cria (se preciso) a empresa de teste e entra com o perfil do portal. */
+export function EntrarTesteAuto() {
+  const s = useSessao(), [erro, setErro] = useState(''), foi = useRef(false);
+  useEffect(() => {
+    if (foi.current || !PORTAL || !PAPEL_DO_PORTAL[PORTAL]) return; foi.current = true;
+    api('entrarEmpresaTeste', { papel: PAPEL_DO_PORTAL[PORTAL] }).then(() => s.recarregar()).catch((e) => setErro(e?.message || 'Não foi possível abrir a empresa de teste.'));
+  }, []);
+  return <div className="acesso"><div className="card col" style={{ maxWidth: 460 }}><Marca sub={NOME_PORTAL} />
+    {erro ? <><h2>Não deu para abrir a empresa de teste</h2><p className="mut" style={{ margin: 0 }}>{erro}</p>
+      <div className="linha"><button className="btn" onClick={() => location.reload()}>Tentar de novo</button><a className="btn sec" href={PORTAIS.master.url}>Abrir o Admin Master</a><button className="btn sec" onClick={() => s.sair()}>Sair</button></div></>
+      : <><h2>Abrindo a empresa de teste</h2><p className="mut" style={{ margin: 0 }}>Conta do Admin Master: entrando como {NOME_PORTAL.toLowerCase()} na sua empresa de teste. As empresas clientes não são acessadas.</p></>}
+  </div></div>;
 }

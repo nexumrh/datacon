@@ -13,11 +13,11 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
   return <ToastCtx.Provider value={add}>{children}<div className="toasts">{l.map((t) => <div key={t.id} className={'toast' + (t.erro ? ' erro' : '')}>{t.texto}{t.erro && typeof (window as any).__dcReportar === 'function' && <button className="toast-rep" onClick={() => { setL((x) => x.filter((y) => y.id !== t.id)); (window as any).__dcReportar(t.texto); }}>Reportar o erro ao suporte</button>}</div>)}</div></ToastCtx.Provider>;
 }
 
-export function Modal({ titulo, aoFechar, children, rodape, larga }: { titulo: string; aoFechar: () => void; children: ReactNode; rodape?: ReactNode; larga?: boolean }) {
+export function Modal({ titulo, sub, icone, tom, aoFechar, children, rodape, larga, xl }: { titulo: string; sub?: ReactNode; icone?: ReactNode; tom?: 'ok' | 'alerta' | 'erro'; aoFechar: () => void; children: ReactNode; rodape?: ReactNode; larga?: boolean; xl?: boolean }) {
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && aoFechar(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [aoFechar]);
   return <div className="fundo-modal" onMouseDown={(e) => e.target === e.currentTarget && aoFechar()}>
-    <div className={'modal' + (larga ? ' larga' : '')} role="dialog" aria-label={titulo}>
-      <header><h2 style={{ margin: 0 }}>{titulo}</h2><button className="x" onClick={aoFechar} aria-label="Fechar"><X size={18} /></button></header>
+    <div className={'modal' + (xl ? ' xl' : larga ? ' larga' : '')} role="dialog" aria-label={titulo}>
+      <header><div className="mh">{icone && <span className={'mi ' + (tom || '')}>{icone}</span>}<div style={{ minWidth: 0 }}><h2 style={{ margin: 0 }}>{titulo}</h2>{sub && <small>{sub}</small>}</div></div><button className="x" onClick={aoFechar} aria-label="Fechar"><X size={18} /></button></header>
       <div className="corpo">{children}</div>{rodape && <footer>{rodape}</footer>}
     </div></div>;
 }
@@ -79,3 +79,17 @@ export function BotoesRelatorio({ gerar, desabilitado }: { gerar: (modo: 'imprim
     <button className="btn sec" disabled={desabilitado} onClick={() => gerar('baixar')}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6, verticalAlign: -3 }}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>Salvar PDF</button>
   </div>;
 }
+
+/** Indicador (KPI) com ícone. */
+export function Kpi({ rotulo, valor, det, icone, tom }: { rotulo: string; valor: ReactNode; det?: ReactNode; icone?: ReactNode; tom?: 'ok' | 'alerta' | 'erro' | 'neutro' }) {
+  return <div className={'kp ' + (tom || '')}>{icone && <span className="ki">{icone}</span>}<div style={{ minWidth: 0 }}><div className="kr">{rotulo}</div><div className="kv">{valor}</div>{det && <div className="kd">{det}</div>}</div></div>;
+}
+/** Abas com contador opcional. */
+export function Abas<T extends string>({ valor, opcoes, aoMudar }: { valor: T; opcoes: { k: T; t: string; n?: number }[]; aoMudar: (k: T) => void }) {
+  return <div className="abas" role="tablist">{opcoes.map((o) => <button key={o.k} role="tab" aria-selected={valor === o.k} className={valor === o.k ? 'on' : ''} onClick={() => aoMudar(o.k)}>{o.t}{o.n !== undefined && <i>{o.n}</i>}</button>)}</div>;
+}
+/** Estado vazio com ícone. */
+export function Vazio({ icone, titulo, children }: { icone?: ReactNode; titulo: string; children?: ReactNode }) {
+  return <div className="vazio2">{icone}<b>{titulo}</b>{children && <span className="peq">{children}</span>}</div>;
+}
+export const iniciais = (n?: string) => String(n || '?').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase() || '?';
