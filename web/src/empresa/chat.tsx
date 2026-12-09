@@ -11,6 +11,7 @@ import { useLista, useDoc } from '../dados';
 import { useToast } from '../ui';
 import { lerArquivo, baixarArquivo, ChipArquivo, ACEITA } from '../anexos';
 import { ArtigoVisor } from '../artigoVisor';
+import { TOURS, iniciarTour } from '../tours';
 
 export const visivelNaEmpresa = (c: any) => c.status !== 'CONCLUIDO' || (!c.avaliacao && Date.now() - Number(c.concluidoEm || c.atualizadoEm || 0) < 30 * 60e3);
 const ST: Record<string, string> = { BOT: 'Com o assistente', HUMANO: 'Com o atendente', CONCLUIDO: 'Concluído' };
@@ -22,6 +23,7 @@ export default function ChatSuporte() {
   const s = useSessao(), toast = useToast();
   const [aberto, setAberto] = useState(false), [tela, setTela] = useState<'inicio' | 'lista' | 'chat'>('inicio'), [id, setId] = useState<string | null>(null);
   const [verArt, setVerArt] = useState<string | null>(null), [busca, setBusca] = useState(''), [ordem, setOrdem] = useState(''), [form, setForm] = useState<Record<string, string>>({});
+  const [notaBaixa, setNotaBaixa] = useState(0), [motivoNota, setMotivoNota] = useState(''), [comentNota, setComentNota] = useState('');
   const [t, setT] = useState(''), [ocupado, setOcupado] = useState(false), [anexo, setAnexo] = useState<File | null>(null), arq = useRef<HTMLInputElement>(null);
   const q = useMemo(() => query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(30)), [s.tid, s.user?.uid]);
   // chamado concluído não fica guardado no chat da empresa: o registro fica no SOLUTION e no Admin Master (só dá tempo de avaliar)
@@ -62,7 +64,7 @@ export default function ChatSuporte() {
   const enviar = () => { const x = t.trim(), f = anexo; if ((!x && !f) || !id) return; setT(''); setAnexo(null); fazer(async () => api('mensagemChamado', { id, texto: x, ...(f ? { anexo: await lerArquivo(f) } : {}) })); };
   const botao = (b: string) => {
     if (!id) return;
-    if (b.startsWith('nota:')) return fazer(async () => { await api('avaliarChamado', { id, nota: Number(b.slice(5)) }); toast('Obrigado pela avaliação!'); });
+    if (b.startsWith('nota:')) { const n = Number(b.slice(5)); if (n <= 3) { setNotaBaixa(n); return; } return fazer(async () => { await api('avaliarChamado', { id, nota: n }); toast('Obrigado pela avaliação!'); }); }
     if (b === 'resolvido') return fazer(() => api('concluirChamado', { id }));
     return fazer(() => api('opcaoChamado', { id, opcao: b }));
   };
@@ -91,7 +93,7 @@ export default function ChatSuporte() {
         </> : <>
           {msgs.map((m, i) => { const dd = dia(m.em), mostraDia = dd !== d0; d0 = dd; const lado = m.de === 'user' ? 'user' : m.de === 'atendente' || m.de === 'interno' ? 'atendente' : 'bot';
             return <div key={i}>{mostraDia && <div className="dia">{dd}</div>}
-              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">{m.por || 'SOLUTION'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}{m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}>Passo a passo com imagens</button>}
+              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">{m.por || 'SOLUTION'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}{m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}>Passo a passo com imagens</button>}{m.tour && TOURS[m.tour] && <button className="kb-link" onClick={() => { setAberto(false); iniciarTour(m.tour); }}>Começar o tutorial: {TOURS[m.tour].titulo}</button>}
                 {m.formulario && (m.formulario.respondido ? <div className="frm ok">{m.formulario.campos.map((f: any) => <div key={f.k}><span>{f.rot}</span><b>{m.formulario.valores?.[f.k] || '—'}</b></div>)}<small>✓ Enviado</small></div>
                   : <div className="frm">{m.formulario.campos.map((f: any) => <label key={f.k}><span>{f.rot}{f.obrig ? ' *' : ''}</span><input value={form[f.k] ?? f.v ?? ''} readOnly={!!f.fixo} placeholder={f.dica || ''} onChange={(e) => setForm({ ...form, [f.k]: e.target.value })} /></label>)}
                     <button disabled={ocupado || ch.status === 'CONCLUIDO'} onClick={() => fazer(async () => { await api('responderFormularioChamado', { id: ch.id, valores: Object.fromEntries(m.formulario.campos.map((f: any) => [f.k, form[f.k] ?? f.v ?? ''])) }); setForm({}); toast('Dados enviados'); })}>Enviar</button></div>)}</div></div>
@@ -102,7 +104,11 @@ export default function ChatSuporte() {
             <div className="dia">Atendimento concluído.</div>
             {hor?.pesquisaSatisfacao === false ? null : ch.avaliacao ? <div className="dia">Sua avaliação: {'★'.repeat(ch.avaliacao.nota)}{'☆'.repeat(5 - ch.avaliacao.nota)} · obrigado!</div>
               : <><div className="m bot"><div className="bb"><b>Pesquisa de satisfação</b>{'\n'}Como você avalia este atendimento?</div></div>
-                <div className="ops" style={{ justifyContent: 'center' }}>{[1, 2, 3, 4, 5].map((n) => <button key={n} title={`${n} de 5`} onClick={() => botao('nota:' + n)}>{'★'.repeat(n)}</button>)}</div></>}
+                {notaBaixa ? <div className="m bot"><div className="bb"><b>O que não foi bom?</b>{'\n'}Escolha o motivo para a gente melhorar ({'★'.repeat(notaBaixa)}).
+                  <div className="ops" style={{ marginTop: 8 }}>{['Demorou para responder', 'Não resolveu o problema', 'Atendente não entendeu', 'Problema no sistema', 'Outro'].map((mt) => <button key={mt} className={motivoNota === mt ? 'on' : ''} onClick={() => setMotivoNota(mt)}>{mt}</button>)}</div>
+                  <textarea className="inp" rows={2} style={{ marginTop: 8, width: '100%' }} placeholder="Conte em poucas palavras (opcional)" value={comentNota} onChange={(e) => setComentNota(e.target.value)} />
+                  <div className="ops" style={{ marginTop: 6 }}><button disabled={!motivoNota || ocupado} onClick={() => fazer(async () => { await api('avaliarChamado', { id, nota: notaBaixa, motivo: motivoNota, comentario: comentNota }); setNotaBaixa(0); toast('Obrigado! A equipe vai analisar.'); })}>Enviar avaliação</button><button onClick={() => setNotaBaixa(0)}>Voltar</button></div></div></div>
+                : <div className="ops" style={{ justifyContent: 'center' }}>{[1, 2, 3, 4, 5].map((n) => <button key={n} title={`${n} de 5`} onClick={() => botao('nota:' + n)}>{'★'.repeat(n)}</button>)}</div>}</>}
             <button className="ini" onClick={iniciar} disabled={ocupado}>Iniciar novo chat</button>
           </>}
         </>}

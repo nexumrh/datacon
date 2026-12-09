@@ -12,7 +12,8 @@ import { updatePassword } from 'firebase/auth';
 import { Clock, Inbox, UserRound, Layers, Bot, CheckCircle2, Wrench, Building2, Users, KeyRound, ShieldCheck, LogOut, Paperclip, Send, StickyNote, ArrowRightLeft, Check, Search, Ban, Store, UserX, Power, ShoppingCart, X, Phone, Mail, MessageSquareText, History, BarChart3, BookOpen, Wallet, Activity, Sparkles, Tag, GraduationCap, AlertTriangle, Zap, FilePlus2, FileText } from 'lucide-react';
 import { db, api, auth } from '../fb';
 import { pdfConversa, entregarPdf } from '../documentos';
-import { FileDown } from 'lucide-react';
+import { TOURS } from '../tours';
+import { FileDown, AlarmClock, HeartPulse, Smartphone, Lightbulb, MousePointerClick, CalendarClock, Megaphone as MegaphoneI, ShieldAlert } from 'lucide-react';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
 import { Modal, Campo, Aviso, BotaoAcao, fmtData, fmtTel, fmtCnpj, useToast, Marca, brl } from '../ui';
@@ -64,7 +65,7 @@ function PrimeiroAcesso({ children }: { children: ReactNode }) {
 }
 
 // ------------------------------------------------------------------------------------------------ mesa (CRM)
-type Vista = 'entrada' | 'meus' | 'abertos' | 'bot' | 'fim' | 'tecnico' | 'empresas' | 'equipe' | 'delegacoes' | 'conta' | 'desempenho' | 'base' | 'mensalidades' | 'status' | 'treino';
+type Vista = 'entrada' | 'meus' | 'abertos' | 'bot' | 'fim' | 'retornos' | 'saude' | 'tecnico' | 'empresas' | 'equipe' | 'delegacoes' | 'conta' | 'desempenho' | 'base' | 'mensalidades' | 'status' | 'treino';
 export type CfgSup = { slaPrimeiraMin: number; motivos: string[]; encerrarSemRespostaMin?: number; exigirTreinamento?: boolean };
 const ultimaDoUsuario = (msgs: any[]) => { const u = [...(msgs || [])].reverse().find((m) => m.de === 'user' || m.de === 'atendente'); return u?.de === 'user' ? Number(u.em) || 0 : 0; };
 
@@ -90,6 +91,7 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
   const filtros: Record<string, (c: any) => boolean> = {
     entrada: (c) => c.status === 'HUMANO' && !c.atendente?.uid, meus: (c) => c.status === 'HUMANO' && c.atendente?.uid === uid,
     abertos: (c) => c.status === 'HUMANO', bot: (c) => c.status === 'BOT', fim: (c) => c.status === 'CONCLUIDO',
+    retornos: (c) => !!c.retorno && (c.retorno.pendente || c.retorno.venceuEm) && (c.retorno.uid === uid || s.plat === 'OWNER'),
   };
   const n = (k: string) => todos.filter(filtros[k]).length, novosMeus = todos.filter((c) => filtros.meus(c) && c.naoLidoEquipe).length;
   const tecNovos = tecs.filter((t) => t.naoLidoSuporte && t.criadoPor?.uid === uid).length;
@@ -114,6 +116,7 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
       <Item k="abertos" ic={<Layers size={18} />} t="Todos em atendimento" num={n('abertos')} />
       <Item k="bot" ic={<Bot size={18} />} t="Com o assistente" num={n('bot')} />
       <Item k="fim" ic={<CheckCircle2 size={18} />} t="Concluídos" />
+      <Item k="retornos" ic={<AlarmClock size={18} />} t="Retornos agendados" num={todos.filter((c) => filtros.retornos(c) && !c.retorno.pendente).length || todos.filter(filtros.retornos).length} alerta={todos.some((c) => filtros.retornos(c) && !c.retorno.pendente)} />
       <button className="cs-nav-i" onClick={() => setModalL('procurar')}><Search size={18} /><span>Procurar protocolo</span></button>
       <h6>Ferramentas</h6>
       <Item k="tecnico" ic={<Wrench size={18} />} t="Equipe técnica" num={tecNovos} alerta={tecNovos > 0} />
@@ -121,6 +124,7 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
       <Item k="mensalidades" ic={<Wallet size={18} />} t="Mensalidades" />
       <Item k="status" ic={<Activity size={18} />} t="Status do sistema" />
       <Item k="empresas" ic={<Building2 size={18} />} t="Empresas e bloqueios" />
+      <Item k="saude" ic={<HeartPulse size={18} />} t="Saúde das empresas" />
       <Item k="equipe" ic={<Users size={18} />} t="Equipe SOLUTION" />
       <Item k="conta" ic={<ShieldCheck size={18} />} t="Minha conta" />
       <div className="cs-eu"><Av nome={eu?.nome || s.user?.email || ''} t={34} /><div style={{ minWidth: 0, flex: 1 }}><b>{eu?.nome || '…'}</b><small>{mat ? `Matrícula ${mat}` : s.user?.email}</small>
@@ -132,7 +136,7 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
         {!embutido && <IncidentesFaixa verChamados={(ids) => { setVista('abertos'); setSoIds(ids); setSel(null); }} irStatus={() => setVista('status')} motivos={cfg.motivos} />}
         {soIds && <div className="cs-aviso" style={{ margin: '8px 12px 0' }}>Mostrando só os chamados do problema geral. <button className="btn sec sm" onClick={() => setSoIds(null)}>Ver todos</button></div>}
         {embutido && <div className="cs-abas-emb">{([['entrada', 'Fila', n('entrada')], ['meus', 'Meus', n('meus')], ['abertos', 'Em atendimento', n('abertos')], ['bot', 'Assistente', n('bot')], ['fim', 'Concluídos', 0]] as [Vista, string, number][]).map(([k, t, x]) => <button key={k} className={vista === k ? 'on' : ''} onClick={() => { setVista(k); setSel(null); setSoIds(null); }}>{t}{x ? <em>{x}</em> : null}</button>)}</div>}
-        <header><h2>{{ entrada: 'Caixa de entrada', meus: 'Meus atendimentos', abertos: 'Todos em atendimento', bot: 'Com o assistente', fim: 'Concluídos' }[vista as 'entrada']}</h2>
+        <header><h2>{{ entrada: 'Caixa de entrada', meus: 'Meus atendimentos', abertos: 'Todos em atendimento', bot: 'Com o assistente', fim: 'Concluídos', retornos: 'Retornos agendados' }[vista as 'entrada']}</h2>
           <span className="peq mut">{vista === 'entrada' ? 'Aguardando um atendente, do mais antigo para o mais novo' : `${lista.length} chamado(s)`}</span>
           <label className="cs-busca"><Search size={16} /><input placeholder="Filtrar: protocolo, empresa, código ou nome" value={q} onChange={(e) => setQ(e.target.value)} /></label>
           <div className="linha" style={{ gap: 6, margin: '8px 0 0' }}><button className="btn sec sm" style={{ flex: 1 }} onClick={() => setModalL('procurar')}><Search size={14} />Procurar chamado</button><button className="btn sm" style={{ flex: 1 }} onClick={() => setModalL('abrir')}><FilePlus2 size={14} />Abrir chamado</button></div>
@@ -145,7 +149,7 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
             <div className="cs-it-c"><div className="linha entre" style={{ flexWrap: 'nowrap' }}><b>{c.nome}</b><small>{hora(c.atualizadoEm)}</small></div>
               <span className="cs-it-s">{PAPEL[c.papel] || c.papel} · {c.empresaNome}{c.lojaNome ? ` · ${c.lojaNome}` : ''}</span>
               <span className="cs-it-m">{u ? `${u.de === 'atendente' ? 'Suporte: ' : ''}${u.t}` : c.assunto}</span>
-              <span className="linha" style={{ gap: 5, marginTop: 4 }}>{c.protocolo ? <i className="cs-tag">{protFmt(c.protocolo)}</i> : <i className="cs-tag" style={{ color: '#64748B' }}>sem protocolo</i>}{c.prioridade && c.prioridade !== 'NORMAL' && <i className="cs-tag" style={{ color: PRIO[c.prioridade]?.[1], fontWeight: 700 }}>{PRIO[c.prioridade]?.[0]}</i>}{c.ordemProtocolo && <i className="cs-tag">{c.ordemProtocolo}</i>}{c.abertoPeloSuporte && <i className="cs-tag">Aberto pelo suporte</i>}{c.categoria && <i className="cs-tag">{CAT[c.categoria] || c.categoria}</i>}
+              <span className="linha" style={{ gap: 5, marginTop: 4 }}>{c.risco && <i className="cs-tag r" title={(c.risco.motivos || []).join(' · ')}>Cliente em risco</i>}{c.retorno && (c.retorno.pendente ? <i className="cs-tag" title={c.retorno.nota || ''}>Retorno {fmtData(c.retorno.em).slice(0, 16)}</i> : c.retorno.venceuEm ? <i className="cs-tag r">Retornar agora</i> : null)}{c.protocolo ? <i className="cs-tag">{protFmt(c.protocolo)}</i> : <i className="cs-tag" style={{ color: '#64748B' }}>sem protocolo</i>}{c.prioridade && c.prioridade !== 'NORMAL' && <i className="cs-tag" style={{ color: PRIO[c.prioridade]?.[1], fontWeight: 700 }}>{PRIO[c.prioridade]?.[0]}</i>}{c.ordemProtocolo && <i className="cs-tag">{c.ordemProtocolo}</i>}{c.abertoPeloSuporte && <i className="cs-tag">Aberto pelo suporte</i>}{c.categoria && <i className="cs-tag">{CAT[c.categoria] || c.categoria}</i>}
                 {c.status === 'HUMANO' && (() => { const u0 = ultimaDoUsuario(c.msgs); if (!u0) return null; const pct = (agoraMs - u0) / (cfg.slaPrimeiraMin * 60000); return <i className={'cs-tag ' + (pct >= 1 ? 'r' : pct >= .7 ? 'w' : '')} title={`Prazo da resposta: ${cfg.slaPrimeiraMin} min`}>{pct >= 1 ? 'Prazo estourado · ' : ''}esperando {espera(u0)}</i>; })()}
                 {(c.etiquetas || []).map((e: string) => <i key={e} className="cs-tag e">{e}</i>)}
                 {c.atendente?.uid && c.status !== 'CONCLUIDO' && <i className="cs-tag a">{c.atendente.uid === uid ? 'Comigo' : c.atendente.nome.split(' ')[0]}</i>}
@@ -157,7 +161,7 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
       {atual ? <Conversa c={atual} uid={uid} plat={s.plat!} cfg={cfg} eu={eu} /> : <div className="cs-vazio"><MessageSquareText size={46} /><b>Selecione um atendimento</b><span className="mut">Quando você assume um chamado, a sua saudação com o seu nome vai automaticamente para a pessoa.</span></div>}
     </> : <section className="cs-pagina">
       {vista === 'tecnico' && <ChamadosTecnicos itens={tecs} sel={selT} setSel={setSelT} />}
-      {vista === 'empresas' && <EmpresasSuporte />}
+      {vista === 'empresas' && <EmpresasSuporte />}{vista === 'saude' && <SaudeEmpresas />}
       {vista === 'equipe' && <EquipeSuporte />}
       {vista === 'conta' && <Seguranca />}
       {vista === 'base' && <BaseConhecimento />}{vista === 'mensalidades' && <Mensalidades />}{vista === 'status' && <StatusSistemaEditor />}
@@ -188,6 +192,60 @@ function ProcurarChamado({ aoFechar, abrir, abrirTec }: { aoFechar: () => void; 
         <td className="peq">{fmtData(c.atualizadoEm).slice(0, 16)}</td><td><div className="linha" style={{ gap: 6, flexWrap: 'nowrap' }}><button className="btn sec sm" onClick={() => setConv(c.id)}><FileText size={14} />Conversa</button><button className="btn sm" onClick={() => abrir(c.id)}>Abrir</button></div></td></tr>)}
     </tbody></table></div>}
   </div></Modal>;
+}
+
+/** Copiloto: sugere respostas prontas e artigos pelo que a pessoa escreveu e mostra ações para o que foi citado (ordem, IMEI). */
+function Copiloto({ c, eu, aoUsar, aoOrdem, aoImei }: { c: any; eu: any; aoUsar: (t: string) => void; aoOrdem: (p: string) => void; aoImei: (i: string) => void }) {
+  const prontas = useProntas(), [fechado, setFechado] = useState(false);
+  const kbq = useMemo(() => query(collection(db, 'baseConhecimento'), where('ativo', '==', true), limit(200)), []);
+  const kb: any[] = useLista(kbq, [kbq]).itens || [];
+  const doUser = (c.msgs || []).filter((m: any) => m.de === 'user').slice(-4).map((m: any) => m.t).join(' ');
+  const nrm = (x: string) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const palavras = [...new Set(nrm(`${doUser} ${c.assunto || ''}`).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !['para', 'como', 'esta', 'esse', 'essa', 'mais', 'quero', 'preciso', 'sistema', 'datacon', 'favor', 'obrigado', 'bom', 'tarde', 'noite'].includes(w)))];
+  const pontua = (txt: string) => palavras.reduce((a, w) => a + (nrm(txt).includes(w) ? (w.length > 6 ? 2 : 1) : 0), 0);
+  const sugP = prontas.filter((r) => r.ativo !== false).map((r) => ({ r, n: pontua(`${r.titulo} ${r.atalho} ${r.texto} ${(r.etiquetas || []).join(' ')}`) * 2 + (r.usos || 0) / 100 })).filter((x) => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, 3);
+  const sugA = kb.map((a) => ({ a, n: pontua(`${a.titulo} ${(a.palavras || []).join(' ')}`) })).filter((x) => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, 2);
+  const ordens = [...new Set((doUser.toUpperCase().match(/\bVEN[\s-]?\d{1,6}\b/g) || []).map((x: string) => `VEN-${x.replace(/\D/g, '').padStart(6, '0')}`))].slice(0, 3) as string[];
+  const imeis = [...new Set(doUser.match(/\b\d{15}\b/g) || [])].slice(0, 2) as string[];
+  if (fechado || (!sugP.length && !sugA.length && !ordens.length && !imeis.length)) return null;
+  return <div className="cs-copiloto"><span className="cs-cop-t"><Lightbulb size={14} />Copiloto</span>
+    {ordens.map((o) => <button key={o} className="cs-cop-a" onClick={() => aoOrdem(o)}><FileText size={13} />Ver ordem {o}</button>)}
+    {imeis.map((i) => <button key={i} className="cs-cop-a" onClick={() => aoImei(i)}><Smartphone size={13} />Consultar IMEI …{i.slice(-4)}</button>)}
+    {sugP.map(({ r }) => <button key={r.id} title={r.texto} onClick={() => { aoUsar(vars(r.texto, c, eu)); api('usoRespostaPronta', { id: r.id }).catch(() => null); }}><MessageSquareText size={13} />{r.titulo}</button>)}
+    {sugA.map(({ a }) => <button key={a.id} title={a.resumo || a.texto} onClick={() => aoUsar(`Preparei um passo a passo para você, {nome}: ${a.titulo}.\n${String(a.texto || '').slice(0, 700)}`.replace('{nome}', String(c.nome || '').split(' ')[0]))}><BookOpen size={13} />{a.titulo}</button>)}
+    <button className="cs-cop-x" title="Esconder" onClick={() => setFechado(true)}><X size={13} /></button></div>;
+}
+
+/** Consulta de IMEI citado no chat. */
+function ImeiPainel({ c, imei, aoFechar }: { c: any; imei: string; aoFechar: () => void }) {
+  const [r, setR] = useState<any>(null), [erro, setErro] = useState('');
+  useEffect(() => { api('consultarImeiSuporte', { id: c.id, imei }).then(setR).catch((e: any) => setErro(e.message)); }, [imei]);
+  return <Modal titulo={`IMEI ${imei}`} sub={`${c.empresaNome} · consulta registrada na auditoria`} icone={<Smartphone />} aoFechar={aoFechar}>
+    {erro ? <Aviso tipo="erro">{erro}</Aviso> : !r ? <p className="mut">Consultando…</p> : !r.achou ? <Aviso tipo="alerta">Este IMEI não está cadastrado na {c.empresaNome}.</Aviso> : <div className="col" style={{ gap: 4 }}>
+      <Kv k="Aparelho" v={r.descricao || '—'} /><Kv k="Código" v={r.codigo} /><Kv k="Situação" v={r.status} /><Kv k="Loja" v={r.loja || '—'} />{r.preco != null && <Kv k="Preço" v={brl(r.preco)} />}
+      {r.entradaEm && <Kv k="Entrada" v={fmtData(r.entradaEm).slice(0, 16)} />}{r.venda?.protocolo && <Kv k="Venda" v={r.venda.protocolo} />}{r.garantiaAte && <Kv k="Garantia até" v={new Date(r.garantiaAte).toLocaleDateString('pt-BR')} />}</div>}
+  </Modal>;
+}
+
+/** Agendar retorno: na hora marcada o chamado volta para o topo de quem agendou. */
+function AgendarRetorno({ c, aoFechar }: { c: any; aoFechar: () => void }) {
+  const toast = useToast(), loc = (ms: number) => { const d = new Date(ms - new Date().getTimezoneOffset() * 60e3); return d.toISOString().slice(0, 16); };
+  const [em, setEm] = useState(loc(c.retorno?.pendente ? c.retorno.em : Date.now() + 3600e3)), [nota, setNota] = useState(c.retorno?.nota || '');
+  const atalho = (h: number, amanha = false) => { const d = new Date(); if (amanha) { d.setDate(d.getDate() + 1); d.setHours(h, 0, 0, 0); } else d.setTime(Date.now() + h * 3600e3); setEm(loc(d.getTime())); };
+  return <Modal titulo="Agendar retorno" sub="Na hora marcada o chamado volta para o topo da sua fila, com o lembrete" icone={<AlarmClock />} aoFechar={aoFechar}
+    rodape={<>{c.retorno?.pendente && <BotaoAcao classe="btn sec" acao={async () => { await api('agendarRetorno', { id: c.id, cancelar: true }); toast('Retorno cancelado'); aoFechar(); }}>Cancelar retorno</BotaoAcao>}<BotaoAcao acao={async () => { await api('agendarRetorno', { id: c.id, em: new Date(em).getTime(), nota }); toast('Retorno agendado'); aoFechar(); }}>Agendar</BotaoAcao></>}>
+    <div className="col"><div className="linha" style={{ gap: 6 }}>{[['Em 1 hora', () => atalho(1)], ['Em 3 horas', () => atalho(3)], ['Amanhã 9h', () => atalho(9, true)], ['Amanhã 14h', () => atalho(14, true)]].map(([t, f]) => <button key={t as string} className="btn sec sm" onClick={f as any}>{t as string}</button>)}</div>
+      <Campo rotulo="Data e hora"><input className="inp" type="datetime-local" value={em} onChange={(e) => setEm(e.target.value)} /></Campo>
+      <Campo rotulo="Lembrete (opcional)"><input className="inp" value={nota} maxLength={300} placeholder="Ex.: confirmar se a nota fiscal saiu" onChange={(e) => setNota(e.target.value)} /></Campo></div></Modal>;
+}
+
+/** Envia um tutorial guiado: no sistema da pessoa aparece o botão "Começar o tutorial" com setas na tela. */
+function EnviarTutorial({ c, aoFechar }: { c: any; aoFechar: () => void }) {
+  const toast = useToast(), [k, setK] = useState('');
+  return <Modal larga titulo="Tutorial guiado" sub={`Mostra a ${String(c.nome || '').split(' ')[0]}, na tela dele(a), onde tocar passo a passo`} icone={<MousePointerClick />} aoFechar={aoFechar}
+    rodape={<BotaoAcao desabilitado={!k} acao={async () => { await api('enviarTutorial', { id: c.id, tour: k, titulo: TOURS[k].titulo }); toast('Tutorial enviado'); aoFechar(); }}>Enviar no chat</BotaoAcao>}>
+    <div className="grade g2">{Object.entries(TOURS).map(([id, t]) => <button key={id} className={'cs-tour' + (k === id ? ' on' : '')} onClick={() => setK(id)}><MousePointerClick size={18} /><span><b>{t.titulo}</b><small>{t.passos.length} passo(s) · {t.para}</small></span></button>)}</div>
+    <p className="peq mut" style={{ marginTop: 10 }}>Funciona nos portais do administrador, gerente e vendedor. No DATACON CAIXA a pessoa vê só a mensagem.</p></Modal>;
 }
 
 /** Conversa completa do atendimento: leitura, PDF com a marca DATACON (senha = matrícula de quem abriu) e envio por e-mail. */
@@ -244,12 +302,14 @@ function AbrirChamado({ aoFechar, abrir }: { aoFechar: () => void; abrir: (id: s
 
 // ------------------------------------------------------------------------------------------------ conversa
 const vars = (t: string, c: any, eu: any) => t.replace(/\{nome\}/g, String(c.nome || '').split(' ')[0]).replace(/\{atendente\}/g, String(eu?.nome || '').split(' ')[0]).replace(/\{matricula\}/g, eu?.matricula || '')
-  .replace(/\{protocolo\}/g, protFmt(c.protocolo)).replace(/\{empresa\}/g, c.empresaNome || '').replace(/\{codigoEmpresa\}/g, c.empresaCodigo || '').replace(/\{ordem\}/g, c.ordemProtocolo || 'a ordem');
+  .replace(/\{protocolo\}/g, protFmt(c.protocolo)).replace(/\{empresa\}/g, c.empresaNome || '').replace(/\{codigoEmpresa\}/g, c.empresaCodigo || '').replace(/\{ordem\}/g, c.ordemProtocolo || 'a ordem')
+  .replace(/\{loja\}/g, c.lojaNome || 'a sua loja').replace(/\{prazo\}/g, '72 horas').replace(/\{data\}/g, new Date().toLocaleDateString('pt-BR')).replace(/\{hora\}/g, new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+  .replace(/\{perfil\}/g, PAPEL[c.papel] || '').replace(/\{assunto\}/g, c.assunto || '');
 
 function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string; cfg: CfgSup; eu: any }) {
   const toast = useToast(), [t, setT] = useState(''), [modo, setModo] = useState<'resp' | 'nota'>('resp'), [anexo, setAnexo] = useState<File | null>(null), [oc, setOc] = useState(false);
   const [verArt, setVerArt] = useState<string | null>(null);
-  const [modal, setModal] = useState<'' | 'transferir' | 'tecnico' | 'prontas' | 'concluir' | 'artigos' | 'resumo' | 'etiquetas'>(''), [resumo, setResumo] = useState(''), [iaOc, setIaOc] = useState('');
+  const [modal, setModal] = useState<'' | 'transferir' | 'tecnico' | 'prontas' | 'concluir' | 'artigos' | 'resumo' | 'etiquetas' | 'retorno' | 'tutorial'>(''), [acaoOrdem, setAcaoOrdem] = useState<string | null>(null), [acaoImei, setAcaoImei] = useState<string | null>(null), [resumo, setResumo] = useState(''), [iaOc, setIaOc] = useState('');
   const ia = async (modo: 'resumo' | 'sugestao') => { setIaOc(modo); try { const r: any = await api('iaSuporte', { id: c.id, modo }); if (r.aviso) toast(r.aviso); if (modo === 'sugestao') { setModo('resp'); setT(r.texto); } else { setResumo(r.texto); setModal('resumo'); } } catch (e: any) { toast(e?.message || 'Erro na IA', true); } finally { setIaOc(''); } };
   const notas = useDoc(doc(db, 'suporteChamados', c.id, 'interno', 'notas'), [c.id]);
   const corpo = useRef<HTMLDivElement>(null), arq = useRef<HTMLInputElement>(null);
@@ -275,11 +335,14 @@ function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string
       <button className="btn sec sm" title="Transferir" onClick={() => setModal('transferir')}><ArrowRightLeft size={15} /></button>
       <button className="btn sec sm" title="Chamado para a equipe técnica" onClick={() => setModal('tecnico')}><Wrench size={15} /></button>
       <button className="btn sec sm" title="Etiquetas" onClick={() => setModal('etiquetas')}><Tag size={15} /></button>
+      <button className={'btn sm ' + (c.retorno?.pendente ? '' : 'sec')} title={c.retorno?.pendente ? `Retorno agendado: ${fmtData(c.retorno.em).slice(0, 16)}` : 'Agendar retorno'} onClick={() => setModal('retorno')}><AlarmClock size={15} /></button>
       <select className="inp cs-prio" title="Prioridade" value={c.prioridade || 'NORMAL'} style={{ width: 108, padding: '5px 8px', color: PRIO[c.prioridade || 'NORMAL']?.[1], fontWeight: 600 }} onChange={(e) => api('prioridadeChamado', { id: c.id, prioridade: e.target.value }).catch((x) => toast(x.message, true))}>{Object.entries(PRIO).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select>
       <BotaoAcao classe="btn sec sm" confirmar={`Enviar a cópia desta conversa por e-mail para ${String(c.nome).split(' ')[0]}?`} acao={async () => { const r: any = await api('enviarTranscricao', { id: c.id }); toast(`Cópia enviada para ${r.email}`); }}><Mail size={15} /></BotaoAcao>
       {c.status !== 'CONCLUIDO' && podeResponder && <button className="btn sm cs-ok" onClick={() => setModal('concluir')}><Check size={15} />Concluir</button>}
     </header>
     <div className="cs-conv-c">
+      {c.risco && <div className="cs-risco"><ShieldAlert size={18} /><div><b>Cliente em risco</b><span>{(c.risco.motivos || []).join(' · ')}. Responda com prioridade, com calma e com uma solução clara.</span></div></div>}
+      {c.retorno?.venceuEm && !c.retorno.pendente && <div className="cs-risco ret"><AlarmClock size={18} /><div><b>Hora de retornar</b><span>{c.retorno.nota || 'Retorno agendado neste atendimento.'}</span></div><BotaoAcao classe="btn sm sec" acao={() => api('agendarRetorno', { id: c.id, cancelar: true })}>Feito</BotaoAcao></div>}
       <div className="cs-msgs" ref={corpo}>
         <div className="cs-dia">Aberto em {fmtData(c.criadoEm)} · {c.assunto}</div>
         {linha.map((m: any, i: number) => {
@@ -302,9 +365,11 @@ function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string
           {modo === 'resp' && <button onClick={() => setModal('prontas')}><MessageSquareText size={14} />Respostas prontas</button>}
           {modo === 'resp' && <button onClick={() => setModal('artigos')}><BookOpen size={14} />Artigos</button>}
           {modo === 'resp' && c.status !== 'CONCLUIDO' && <button title="Envia a bolha de perguntas: empresa, e-mail, matrícula, protocolo, motivo, data e ordem" onClick={async () => { try { await api('enviarFormularioChamado', { id: c.id }); toast('Formulário enviado'); } catch (e: any) { toast(e.message, true); } }}><FileText size={14} />Formulário</button>}
+          {modo === 'resp' && c.status !== 'CONCLUIDO' && <button onClick={() => setModal('tutorial')}><MousePointerClick size={14} />Tutorial guiado</button>}
           <button disabled={!!iaOc} onClick={() => ia('sugestao')}><Sparkles size={14} />{iaOc === 'sugestao' ? 'Pensando…' : 'Sugerir resposta'}</button>
           <button disabled={!!iaOc} onClick={() => ia('resumo')}><Sparkles size={14} />{iaOc === 'resumo' ? 'Resumindo…' : 'Resumir'}</button>
           {livre && c.status !== 'CONCLUIDO' && <span className="peq mut" style={{ marginLeft: 'auto' }}>Ao responder você assume o chamado e a sua saudação vai antes.</span>}</div>
+        {modo === 'resp' && c.status !== 'CONCLUIDO' && podeResponder && <Copiloto c={c} eu={eu} aoUsar={(x) => { setModo('resp'); setT(x); }} aoOrdem={setAcaoOrdem} aoImei={setAcaoImei} />}
         {anexo && <div className="cs-anexo"><Paperclip size={14} />{anexo.name} · {tam(anexo.size)}<button onClick={() => setAnexo(null)}><X size={14} /></button></div>}
         {modo === 'resp' && /^\/[\w-]*$/.test(t) && <Atalhos q={t.slice(1)} c={c} eu={eu} aoUsar={(x) => setT(x)} />}
         {(() => { const ms = c.msgs || [], u = [...ms].reverse().find((m: any) => !m.aviso); if (c.status !== 'HUMANO' || u?.de !== 'atendente' || u.auto || !cfg.encerrarSemRespostaMin) return null; const lim = c.abertoPeloSuporte && !ms.some((m: any) => m.de === 'user') ? 2880 : cfg.encerrarSemRespostaMin, r0 = Math.ceil((Number(u.em) + lim * 60000 - Date.now()) / 60000), r = r0 > 120 ? Math.round(r0 / 60) * 60 : r0;
@@ -322,6 +387,10 @@ function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string
     <Ficha c={c} />
     {modal === 'prontas' && <Prontas c={c} eu={eu} motivos={cfg.motivos} aoUsar={(x) => { setModo('resp'); setT(x); setModal(''); }} aoFechar={() => setModal('')} />}
     {modal === 'transferir' && <Transferir id={c.id} aoFechar={() => setModal('')} />}
+    {modal === 'retorno' && <AgendarRetorno c={c} aoFechar={() => setModal('')} />}
+    {modal === 'tutorial' && <EnviarTutorial c={c} aoFechar={() => setModal('')} />}
+    {acaoOrdem && <Modal titulo={`Ordem ${acaoOrdem}`} sub="Consulta registrada na auditoria da empresa" icone={<FileText />} aoFechar={() => setAcaoOrdem(null)}><OrdemPainel c={{ ...c, ordemProtocolo: acaoOrdem }} /></Modal>}
+    {acaoImei && <ImeiPainel c={c} imei={acaoImei} aoFechar={() => setAcaoImei(null)} />}
     {modal === 'concluir' && <Concluir c={c} motivos={cfg.motivos} texto={t} aoFechar={(ok) => { setModal(''); if (ok) setT(''); }} />}
     {modal === 'artigos' && <Modal larga titulo="Base de conhecimento" aoFechar={() => setModal('')}><BaseConhecimento aoUsar={(x) => { setModo('resp'); setT(x); setModal(''); }}
       aoEnviar={async (a) => { try { await api('responderChamadoPlataforma', { id: c.id, texto: `Preparei um passo a passo para você: ${a.titulo}.${a.resumo ? ` ${a.resumo}` : ''} Toque em “Passo a passo com imagens” para ver.`, artigo: a.id }); toast('Artigo enviado'); setModal(''); } catch (e: any) { toast(e.message, true); } }} /></Modal>}
@@ -378,7 +447,7 @@ function Prontas({ c, eu, motivos, aoUsar, aoFechar }: { c: any; eu: any; motivo
   return <Modal larga titulo="Respostas prontas e macros" aoFechar={aoFechar}><div className="col">
     <div className="linha"><input className="inp" style={{ flex: 1 }} placeholder="Buscar (dica: no campo de mensagem, digite / e o atalho)" value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn sec" onClick={() => setF({ titulo: '', atalho: '', texto: '', etiquetas: '', concluir: false, motivo: motivos[0] || '' })}>Nova</button>
       <BotaoAcao classe="btn sec" acao={async () => { const r: any = await api('carregarModelosRespostas'); toast(r.criadas ? `${r.criadas} modelo(s) novo(s) carregado(s)` : 'Todos os modelos já estão carregados'); }}>Carregar modelos</BotaoAcao></div>
-    <span className="peq mut">{v.length} resposta(s){q ? ' encontrada(s)' : ''}. Variáveis: {'{nome} {protocolo} {empresa} {codigoEmpresa} {ordem}'}.</span>
+    <span className="peq mut">{v.length} resposta(s){q ? ' encontrada(s)' : ''}. Variáveis preenchidas sozinhas: {'{nome} {protocolo} {empresa} {codigoEmpresa} {ordem} {loja} {perfil} {assunto} {prazo} {data} {hora} {atendente}'}.</span>
     {!podeFin && <span className="peq mut">As respostas de mensalidade ficam escondidas: esse assunto só é tratado com o administrador ou o gerente da empresa.</span>}
     {!l.length && <Aviso>Nenhuma resposta pronta ainda. <BotaoAcao classe="btn sm" acao={async () => { const r: any = await api('carregarModelosRespostas'); toast(`${r.criadas} modelos carregados`); }}>Carregar modelos</BotaoAcao></Aviso>}
     {v.map((r) => <div key={r.id} className="cs-pronta" style={{ cursor: 'default' }}><div className="linha entre"><b>{r.titulo}{r.atalho ? <span className="mono mut"> · /{r.atalho}</span> : null}</b>
@@ -386,7 +455,7 @@ function Prontas({ c, eu, motivos, aoUsar, aoFechar }: { c: any; eu: any; motivo
       <span>{vars(r.texto, c, eu)}</span>{(r.concluir || (r.etiquetas || []).length > 0) && <small className="mut">{(r.etiquetas || []).length ? `Etiquetas: ${r.etiquetas.join(', ')}. ` : ''}{r.concluir ? `Conclui com o motivo “${r.motivo}”.` : ''}</small>}</div>)}
     {f && <Modal titulo={f.id ? 'Editar resposta' : 'Nova resposta pronta'} aoFechar={() => setF(null)} rodape={<>{f.id && <BotaoAcao classe="btn perigo" confirmar="Excluir esta resposta?" acao={async () => { await api('excluirRespostaPronta', { id: f.id }); setF(null); }}>Excluir</BotaoAcao>}<BotaoAcao acao={async () => { await api('salvarRespostaPronta', f); toast('Salvo'); setF(null); }}>Salvar</BotaoAcao></>}>
       <div className="col"><div className="grade g2"><Campo rotulo="Título"><input className="inp" value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Campo><Campo rotulo="Atalho (sem /)"><input className="inp" value={f.atalho} onChange={(e) => setF({ ...f, atalho: e.target.value })} placeholder="senha" /></Campo></div>
-        <Campo rotulo="Texto" dica="Variáveis: {nome} {atendente} {matricula} {protocolo} {empresa} {codigoEmpresa}"><textarea className="inp" rows={5} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} /></Campo>
+        <Campo rotulo="Texto" dica="Variáveis: {nome} {atendente} {matricula} {protocolo} {empresa} {codigoEmpresa} {ordem} {loja} {perfil} {assunto} {prazo} {data} {hora}"><textarea className="inp" rows={5} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} /></Campo>
         <b className="peq">Macro (opcional): o que fazer junto ao enviar</b>
         <Campo rotulo="Colocar etiquetas (separadas por vírgula)"><input className="inp" value={f.etiquetas} onChange={(e) => setF({ ...f, etiquetas: e.target.value })} /></Campo>
         <label className="linha"><input type="checkbox" checked={f.concluir} onChange={(e) => setF({ ...f, concluir: e.target.checked })} /> Concluir o atendimento depois de enviar</label>
@@ -402,6 +471,7 @@ export function IncidentesFaixa({ verChamados, irStatus, motivos }: { verChamado
   return <div className="cs-inc">{l.map((i) => <div key={i.id} className="cs-inc-i"><AlertTriangle size={18} /><div style={{ flex: 1, minWidth: 0 }}><b>Possível problema geral: {i.rotulo}</b>
     <small>{i.qtd} chamado(s) em {i.janelaMin || 15} min · {(i.empresas || []).length} empresa(s){i.mensagem ? ' · já respondido em massa (os novos recebem o aviso)' : ''}</small>
     <div className="linha" style={{ gap: 5, marginTop: 6 }}>{verChamados && <button className="btn sm sec" onClick={() => verChamados(i.chamados || [])}>Ver chamados</button>}<button className="btn sm" onClick={() => setResp({ id: i.id, texto: i.mensagem || `Identificamos uma instabilidade em ${String(i.rotulo).toLowerCase()} e a nossa equipe já está trabalhando na correção. Avisamos por aqui assim que normalizar.`, concluir: false, motivo: motivos.includes('Erro do sistema') ? 'Erro do sistema' : motivos[0] })}>Responder todos</button>
+      <BotaoAcao classe="btn sm sec" confirmar={`Publicar um comunicado de alerta no topo dos portais de todas as empresas sobre "${i.rotulo}" por 4 horas?`} acao={async () => { await api('salvarAvisoPlataforma', { titulo: `Instabilidade: ${i.rotulo}`, texto: 'Identificamos uma instabilidade e a nossa equipe já está trabalhando na correção. Avisamos assim que normalizar.', tipo: 'ALERTA', inicio: Date.now(), fim: Date.now() + 4 * 3600e3, portais: ['admin', 'gerente', 'vendedor', 'caixa'], ativo: true }); toast('Comunicado publicado em todos os portais'); }}><MegaphoneI size={14} />Publicar comunicado</BotaoAcao>
       {irStatus && <button className="btn sm sec" onClick={irStatus}>Atualizar o status</button>}<BotaoAcao classe="btn sm sec" acao={() => api('fecharIncidente', { id: i.id, status: 'RESOLVIDO' })}>Resolvido</BotaoAcao><BotaoAcao classe="btn sm sec" acao={() => api('fecharIncidente', { id: i.id, status: 'DESCARTADO' })}>Não é geral</BotaoAcao></div></div></div>)}
     {resp && <Modal titulo="Responder todos os chamados do problema" aoFechar={() => setResp(null)} rodape={<BotaoAcao acao={async () => { const r: any = await api('responderIncidente', resp); toast(`${r.respondidos} chamado(s) respondido(s)`); setResp(null); }}>Enviar para todos</BotaoAcao>}>
       <div className="col"><Campo rotulo="Mensagem"><textarea className="inp" rows={5} value={resp.texto} onChange={(e) => setResp({ ...resp, texto: e.target.value })} /></Campo>
@@ -607,19 +677,40 @@ function EmpresasSuporte() {
 }
 
 function EquipeSuporte() {
-  const s = useSessao(), owner = s.plat === 'OWNER', [aba, setAba] = useState<'equipe' | 'chat' | 'desempenho'>('equipe');
+  const s = useSessao(), owner = s.plat === 'OWNER', [aba, setAba] = useState<'equipe' | 'chat' | 'escala' | 'desempenho'>('equipe');
   const [l, setL] = useState<any[] | null>(null);
   useEffect(() => { const f = () => api('listarEquipeSuporte').then((r: any) => setL(r.itens)).catch(() => setL([])); f(); const i = setInterval(f, 30000); return () => clearInterval(i); }, []);
   const disp = (l || []).filter((u) => u.presenca === 'disponivel').length;
   return <div className="col" style={{ maxWidth: 1100 }}>
     <CabSol icone={<Users />} titulo="Equipe SOLUTION" sub="Quem está disponível agora e a conversa interna da equipe. O cadastro de atendentes é feito pelo Admin Master." />
-    <Abas valor={aba} aoMudar={setAba} opcoes={[{ k: 'equipe', t: 'Equipe', n: l?.length }, { k: 'chat', t: 'Chat da equipe' }, ...(owner ? [{ k: 'desempenho' as const, t: 'Desempenho' }] : [])]} />
+    <Abas valor={aba} aoMudar={setAba} opcoes={[{ k: 'equipe', t: 'Equipe', n: l?.length }, { k: 'chat', t: 'Chat da equipe' }, { k: 'escala', t: 'Escala e plantão' }, ...(owner ? [{ k: 'desempenho' as const, t: 'Desempenho' }] : [])]} />
     {aba === 'equipe' && <>
       <div className="kpis"><KpiT rotulo="Na equipe" valor={l?.length ?? '…'} icone={<Users />} /><KpiT rotulo="Disponíveis" valor={disp} icone={<CheckCircle2 />} tom="ok" /><KpiT rotulo="Em pausa" valor={(l || []).filter((u) => u.presenca === 'pausa').length} icone={<Clock />} tom="alerta" /><KpiT rotulo="Offline" valor={(l || []).filter((u) => !['disponivel', 'pausa'].includes(u.presenca)).length} icone={<Power />} tom="neutro" /></div>
       {!l ? <p className="mut">Carregando…</p> : <div className="grade g3">{l.map((u) => <div key={u.uid} className="card linha sol-membro" style={{ flexWrap: 'nowrap' }}><span className="sol-av-wrap"><Av nome={u.nome} t={46} /><i className={'sol-pt ' + (u.presenca || 'offline')} /></span><div className="col" style={{ gap: 2, minWidth: 0 }}><b>{u.nome}</b><span className="peq mut">{u.matricula ? `Matrícula ${u.matricula}` : u.papel === 'OWNER' ? 'Admin Master' : ''}</span><span className={'cs-pd ' + u.presenca}>{u.presenca === 'disponivel' ? 'Disponível' : u.presenca === 'pausa' ? 'Em pausa' : 'Offline'}</span></div></div>)}</div>}
     </>}
     {aba === 'chat' && <ChatEquipe />}
+    {aba === 'escala' && <EscalaPlantao equipe={l || []} owner={owner} />}
     {aba === 'desempenho' && owner && <Desempenho />}
+  </div>;
+}
+
+/** Escala e plantão: quem atende em cada dia e horário; o Admin Master monta a escala. */
+const DIAS_SEM = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+function EscalaPlantao({ equipe, owner }: { equipe: any[]; owner: boolean }) {
+  const toast = useToast(), esc = useDoc(doc(db, 'plataforma', 'suporteEscala'), []), [f, setF] = useState<Record<string, any[]> | null>(null);
+  const dias: Record<string, any[]> = f || esc?.dias || {};
+  const agora = new Date(), hm = agora.toTimeString().slice(0, 5), hoje = String(agora.getDay());
+  const plantao = (dias[hoje] || []).filter((x) => x.ini <= hm && hm < x.fim);
+  const editar = (d: string, i: number, campo: string, v: string) => { const n = { ...dias, [d]: [...(dias[d] || [])] }; n[d][i] = { ...n[d][i], [campo]: v, ...(campo === 'uid' ? { nome: equipe.find((u) => u.uid === v)?.nome || '' } : {}) }; setF(n); };
+  return <div className="col">
+    <div className="card linha" style={{ gap: 14, flexWrap: 'wrap', borderLeft: '4px solid #15803D' }}><CalendarClock size={22} color="#15803D" /><div style={{ flex: 1 }}><b>De plantão agora ({DIAS_SEM[agora.getDay()]}, {hm})</b><div className="linha" style={{ gap: 8, marginTop: 6 }}>{plantao.length ? plantao.map((x, i) => { const u = equipe.find((e) => e.uid === x.uid); return <span key={i} className="selo" style={{ color: u?.presenca === 'disponivel' ? '#15803D' : '#B45309' }}>{x.nome} · {x.ini} às {x.fim}{u ? ` · ${u.presenca === 'disponivel' ? 'disponível' : u.presenca === 'pausa' ? 'em pausa' : 'offline'}` : ''}</span>; }) : <span className="peq mut">Ninguém escalado neste horário.</span>}</div></div></div>
+    <div className="grade g2">{DIAS_SEM.map((nome, k) => { const d = String(k); return <div key={d} className={'card col' + (d === hoje ? ' esc-hoje' : '')} style={{ gap: 8 }}><div className="linha entre"><b>{nome}</b>{d === hoje && <span className="selo ok">hoje</span>}</div>
+      {!(dias[d] || []).length && <span className="peq mut">Sem escala.</span>}
+      {(dias[d] || []).map((x, i) => owner && f ? <div key={i} className="linha" style={{ gap: 6, flexWrap: 'nowrap' }}><select className="inp" value={x.uid} onChange={(e) => editar(d, i, 'uid', e.target.value)}><option value="">Atendente…</option>{equipe.map((u) => <option key={u.uid} value={u.uid}>{u.nome}</option>)}</select><input className="inp" type="time" style={{ width: 110 }} value={x.ini} onChange={(e) => editar(d, i, 'ini', e.target.value)} /><input className="inp" type="time" style={{ width: 110 }} value={x.fim} onChange={(e) => editar(d, i, 'fim', e.target.value)} /><button className="btn sec sm" onClick={() => setF({ ...dias, [d]: dias[d].filter((_, j) => j !== i) })}><X size={14} /></button></div>
+        : <div key={i} className="linha entre peq"><span className="linha" style={{ gap: 8 }}><Av nome={x.nome} t={26} />{x.nome}</span><b>{x.ini} às {x.fim}</b></div>)}
+      {owner && f && <button className="btn sec sm" style={{ alignSelf: 'flex-start' }} onClick={() => setF({ ...dias, [d]: [...(dias[d] || []), { uid: '', nome: '', ini: '08:00', fim: '14:00' }] })}>Adicionar turno</button>}</div>; })}</div>
+    {owner && <div className="linha fim">{f ? <><button className="btn sec" onClick={() => setF(null)}>Descartar</button><BotaoAcao acao={async () => { await api('salvarEscala', { dias: f }); toast('Escala salva'); setF(null); }}>Salvar escala</BotaoAcao></> : <button className="btn" onClick={() => setF(JSON.parse(JSON.stringify(esc?.dias || {})))}>Editar escala</button>}</div>}
+    {!owner && <span className="peq mut">A escala é montada pelo Admin Master.</span>}
   </div>;
 }
 
@@ -629,15 +720,39 @@ export function ChatEquipe() {
   const q = useMemo(() => query(collection(db, 'plataforma', 'equipe', 'chat'), orderBy('em', 'desc'), limit(150)), []);
   const msgs = ((useLista(q, [q]).itens || []) as any[]).slice().reverse();
   useEffect(() => { fim.current?.scrollIntoView({ block: 'nearest' }); }, [msgs.length]);
-  const enviar = async () => { const x = t.trim(); if (!x || env) return; setEnv(true); try { await api('enviarChatEquipe', { texto: x }); setT(''); } catch (e: any) { toast(e.message, true); } finally { setEnv(false); } };
+  const [turno, setTurno] = useState(false);
+  const enviar = async () => { const x = t.trim(); if (!x || env) return; setEnv(true); try { await api('enviarChatEquipe', { texto: x, tipo: turno ? 'turno' : 'msg' }); setT(''); setTurno(false); } catch (e: any) { toast(e.message, true); } finally { setEnv(false); } };
   let dia = '';
   return <div className="card sol-chat">
     <div className="sol-chat-cab"><Users size={16} /><b>Chat da equipe</b><span className="peq mut">Só a equipe SOLUTION e o Admin Master veem estas mensagens.</span></div>
     <div className="sol-chat-l">{!msgs.length ? <Vazio icone={<Send />} titulo="Nenhuma mensagem ainda">Combine plantões, avise sobre um problema geral ou peça ajuda a um colega.</Vazio> : msgs.map((m) => {
       const d = new Date(m.em).toLocaleDateString('pt-BR'), novoDia = d !== dia; dia = d; const eu = m.uid === uid;
-      return <div key={m.id}>{novoDia && <div className="sol-chat-dia"><span>{d}</span></div>}<div className={'sol-msg' + (eu ? ' eu' : '')}>{!eu && <Av nome={m.nome} t={30} />}<div className="sol-msg-b"><div className="sol-msg-q"><b>{eu ? 'Você' : m.nome}</b>{m.papel === 'OWNER' && <i>Admin Master</i>}<small>{hora(m.em)}</small></div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div></div></div></div>;
+      return <div key={m.id}>{novoDia && <div className="sol-chat-dia"><span>{d}</span></div>}{m.tipo === 'turno' ? <div className="sol-turno"><CalendarClock size={16} /><div><b>Passagem de turno · {m.nome}</b><small>{hora(m.em)}</small><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div></div></div> : <div className={'sol-msg' + (eu ? ' eu' : '')}>{!eu && <Av nome={m.nome} t={30} />}<div className="sol-msg-b"><div className="sol-msg-q"><b>{eu ? 'Você' : m.nome}</b>{m.papel === 'OWNER' && <i>Admin Master</i>}<small>{hora(m.em)}</small></div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div></div></div>}</div>;
     })}<div ref={fim} /></div>
-    <div className="sol-chat-in"><textarea className="inp" rows={2} placeholder="Mensagem para a equipe (Enter envia · Shift + Enter quebra a linha)" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }} /><button className="btn" disabled={!t.trim() || env} onClick={enviar}><Send size={15} />Enviar</button></div>
+    <div className="sol-chat-in"><button className={'btn sm ' + (turno ? '' : 'sec')} title="A mensagem vai destacada como passagem de turno" onClick={() => { setTurno(!turno); if (!turno && !t) setT('Fila: \nPendências: \nRetornos agendados: \nAtenção: '); }}><CalendarClock size={15} />Passar o turno</button><textarea className="inp" rows={turno ? 4 : 2} placeholder="Mensagem para a equipe (Enter envia · Shift + Enter quebra a linha)" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }} /><button className="btn" disabled={!t.trim() || env} onClick={enviar}><Send size={15} />Enviar</button></div>
+  </div>;
+}
+
+/** Saúde das empresas: nota de 0 a 100 juntando chamados, avaliações, risco, atraso na mensalidade, bloqueios e uso. */
+function SaudeEmpresas() {
+  const [r, setR] = useState<any>(null), [erro, setErro] = useState(''), [f, setF] = useState<'todas' | 'RISCO' | 'ATENCAO' | 'SAUDAVEL'>('todas'), [q, setQ] = useState('');
+  const carregar = () => { setR(null); setErro(''); api('saudeEmpresas').then(setR).catch((e: any) => setErro(e.message)); };
+  useEffect(carregar, []);
+  const itens: any[] = r?.itens || [], cont = (k: string) => itens.filter((x) => x.faixa === k).length;
+  const l = itens.filter((x) => (f === 'todas' || x.faixa === f) && (!q || `${x.nome} ${x.codigo} ${x.idEmpresa}`.toLowerCase().includes(q.toLowerCase())));
+  const COR: Record<string, [string, string]> = { SAUDAVEL: ['Saudável', '#15803D'], ATENCAO: ['Atenção', '#B45309'], RISCO: ['Em risco', '#B91C1C'] };
+  return <div className="col" style={{ maxWidth: 1200 }}>
+    <CabSol icone={<HeartPulse />} tom="verde" titulo="Saúde das empresas" sub="Nota de 0 a 100 de cada cliente: chamados e problemas dos últimos 30 dias, avaliações, clientes em risco, mensalidade em atraso, bloqueios e se a loja continua vendendo." acoes={<button className="btn sec" onClick={carregar}>Atualizar</button>} />
+    {erro && <Aviso tipo="erro">{erro}</Aviso>}
+    <div className="kpis"><KpiT rotulo="Empresas" valor={r ? itens.length : '…'} icone={<Building2 />} /><KpiT rotulo="Em risco" valor={cont('RISCO')} icone={<ShieldAlert />} tom={cont('RISCO') ? 'erro' : 'neutro'} /><KpiT rotulo="Atenção" valor={cont('ATENCAO')} icone={<AlertTriangle />} tom={cont('ATENCAO') ? 'alerta' : 'neutro'} /><KpiT rotulo="Saudáveis" valor={cont('SAUDAVEL')} icone={<HeartPulse />} tom="ok" /></div>
+    <div className="linha entre"><Abas valor={f} aoMudar={setF} opcoes={[{ k: 'todas', t: 'Todas', n: itens.length }, { k: 'RISCO', t: 'Em risco', n: cont('RISCO') }, { k: 'ATENCAO', t: 'Atenção', n: cont('ATENCAO') }, { k: 'SAUDAVEL', t: 'Saudáveis', n: cont('SAUDAVEL') }]} />
+      <label className="cs-busca" style={{ minWidth: 260 }}><Search size={16} /><input placeholder="Empresa, código ou ID" value={q} onChange={(e) => setQ(e.target.value)} /></label></div>
+    {!r ? !erro && <p className="mut">Calculando a saúde de cada empresa…</p> : !l.length ? <div className="card"><Vazio icone={<HeartPulse />} titulo="Nenhuma empresa nesta lista" /></div> :
+      <div className="col" style={{ gap: 10 }}>{l.map((x) => <div key={x.tid} className="card saude-it">
+        <div className="saude-nota" style={{ ['--c' as any]: COR[x.faixa][1], ['--p' as any]: `${x.nota}%` }}><b>{x.nota}</b><small>{COR[x.faixa][0]}</small></div>
+        <div style={{ flex: 1, minWidth: 0 }}><div className="linha entre"><div><b style={{ fontSize: 15.5 }}>{x.nome}</b><div className="peq mut">cód. {x.codigo || '—'}{x.idEmpresa ? ` · ID ${x.idEmpresa}` : ''}{x.responsavel ? ` · ${x.responsavel}` : ''}</div></div>
+          <div className="saude-num"><span><b>{x.chamados}</b>chamados</span><span><b>{x.media === null ? '—' : String(x.media).replace('.', ',')}</b>nota</span><span><b>{x.diasSemVenda === null ? '—' : x.diasSemVenda === 0 ? 'hoje' : `${x.diasSemVenda}d`}</b>última venda</span><span><b style={{ color: x.atraso ? '#B91C1C' : undefined }}>{x.atraso ? brl(x.atraso.total) : 'em dia'}</b>mensalidade</span></div></div>
+          {x.motivos.length > 0 ? <div className="linha" style={{ gap: 6, marginTop: 8 }}>{x.motivos.map((m: string) => <span key={m} className="selo" style={{ color: COR[x.faixa][1] }}>{m}</span>)}</div> : <div className="peq mut" style={{ marginTop: 6 }}>Nenhum sinal de alerta.</div>}</div></div>)}</div>}
   </div>;
 }
 

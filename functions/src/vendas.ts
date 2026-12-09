@@ -452,7 +452,7 @@ export const expirarVendas = onSchedule({ schedule: 'every 10 minutes', region: 
   const sis = { uid: 'sistema', nome: 'DATACON (automático)', papel: 'SISTEMA' };
   const venc = await db.collectionGroup('vendas').where('status', '==', 'ORCAMENTO').where('validadeEm', '<', agora()).limit(300).get();
   const res = await db.collectionGroup('vendas').where('status', 'in', RESERVAM).where('reservaAte', '<', agora()).limit(300).get();
-  const velhas = await db.collectionGroup('vendas').where('status', '==', 'RESERVA_VENCIDA').limit(300).get();
+  const velhas = await db.collectionGroup('vendas').where('status', '==', 'RESERVA_VENCIDA').where('reservaAte', '<', agora()).limit(300).get();
   for (const d of velhas.docs) {
     await db.runTransaction(async (tx) => {
       const s = await tx.get(d.ref), v: any = s.data();

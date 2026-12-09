@@ -1,4 +1,4 @@
-import { Receipt, Users, Smartphone, Package, FileSpreadsheet, Download } from 'lucide-react';
+import { Receipt, Users, Smartphone, Package, FileSpreadsheet, Download, Sparkles, Check } from 'lucide-react';
 /**
  * Recursos de apoio nos portais das empresas: avisos gerais da plataforma, status do sistema, guia rápido na
  * primeira visita de cada tela, pesquisa de satisfação mensal (NPS) e exportação dos dados (administrador).
@@ -24,10 +24,17 @@ export function AvisosFaixa() {
   const meu = PORTAL && PORTAL !== 'master' && PORTAL !== 'suporte' ? PORTAL : ({ ADMIN: 'admin', FINANCEIRO: 'admin', SUPORTE_INT: 'admin', GERENTE: 'gerente', VENDEDOR: 'vendedor', CAIXA: 'caixa' } as Record<string, string>)[s.membro?.papel || ''] || 'admin';
   const agora = Date.now(), l = itens.filter((a) => a.inicio <= agora && a.fim >= agora && (a.portais || []).includes(meu) && (!a.tid || a.tid === s.tid) && !fechados.includes(a.id + (a.atualizadoEm || '')));
   const pop = l.find((a) => a.popup && a.imagem?.id && !fechados.includes('pop' + a.id + (a.atualizadoEm || '')));
+  const nov = !pop ? l.find((a) => a.tipo === 'NOVIDADE' && (a.itens?.length || a.popup) && !fechados.includes('nov' + a.id + (a.atualizadoEm || ''))) : null;
+  const fecharNov = () => { if (!nov) return; const n = [...fechados, 'nov' + nov.id + (nov.atualizadoEm || ''), nov.id + (nov.atualizadoEm || '')].slice(-50); setFechados(n); gravarLS('dc.avisosFechados', n.join(',')); };
   const fecharPop = () => { if (!pop) return; const n = [...fechados, 'pop' + pop.id + (pop.atualizadoEm || '')].slice(-50); setFechados(n); gravarLS('dc.avisosFechados', n.join(',')); };
   if (!l.length) return null;
-  return <div className="col" style={{ gap: 8, marginBottom: 14 }}>{pop && <div className="kb-fundo" onMouseDown={(e) => e.target === e.currentTarget && fecharPop()}><div className="dc-pop"><ImagemBase id={pop.imagem.id} alt={pop.titulo} style={{ width: '100%', maxHeight: '76vh', objectFit: 'contain', border: 0, borderRadius: 14 }} />{(pop.titulo || pop.texto) && <div className="peq" style={{ padding: '8px 4px 0' }}><b>{pop.titulo}</b>{pop.texto ? ` · ${pop.texto}` : ''}</div>}<div className="linha" style={{ justifyContent: 'flex-end', gap: 8, paddingTop: 10 }}>{pop.link && <a className="btn sec" href={pop.link} target="_blank" rel="noopener">Saiba mais</a>}<button className="btn" onClick={fecharPop}>Entendi</button></div></div></div>}
-    {l.filter((a) => !(a.popup && a.imagem?.id)).map((a) => { const [bg, cor, ic] = COR_AV[a.tipo] || COR_AV.INFO;
+  return <div className="col" style={{ gap: 8, marginBottom: 14 }}>{nov && <div className="kb-fundo" onMouseDown={(e) => e.target === e.currentTarget && fecharNov()}><div className="dc-nov" role="dialog" aria-label="Novidades do DATACON">
+      <div className="dc-nov-top"><span className="dc-nov-ic"><Sparkles size={22} /></span><div><small>Novidades do DATACON</small><b>{nov.titulo}</b></div></div>
+      {nov.imagem?.id && <ImagemBase id={nov.imagem.id} alt={nov.titulo} style={{ width: '100%', maxHeight: 260, objectFit: 'cover', border: 0, borderRadius: 0 }} />}
+      <div className="dc-nov-c">{nov.texto && <p>{nov.texto}</p>}{nov.itens?.length > 0 && <ul>{nov.itens.map((x: string, i: number) => <li key={i}><Check size={15} />{x}</li>)}</ul>}
+        <div className="linha fim">{nov.link && <a className="btn sec" href={nov.link} target="_blank" rel="noopener">Saiba mais</a>}<button className="btn" onClick={fecharNov}>Entendi</button></div></div></div></div>}
+    {pop && <div className="kb-fundo" onMouseDown={(e) => e.target === e.currentTarget && fecharPop()}><div className="dc-pop"><ImagemBase id={pop.imagem.id} alt={pop.titulo} style={{ width: '100%', maxHeight: '76vh', objectFit: 'contain', border: 0, borderRadius: 14 }} />{(pop.titulo || pop.texto) && <div className="peq" style={{ padding: '8px 4px 0' }}><b>{pop.titulo}</b>{pop.texto ? ` · ${pop.texto}` : ''}</div>}<div className="linha" style={{ justifyContent: 'flex-end', gap: 8, paddingTop: 10 }}>{pop.link && <a className="btn sec" href={pop.link} target="_blank" rel="noopener">Saiba mais</a>}<button className="btn" onClick={fecharPop}>Entendi</button></div></div></div>}
+    {l.filter((a) => !(a.popup && a.imagem?.id) && a !== nov && !(a.tipo === 'NOVIDADE' && a.itens?.length)).map((a) => { const [bg, cor, ic] = COR_AV[a.tipo] || COR_AV.INFO;
     return <div key={a.id} className="dc-aviso" style={{ background: bg, color: cor, borderColor: cor + '33' }}><span style={{ fontSize: 18 }}>{ic}</span><div style={{ flex: 1 }}><b>{a.titulo}</b>{a.texto && <div className="peq">{a.texto}</div>}{a.link && <a href={a.link} target="_blank" rel="noopener" className="peq">Saiba mais</a>}</div>
       {a.tipo !== 'MANUTENCAO' && <button aria-label="Fechar o aviso" onClick={() => { const n = [...fechados, a.id + (a.atualizadoEm || '')].slice(-50); setFechados(n); gravarLS('dc.avisosFechados', n.join(',')); }}>✕</button>}</div>; })}</div>;
 }
