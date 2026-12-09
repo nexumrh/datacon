@@ -30,16 +30,16 @@ export default function AppEmpresa() {
   const s = useSessao();
   if (!s.membro || !s.empresa) return <div className="acesso"><div className="card col"><p className="mut">Carregando a empresa…</p><Link to="/empresas" className="btn sec">Trocar de empresa</Link></div></div>;
   if (s.empresa.situacao !== 'ATIVA' || s.membro.status !== 'ATIVO') return <div className="acesso"><div className="card col"><Aviso tipo="erro">{s.empresa.situacao !== 'ATIVA' ? 'O ambiente desta empresa está suspenso pela plataforma.' : 'Seu acesso a esta empresa está bloqueado.'}</Aviso><button className="btn sec" onClick={s.sair}>Sair</button></div></div>;
-  const p = s.pode, ger = s.membro?.papel === 'GERENTE';
+  const p = s.pode, ger = s.membro?.papel === 'GERENTE', ven = s.membro?.papel === 'VENDEDOR';
   // o ramo do negócio decide as telas: IMEI e capas só no ramo de celulares, mesas e cozinha só no restaurante...
   const ramo = perfilRamo(s.empresa.config?.ramo);
   const itens: ItemMenu[] = [
     { para: '/app', rotulo: 'Início', icone: <LayoutDashboard /> },
     ...(p('vendas.cadastrar') ? [{ para: '/app/vendas', rotulo: ramo.restaurante ? 'Venda no balcão' : 'Vendas', icone: <ShoppingCart />, grupo: 'Vendas' }, { para: '/app/minhas-vendas', rotulo: 'Minhas vendas', icone: <Receipt /> }] : []),
     ...(p('protocolos.ver') ? [{ para: '/app/protocolos', rotulo: 'Ordens e protocolos', icone: <FileText />, grupo: p('vendas.cadastrar') ? undefined : 'Vendas' }] : []),
-    ...(p('clientes.ver') ? [{ para: '/app/clientes', rotulo: 'Clientes', icone: <Contact /> }] : []),
-    ...(p('caixa.ver') && !ger ? [{ para: '/app/caixa', rotulo: 'DATACON CAIXA', icone: <Wallet />, grupo: 'Caixa e financeiro' }] : []),
-    ...(p('caixa.relatorios') ? [{ para: '/app/recebimentos', rotulo: 'Recebimentos', icone: <Landmark />, grupo: p('caixa.ver') && !ger ? undefined : 'Caixa e financeiro' }] : []),
+    ...(p('clientes.ver') && !ven ? [{ para: '/app/clientes', rotulo: 'Clientes', icone: <Contact /> }] : []),
+    ...(p('caixa.ver') && !ger && !ven ? [{ para: '/app/caixa', rotulo: 'DATACON CAIXA', icone: <Wallet />, grupo: 'Caixa e financeiro' }] : []),
+    ...(p('caixa.relatorios') ? [{ para: '/app/recebimentos', rotulo: 'Recebimentos', icone: <Landmark />, grupo: p('caixa.ver') && !ger && !ven ? undefined : 'Caixa e financeiro' }] : []),
     ...(ramo.restaurante && p('restaurante.ver') ? [
       { para: '/app/mesas', rotulo: 'Mesas e comandas', icone: <UtensilsCrossed />, grupo: 'Restaurante' },
       { para: '/app/cozinha', rotulo: 'Cozinha e bar', icone: <ChefHat /> },
@@ -57,9 +57,9 @@ export default function AppEmpresa() {
     ...(p('inventario.ver') ? [{ para: '/app/inventario', rotulo: 'Inventário', icone: <ClipboardCheck /> }] : []),
     ...(p('transferencias.ver') ? [{ para: '/app/transferencias', rotulo: 'Transferências', icone: <Repeat2 /> }] : []),
     ...(p('relatorios.ver') && p('estoque.ver') ? [{ para: '/app/relatorios-estoque', rotulo: 'Relatórios de estoque', icone: <BarChart3 /> }] : []),
-    ...(p('lojas.ver') ? [{ para: '/app/lojas', rotulo: 'Lojas', icone: <Store />, grupo: 'Empresa' }] : []),
-    ...(p('usuarios.ver') || p('usuarios.cadastrar') ? [{ para: '/app/usuarios', rotulo: 'Gerentes e vendedores', icone: <Users />, grupo: p('lojas.ver') ? undefined : 'Empresa' }] : []),
-    ...(p('garantias.ver') && ramo.garantias ? [{ para: '/app/garantias', rotulo: 'Garantias e assistência', icone: <ShieldCheck /> }] : []),
+    ...(p('lojas.ver') && !ven ? [{ para: '/app/lojas', rotulo: 'Lojas', icone: <Store />, grupo: 'Empresa' }] : []),
+    ...(p('usuarios.ver') || p('usuarios.cadastrar') ? [{ para: '/app/usuarios', rotulo: 'Gerentes e vendedores', icone: <Users />, grupo: p('lojas.ver') && !ven ? undefined : 'Empresa' }] : []),
+    ...(p('garantias.ver') && ramo.garantias ? [{ para: '/app/garantias', rotulo: 'Garantias e assistência', icone: <ShieldCheck />, grupo: ven ? 'Empresa' : undefined }] : []),
     ...(p('documentos.ver') ? [{ para: '/app/documentos', rotulo: 'Documentos', icone: <FolderOpen /> }] : []),
     ...(p('campanhas.ver') && !ger ? [{ para: '/app/campanhas', rotulo: 'Campanhas', icone: <Medal /> }] : []),
     ...(p('ranking.ver') ? [{ para: '/app/ranking', rotulo: 'Ranking', icone: <Trophy /> }] : []),
@@ -82,9 +82,9 @@ export default function AppEmpresa() {
       <Route index element={<Inicio />} />
       {p('vendas.cadastrar') && <><Route path="vendas" element={<Vendas />} /><Route path="minhas-vendas" element={<Protocolos key="m" minhas />} /></>}
       {p('protocolos.ver') && <Route path="protocolos" element={<Protocolos key="p" />} />}
-      {p('caixa.ver') && !ger && <Route path="caixa" element={<Caixa />} />}
+      {p('caixa.ver') && !ger && !ven && <Route path="caixa" element={<Caixa />} />}
       {p('caixa.relatorios') && <Route path="recebimentos" element={<Recebimentos />} />}
-      {p('clientes.ver') && <Route path="clientes" element={<Clientes />} />}
+      {p('clientes.ver') && !ven && <Route path="clientes" element={<Clientes />} />}
       {p('estoque.ver') && <><Route path="aparelhos" element={<Aparelhos />} /><Route path="capas" element={<Navigate to="/app/acessorios" replace />} /><Route path="peliculas" element={<Navigate to="/app/acessorios" replace />} /><Route path="acessorios" element={<Acessorios key="o" tipo={ramo.imei ? 'TODOS' : 'OUTRO'} />} /><Route path="leitor" element={<Navigate to="/app/aparelhos" replace />} />{ramo.lotes && <Route path="validades" element={<LotesValidades />} />}</>}
       {ramo.restaurante && p('restaurante.ver') && <><Route path="mesas" element={<Restaurante />} /><Route path="cozinha" element={<Cozinha />} /><Route path="delivery" element={<Delivery />} /></>}
       {(p('etiquetas.ver') || p('etiquetas.cadastrar')) && <Route path="etiquetas" element={<Etiquetas />} />}
@@ -100,7 +100,7 @@ export default function AppEmpresa() {
       {p('intelligence.ver') && <Route path="intelligence" element={<Intelligence />} />}
       {p('auditoria.ver') && <Route path="fraudes" element={<Fraudes />} />}
       {p('administracao.ver') && <Route path="administracao" element={<Administracao />} />}
-      {p('lojas.ver') && <Route path="lojas" element={<Lojas />} />}
+      {p('lojas.ver') && !ven && <Route path="lojas" element={<Lojas />} />}
       {(p('usuarios.ver') || p('usuarios.cadastrar')) && <Route path="usuarios" element={<Usuarios />} />}
       {p('auditoria.ver') && <Route path="auditoria" element={<Auditoria />} />}
       {p('configuracoes.ver') && <Route path="configuracoes" element={<Configuracoes />} />}
