@@ -1,11 +1,13 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { Download, LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert, History } from 'lucide-react';
+import { Download, LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert, History, UtensilsCrossed, ChefHat, Bike, CalendarClock } from 'lucide-react';
+import { perfilRamo } from '@nucleo/ramos';
+import { Restaurante, Cozinha, Delivery } from './restaurante';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
 import { Aviso } from '../ui';
 import { Inicio, Lojas, Usuarios, Auditoria, AcessoSuporte, Configuracoes } from './paginas';
-import { Aparelhos, Acessorios, Movimentacoes, Etiquetas, Fornecedores } from './estoque';
+import { Aparelhos, Acessorios, Movimentacoes, Etiquetas, Fornecedores, LotesValidades } from './estoque';
 import { Leitor } from './leitor';
 import { Inventario, Transferencias, RelatoriosEstoque } from './etapa3';
 import { Vendas, Protocolos, Clientes } from './vendas';
@@ -29,19 +31,29 @@ export default function AppEmpresa() {
   if (!s.membro || !s.empresa) return <div className="acesso"><div className="card col"><p className="mut">Carregando a empresa…</p><Link to="/empresas" className="btn sec">Trocar de empresa</Link></div></div>;
   if (s.empresa.situacao !== 'ATIVA' || s.membro.status !== 'ATIVO') return <div className="acesso"><div className="card col"><Aviso tipo="erro">{s.empresa.situacao !== 'ATIVA' ? 'O ambiente desta empresa está suspenso pela plataforma.' : 'Seu acesso a esta empresa está bloqueado.'}</Aviso><button className="btn sec" onClick={s.sair}>Sair</button></div></div>;
   const p = s.pode;
+  // o ramo do negócio decide as telas: IMEI e capas só no ramo de celulares, mesas e cozinha só no restaurante...
+  const ramo = perfilRamo(s.empresa.config?.ramo);
   const itens: ItemMenu[] = [
     { para: '/app', rotulo: 'Início', icone: <LayoutDashboard /> },
-    ...(p('vendas.cadastrar') ? [{ para: '/app/vendas', rotulo: 'Vendas', icone: <ShoppingCart />, grupo: 'Vendas' }, { para: '/app/minhas-vendas', rotulo: 'Minhas vendas', icone: <Receipt /> }] : []),
+    ...(p('vendas.cadastrar') ? [{ para: '/app/vendas', rotulo: ramo.restaurante ? 'Venda no balcão' : 'Vendas', icone: <ShoppingCart />, grupo: 'Vendas' }, { para: '/app/minhas-vendas', rotulo: 'Minhas vendas', icone: <Receipt /> }] : []),
     ...(p('protocolos.ver') ? [{ para: '/app/protocolos', rotulo: 'Ordens e protocolos', icone: <FileText />, grupo: p('vendas.cadastrar') ? undefined : 'Vendas' }] : []),
     ...(p('clientes.ver') ? [{ para: '/app/clientes', rotulo: 'Clientes', icone: <Contact /> }] : []),
     ...(p('caixa.ver') ? [{ para: '/app/caixa', rotulo: 'DATACON CAIXA', icone: <Wallet />, grupo: 'Caixa e financeiro' }] : []),
     ...(p('caixa.relatorios') ? [{ para: '/app/recebimentos', rotulo: 'Recebimentos', icone: <Landmark />, grupo: p('caixa.ver') ? undefined : 'Caixa e financeiro' }] : []),
-    ...(p('estoque.ver') ? [
+    ...(ramo.restaurante && p('restaurante.ver') ? [
+      { para: '/app/mesas', rotulo: 'Mesas e comandas', icone: <UtensilsCrossed />, grupo: 'Restaurante' },
+      { para: '/app/cozinha', rotulo: 'Cozinha e bar', icone: <ChefHat /> },
+      { para: '/app/delivery', rotulo: 'Delivery', icone: <Bike /> },
+    ] : []),
+    ...(p('estoque.ver') ? (ramo.imei ? [
       { para: '/app/aparelhos', rotulo: 'Estoque de aparelhos', icone: <Smartphone />, grupo: 'Estoque' },
       { para: '/app/capas', rotulo: 'Estoque de capas', icone: <Shield /> },
       { para: '/app/peliculas', rotulo: 'Estoque de películas', icone: <Layers /> },
       { para: '/app/acessorios', rotulo: 'Outros acessórios', icone: <Package /> },
-    ] : []),
+    ] : [
+      { para: '/app/acessorios', rotulo: ramo.produtos, icone: <Package />, grupo: 'Estoque' },
+      ...(ramo.lotes ? [{ para: '/app/validades', rotulo: 'Lotes e validades', icone: <CalendarClock /> }] : []),
+    ]) : []),
     ...(p('etiquetas.ver') || p('etiquetas.cadastrar') ? [{ para: '/app/etiquetas', rotulo: 'Etiquetas', icone: <Tag />, grupo: p('estoque.ver') ? undefined : 'Estoque' }] : []),
     ...(p('estoque.ver') ? [{ para: '/app/leitor', rotulo: 'Leitor QR Code', icone: <ScanLine /> }] : []),
     ...(p('movimentacoes.ver') ? [{ para: '/app/movimentacoes', rotulo: 'Movimentações', icone: <ArrowLeftRight /> }] : []),
@@ -51,7 +63,7 @@ export default function AppEmpresa() {
     ...(p('lojas.ver') ? [{ para: '/app/lojas', rotulo: 'Lojas', icone: <Store />, grupo: 'Empresa' }] : []),
     ...(p('usuarios.ver') || p('usuarios.cadastrar') ? [{ para: '/app/usuarios', rotulo: 'Gerentes e vendedores', icone: <Users />, grupo: p('lojas.ver') ? undefined : 'Empresa' }] : []),
     ...(p('compras.ver') ? [{ para: '/app/compras', rotulo: 'Compras', icone: <PackageCheck /> }] : []),
-    ...(p('garantias.ver') ? [{ para: '/app/garantias', rotulo: 'Garantias e assistência', icone: <ShieldCheck /> }] : []),
+    ...(p('garantias.ver') && ramo.garantias ? [{ para: '/app/garantias', rotulo: 'Garantias e assistência', icone: <ShieldCheck /> }] : []),
     ...(p('documentos.ver') ? [{ para: '/app/documentos', rotulo: 'Documentos', icone: <FolderOpen /> }] : []),
     ...(p('campanhas.ver') ? [{ para: '/app/campanhas', rotulo: 'Campanhas', icone: <Medal /> }] : []),
     ...(p('ranking.ver') ? [{ para: '/app/ranking', rotulo: 'Ranking', icone: <Trophy /> }] : []),
@@ -80,7 +92,8 @@ export default function AppEmpresa() {
       {p('caixa.ver') && <Route path="caixa" element={<Caixa />} />}
       {p('caixa.relatorios') && <Route path="recebimentos" element={<Recebimentos />} />}
       {p('clientes.ver') && <Route path="clientes" element={<Clientes />} />}
-      {p('estoque.ver') && <><Route path="aparelhos" element={<Aparelhos />} /><Route path="capas" element={<Acessorios key="c" tipo="CAPA" />} /><Route path="peliculas" element={<Acessorios key="p" tipo="PELICULA" />} /><Route path="acessorios" element={<Acessorios key="o" tipo="OUTRO" />} /><Route path="leitor" element={<Leitor />} /></>}
+      {p('estoque.ver') && <><Route path="aparelhos" element={<Aparelhos />} /><Route path="capas" element={<Acessorios key="c" tipo="CAPA" />} /><Route path="peliculas" element={<Acessorios key="p" tipo="PELICULA" />} /><Route path="acessorios" element={<Acessorios key="o" tipo="OUTRO" />} /><Route path="leitor" element={<Leitor />} />{ramo.lotes && <Route path="validades" element={<LotesValidades />} />}</>}
+      {ramo.restaurante && p('restaurante.ver') && <><Route path="mesas" element={<Restaurante />} /><Route path="cozinha" element={<Cozinha />} /><Route path="delivery" element={<Delivery />} /></>}
       {(p('etiquetas.ver') || p('etiquetas.cadastrar')) && <Route path="etiquetas" element={<Etiquetas />} />}
       {p('movimentacoes.ver') && <Route path="movimentacoes" element={<Movimentacoes />} />}
       {p('inventario.ver') && <Route path="inventario" element={<Inventario />} />}

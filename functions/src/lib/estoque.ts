@@ -53,9 +53,10 @@ export const MOV_ACESSORIO: Record<string, { rotulo: string; sinal: 1 | -1 | 0; 
 /** Saldo depois de uma movimentação; null se ficaria negativo. */
 export function novoSaldo(saldo: number, tipo: string, qtd: number): number | null {
   const m = MOV_ACESSORIO[tipo];
-  if (!m || !Number.isInteger(qtd) || qtd === 0) return null;
+  // aceita quantidade fracionada (quilo, litro, metro) com até 3 casas
+  if (!m || !Number.isFinite(qtd) || qtd === 0 || Math.abs(Math.round(qtd * 1000) - qtd * 1000) > 1e-6) return null;
   const delta = m.sinal === 0 ? qtd : m.sinal * Math.abs(qtd);
-  const r = saldo + delta;
+  const r = Math.round((saldo + delta) * 1000) / 1000;
   return r < 0 ? null : r;
 }
 

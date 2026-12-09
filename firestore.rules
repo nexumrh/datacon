@@ -100,6 +100,20 @@ service cloud.firestore {
         allow read: if podeVer(tid, 'estoque.ver', ['GERENTE', 'VENDEDOR', 'CAIXA', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
         allow write: if false;
       }
+      // Lotes e validades (farmácia e produtos perecíveis)
+      match /lotes/{id} {
+        allow read: if podeVer(tid, 'estoque.ver', ['GERENTE', 'VENDEDOR', 'CAIXA', 'FINANCEIRO']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+      }
+      // Restaurante: mesas e comandas (garçom, cozinha e caixa da loja); toda escrita pelo servidor
+      match /mesas/{id} {
+        allow read: if podeVer(tid, 'restaurante.ver', ['GERENTE', 'VENDEDOR', 'CAIXA']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+      }
+      match /comandas/{id} {
+        allow read: if podeVer(tid, 'restaurante.ver', ['GERENTE', 'VENDEDOR', 'CAIXA']) && lojaAutorizada(tid, resource.data.lojaId);
+        allow write: if false;
+      }
       // Custo fica separado do produto: quem vê o estoque não vê o custo (vendedor nunca vê).
       match /custos/{id} {
         allow read: if podeVer(tid, 'custos.ver', ['FINANCEIRO']);

@@ -29,7 +29,8 @@ test('saldo de acessórios nunca fica negativo', () => {
   assert.equal(novoSaldo(2, 'AJUSTE', -3), null);
   assert.equal(novoSaldo(2, 'AJUSTE', 4), 6);
   assert.equal(novoSaldo(2, 'SAIDA', 0), null);
-  assert.equal(novoSaldo(2, 'SAIDA', 1.5), null);
+  assert.equal(novoSaldo(2, 'SAIDA', 1.5), 0.5); // fração (kg, litro): a regra de unidade inteira fica na movimentação
+  assert.equal(novoSaldo(2, 'SAIDA', 1.0005), null);
   assert.equal(novoSaldo(2, 'INVENTADO', 1), null);
 });
 

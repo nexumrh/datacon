@@ -4,6 +4,7 @@ import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailA
 import { collection, onSnapshot, query, where, orderBy, limit } from 'firebase/firestore';
 import { auth, db, api, msgAuth } from '../fb';
 import { cnpjValido, cpfValido, UFS } from '@nucleo/valida';
+import { RAMOS, ramoDe } from '@nucleo/ramos';
 import { useSessao } from '../sessao';
 import { Aviso, Campo, Marca, mascaraCnpj, mascaraCpf, mascaraTel, fmtData, SeloStatus, codigoEmpresa } from '../ui';
 
@@ -11,7 +12,7 @@ import { Aviso, Campo, Marca, mascaraCnpj, mascaraCpf, mascaraTel, fmtData, Selo
 export default function Cadastro() {
   const s = useSessao();
   const [email, setEmail] = useState(''); const [senha, setSenha] = useState(''); const [erro, setErro] = useState(''); const [ok, setOk] = useState(''); const [ocupado, setOcupado] = useState(false);
-  const [f, setF] = useState({ razaoSocial: '', nomeFantasia: '', cnpj: '', cidade: '', uf: 'PR', qtdLojas: '1', planoDesejado: '', responsavelNome: '', responsavelCpf: '', responsavelTelefone: '', aceiteTermos: false });
+  const [f, setF] = useState({ razaoSocial: '', nomeFantasia: '', cnpj: '', cidade: '', uf: 'PR', qtdLojas: '1', planoDesejado: new URLSearchParams(location.search).get('plano') || '', ramo: new URLSearchParams(location.search).get('ramo') ? ramoDe(new URLSearchParams(location.search).get('ramo')) : '', responsavelNome: '', responsavelCpf: '', responsavelTelefone: '', aceiteTermos: false });
   const [sol, setSol] = useState<any[] | null>(null);
   const u = s.user;
 
@@ -37,6 +38,7 @@ export default function Cadastro() {
     e.preventDefault(); setErro('');
     if (!cnpjValido(f.cnpj)) return setErro('CNPJ inválido.');
     if (!cpfValido(f.responsavelCpf)) return setErro('CPF do responsável inválido.');
+    if (!f.ramo) return setErro('Escolha o ramo da empresa.');
     setOcupado(true);
     try { await api('solicitarCadastroEmpresa', { ...f, qtdLojas: Number(f.qtdLojas) }); }
     catch (er: any) { setErro(er.message); } finally { setOcupado(false); }
@@ -71,7 +73,12 @@ export default function Cadastro() {
     </div>}
     {u?.emailVerified && sol && !pend && !aprov && <form className="col" onSubmit={enviar}>
       {sol.filter((x) => x.status === 'REPROVADA').map((x) => <Aviso key={x.id} tipo="erro">Solicitação anterior reprovada: {x.motivo}</Aviso>)}
-      <h2>Dados da empresa</h2>
+      <h2>Ramo do negócio</h2>
+      <p className="mut peq" style={{ margin: 0 }}>O sistema se ajusta ao ramo: telas, nomes, cadastro de produtos e regras de venda. Dá para trocar depois em Configurações.</p>
+      <div className="grade g3" role="radiogroup" aria-label="Ramo do negócio">
+        {(Object.keys(RAMOS) as (keyof typeof RAMOS)[]).map((k) => <button type="button" key={k} role="radio" aria-checked={f.ramo === k} className={'btn ' + (f.ramo === k ? '' : 'sec')} style={{ justifyContent: 'flex-start', textAlign: 'left' }} onClick={() => setF({ ...f, ramo: k })}>{RAMOS[k].nome}</button>)}
+      </div>
+      <h2 style={{ marginTop: 8 }}>Dados da empresa</h2>
       <div className="grade g2">
         <Campo rotulo="Razão social"><input className="inp" value={f.razaoSocial} onChange={up('razaoSocial')} required /></Campo>
         <Campo rotulo="Nome fantasia"><input className="inp" value={f.nomeFantasia} onChange={up('nomeFantasia')} /></Campo>

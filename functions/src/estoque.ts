@@ -9,6 +9,7 @@ import { disponivel } from './lib/analise';
 import { prepararAuditoria } from './lib/auditoria';
 import { pode } from './lib/perms';
 import { cnpjValido, soDigitos, texto, codigo, UFS, emailValido } from './lib/valida';
+import { unidadeDe, fracionada, qtdValida, arred3 } from './lib/ramos';
 import { imeiValido, serialNormal, TIPOS_ACESSORIO, TipoAcessorio, PREFIXO_APARELHO, MOV_APARELHO, MOV_ACESSORIO, novoSaldo, termosBusca } from './lib/estoque';
 
 const MAX_LOTE = 50;
@@ -22,6 +23,23 @@ async function lojaAtiva(c: CtxEmpresa, lojaId: string) {
   const l = await col(c, 'lojas').doc(lojaId).get();
   if (!l.exists || l.get('situacao') !== 'ATIVA') throw erro('invalid-argument', 'Loja inexistente ou inativa.');
   return l;
+}
+/** Lote e validade informados na entrada (farmácia, alimentos, cosméticos). */
+function loteDe(d: any, exigir = true) {
+  const lote = texto(d.lote, 40).toUpperCase(), validade = String(d.validade || '').slice(0, 10);
+  if (!lote && !exigir) return null;
+  if (!lote) throw erro('invalid-argument', 'Informe o número do lote.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(validade)) throw erro('invalid-argument', 'Informe a validade do lote.');
+  return { lote, validade };
+}
+/** Baixa por lote: primeiro o que vence antes (PVPS). */
+export function consumirLotes(tx: FirebaseFirestore.Transaction, lotes: FirebaseFirestore.QueryDocumentSnapshot[], qtd: number) {
+  let falta = qtd;
+  for (const l of [...lotes].sort((a, b) => String(a.get('validade')).localeCompare(String(b.get('validade'))))) {
+    if (falta <= 0) break;
+    const tem = Number(l.get('qtd')) || 0, usa = Math.min(tem, falta);
+    tx.update(l.ref, { qtd: arred3(tem - usa), atualizadoEm: agora() }); falta = arred3(falta - usa);
+  }
 }
 function mov(tx: FirebaseFirestore.Transaction, c: CtxEmpresa, d: Record<string, unknown>) {
   const ref = col(c, 'movimentacoes').doc();
@@ -217,7 +235,12 @@ export const salvarAcessorio = chamada('salvarAcessorio', async (req) => {
     tamanho: texto(d.tamanho, 30), categoria: texto(d.categoria, 60), descricao: texto(d.descricao, 200), preco: dinheiro(d.preco),
     codigoBarras: soDigitos(d.codigoBarras) || null, estoqueMinimo: Math.max(0, Math.floor(Number(d.estoqueMinimo) || 0)), ativo: d.ativo !== false,
     ncm: soDigitos(d.ncm) || null, cest: soDigitos(d.cest) || null,
+    // por ramo: unidade de venda, item sem controle de estoque (prato, serviço), medicamento controlado, controle por lote
+    unidade: unidadeDe(d.unidade), semEstoque: d.semEstoque === true, controlado: d.controlado === true, usaLote: d.usaLote === true || d.controlado === true,
+    principioAtivo: texto(d.principioAtivo, 120) || null, registroMs: soDigitos(d.registroMs) || null,
+    grupoGrade: texto(d.grupoGrade, 40) || null, setorCozinha: texto(d.setorCozinha, 30) || null, tempoPreparoMin: Math.max(0, Math.min(240, Math.floor(Number(d.tempoPreparoMin) || 0))) || null,
   };
+  if (f.semEstoque && f.usaLote) throw erro('invalid-argument', 'Item sem controle de estoque não usa lote.');
   if (f.ncm && f.ncm.length !== 8) throw erro('invalid-argument', 'NCM precisa ter 8 dígitos.');
   if (!(f.preco > 0)) throw erro('invalid-argument', 'Informe o preço de venda.');
   if (tipo === 'OUTRO' ? !f.categoria || !f.descricao : !f.modeloCompativel) throw erro('invalid-argument', tipo === 'OUTRO' ? 'Informe a categoria e a descrição.' : 'Informe o modelo compatível.');
@@ -226,7 +249,8 @@ export const salvarAcessorio = chamada('salvarAcessorio', async (req) => {
   const custo = d.custo !== undefined && d.custo !== '' ? dinheiro(d.custo) : null;
   if (custo !== null && (Number.isNaN(custo) || custo < 0)) throw erro('invalid-argument', 'Custo inválido.');
   if (!novo && custo !== null && !pode(c.papel, 'custos.alterar', c.overrides)) throw erro('permission-denied', 'Seu perfil não altera custos.');
-  const qtdInicial = novo ? Math.max(0, Math.floor(Number(d.qtdInicial) || 0)) : 0, lojaInicial = String(d.lojaId || '');
+  const qtdInicial = novo && !f.semEstoque ? qtdValida(d.qtdInicial, f.unidade) : 0, lojaInicial = String(d.lojaId || '');
+  const loteIni = qtdInicial && f.usaLote ? loteDe(d) : null;
   if (qtdInicial) { await lojaAtiva(c, lojaInicial); exigirPermissao(c, 'movimentacoes.cadastrar'); }
   const ref = novo ? col(c, 'acessorios').doc() : col(c, 'acessorios').doc(String(d.id));
   return db.runTransaction(async (tx) => {
@@ -245,6 +269,7 @@ export const salvarAcessorio = chamada('salvarAcessorio', async (req) => {
     if (custo !== null) tx.set(col(c, 'custos').doc(ref.id), { itemTipo: 'ACESSORIO', codigo: cod, custo, em: agora() }, { merge: true });
     if (qtdInicial) {
       tx.create(col(c, 'saldos').doc(`${lojaInicial}_${ref.id}`), { lojaId: lojaInicial, acessorioId: ref.id, codigo: cod, tipo, qtd: qtdInicial, atualizadoEm: agora() });
+      if (loteIni) tx.set(col(c, 'lotes').doc(), { lojaId: lojaInicial, acessorioId: ref.id, codigo: cod, descricao: f.descricao || f.modeloCompativel, ...loteIni, qtd: qtdInicial, entradaEm: agora() });
       mov(tx, c, { tipo: 'ENTRADA', itemTipo: 'ACESSORIO', itemId: ref.id, codigo: cod, descricao: f.descricao || `${f.tipoProduto} ${f.modeloCompativel}`.trim(), lojaId: lojaInicial, qtd: qtdInicial, saldoAntes: 0, saldoDepois: qtdInicial, documento: texto(d.documento, 60) || null, motivo: 'Quantidade inicial do cadastro' });
     }
     a.registrar({ operacao: novo ? 'Produto cadastrado' : 'Produto alterado', uid: c.uid, nome: c.nome, papel: c.papel, alvo: cod, loja: qtdInicial ? lojaInicial : null, antes: ant.data() || null, depois: { ...f, fornecedor: forn.fornecedorNome, ...(custo !== null ? { custo } : {}), ...(qtdInicial ? { qtdInicial } : {}) } });
@@ -258,7 +283,7 @@ export const movimentarAcessorio = chamada('movimentarAcessorio', async (req) =>
   if (!m) throw erro('invalid-argument', 'Movimentação inválida.');
   exigirPermissao(c, m.aprovar ? 'estoque.aprovar' : 'movimentacoes.cadastrar');
   const lojaId = String(d.lojaId || ''); await lojaAtiva(c, lojaId);
-  const qtd = Math.trunc(Number(d.qtd)), motivo = texto(d.motivo, 300), documento = texto(d.documento, 60);
+  const qtd = arred3(Number(d.qtd)), motivo = texto(d.motivo, 300), documento = texto(d.documento, 60);
   if (!qtd || Math.abs(qtd) > 100000) throw erro('invalid-argument', 'Quantidade inválida.');
   if (m.sinal !== 0 && qtd < 0) throw erro('invalid-argument', 'Informe a quantidade sem sinal.');
   if (m.documento && !documento) throw erro('invalid-argument', 'Informe o documento (número da nota fiscal).');
@@ -267,11 +292,18 @@ export const movimentarAcessorio = chamada('movimentarAcessorio', async (req) =>
   return db.runTransaction(async (tx) => {
     const [ac, sd] = await Promise.all([tx.get(aRef), tx.get(sRef)]);
     if (!ac.exists) throw erro('not-found', 'Produto não encontrado.');
+    if (ac.get('semEstoque') === true) throw erro('failed-precondition', 'Este item não controla estoque.');
+    if (!fracionada(ac.get('unidade')) && !Number.isInteger(qtd)) throw erro('invalid-argument', 'Quantidade inteira para esta unidade.');
+    const usaLote = ac.get('usaLote') === true, entrada = m.sinal === 1 || (m.sinal === 0 && qtd > 0);
+    const loteNovo = usaLote && entrada ? loteDe(d, true) : null;
+    const lotesAbertos = usaLote && !entrada ? (await tx.get(col(c, 'lotes').where('acessorioId', '==', aRef.id).where('lojaId', '==', lojaId).where('qtd', '>', 0))).docs : [];
     const antes = sd.exists ? Number(sd.get('qtd')) || 0 : 0, depois = novoSaldo(antes, tipo, qtd), reservado = sd.exists ? Number(sd.get('reservado')) || 0 : 0;
     if (depois === null) throw erro('failed-precondition', `Saldo insuficiente: a loja tem ${antes} unidade(s).`);
     if (depois < antes && depois < reservado) throw erro('failed-precondition', `${reservado} unidade(s) estão reservadas para transferência; disponíveis: ${disponivel(antes, reservado)}.`);
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     tx.set(sRef, { lojaId, acessorioId: aRef.id, codigo: ac.get('codigo'), tipo: ac.get('tipo'), qtd: depois, atualizadoEm: agora() }, { merge: true });
+    if (loteNovo) tx.set(col(c, 'lotes').doc(), { lojaId, acessorioId: aRef.id, codigo: ac.get('codigo'), descricao: ac.get('descricao') || '', ...loteNovo, qtd: arred3(depois - antes), entradaEm: agora(), documento: documento || null });
+    if (lotesAbertos.length) consumirLotes(tx, lotesAbertos, arred3(antes - depois));
     mov(tx, c, { tipo, itemTipo: 'ACESSORIO', itemId: aRef.id, codigo: ac.get('codigo'), descricao: ac.get('descricao') || `${ac.get('tipoProduto')} ${ac.get('modeloCompativel')}`.trim(), lojaId, qtd: depois - antes, saldoAntes: antes, saldoDepois: depois, documento: documento || null, motivo: motivo || null });
     if (depois < antes && depois <= (Number(ac.get('estoqueMinimo')) || 0)) notificar(tx, c.tid, 'LOJA', depois === 0 ? 'ESTOQUE_ESGOTADO' : 'ESTOQUE_BAIXO', `${ac.get('codigo')} ${depois === 0 ? 'esgotou' : `está com estoque baixo (${depois})`} na loja.`, aRef.id, lojaId);
     a.registrar({ operacao: `Estoque: ${m.rotulo.toLowerCase()}`, uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: ac.get('codigo'), motivo: motivo || (documento ? `Documento ${documento}` : null), antes: { saldo: antes }, depois: { saldo: depois }, autorizacao: m.aprovar ? c.uid : null });
@@ -337,4 +369,42 @@ export const registrarEtiquetas = chamada('registrarEtiquetas', async (req) => {
   if (lojaId) exigirLoja(c, lojaId);
   const ref = await col(c, 'etiquetas').add({ itens, total: itens.reduce((a: number, i: any) => a + i.qtd, 0), formato: texto(req.data?.formato, 20), lojaId, uid: c.uid, nome: c.nome, em: agora(), codigos: itens.map((i: any) => i.codigo) });
   return { id: ref.id };
+});
+
+// ---------------- Grade (roupas, calçados): um produto por tamanho e cor ----------------
+/** Cria de uma vez as variações (tamanho x cor) de um modelo. Cada variação vira um produto com código e saldo próprios. */
+export const salvarGrade = chamada('salvarGrade', async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, 'estoque.cadastrar');
+  const descricao = texto(d.descricao, 160), categoria = texto(d.categoria, 60), marca = texto(d.marca, 40);
+  const tamanhos = [...new Set((Array.isArray(d.tamanhos) ? d.tamanhos : []).map((x: unknown) => texto(x, 12).toUpperCase()).filter(Boolean))].slice(0, 20) as string[];
+  const cores = [...new Set((Array.isArray(d.cores) ? d.cores : []).map((x: unknown) => texto(x, 30)).filter(Boolean))].slice(0, 12) as string[];
+  if (!descricao || !categoria) throw erro('invalid-argument', 'Informe a descrição e a categoria do modelo.');
+  if (!tamanhos.length) throw erro('invalid-argument', 'Escolha ao menos um tamanho.');
+  const lista = (cores.length ? cores : ['']).flatMap((cor) => tamanhos.map((tam) => ({ cor, tam })));
+  if (lista.length > 60) throw erro('invalid-argument', 'No máximo 60 variações por modelo.');
+  const preco = dinheiro(d.preco); if (!(preco > 0)) throw erro('invalid-argument', 'Informe o preço de venda.');
+  const custo = d.custo !== undefined && d.custo !== '' ? dinheiro(d.custo) : null;
+  const qtdCada = Math.max(0, Math.floor(Number(d.qtdCada) || 0)), lojaId = String(d.lojaId || '');
+  if (qtdCada) { await lojaAtiva(c, lojaId); exigirPermissao(c, 'movimentacoes.cadastrar'); }
+  const grupo = col(c, 'acessorios').doc().id, forn = await fornecedorDe(c, d.fornecedorId);
+  return db.runTransaction(async (tx) => {
+    const ct = await tx.get(contadores(c)), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    let n = Number(ct.get('ACE')) || 0; const criados: string[] = [];
+    for (const v of lista) {
+      const ref = col(c, 'acessorios').doc(), cod = codigo('ACE', ++n);
+      const f = { tipo: 'OUTRO', marca, modeloCompativel: '', cor: v.cor, tipoProduto: '', tamanho: v.tam, categoria, descricao: `${descricao} ${v.tam}${v.cor ? ' ' + v.cor : ''}`.trim(), preco, codigoBarras: null, estoqueMinimo: Math.max(0, Math.floor(Number(d.estoqueMinimo) || 0)), ativo: true, ncm: soDigitos(d.ncm) || null, cest: null, unidade: 'UN', semEstoque: false, controlado: false, usaLote: false, grupoGrade: grupo, modeloGrade: descricao };
+      tx.set(ref, { ...f, ...forn, codigo: cod, busca: termosBusca(cod, marca, f.descricao, categoria), criadoEm: agora(), criadoPor: c.uid, atualizadoEm: agora() });
+      if (custo !== null) tx.set(col(c, 'custos').doc(ref.id), { itemTipo: 'ACESSORIO', codigo: cod, custo, em: agora() });
+      if (qtdCada) {
+        tx.create(col(c, 'saldos').doc(`${lojaId}_${ref.id}`), { lojaId, acessorioId: ref.id, codigo: cod, tipo: 'OUTRO', qtd: qtdCada, atualizadoEm: agora() });
+        mov(tx, c, { tipo: 'ENTRADA', itemTipo: 'ACESSORIO', itemId: ref.id, codigo: cod, descricao: f.descricao, lojaId, qtd: qtdCada, saldoAntes: 0, saldoDepois: qtdCada, documento: texto(d.documento, 60) || null, motivo: 'Grade cadastrada' });
+      }
+      criados.push(cod);
+    }
+    tx.set(contadores(c), { ACE: n }, { merge: true });
+    a.registrar({ operacao: 'Grade cadastrada', uid: c.uid, nome: c.nome, papel: c.papel, alvo: descricao, loja: qtdCada ? lojaId : null, depois: { variacoes: criados.length, tamanhos, cores, preco } });
+    a.fechar();
+    return { grupo, codigos: criados };
+  });
 });
