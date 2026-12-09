@@ -20,7 +20,7 @@ export function exigirLogin(req: CallableRequest): string {
   return req.auth.uid;
 }
 /** Login confirmado com o código do autenticador NESTE login (verificação própria ou a do Identity Platform). */
-export const loginComDoisFatores = (req: CallableRequest) => req.auth?.token.mfa === req.auth?.token.auth_time || !!(req.auth?.token.firebase as any)?.sign_in_second_factor;
+export const loginComDoisFatores = (req: CallableRequest) => req.auth?.token.mfa === req.auth?.token.auth_time || (Array.isArray(req.auth?.token.mfas) && (req.auth!.token.mfas as number[]).includes(Number(req.auth?.token.auth_time))) || !!(req.auth?.token.firebase as any)?.sign_in_second_factor;
 /** Quem ativou a verificação em duas etapas só opera depois de digitar o código neste login. */
 export function exigirCodigoSeAtivo(req: CallableRequest) {
   if (req.auth?.token.exige2fa && !loginComDoisFatores(req)) throw erro('unauthenticated', 'Digite o código do aplicativo autenticador para continuar.');

@@ -795,7 +795,7 @@ var init_contexto = __esm({
     auth2 = getAuth();
     REGIAO = "southamerica-east1";
     erro = (codigo3, msg) => new HttpsError(codigo3, msg);
-    loginComDoisFatores = (req) => req.auth?.token.mfa === req.auth?.token.auth_time || !!req.auth?.token.firebase?.sign_in_second_factor;
+    loginComDoisFatores = (req) => req.auth?.token.mfa === req.auth?.token.auth_time || Array.isArray(req.auth?.token.mfas) && req.auth.token.mfas.includes(Number(req.auth?.token.auth_time)) || !!req.auth?.token.firebase?.sign_in_second_factor;
     agora = () => Date.now();
   }
 });
@@ -5457,7 +5457,7 @@ Sem o c\xF3digo do Google Authenticator o portal n\xE3o abre. N\xE3o compartilhe
         if (!user) user = await auth2.createUser({ email, displayName: nome, emailVerified: false, password: senhaProvisoria() });
         uid = user.uid;
         const cl = user.customClaims || {};
-        await auth2.setCustomUserClaims(uid, { ...cl.exige2fa ? { exige2fa: true, mfa: cl.mfa } : {}, plat: "SUPORTE" });
+        await auth2.setCustomUserClaims(uid, { ...cl.exige2fa ? { exige2fa: true, mfa: cl.mfa, mfas: cl.mfas || [] } : {}, plat: "SUPORTE" });
         matricula = await db.runTransaction(async (tx) => {
           const [k, ant] = await Promise.all([tx.get(CONTADORES3), tx.get(EQUIPE4.doc(uid))]);
           const mat = ant.get("matricula") || `SUP-${String((Number(k.get("matriculaSuporte")) || 0) + 1).padStart(4, "0")}`;
@@ -5665,8 +5665,8 @@ ${casos}` : ""}`, false, 1800)).trim();
       if (!["GERENTE", "VENDEDOR", "CAIXA"].includes(papel)) throw erro("failed-precondition", "O reset \xE9 para gerente, vendedor e caixa. O administrador da empresa resolve pelo pr\xF3prio acesso.");
       await auth2.revokeRefreshTokens(uid).catch(() => null);
       const u = await auth2.getUser(uid).catch(() => null), cl = u?.customClaims || {};
-      if (cl.mfa) {
-        const { mfa, ...resto } = cl;
+      if (cl.mfa || cl.mfas) {
+        const { mfa, mfas, ...resto } = cl;
         await auth2.setCustomUserClaims(uid, resto).catch(() => null);
       }
       const cpf = String(m.get("cpf") || "").replace(/\D/g, "");
@@ -6438,7 +6438,7 @@ var salvarMembroPlataforma = chamada("salvarMembroPlataforma", async (req) => {
   }
   const cl = user.customClaims || {};
   if (cl.tid) throw erro("failed-precondition", "Este e-mail j\xE1 \xE9 usado por um usu\xE1rio de empresa. Use outro e-mail para a equipe da plataforma.");
-  await auth2.setCustomUserClaims(user.uid, { ...cl.exige2fa ? { exige2fa: true, mfa: cl.mfa } : {}, plat: "SUPORTE" });
+  await auth2.setCustomUserClaims(user.uid, { ...cl.exige2fa ? { exige2fa: true, mfa: cl.mfa, mfas: cl.mfas || [] } : {}, plat: "SUPORTE" });
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, "plataforma");
     tx.set(EQUIPE2.doc(user.uid), { nome, email, papel: "SUPORTE", ativo: true, criadoEm: agora(), criadoPor: p.uid });
@@ -7095,7 +7095,7 @@ var selecionarEmpresa = chamada("selecionarEmpresa", async (req) => {
   if (!["ATIVO", "BLOQUEADO"].includes(m.get("status"))) throw erro("permission-denied", "Seu acesso a esta empresa ainda n\xE3o foi liberado.");
   if (t.get("situacao") !== "ATIVA" && t.get("situacao") !== "SUSPENSA") throw erro("permission-denied", "O ambiente desta empresa est\xE1 encerrado.");
   const cl = (await auth2.getUser(uid)).customClaims || {};
-  await auth2.setCustomUserClaims(uid, { ...cl.exige2fa ? { exige2fa: true, mfa: cl.mfa } : {}, tid });
+  await auth2.setCustomUserClaims(uid, { ...cl.exige2fa ? { exige2fa: true, mfa: cl.mfa, mfas: cl.mfas || [] } : {}, tid });
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
     a.registrar({ operacao: bloqueado ? "Acesso com bloqueio (tela de bloqueio)" : "Acesso \xE0 empresa", uid, nome: m.get("nome"), papel: m.get("papel"), alvo: uid });
@@ -12066,7 +12066,8 @@ var urlOtp = (segredo, conta3) => `otpauth://totp/DATACON:${encodeURIComponent(c
 var SEG = (uid) => db.collection("segredos2fa").doc(uid);
 async function marcarLogin(uid, authTime, extra = {}) {
   const u = await auth2.getUser(uid);
-  await auth2.setCustomUserClaims(uid, { ...u.customClaims || {}, ...extra, mfa: authTime });
+  const ant = (u.customClaims || {}).mfas, mfas = [.../* @__PURE__ */ new Set([...Array.isArray(ant) ? ant : [], authTime])].slice(-8);
+  await auth2.setCustomUserClaims(uid, { ...u.customClaims || {}, ...extra, mfa: authTime, mfas });
 }
 async function conferir(uid, cod) {
   const s = await SEG(uid).get();
@@ -12112,14 +12113,14 @@ var verificar2fa = chamada("verificar2fa", async (req) => {
 });
 var status2fa = chamada("status2fa", async (req) => {
   const uid = exigirLogin(req), s = await SEG(uid).get();
-  return { ativo: !!s.get("ativo"), ativadoEm: s.get("ativadoEm") || null, esteLogin: req.auth.token.mfa === req.auth.token.auth_time };
+  return { ativo: !!s.get("ativo"), ativadoEm: s.get("ativadoEm") || null, esteLogin: loginComDoisFatores(req) };
 });
 var desativar2fa = chamada("desativar2fa", async (req) => {
   const uid = exigirLogin(req);
   if (req.auth.token.plat) throw erro("failed-precondition", "Na plataforma a verifica\xE7\xE3o em duas etapas \xE9 obrigat\xF3ria.");
   await conferir(uid, req.data?.codigo);
   await SEG(uid).delete();
-  const u = await auth2.getUser(uid), { mfa, exige2fa, ...resto } = u.customClaims || {};
+  const u = await auth2.getUser(uid), { mfa, mfas, exige2fa, ...resto } = u.customClaims || {};
   await auth2.setCustomUserClaims(uid, resto);
   return { ok: true };
 });

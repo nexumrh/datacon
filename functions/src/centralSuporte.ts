@@ -458,7 +458,7 @@ export const cadastrarAtendente = chamada('cadastrarAtendente', async (req) => {
     if (!user) user = await auth.createUser({ email, displayName: nome, emailVerified: false, password: senhaProvisoria() });
     uid = user.uid;
     const cl = user.customClaims || {};
-    await auth.setCustomUserClaims(uid, { ...(cl.exige2fa ? { exige2fa: true, mfa: cl.mfa } : {}), plat: 'SUPORTE' });
+    await auth.setCustomUserClaims(uid, { ...(cl.exige2fa ? { exige2fa: true, mfa: cl.mfa, mfas: cl.mfas || [] } : {}), plat: 'SUPORTE' });
     matricula = await db.runTransaction(async (tx) => {
       const [k, ant] = await Promise.all([tx.get(CONTADORES), tx.get(EQUIPE.doc(uid))]);
       const mat = ant.get('matricula') || `SUP-${String((Number(k.get('matriculaSuporte')) || 0) + 1).padStart(4, '0')}`;
@@ -676,7 +676,7 @@ export const resetarSistemaUsuario = chamada('resetarSistemaUsuario', async (req
   if (!['GERENTE', 'VENDEDOR', 'CAIXA'].includes(papel)) throw erro('failed-precondition', 'O reset é para gerente, vendedor e caixa. O administrador da empresa resolve pelo próprio acesso.');
   await auth.revokeRefreshTokens(uid).catch(() => null);
   const u = await auth.getUser(uid).catch(() => null), cl = (u?.customClaims || {}) as any;
-  if (cl.mfa) { const { mfa, ...resto } = cl; await auth.setCustomUserClaims(uid, resto).catch(() => null); }
+  if (cl.mfa || cl.mfas) { const { mfa, mfas, ...resto } = cl; await auth.setCustomUserClaims(uid, resto).catch(() => null); }
   const cpf = String(m.get('cpf') || '').replace(/\D/g, '');
   const { createHash } = await import('node:crypto');
   await Promise.all([

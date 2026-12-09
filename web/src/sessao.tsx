@@ -27,7 +27,8 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
     if (!u) { setClaims({ plat: null, tid: null, mfa: false, exige: false }); setCarregando(false); return; }
     const t = await u.getIdTokenResult();
     // código do autenticador confirmado neste login: mfa == auth_time (verificação própria) ou fator do Identity Platform
-    const mfa = (t.claims.mfa != null && Number(t.claims.mfa) === Number(t.claims.auth_time)) || Boolean(t.signInSecondFactor);
+    const at = Number(t.claims.auth_time), lista = Array.isArray(t.claims.mfas) ? (t.claims.mfas as number[]).map(Number) : [];
+    const mfa = (t.claims.mfa != null && Number(t.claims.mfa) === at) || lista.includes(at) || Boolean(t.signInSecondFactor);
     setClaims({ plat: (t.claims.plat as any) || null, tid: (t.claims.tid as string) || null, mfa, exige: Boolean(t.claims.exige2fa) });
     setCarregando(false);
   }), []);

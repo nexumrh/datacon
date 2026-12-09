@@ -15,6 +15,7 @@ service cloud.firestore {
     // código do autenticador confirmado NESTE login: verificação própria do DATACON (mfa == auth_time) ou a do Identity Platform
     function doisFatores() {
       return request.auth.token.get('mfa', -1) == request.auth.token.get('auth_time', -2)
+        || request.auth.token.get('auth_time', -2) in request.auth.token.get('mfas', [])
         || request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) != null;
     }
     function ehPlataforma() { return logado() && request.auth.token.get('plat', '') in ['OWNER', 'SUPORTE'] && doisFatores(); }

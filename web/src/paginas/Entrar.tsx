@@ -50,7 +50,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
   /** Senha (e código) conferidos: carrega as lojas da pessoa para a credencial. */
   async function aposLogin() {
     const t = await auth.currentUser!.getIdTokenResult();
-    if (t.claims.exige2fa && Number(t.claims.mfa) !== Number(t.claims.auth_time)) { setEtapa('codigo'); return; }
+    if (t.claims.exige2fa && Number(t.claims.mfa) !== Number(t.claims.auth_time) && !(Array.isArray(t.claims.mfas) && (t.claims.mfas as number[]).map(Number).includes(Number(t.claims.auth_time)))) { setEtapa('codigo'); return; }
     if (t.claims.plat) { nav('/plataforma', { replace: true }); return; }
     const r = await api<{ lojas: Loja[] }>('minhasLojas');
     if (!r.lojas.length) return entrarNaLoja(null); // empresa aguardando aprovação, sem lojas etc.: a tela de empresas explica
