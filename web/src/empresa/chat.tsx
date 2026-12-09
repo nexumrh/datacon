@@ -27,7 +27,9 @@ export default function ChatSuporte({ embutido = false }: { embutido?: boolean }
   const [t, setT] = useState(''), [ocupado, setOcupado] = useState(false), [anexo, setAnexo] = useState<File | null>(null), arq = useRef<HTMLInputElement>(null);
   const q = useMemo(() => query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(30)), [s.tid, s.user?.uid]);
   // chamado concluído não fica guardado no chat da empresa: o registro fica no SOLUTION e no Admin Master (só dá tempo de avaliar)
-  const lista = (useLista(q, [q]).itens || []).filter(visivelNaEmpresa);
+  // conta de teste do Admin Master: é a mesma pessoa em todos os perfis, então cada portal (admin, gerente, vendedor, caixa) vê só os chats daquele perfil
+  const teste = (s.membro as any)?.origem === 'ADMIN_MASTER_TESTE', papelAtual = (s.membro as any)?.papel;
+  const lista = (useLista(q, [q]).itens || []).filter(visivelNaEmpresa).filter((c: any) => !teste || !c.papel || c.papel === papelAtual);
   const ch = useDoc(id ? doc(db, 'suporteChamados', id) : null, [id]);
   const hor = useDoc(doc(db, 'statusSistema', 'horario'), []);
   const [, setTique] = useState(0); useEffect(() => { const i = setInterval(() => setTique((x) => x + 1), 20000); return () => clearInterval(i); }, []);
