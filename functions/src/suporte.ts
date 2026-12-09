@@ -65,6 +65,10 @@ const comArtigo = (ids: string[]) => (ids?.[0]?.startsWith('kb_') ? { artigo: id
 
 // ---------------------------------------------------------------------------- chat (igual ao da NexumCell e do NEXUM RH)
 // O assistente responde primeiro, pelos assuntos do menu e pela base de ajuda; o atendente humano entra só em último caso.
+/** Cancelamento de ordem só é pedido pelo gerente ou pelo administrador da loja. */
+const podeCancelar = (papel: string) => ['ADMIN', 'GERENTE'].includes(papel);
+const menuPara = (papel: string) => MENU_CHAT.filter((b) => b.id !== 'cancelar' || podeCancelar(papel));
+const botoesOrdem = (papel: string) => BOTOES_ORDEM.filter((b) => b.id !== 'cancelar' || podeCancelar(papel));
 const MENU_CHAT: Botao[] = [
   { id: 'ordem', t: 'Consultar ordem' }, { id: 'venda', t: 'Fazer uma venda' }, { id: 'caixa', t: 'Caixa e pagamento' }, { id: 'estoque', t: 'Estoque e IMEI' }, { id: 'cliente', t: 'Cadastro de cliente' },
   { id: 'acesso', t: 'Acesso e senha' }, { id: 'metas', t: 'Minhas Metas e comissões' }, { id: 'troca', t: 'Troca e devolução' }, { id: 'cancelar', t: 'Cancelar uma venda' },
@@ -123,7 +127,7 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
   await db.runTransaction(async (tx) => {
     const p = null;
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    if (inicio) msgs.push({ de: 'bot', t: `Olá, ${c.nome.split(' ')[0]}! Seja bem-vindo(a) ao atendimento do DATACON.\n\nComo posso ajudar? Escolha um assunto abaixo ou escreva a sua dúvida. Se for sobre uma venda, informe o número da ordem (ex.: VEN-000123).`, em: agora(), por: ASSISTENTE, botoes: MENU_CHAT });
+    if (inicio) msgs.push({ de: 'bot', t: `Olá, ${c.nome.split(' ')[0]}! Seja bem-vindo(a) ao atendimento do DATACON.\n\nComo posso ajudar? Escolha um assunto abaixo ou escreva a sua dúvida. Se for sobre uma venda, informe o número da ordem (ex.: VEN-000123).`, em: agora(), por: ASSISTENTE, botoes: menuPara(c.papel) });
     tx.create(ref, { ...(motivosRisco.length ? { risco: { nivel: 'ALTO', motivos: motivosRisco, em: agora() }, prioridade: 'ALTA' } : {}), protocolo: p, tid: c.tid, empresaCodigo: codigoEmpresa(c.tid), empresaId: c.empresaId || (await garantirIdEmpresa(c.tid).catch(() => '')), empresaNome: c.empresaNome, origemChat: inicio, lojaId, lojaNome, uid: c.uid, nome: c.nome, papel: c.papel, categoria, assunto,
       referencia: texto(d.referencia, 40) || null, ordemProtocolo: ordemNoTexto(`${d.referencia || ''} ${assunto} ${msg}`) || null, status: humano ? 'HUMANO' : 'BOT', msgs, artigos: auto?.artigos || [], criadoEm: agora(), atualizadoEm: agora(),
       ...(humano ? { encaminhadoEm: agora(), naoLidoEquipe: true } : {}), naoLidoUsuario: false });
@@ -148,13 +152,16 @@ export const opcaoChamado = chamada('opcaoChamado', async (req) => {
     if (s.get('status') !== 'BOT') throw erro('failed-precondition', 'O chamado já está com um atendente ou foi concluído.');
     const msgs: Msg[] = [{ de: 'user', t: rotulo, em: agora(), por: c.nome }], up: any = { atualizadoEm: agora() };
     if (opcao === 'atendente') { msgs.push(msgHumano(null, fora)); Object.assign(up, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true }); }
+    else if (opcao === 'cancelar' && !podeCancelar(c.papel)) {
+      msgs.push({ de: 'bot', t: 'O cancelamento de uma venda só pode ser pedido pelo gerente ou pelo administrador da loja. Peça ao seu gerente para chamar o SOLUTION com o número da ordem e o motivo.', em: agora() + 1, por: ASSISTENTE, botoes: [{ id: 'ordem', t: 'Consultar uma ordem' }, { id: 'menu', t: 'Outro assunto' }] });
+    }
     else if (opcao === 'cancelar') {
       // cancelamento de ordem (aberta ou já paga) é feito só pelo SOLUTION: vai direto para um atendente
       msgs.push({ de: 'bot', t: `Cancelamento de ordem é feito pela equipe do SOLUTION.${s.get('ordemProtocolo') ? ` Já deixei a ordem ${s.get('ordemProtocolo')} separada para o atendente.` : ' Escreva aqui o número da ordem e o motivo (por exemplo: desistência do cliente).'}\n\nSe a venda já foi paga, os produtos voltam ao estoque e o valor é devolvido ao cliente em dinheiro, saindo do caixa da loja.`, em: agora() + 1, por: ASSISTENTE }, msgHumano(null, fora));
       Object.assign(up, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true, categoria: 'CANCELAMENTO', prioridade: 'ALTA', ...(s.get('assunto') === 'Atendimento pelo chat' ? { assunto: 'Cancelar uma venda' } : {}) });
       notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} pediu o cancelamento de uma ordem ao SOLUTION${s.get('ordemProtocolo') ? ` (${s.get('ordemProtocolo')})` : ''}.`, ref.id);
     }
-    else if (opcao === 'menu') msgs.push({ de: 'bot', t: 'Certo! Sobre o que você quer falar?', em: agora() + 1, por: ASSISTENTE, botoes: MENU_CHAT });
+    else if (opcao === 'menu') msgs.push({ de: 'bot', t: 'Certo! Sobre o que você quer falar?', em: agora() + 1, por: ASSISTENTE, botoes: menuPara(c.papel) });
     else {
       const o = OPCOES[opcao], art = kb || (o.artigo ? ARTIGOS.find((x) => x.id === o.artigo) : null);
       Object.assign(up, { categoria: o.categoria, aguardaOrdem: opcao === 'ordem', ...(s.get('assunto') === 'Atendimento pelo chat' ? { assunto: rotulo } : {}) });
@@ -187,7 +194,7 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
     const interno = !ehDono(c, s); // suporte interno da empresa respondendo um colega
     const msgs: Msg[] = [{ de: interno ? 'interno' : 'user', t: t || (arquivo ? `Arquivo: ${arquivo.nome}` : ''), em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome, ...(arquivo ? { arquivo } : {}) }];
     let status = s.get('status');
-    if (status === 'BOT' && !interno && ordemBot) msgs.push({ de: 'bot', t: ordemBot.t, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_ORDEM });
+    if (status === 'BOT' && !interno && ordemBot) msgs.push({ de: 'bot', t: ordemBot.t, em: agora() + 1, por: ASSISTENTE, botoes: botoesOrdem(c.papel) });
     else if (status === 'BOT' && !interno) {
       const auto = arquivo || pedeHumano(t) ? null : respostaAutomatica(t, base);
       msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos) } : viaIA ? { de: 'bot', t: `${viaIA}\n\nIsso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ia: true } as Msg : msgHumano(null, fora));

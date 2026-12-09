@@ -555,6 +555,7 @@ export const cancelarVendaSolution = chamada('cancelarVendaSolution', async (req
   const chRef = db.collection('suporteChamados').doc(String(req.data?.chamadoId || '')), ch = await chRef.get();
   if (!ch.exists) throw erro('not-found', 'Chamado não encontrado.');
   const tid = String(ch.get('tid')), referencia = String(ch.get('protocolo') || ch.id);
+  if (!['ADMIN', 'GERENTE'].includes(String(ch.get('papel')))) throw erro('failed-precondition', 'Este atendimento foi aberto por um vendedor ou caixa. O cancelamento só pode ser pedido pelo gerente ou pelo administrador da loja: peça para o gerente chamar o SOLUTION.');
   const { T, ref } = await ordemPorProtocolo(tid, String(req.data?.protocolo || ''));
   const pre: any = (await ref.get()).data();
   // caixa aberto da loja da venda (o mais recente), para o estorno sair em dinheiro na hora
