@@ -10532,7 +10532,10 @@ function sinaisDeRisco(t) {
 }
 var BOTOES_ORDEM = [{ id: "ordem", t: "Consultar outra ordem" }, { id: "cancelar", t: "Preciso cancelar esta ordem" }, { id: "resolvido", t: "Resolveu" }, { id: "atendente", t: "Falar com um atendente" }];
 var MAX_MSGS4 = 300;
-var comArtigo = (ids) => ids?.[0]?.startsWith("kb_") ? { artigo: ids[0].slice(3) } : {};
+var comArtigo = (ids, base = []) => {
+  const k = ids?.[0];
+  return k?.startsWith("kb_") && (base.find((x) => x.id === k)?.imagens || 0) > 0 ? { artigo: k.slice(3) } : {};
+};
 var podeCancelar = (papel) => ["ADMIN", "GERENTE"].includes(papel);
 var menuPara = (papel) => MENU_CHAT.filter((b) => b.id !== "cancelar" || podeCancelar(papel));
 var botoesOrdem = (papel) => BOTOES_ORDEM.filter((b) => b.id !== "cancelar" || podeCancelar(papel));
@@ -10606,7 +10609,7 @@ var abrirChamado = chamada("abrirChamado", async (req) => {
   const auto = direto || inicio ? null : respostaAutomatica(`${assunto} ${msg}`, base);
   const ref = CH4.doc();
   const msgs = inicio ? [] : [{ de: "user", t: msg, em: agora(), por: c.nome }];
-  if (auto) msgs.push({ de: "bot", t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos) });
+  if (auto) msgs.push({ de: "bot", t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos, base) });
   else if (!direto && !inicio) msgs.push({ de: "bot", t: "N\xE3o encontrei uma resposta pronta para isso. Estou passando para a equipe do SOLUTION.", em: agora() + 1, por: ASSISTENTE });
   const humano = !auto && !inicio;
   const fora = humano ? await avisoForaDoHorario() : null;
@@ -10680,7 +10683,7 @@ Se a venda j\xE1 foi paga, os produtos voltam ao estoque e o valor \xE9 devolvid
       msgs.push(art ? { de: "bot", t: `${art.titulo}
 ${art.texto}
 
-Isso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...kb ? { artigo: kb.id.slice(3) } : {} } : { de: "bot", t: o.pede || "Pode escrever.", em: agora() + 1, por: ASSISTENTE, botoes: [{ id: "menu", t: "Outro assunto" }] });
+Isso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...kb && (kb.imagens || 0) > 0 ? { artigo: kb.id.slice(3) } : {} } : { de: "bot", t: o.pede || "Pode escrever.", em: agora() + 1, por: ASSISTENTE, botoes: [{ id: "menu", t: "Outro assunto" }] });
       if (o.categoria === "CANCELAMENTO") notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} pediu ajuda para cancelar uma venda pelo chat do SOLUTION.`, ref.id);
     }
     tx.update(ref, { ...up, msgs: [...s.get("msgs") || [], ...msgs].slice(-MAX_MSGS4) });
@@ -10714,7 +10717,7 @@ var mensagemChamado = chamada("mensagemChamado", async (req) => {
     if (status === "BOT" && !interno && ordemBot) msgs.push({ de: "bot", t: ordemBot.t, em: agora() + 1, por: ASSISTENTE, botoes: botoesOrdem(c.papel) });
     else if (status === "BOT" && !interno) {
       const auto = arquivo2 || pedeHumano(t) ? null : respostaAutomatica(t, base);
-      msgs.push(auto ? { de: "bot", t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos) } : viaIA ? { de: "bot", t: `${viaIA}
+      msgs.push(auto ? { de: "bot", t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos, base) } : viaIA ? { de: "bot", t: `${viaIA}
 
 Isso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ia: true } : msgHumano(null, fora));
       if (!auto && !viaIA) status = "HUMANO";

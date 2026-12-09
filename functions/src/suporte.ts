@@ -61,7 +61,8 @@ const BOTOES_ORDEM: Botao[] = [{ id: 'ordem', t: 'Consultar outra ordem' }, { id
 const MAX_MSGS = 300;
 type Botao = { id: string; t: string };
 type Msg = { de: 'user' | 'bot' | 'atendente' | 'interno'; t: string; em: number; por: string; botoes?: Botao[]; arquivo?: Arquivo; auto?: boolean; artigo?: string; ia?: boolean };
-const comArtigo = (ids: string[]) => (ids?.[0]?.startsWith('kb_') ? { artigo: ids[0].slice(3) } : {});
+// o botão "Passo a passo com imagens" só aparece quando o artigo da base tem imagens (sem imagem o texto já está na mensagem)
+const comArtigo = (ids: string[], base: { id: string; imagens?: number }[] = []) => { const k = ids?.[0]; return k?.startsWith('kb_') && (base.find((x) => x.id === k)?.imagens || 0) > 0 ? { artigo: k.slice(3) } : {}; };
 
 // ---------------------------------------------------------------------------- chat (igual ao da NexumCell e do NEXUM RH)
 // O assistente responde primeiro, pelos assuntos do menu e pela base de ajuda; o atendente humano entra só em último caso.
@@ -118,7 +119,7 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
   const auto = direto || inicio ? null : respostaAutomatica(`${assunto} ${msg}`, base);
   const ref = CH.doc();
   const msgs: Msg[] = inicio ? [] : [{ de: 'user', t: msg, em: agora(), por: c.nome }];
-  if (auto) msgs.push({ de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos) });
+  if (auto) msgs.push({ de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos, base) });
   else if (!direto && !inicio) msgs.push({ de: 'bot', t: 'Não encontrei uma resposta pronta para isso. Estou passando para a equipe do SOLUTION.', em: agora() + 1, por: ASSISTENTE });
   const humano = !auto && !inicio;
   const fora = humano ? await avisoForaDoHorario() : null;
@@ -165,7 +166,7 @@ export const opcaoChamado = chamada('opcaoChamado', async (req) => {
     else {
       const o = OPCOES[opcao], art = kb || (o.artigo ? ARTIGOS.find((x) => x.id === o.artigo) : null);
       Object.assign(up, { categoria: o.categoria, aguardaOrdem: opcao === 'ordem', ...(s.get('assunto') === 'Atendimento pelo chat' ? { assunto: rotulo } : {}) });
-      msgs.push(art ? { de: 'bot', t: `${art.titulo}\n${art.texto}\n\nIsso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...(kb ? { artigo: kb.id.slice(3) } : {}) }
+      msgs.push(art ? { de: 'bot', t: `${art.titulo}\n${art.texto}\n\nIsso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...(kb && (kb.imagens || 0) > 0 ? { artigo: kb.id.slice(3) } : {}) }
         : { de: 'bot', t: o.pede || 'Pode escrever.', em: agora() + 1, por: ASSISTENTE, botoes: [{ id: 'menu', t: 'Outro assunto' }] });
       if (o.categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} pediu ajuda para cancelar uma venda pelo chat do SOLUTION.`, ref.id);
     }
@@ -197,7 +198,7 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
     if (status === 'BOT' && !interno && ordemBot) msgs.push({ de: 'bot', t: ordemBot.t, em: agora() + 1, por: ASSISTENTE, botoes: botoesOrdem(c.papel) });
     else if (status === 'BOT' && !interno) {
       const auto = arquivo || pedeHumano(t) ? null : respostaAutomatica(t, base);
-      msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos) } : viaIA ? { de: 'bot', t: `${viaIA}\n\nIsso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ia: true } as Msg : msgHumano(null, fora));
+      msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos, base) } : viaIA ? { de: 'bot', t: `${viaIA}\n\nIsso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ia: true } as Msg : msgHumano(null, fora));
       if (!auto && !viaIA) status = 'HUMANO';
     }
     const ord = !interno && !s.get('ordemProtocolo') ? ordemNoTexto(t) : '';
