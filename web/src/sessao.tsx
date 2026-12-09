@@ -39,6 +39,20 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
     return () => { u1(); u2(); };
   }, [user, claims.tid]);
 
+  // reset do sistema feito pelo SOLUTION: sessão anterior ao reset limpa tudo o que ficou guardado e volta para o login
+  useEffect(() => {
+    const r = Number((membro as any)?.resetSistemaEm) || 0;
+    if (!r || !user) return;
+    user.getIdTokenResult().then(async (t) => {
+      if (new Date(t.authTime).getTime() >= r) return;
+      try { localStorage.clear(); sessionStorage.clear(); } catch { /* sem armazenamento */ }
+      try { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } catch { /* sem cache */ }
+      try { const rs = await navigator.serviceWorker?.getRegistrations(); await Promise.all((rs || []).map((x) => x.unregister())); } catch { /* sem service worker */ }
+      await signOut(auth).catch(() => null);
+      location.replace(`${import.meta.env.BASE_URL}entrar`);
+    }).catch(() => null);
+  }, [(membro as any)?.resetSistemaEm, user]);
+
   const valor = useMemo<Sessao>(() => ({
     carregando, user, plat: claims.plat, tid: claims.tid, doisFatores: claims.mfa, precisaCodigo: claims.exige && !claims.mfa, membro, empresa,
     pode: (k) => Boolean(membro && membro.status === 'ATIVO' && podeMatriz(membro.papel, k, empresa?.permissoes)),
