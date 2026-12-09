@@ -842,17 +842,21 @@ function NovoTecnico({ chamado, sugestao, aoFechar }: { chamado?: any; sugestao?
 }
 
 /** Lista e conversa dos chamados técnicos. No Admin Master (OWNER) é a visão da equipe técnica. */
-export function ChamadosTecnicos({ itens, sel, setSel }: { itens: any[]; sel: string | null; setSel: (x: string | null) => void }) {
+export function ChamadosTecnicos({ itens, sel, setSel, compacto = false }: { itens: any[]; sel: string | null; setSel: (x: string | null) => void; compacto?: boolean }) {
   const s = useSessao(), tecnico = s.plat === 'OWNER', [st, setSt] = useState('abertos'), [novo, setNovo] = useState(false);
   const l = itens.filter((t) => (st === 'abertos' ? t.status !== 'CONCLUIDO' : st === 'fim' ? t.status === 'CONCLUIDO' : true) && (tecnico || st !== 'meus' || t.criadoPor?.uid === s.user?.uid));
   const atual = itens.find((t) => t.id === sel);
-  return <div className="cs-tec">
+  // na janela do Admin Master já abre o primeiro chamado em aberto
+  useEffect(() => { if (compacto && !sel && l.length) setSel(l[0].id); }, [compacto, l.length]);
+  const nAb = itens.filter((t) => t.status !== 'CONCLUIDO').length, nNovo = itens.filter((t) => (tecnico ? t.naoLidoTecnico : t.naoLidoSuporte)).length, nFim = itens.filter((t) => t.status === 'CONCLUIDO').length;
+  return <div className={'cs-tec' + (compacto ? ' compacto' : '')}>
     <div className="col" style={{ minWidth: 0 }}>
+      {compacto ? <div className="cs-tec-res"><span className={nAb ? 'al' : ''}><Wrench size={14} /><b>{nAb}</b> em aberto</span><span className={nNovo ? 'er' : ''}><Mail size={14} /><b>{nNovo}</b> sem leitura</span><span className="okk"><Check size={14} /><b>{nFim}</b> concluídos</span></div> : <>
       <CabSol icone={<Wrench />} tom="ambar" titulo={tecnico ? 'Chamados técnicos' : 'Equipe técnica'} sub={tecnico ? 'Dúvidas que a equipe SOLUTION encaminhou para você. Prazo de resposta: 72 horas.' : 'Dúvidas que o SOLUTION não resolveu e foram para a equipe técnica (Admin Master). Prazo: 72 horas, com resposta também por e-mail.'} />
       <div className="linha entre"><div />{!tecnico && <button className="btn" onClick={() => setNovo(true)}><Wrench size={15} />Novo chamado técnico</button>}</div>
       <div className="kpis" style={{ gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}><KpiT rotulo="Em aberto" valor={itens.filter((t) => t.status !== 'CONCLUIDO').length} icone={<Wrench />} tom={itens.some((t) => t.status !== 'CONCLUIDO') ? 'alerta' : 'neutro'} />
         <KpiT rotulo="Sem leitura" valor={itens.filter((t) => (tecnico ? t.naoLidoTecnico : t.naoLidoSuporte)).length} icone={<Mail />} tom={itens.some((t) => (tecnico ? t.naoLidoTecnico : t.naoLidoSuporte)) ? 'erro' : 'neutro'} />
-        <KpiT rotulo="Concluídos" valor={itens.filter((t) => t.status === 'CONCLUIDO').length} icone={<Check />} tom="ok" /></div>
+        <KpiT rotulo="Concluídos" valor={itens.filter((t) => t.status === 'CONCLUIDO').length} icone={<Check />} tom="ok" /></div></>}
       <Abas valor={st} aoMudar={setSt} opcoes={[{ k: 'abertos', t: 'Em aberto', n: itens.filter((t) => t.status !== 'CONCLUIDO').length }, ...(tecnico ? [] : [{ k: 'meus', t: 'Meus' }]), { k: 'fim', t: 'Concluídos' }, { k: 'todos', t: 'Todos', n: itens.length }]} />
       {!l.length ? <div className="card"><Vazio icone={<Wrench />} titulo="Nenhum chamado técnico nesta lista">Quando a equipe SOLUTION não souber responder, a dúvida chega aqui.</Vazio></div> : <div className="cs-tec-l">{l.map((t) => { const novo = tecnico ? t.naoLidoTecnico : t.naoLidoSuporte && t.criadoPor?.uid === s.user?.uid;
         return <button key={t.id} className={'cs-tec-i' + (sel === t.id ? ' on' : '') + (novo ? ' novo' : '')} style={{ borderLeft: `4px solid ${PRIO[t.prioridade]?.[1] || '#CBD5E1'}` }} onClick={() => setSel(t.id)}>
