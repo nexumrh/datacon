@@ -4093,6 +4093,8 @@ ${conversa}`)).trim();
       { titulo: "Conversa enviada por e-mail", atalho: "pdfemail", texto: "Enviei a conversa completa deste atendimento em PDF para o e-mail informado, {nome}. Para abrir o arquivo, use como senha a sua matr\xEDcula do DATACON." },
       { titulo: "Pesquisa de satisfa\xE7\xE3o", atalho: "avaliar", texto: "Antes de sair, {nome}, avalie o atendimento com as estrelas aqui do chat. A sua opini\xE3o ajuda o SOLUTION a melhorar." },
       { titulo: "Acesso liberado (macro)", atalho: "liberadook", texto: "Acesso liberado, {nome}! J\xE1 pode entrar de novo. Vou concluir o atendimento; qualquer coisa \xE9 s\xF3 chamar.", concluir: true, motivo: "Acesso e senha", etiquetas: ["Acesso"] },
+      { titulo: "Pedir e-mail para o QR Code do autenticador", atalho: "qrcode", texto: "Certo, {nome}! Vamos gerar um QR Code novo do Google Autenticador para voc\xEA. Me informe o e-mail onde quer receber o link (de prefer\xEAncia o seu e-mail pessoal ou o da loja). O link vale por 24 horas.", etiquetas: ["Acesso"] },
+      { titulo: "QR Code do autenticador pedido", atalho: "qrpedido", texto: "Obrigado, {nome}! J\xE1 pedi o QR Code novo para a equipe t\xE9cnica. Voc\xEA recebe no e-mail informado um link: abra, escaneie o QR Code no Google Autenticador e entre com a sua senha e o c\xF3digo novo.", etiquetas: ["Acesso"] },
       { titulo: "Encaminhado \xE0 equipe t\xE9cnica (macro)", atalho: "tecnicaok", texto: "Encaminhei para a equipe t\xE9cnica, {nome}. Voc\xEA recebe a resposta por e-mail em at\xE9 72 horas, com o protocolo {protocolo}. Vou concluir este chat por aqui.", concluir: true, motivo: "Outro" }
     ];
     salvarRespostaPronta = chamada("salvarRespostaPronta", async (req) => {
@@ -4612,6 +4614,8 @@ var init_centralSuporte = __esm({
     abrirChamadoTecnico = chamada("abrirChamadoTecnico", async (req) => {
       const a2 = await atendente(req), d = req.data || {}, assunto = [texto(d.tipo, 60), texto(d.assunto, 140)].filter(Boolean).join(" \xB7 "), t = texto(d.texto, 4e3), prioridade = ["BAIXA", "NORMAL", "ALTA", "URGENTE"].includes(d.prioridade) ? d.prioridade : "NORMAL";
       if (assunto.length < 3 || !t && !d.anexo) throw erro("invalid-argument", "Escreva o assunto e a d\xFAvida.");
+      const emailQr = d.pedido === "QR_AUTENTICADOR" ? String(d.emailQr || "").trim().toLowerCase() : "";
+      if (d.pedido === "QR_AUTENTICADOR" && (!emailValido(emailQr) || !d.chamado)) throw erro("invalid-argument", "Informe o e-mail que a pessoa passou no atendimento.");
       const ref = TEC.doc();
       const arquivo2 = d.anexo ? await salvarAnexo(`tecnico/${ref.id}`, d.anexo, a2.uid) : null;
       const ch = d.chamado ? await CH2.doc(String(d.chamado)).get() : null, prazoTec = ((await configSuporte()).prazoTecnicoHoras || 72) * 36e5;
@@ -4630,6 +4634,7 @@ var init_centralSuporte = __esm({
           atualizadoEm: agora(),
           naoLidoTecnico: true,
           naoLidoSuporte: false,
+          ...emailQr ? { pedidoQr: { email: emailQr, pedidoPor: a2.nome, em: agora() } } : {},
           chamadoId: ch?.exists ? ch.id : null,
           protocolo: ch?.exists ? ch.get("protocolo") : null,
           empresaNome: ch?.exists ? ch.get("empresaNome") : null,
@@ -4776,7 +4781,7 @@ Sem o c\xF3digo do Google Authenticator o portal n\xE3o abre. N\xE3o compartilhe
     });
     FATOS_DATACON = [
       "Login: CPF ou matr\xEDcula (M + 7 n\xFAmeros) e senha; administrador pode entrar com e-mail. Senha esquecida: o administrador da empresa manda um link de nova senha.",
-      'Google Autenticador: se a pessoa perdeu o celular ou o aplicativo, o Admin Master usa "Enviar QR Code novo do autenticador" na ficha do atendimento (ou na Equipe SOLUTION). Vai um link por e-mail, v\xE1lido por 24 horas; o c\xF3digo antigo vale at\xE9 o novo ser usado. N\xE3o existem c\xF3digos de backup.',
+      'Google Autenticador: se a pessoa perdeu o celular ou o aplicativo, o atendente do SOLUTION pergunta no chat o e-mail onde ela quer receber e usa "Pedir QR Code novo" na ficha; o pedido chega \xE0 equipe t\xE9cnica com esse e-mail e o Admin Master toca em "Enviar QR Code". Vai um link por e-mail, v\xE1lido por 24 horas; o c\xF3digo antigo vale at\xE9 o novo ser usado. N\xE3o existem c\xF3digos de backup. Nunca sugira outro e-mail: use o que o SOLUTION mandou.',
       "Resetar o sistema da pessoa (SOLUTION e Admin Master, na ficha do atendimento): desconecta todos os aparelhos, limpa os dados guardados no navegador/app, destrava tentativas erradas de senha do caixa e do autenticador. A pessoa entra de novo com login e senha.",
       "Cancelamento de venda: s\xF3 o SOLUTION faz, a pedido do gerente ou do administrador da loja; estorno sempre em dinheiro, descontado do caixa da loja. Ordem sem pagamento em 1 hora \xE9 cancelada sozinha.",
       "Cadastro de lojas, gerentes e vendedores: s\xF3 o administrador da empresa.",
@@ -11637,6 +11642,7 @@ var limparIdempotencia = onSchedule({ schedule: "50 4 * * *", region: REGIAO, ti
 // ../functions/src/doisfatores.ts
 init_contexto();
 init_comum();
+init_firestore();
 init_contexto();
 init_auditoria();
 init_email();
@@ -11765,7 +11771,15 @@ var PORTAL_DO_PAPEL = { ADMIN: "administrador", FINANCEIRO: "administrador", SUP
 var enviarNovoAutenticador = chamada("enviarNovoAutenticador", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]), d = req.data || {}, motivo = texto(d.motivo, 200);
   if (motivo.length < 5) throw erro("invalid-argument", "Informe como a identidade da pessoa foi confirmada.");
-  let uid = String(d.uid || ""), tid = "", protocolo = "", papel = "";
+  let uid = String(d.uid || ""), tid = "", protocolo = "", papel = "", emailDestino = String(d.email || "").trim().toLowerCase(), tecRef = null;
+  if (d.tecnicoId) {
+    tecRef = db.collection("chamadosTecnicos").doc(String(d.tecnicoId));
+    const tc = await tecRef.get();
+    if (!tc.exists || !tc.get("chamadoId")) throw erro("not-found", "Chamado t\xE9cnico sem atendimento ligado.");
+    d.chamadoId = tc.get("chamadoId");
+    emailDestino = emailDestino || String(tc.get("pedidoQr")?.email || "");
+  }
+  if (emailDestino && !emailDestino.match(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/)) throw erro("invalid-argument", "E-mail inv\xE1lido.");
   if (d.chamadoId) {
     const ch = await db.collection("suporteChamados").doc(String(d.chamadoId)).get();
     if (!ch.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
@@ -11780,8 +11794,8 @@ var enviarNovoAutenticador = chamada("enviarNovoAutenticador", async (req) => {
   }
   const u = await auth2.getUser(uid).catch(() => null);
   if (!u) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
-  const email = String(u.email || "");
-  if (!email || email.endsWith("@cpf.datacon.app")) throw erro("failed-precondition", "Esta pessoa n\xE3o tem e-mail cadastrado. Cadastre o e-mail dela antes de enviar.");
+  const email = emailDestino || (String(u.email || "").endsWith("@cpf.datacon.app") ? "" : String(u.email || ""));
+  if (!email) throw erro("failed-precondition", "Informe o e-mail para onde mandar o QR Code (pe\xE7a \xE0 pessoa pelo SOLUTION).");
   const s = await SEG(uid).get();
   if (!s.get("ativo")) throw erro("failed-precondition", "Esta pessoa n\xE3o usa o autenticador.");
   const token = randomBytes8(24).toString("base64url"), expira = agora() + 24 * 36e5, sg = novoSegredo();
@@ -11807,6 +11821,8 @@ var enviarNovoAutenticador = chamada("enviarNovoAutenticador", async (req) => {
     aP.fechar();
   });
   const m = email.replace(/^(.).*(@.*)$/, "$1***$2");
+  if (tecRef) await tecRef.update({ msgs: FieldValue.arrayUnion({ de: "tecnico", t: `QR Code novo do autenticador enviado para ${email} (link v\xE1lido por 24 horas).`, em: agora(), por: p.nome }), status: "RESPONDIDO", respondidoTecnicoEm: agora(), atualizadoEm: agora(), naoLidoSuporte: true, naoLidoTecnico: false, "pedidoQr.enviadoEm": agora() }).catch(() => null);
+  if (d.chamadoId) await db.collection("suporteChamados").doc(String(d.chamadoId)).update({ msgs: FieldValue.arrayUnion({ de: "atendente", auto: true, t: `Enviamos o QR Code novo do Google Autenticador para ${m}. Abra o e-mail, toque em "Abrir o QR Code novo", escaneie no aplicativo e entre com a sua senha e o c\xF3digo novo. O link vale por 24 horas.`, em: agora(), por: "Equipe t\xE9cnica DATACON" }), naoLidoUsuario: true, atualizadoEm: agora() }).catch(() => null);
   return { ok: true, email: m, expira };
 });
 var lerNovoAutenticador = chamada("lerNovoAutenticador", async (req) => {

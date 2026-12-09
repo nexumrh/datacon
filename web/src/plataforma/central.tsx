@@ -511,11 +511,38 @@ function Ficha({ c }: { c: any }) {
         {f.usuario.ultimoAcesso && <Kv k="Último acesso" v={fmtData(f.usuario.ultimoAcesso)} />}
         {f.loja && <Kv k="Loja do chamado" v={`${f.loja.codigo} · ${f.loja.nome}`} />}
         <p className="peq mut" style={{ margin: '8px 0 0' }}>A consulta a estes dados fica registrada na auditoria (LGPD). Use só para o atendimento.</p>
-        <div className="linha" style={{ gap: 6, flexWrap: 'wrap' }}><NovoAutenticador chamadoId={c.id} nome={f.usuario.nome} temEmail={!!f.usuario.email} />{['GERENTE', 'VENDEDOR', 'CAIXA'].includes(c.papel) && !f.usuario.removido && <ResetarSistema c={c} nome={f.usuario.nome} />}</div></div>
+        <div className="linha" style={{ gap: 6, flexWrap: 'wrap' }}><PedirQrAutenticador c={c} emailCadastro={f.usuario.email || ''} />{['GERENTE', 'VENDEDOR', 'CAIXA'].includes(c.papel) && !f.usuario.removido && <ResetarSistema c={c} nome={f.usuario.nome} />}</div></div>
       <div className="cs-sec"><h4><History size={13} /> Outros chamados</h4>{!f.historico.length ? <span className="peq mut">Primeiro chamado desta pessoa.</span> : f.historico.map((h: any) => <div key={h.id} className="cs-hist"><span>{protFmt(h.protocolo)} · {h.assunto}</span><small>{fmtData(h.criadoEm).slice(0, 10)} · {ST[h.status]?.[0] || h.status}{h.nota ? ` · ${'★'.repeat(h.nota)}` : ''}</small></div>)}</div>
     </> : <EmpresaAcoes emp={f.empresa} usuario={f.usuario} chamado={c.id} lojaChamado={f.loja} aoMudar={() => setN(n + 1)} />}
   </aside>;
 }
+/** QR Code novo do Google Autenticador: o SOLUTION pergunta o e-mail no chat (mensagem pronta) e encaminha à equipe técnica com esse e-mail. */
+function PedirQrAutenticador({ c, emailCadastro }: { c: any; emailCadastro: string }) {
+  const s = useSessao(), toast = useToast(), [ab, setAb] = useState(false);
+  const doChat = [...(c.msgs || [])].reverse().filter((m: any) => m.de === 'user').map((m: any) => (String(m.t || '').match(/[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i) || [])[0]).find(Boolean) || '';
+  const [email, setEmail] = useState('');
+  useEffect(() => { if (ab && !email && doChat) setEmail(doChat); }, [doChat, ab]);
+  const ok = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
+  const tecAberto = c.tecnicoId && c.tecnicoNumero;
+  return <>
+    <button className="btn sec sm" style={{ marginTop: 10 }} onClick={() => { setEmail(doChat || ''); setAb(true); }}><KeyRound size={14} />Pedir QR Code novo (autenticador)</button>
+    {ab && <Modal titulo="QR Code novo do Google Autenticador" sub={`${c.nome} · para quem perdeu o celular ou o aplicativo`} icone={<KeyRound />} aoFechar={() => setAb(false)}
+      rodape={<div className="linha entre" style={{ width: '100%' }}>
+        <BotaoAcao classe="btn sec" acao={async () => { await api('responderChamadoPlataforma', { id: c.id, texto: `Certo, ${String(c.nome || '').split(' ')[0]}! Vamos gerar um QR Code novo do Google Autenticador para você. Me informe o e-mail onde quer receber o link (de preferência o seu e-mail pessoal ou o da loja). O link vale por 24 horas.` }); toast('Pergunta enviada no chat'); setAb(false); }}><MessageSquareText size={15} />Perguntar o e-mail no chat</BotaoAcao>
+        <div className="linha" style={{ gap: 6 }}>{s.plat === 'OWNER' && <BotaoAcao classe="btn sec" desabilitado={!ok} confirmar={`Enviar agora o QR Code novo para ${email}?`} acao={async () => { const r: any = await api('enviarNovoAutenticador', { chamadoId: c.id, email: email.trim(), motivo: 'Admin Master enviou pelo atendimento; e-mail informado pela pessoa no chat' }); toast(`Enviado para ${r.email}`); setAb(false); }}>Enviar agora (Admin Master)</BotaoAcao>}
+          <BotaoAcao desabilitado={!ok} acao={async () => {
+            const r: any = await api('abrirChamadoTecnico', { chamado: c.id, tipo: 'Autenticador', assunto: 'QR Code novo do Google Autenticador', prioridade: 'ALTA', pedido: 'QR_AUTENTICADOR', emailQr: email.trim(), avisarPessoa: false,
+              texto: `${c.nome} (${PAPEL[c.papel] || c.papel}, ${c.empresaNome}) não consegue entrar: perdeu o acesso ao Google Autenticador. E-mail informado no atendimento para receber o QR Code: ${email.trim()}.` });
+            await api('responderChamadoPlataforma', { id: c.id, texto: `Obrigado, ${String(c.nome || '').split(' ')[0]}! Já pedi o QR Code novo para a equipe técnica. Você vai receber no e-mail ${email.trim()} um link: abra, escaneie o QR Code no Google Autenticador e entre com a sua senha e o código novo.` }).catch(() => null);
+            toast(`Pedido ${r.numero || ''} enviado à equipe técnica`); setAb(false);
+          }}><Send size={15} />Encaminhar à equipe técnica</BotaoAcao></div></div>}>
+      <div className="col">
+        <ol className="peq" style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}><li>Confirme que é a pessoa (nome completo, matrícula, loja).</li><li>Toque em <b>Perguntar o e-mail no chat</b>: vai a mensagem pronta pedindo o e-mail.</li><li>Quando ela responder, o e-mail aparece abaixo sozinho. Toque em <b>Encaminhar à equipe técnica</b>.</li></ol>
+        <Campo rotulo="E-mail para receber o QR Code" dica={doChat ? 'Pegamos o e-mail que a pessoa escreveu no chat.' : emailCadastro ? `No cadastro: ${emailCadastro} (use só se a pessoa confirmar).` : 'A pessoa ainda não informou o e-mail no chat.'}><input className="inp" type="email" value={email} placeholder="e-mail que a pessoa informou" onChange={(e) => setEmail(e.target.value)} /></Campo>
+        {tecAberto && <span className="peq mut">Este atendimento já tem o chamado técnico {c.tecnicoNumero}. Um novo pedido abre outro chamado técnico.</span>}</div></Modal>}
+  </>;
+}
+
 /** Resetar o sistema de gerente, vendedor ou caixa (SOLUTION e Admin Master): desconecta os aparelhos, limpa o que ficou guardado e destrava tentativas. */
 function ResetarSistema({ c, nome }: { c: any; nome: string }) {
   const toast = useToast(), [ab, setAb] = useState(false), [motivo, setMotivo] = useState('');
@@ -847,6 +874,8 @@ function ConversaTecnica({ t, tecnico }: { t: any; tecnico: boolean }) {
   return <div className="card cs-tec-c">
     <div className="linha entre"><div><b>{t.numero} · {t.assunto}</b><div className="peq mut">{t.criadoPor?.nome} · matrícula {t.criadoPor?.matricula} · {fmtData(t.criadoEm)}{t.protocolo ? ` · protocolo ${protFmt(t.protocolo)} (${t.empresaNome}, cód. ${t.empresaCodigo})` : ''}</div></div>
       <div className="linha">{t.status !== 'CONCLUIDO' ? <BotaoAcao classe="btn sm cs-ok" confirmar="Concluir o chamado técnico? Depois de concluído, ninguém manda mais mensagens nele (uma dúvida nova vira um chamado novo)." acao={() => api('responderChamadoTecnico', { id: t.id, concluir: true })}><Check size={14} />Concluir</BotaoAcao> : <span className="selo ok">Concluído{t.concluidoPor ? ` por ${t.concluidoPor}` : ''}</span>}</div></div>
+    {t.pedidoQr && <div className="cs-risco ret" style={{ margin: 0 }}><KeyRound size={18} /><div><b>Pedido de QR Code novo do Google Autenticador</b><span>Enviar para <b>{t.pedidoQr.email}</b> (e-mail que a pessoa informou ao SOLUTION{t.pedidoQr.pedidoPor ? `, pedido por ${t.pedidoQr.pedidoPor}` : ''}).{t.pedidoQr.enviadoEm ? ` Enviado em ${fmtData(t.pedidoQr.enviadoEm).slice(0, 16)}.` : ''}</span></div>
+      {tecnico && <BotaoAcao classe="btn sm" confirmar={`Enviar o QR Code novo do autenticador para ${t.pedidoQr.email}? O link vale 24 horas e o código antigo continua até o novo ser usado.`} acao={async () => { const r: any = await api('enviarNovoAutenticador', { tecnicoId: t.id, motivo: `Pedido do SOLUTION no ${t.numero}; e-mail informado pela pessoa no atendimento ${protFmt(t.protocolo)}` }); toast(`QR Code enviado para ${r.email}`); }}><Send size={14} />{t.pedidoQr.enviadoEm ? 'Enviar de novo' : 'Enviar QR Code'}</BotaoAcao>}</div>}
     {pz && <div className="cs-aviso" style={{ color: pz[1], margin: 0 }}><Clock size={13} style={{ verticalAlign: -2 }} /> {pz[0]}{t.prazoEm ? ` · responder até ${fmtData(t.prazoEm).slice(0, 16)}` : ''}</div>}
     {t.encaminhado ? <div className="cs-aviso" style={{ margin: 0, color: '#15803D' }}><Check size={13} style={{ verticalAlign: -2 }} /> Resposta encaminhada para a pessoa por {t.encaminhado.por} em {fmtData(t.encaminhado.em).slice(0, 16)}{t.encaminhado.email ? ` (e-mail ${t.encaminhado.email})` : ' (pelo sistema)'}.{podeEncaminhar && <button className="btn sm sec" style={{ marginLeft: 8 }} onClick={() => setEnc(t.encaminhado.texto || '')}>Encaminhar de novo</button>}</div>
       : podeEncaminhar && respTec && <div className="cs-aviso" style={{ margin: 0 }}><b>A equipe técnica respondeu.</b> Encaminhe a resposta para {t.protocolo ? `a pessoa do protocolo ${protFmt(t.protocolo)}` : 'a pessoa'} por e-mail.<button className="btn sm" style={{ marginLeft: 8 }} onClick={() => setEnc(respTec.t)}><Mail size={14} />Encaminhar resposta por e-mail</button></div>}

@@ -6,6 +6,7 @@
  */
 import { db, auth, erro, exigirLogin, agora } from './contexto';
 import { chamada, APP_URL, notificar } from './comum';
+import { FieldValue } from 'firebase-admin/firestore';
 import { randomBytes, createHash } from 'node:crypto';
 import { exigirPlataforma } from './contexto';
 import { prepararAuditoria } from './lib/auditoria';
@@ -88,12 +89,15 @@ const PORTAL_DO_PAPEL: Record<string, string> = { ADMIN: 'administrador', FINANC
 export const enviarNovoAutenticador = chamada('enviarNovoAutenticador', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']), d = req.data || {}, motivo = texto(d.motivo, 200);
   if (motivo.length < 5) throw erro('invalid-argument', 'Informe como a identidade da pessoa foi confirmada.');
-  let uid = String(d.uid || ''), tid = '', protocolo = '', papel = '';
+  let uid = String(d.uid || ''), tid = '', protocolo = '', papel = '', emailDestino = String(d.email || '').trim().toLowerCase(), tecRef: FirebaseFirestore.DocumentReference | null = null;
+  // a partir do chamado técnico aberto pelo SOLUTION: usa o atendimento e o e-mail que a pessoa informou
+  if (d.tecnicoId) { tecRef = db.collection('chamadosTecnicos').doc(String(d.tecnicoId)); const tc = await tecRef.get(); if (!tc.exists || !tc.get('chamadoId')) throw erro('not-found', 'Chamado técnico sem atendimento ligado.'); d.chamadoId = tc.get('chamadoId'); emailDestino = emailDestino || String(tc.get('pedidoQr')?.email || ''); }
+  if (emailDestino && !emailDestino.match(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/)) throw erro('invalid-argument', 'E-mail inválido.');
   if (d.chamadoId) { const ch = await db.collection('suporteChamados').doc(String(d.chamadoId)).get(); if (!ch.exists) throw erro('not-found', 'Chamado não encontrado.'); uid = String(ch.get('uid')); tid = String(ch.get('tid')); protocolo = String(ch.get('protocolo') || ch.id); papel = String(ch.get('papel') || ''); }
   else { const eq = await db.collection('plataforma').doc('equipe').collection('usuarios').doc(uid).get(); if (!eq.exists) throw erro('permission-denied', 'Para usuário de empresa, envie a partir do atendimento no SOLUTION.'); papel = String(eq.get('papel') || 'SUPORTE'); }
   const u = await auth.getUser(uid).catch(() => null); if (!u) throw erro('not-found', 'Usuário não encontrado.');
-  const email = String(u.email || '');
-  if (!email || email.endsWith('@cpf.datacon.app')) throw erro('failed-precondition', 'Esta pessoa não tem e-mail cadastrado. Cadastre o e-mail dela antes de enviar.');
+  const email = emailDestino || (String(u.email || '').endsWith('@cpf.datacon.app') ? '' : String(u.email || ''));
+  if (!email) throw erro('failed-precondition', 'Informe o e-mail para onde mandar o QR Code (peça à pessoa pelo SOLUTION).');
   const s = await SEG(uid).get(); if (!s.get('ativo')) throw erro('failed-precondition', 'Esta pessoa não usa o autenticador.');
   const token = randomBytes(24).toString('base64url'), expira = agora() + 24 * 3600e3, sg = novoSegredo();
   await SEG(uid).update({ pendente: { segredo: cifrar(await chaveDaPlataforma(), sg), tokenHash: hashT(token), expira, criadoEm: agora(), criadoPor: p.nome, motivo, visto: false } });
@@ -111,6 +115,9 @@ export const enviarNovoAutenticador = chamada('enviarNovoAutenticador', async (r
     aP.fechar();
   });
   const m = email.replace(/^(.).*(@.*)$/, '$1***$2');
+  // registra no chamado técnico e avisa a pessoa no atendimento
+  if (tecRef) await tecRef.update({ msgs: FieldValue.arrayUnion({ de: 'tecnico', t: `QR Code novo do autenticador enviado para ${email} (link válido por 24 horas).`, em: agora(), por: p.nome }), status: 'RESPONDIDO', respondidoTecnicoEm: agora(), atualizadoEm: agora(), naoLidoSuporte: true, naoLidoTecnico: false, 'pedidoQr.enviadoEm': agora() }).catch(() => null);
+  if (d.chamadoId) await db.collection('suporteChamados').doc(String(d.chamadoId)).update({ msgs: FieldValue.arrayUnion({ de: 'atendente', auto: true, t: `Enviamos o QR Code novo do Google Autenticador para ${m}. Abra o e-mail, toque em "Abrir o QR Code novo", escaneie no aplicativo e entre com a sua senha e o código novo. O link vale por 24 horas.`, em: agora(), por: 'Equipe técnica DATACON' }), naoLidoUsuario: true, atualizadoEm: agora() }).catch(() => null);
   return { ok: true, email: m, expira };
 });
 
