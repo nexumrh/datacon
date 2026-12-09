@@ -8,7 +8,7 @@ import { db, auth, erro, exigirLogin, agora } from './contexto';
 import { chamada, APP_URL, notificar } from './comum';
 import { FieldValue } from 'firebase-admin/firestore';
 import { randomBytes, createHash } from 'node:crypto';
-import { exigirPlataforma } from './contexto';
+import { exigirPlataforma, loginComDoisFatores } from './contexto';
 import { prepararAuditoria } from './lib/auditoria';
 import { enviarEmail } from './email';
 import { texto } from './lib/valida';
@@ -19,7 +19,9 @@ import { novoSegredo, verificar, urlOtp } from './lib/totp';
 const SEG = (uid: string) => db.collection('segredos2fa').doc(uid);
 async function marcarLogin(uid: string, authTime: number, extra: Record<string, unknown> = {}) {
   const u = await auth.getUser(uid);
-  await auth.setCustomUserClaims(uid, { ...(u.customClaims || {}), ...extra, mfa: authTime });
+  // guarda os últimos logins confirmados: confirmar o código num aparelho não derruba a sessão já confirmada em outro
+  const ant = ((u.customClaims || {}) as any).mfas, mfas = [...new Set([...(Array.isArray(ant) ? ant : []), authTime])].slice(-8);
+  await auth.setCustomUserClaims(uid, { ...(u.customClaims || {}), ...extra, mfa: authTime, mfas });
 }
 async function conferir(uid: string, cod: string) {
   const s = await SEG(uid).get();
@@ -64,7 +66,7 @@ export const verificar2fa = chamada('verificar2fa', async (req) => {
 });
 export const status2fa = chamada('status2fa', async (req) => {
   const uid = exigirLogin(req), s = await SEG(uid).get();
-  return { ativo: !!s.get('ativo'), ativadoEm: s.get('ativadoEm') || null, esteLogin: req.auth!.token.mfa === req.auth!.token.auth_time };
+  return { ativo: !!s.get('ativo'), ativadoEm: s.get('ativadoEm') || null, esteLogin: loginComDoisFatores(req) };
 });
 /** Desligar: só usuários de empresa (plataforma é obrigatória), com um código válido. */
 export const desativar2fa = chamada('desativar2fa', async (req) => {
@@ -72,7 +74,7 @@ export const desativar2fa = chamada('desativar2fa', async (req) => {
   if (req.auth!.token.plat) throw erro('failed-precondition', 'Na plataforma a verificação em duas etapas é obrigatória.');
   await conferir(uid, req.data?.codigo);
   await SEG(uid).delete();
-  const u = await auth.getUser(uid), { mfa, exige2fa, ...resto } = (u.customClaims || {}) as any;
+  const u = await auth.getUser(uid), { mfa, mfas, exige2fa, ...resto } = (u.customClaims || {}) as any;
   await auth.setCustomUserClaims(uid, resto);
   return { ok: true };
 });

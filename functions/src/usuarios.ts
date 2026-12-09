@@ -392,7 +392,7 @@ export const selecionarEmpresa = chamada('selecionarEmpresa', async (req) => {
   if (!['ATIVO', 'BLOQUEADO'].includes(m.get('status'))) throw erro('permission-denied', 'Seu acesso a esta empresa ainda não foi liberado.');
   if (t.get('situacao') !== 'ATIVA' && t.get('situacao') !== 'SUSPENSA') throw erro('permission-denied', 'O ambiente desta empresa está encerrado.');
   const cl = (await auth.getUser(uid)).customClaims || {};
-  await auth.setCustomUserClaims(uid, { ...(cl.exige2fa ? { exige2fa: true, mfa: cl.mfa } : {}), tid });
+  await auth.setCustomUserClaims(uid, { ...(cl.exige2fa ? { exige2fa: true, mfa: cl.mfa, mfas: cl.mfas || [] } : {}), tid });
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
     a.registrar({ operacao: bloqueado ? 'Acesso com bloqueio (tela de bloqueio)' : 'Acesso à empresa', uid, nome: m.get('nome'), papel: m.get('papel'), alvo: uid });
