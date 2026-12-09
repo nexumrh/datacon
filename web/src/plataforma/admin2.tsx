@@ -10,7 +10,7 @@ import { Users, UserCheck, UserX, UserPlus, Headphones, KeyRound, Wrench, Search
 import { Kpi as KpiN } from '../ui';
 import { ChamadosTecnicos, ChipArquivo, baixarArquivo } from './central';
 import { PORTAIS } from '../portal';
-import { ChatEquipe } from './central';
+import { ChatEquipe, NovoAutenticador } from './central';
 
 const Carregando = () => <p className="mut">Carregando…</p>;
 const iniciais = (n: string) => String(n || '?').replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
@@ -120,6 +120,7 @@ export function Equipe() {
     {ficha && <Modal larga titulo={ficha.nome} sub={ficha.papel === 'OWNER' ? 'Admin Master' : `Atendente do SOLUTION · matrícula ${ficha.matricula || '—'}`} icone={<Headphones />} aoFechar={() => setFicha(null)} rodape={ficha.papel !== 'OWNER' && <BotaoAcao confirmar={`Gerar uma senha provisória nova para ${ficha.nome} e enviar por e-mail?`} acao={async () => { setAcesso(await api('cadastrarAtendente', { uid: ficha.id })); setFicha(null); }}>Reenviar acesso por e-mail</BotaoAcao>}>
       <div className="col"><div className="m2-ficha-top"><Avatar nome={ficha.nome} cor="#1D4ED8" /><div className="col" style={{ gap: 2 }}><b style={{ fontSize: 17 }}>{ficha.nome}</b><span className="peq mut">{ficha.papel === 'OWNER' ? 'Admin Master' : 'Atendente do SOLUTION'}</span></div></div>
         <div className="m2-sec">{[['Matrícula', ficha.matricula || '—'], ['Entrada no portal', ficha.matricula ? `matrícula (só os números: ${String(ficha.matricula).replace(/^M/, '')}) ou e-mail` : 'e-mail'], ['E-mail', ficha.email], ['WhatsApp', ficha.telefone ? fmtTel(ficha.telefone) : '—'], ['CPF', ficha.cpf ? mascaraCpf(ficha.cpf) : '—'], ['Situação', ficha.ativo || ficha.papel === 'OWNER' ? 'Ativo' : 'Desativado'], ['Primeiro acesso', ficha.trocarSenha ? 'Ainda não fez (senha provisória)' : 'Feito'], ['Acesso enviado em', ficha.acessoEnviadoEm ? fmtData(ficha.acessoEnviadoEm) : '—'], ['Na equipe desde', ficha.criadoEm ? fmtData(ficha.criadoEm).slice(0, 10) : '—']].map(([k, v]) => <div key={k} className="m2-kv"><span>{k}</span><b>{v}</b></div>)}</div>
+        <div><NovoAutenticador uid={ficha.uid || ficha.id} nome={ficha.nome} temEmail={!!ficha.email} /></div>
         <span className="peq mut">A senha não aparece. “Reenviar acesso” gera uma senha provisória nova e manda por e-mail (e o texto para o WhatsApp); no primeiro acesso a pessoa troca a senha e ativa o Google Authenticator.</span></div></Modal>}
     {acesso && <Modal larga titulo="Acesso do atendente" sub="Mostrado uma única vez" icone={<KeyRound />} tom="ok" aoFechar={() => setAcesso(null)}>
       <div className="col">

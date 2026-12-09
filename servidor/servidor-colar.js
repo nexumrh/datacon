@@ -4966,6 +4966,7 @@ __export(src_exports, {
   enviarFormularioChamado: () => enviarFormularioChamado,
   enviarImagemBase: () => enviarImagemBase,
   enviarMinhasMetasAgora: () => enviarMinhasMetasAgora,
+  enviarNovoAutenticador: () => enviarNovoAutenticador,
   enviarPedidoCompra: () => enviarPedidoCompra,
   enviarTranscricao: () => enviarTranscricao,
   enviarTransferencia: () => enviarTransferencia,
@@ -5009,6 +5010,7 @@ __export(src_exports, {
   lancarPedido: () => lancarPedido,
   lerChamadoTecnico: () => lerChamadoTecnico,
   lerConfigSuporte: () => lerConfigSuporte,
+  lerNovoAutenticador: () => lerNovoAutenticador,
   limparIdempotencia: () => limparIdempotencia,
   linkNovaSenha: () => linkNovaSenha,
   listarBloqueiosPlataforma: () => listarBloqueiosPlataforma,
@@ -11556,8 +11558,13 @@ var limparIdempotencia = onSchedule({ schedule: "50 4 * * *", region: REGIAO, ti
 // ../functions/src/doisfatores.ts
 init_contexto();
 init_comum();
+init_contexto();
+init_auditoria();
+init_email();
+init_valida();
 init_cifra();
 init_chaves();
+import { randomBytes as randomBytes8, createHash as createHash4 } from "node:crypto";
 
 // ../functions/src/lib/totp.ts
 import { createHmac as createHmac4, randomBytes as randomBytes7 } from "node:crypto";
@@ -11618,7 +11625,15 @@ async function conferir(uid, cod) {
   const sg = decifrar(await chaveDaPlataforma(), s.get("segredo"));
   const falhas = Number(s.get("falhas") || 0), ate = Number(s.get("bloqueadoAte") || 0);
   if (ate > agora()) throw erro("resource-exhausted", "Muitos c\xF3digos errados. Aguarde alguns minutos.");
-  const passo = verificar2(sg, String(cod || ""), agora(), Number(s.get("ultimoPasso") ?? -1));
+  let passo = verificar2(sg, String(cod || ""), agora(), Number(s.get("ultimoPasso") ?? -1));
+  const pend = s.get("pendente");
+  if (passo === null && pend?.segredo && Number(pend.expira) > agora()) {
+    const sgN = decifrar(await chaveDaPlataforma(), pend.segredo), pN = verificar2(sgN, String(cod || ""), agora(), -1);
+    if (pN !== null) {
+      await SEG(uid).update({ segredo: pend.segredo, ultimoPasso: pN, falhas: 0, pendente: null, trocadoEm: agora(), trocadoPor: pend.criadoPor || null });
+      return await SEG(uid).get();
+    }
+  }
   if (passo === null) {
     await SEG(uid).update({ falhas: falhas + 1, ...falhas + 1 >= 5 ? { bloqueadoAte: agora() + 5 * 6e4, falhas: 0 } : {} });
     throw erro("invalid-argument", "C\xF3digo incorreto ou j\xE1 usado. Confira o hor\xE1rio do celular.");
@@ -11658,6 +11673,73 @@ var desativar2fa = chamada("desativar2fa", async (req) => {
   const u = await auth2.getUser(uid), { mfa, exige2fa, ...resto } = u.customClaims || {};
   await auth2.setCustomUserClaims(uid, resto);
   return { ok: true };
+});
+var hashT = (t) => createHash4("sha256").update(t).digest("hex");
+var RAIZ = () => {
+  try {
+    return new URL(APP_URL.value()).origin + "/";
+  } catch {
+    return "https://nexumrh.github.io/";
+  }
+};
+var PORTAL_DO_PAPEL = { ADMIN: "administrador", FINANCEIRO: "administrador", SUPORTE_INT: "administrador", GERENTE: "gerente-datacon", VENDEDOR: "vendedor-datacon", CAIXA: "administrador", OWNER: "admin-master", SUPORTE: "suporte-datacon" };
+var enviarNovoAutenticador = chamada("enviarNovoAutenticador", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]), d = req.data || {}, motivo = texto(d.motivo, 200);
+  if (motivo.length < 5) throw erro("invalid-argument", "Informe como a identidade da pessoa foi confirmada.");
+  let uid = String(d.uid || ""), tid = "", protocolo = "", papel = "";
+  if (d.chamadoId) {
+    const ch = await db.collection("suporteChamados").doc(String(d.chamadoId)).get();
+    if (!ch.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
+    uid = String(ch.get("uid"));
+    tid = String(ch.get("tid"));
+    protocolo = String(ch.get("protocolo") || ch.id);
+    papel = String(ch.get("papel") || "");
+  } else {
+    const eq = await db.collection("plataforma").doc("equipe").collection("usuarios").doc(uid).get();
+    if (!eq.exists) throw erro("permission-denied", "Para usu\xE1rio de empresa, envie a partir do atendimento no SOLUTION.");
+    papel = String(eq.get("papel") || "SUPORTE");
+  }
+  const u = await auth2.getUser(uid).catch(() => null);
+  if (!u) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
+  const email = String(u.email || "");
+  if (!email || email.endsWith("@cpf.datacon.app")) throw erro("failed-precondition", "Esta pessoa n\xE3o tem e-mail cadastrado. Cadastre o e-mail dela antes de enviar.");
+  const s = await SEG(uid).get();
+  if (!s.get("ativo")) throw erro("failed-precondition", "Esta pessoa n\xE3o usa o autenticador.");
+  const token = randomBytes8(24).toString("base64url"), expira = agora() + 24 * 36e5, sg = novoSegredo();
+  await SEG(uid).update({ pendente: { segredo: cifrar(await chaveDaPlataforma(), sg), tokenHash: hashT(token), expira, criadoEm: agora(), criadoPor: p.nome, motivo, visto: false } });
+  const link = `${RAIZ()}${PORTAL_DO_PAPEL[papel] || "administrador"}/autenticador?t=${token}`;
+  const corpo = `<p>Ol\xE1, ${String(u.displayName || "").split(" ")[0] || "tudo bem"}.</p><p>A equipe DATACON gerou um <b>novo QR Code do Google Autenticador</b> para a sua conta, como voc\xEA pediu ao suporte.</p>
+<p style="text-align:center;margin:22px 0"><a href="${link}" style="background:#1D4ED8;color:#fff;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir o QR Code novo</a></p>
+<ol><li>Abra o link no computador (ou em outro aparelho) e, no celular, escaneie o QR Code com o Google Autenticador.</li><li>Entre no DATACON normalmente e digite o c\xF3digo de 6 n\xFAmeros da conta nova.</li><li>Pronto: o c\xF3digo antigo deixa de valer. Pode apagar a conta antiga do DATACON no aplicativo.</li></ol>
+<p style="color:#5B6577;font-size:12px">O link vale por 24 horas. Se voc\xEA n\xE3o pediu isso, n\xE3o abra o link e avise o suporte: a sua senha continua sendo necess\xE1ria para entrar.</p>`;
+  const r = await enviarEmail(email, "DATACON \xB7 Novo QR Code do autenticador", corpo, "autenticador-novo");
+  if (!r.ok) {
+    await SEG(uid).update({ pendente: null });
+    throw erro("failed-precondition", r.erro || "N\xE3o foi poss\xEDvel enviar o e-mail agora.");
+  }
+  await db.runTransaction(async (tx) => {
+    const aP = await prepararAuditoria(db, tx, "plataforma"), aT = tid ? await prepararAuditoria(db, tx, `tenants/${tid}`) : null;
+    aP.registrar({ operacao: "Novo autenticador enviado por e-mail", uid: p.uid, nome: p.nome, papel: p.papel, alvo: `${u.displayName || uid}${protocolo ? ` (atendimento ${protocolo})` : ""}`, motivo });
+    if (aT) {
+      aT.registrar({ operacao: "Admin Master enviou um novo QR Code do autenticador por e-mail", uid: p.uid, nome: `${p.nome} (Admin Master)`, papel: "PLATAFORMA", alvo: String(u.displayName || uid), motivo: `${motivo}${protocolo ? ` \xB7 atendimento ${protocolo}` : ""}` });
+      notificar(tx, tid, uid, "SEGURANCA", "O suporte enviou para o seu e-mail um novo QR Code do Google Autenticador. Se n\xE3o foi voc\xEA que pediu, avise o administrador.", uid);
+      aT.fechar();
+    }
+    aP.fechar();
+  });
+  const m = email.replace(/^(.).*(@.*)$/, "$1***$2");
+  return { ok: true, email: m, expira };
+});
+var lerNovoAutenticador = chamada("lerNovoAutenticador", async (req) => {
+  const t = String(req.data?.t || "");
+  if (t.length < 20) throw erro("invalid-argument", "Link inv\xE1lido.");
+  const q = await db.collection("segredos2fa").where("pendente.tokenHash", "==", hashT(t)).limit(1).get();
+  const d = q.docs[0];
+  if (!d || Number(d.get("pendente.expira")) < agora()) throw erro("failed-precondition", "Este link venceu ou j\xE1 foi usado. Pe\xE7a outro ao suporte.");
+  const sg = decifrar(await chaveDaPlataforma(), d.get("pendente.segredo")), u = await auth2.getUser(d.id).catch(() => null);
+  const conta3 = String(u?.email || d.id).replace("@cpf.datacon.app", "");
+  await d.ref.update({ "pendente.visto": true, "pendente.vistoEm": agora() });
+  return { url: urlOtp(sg, conta3), segredo: sg, conta: conta3, expira: d.get("pendente.expira") };
 });
 
 // ../functions/src/index.ts

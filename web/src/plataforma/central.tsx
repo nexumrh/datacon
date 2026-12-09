@@ -509,11 +509,26 @@ function Ficha({ c }: { c: any }) {
         <Kv k="Situação" v={f.usuario.removido ? 'Removido da empresa' : f.usuario.suspensoPlataforma ? <span className="selo erro">Suspenso pelo suporte</span> : f.usuario.status === 'ATIVO' ? <span className="selo ok">Ativo</span> : <span className="selo alerta">{f.usuario.status}</span>} />
         {f.usuario.ultimoAcesso && <Kv k="Último acesso" v={fmtData(f.usuario.ultimoAcesso)} />}
         {f.loja && <Kv k="Loja do chamado" v={`${f.loja.codigo} · ${f.loja.nome}`} />}
-        <p className="peq mut" style={{ margin: '8px 0 0' }}>A consulta a estes dados fica registrada na auditoria (LGPD). Use só para o atendimento.</p></div>
+        <p className="peq mut" style={{ margin: '8px 0 0' }}>A consulta a estes dados fica registrada na auditoria (LGPD). Use só para o atendimento.</p>
+        <NovoAutenticador chamadoId={c.id} nome={f.usuario.nome} temEmail={!!f.usuario.email} /></div>
       <div className="cs-sec"><h4><History size={13} /> Outros chamados</h4>{!f.historico.length ? <span className="peq mut">Primeiro chamado desta pessoa.</span> : f.historico.map((h: any) => <div key={h.id} className="cs-hist"><span>{protFmt(h.protocolo)} · {h.assunto}</span><small>{fmtData(h.criadoEm).slice(0, 10)} · {ST[h.status]?.[0] || h.status}{h.nota ? ` · ${'★'.repeat(h.nota)}` : ''}</small></div>)}</div>
     </> : <EmpresaAcoes emp={f.empresa} usuario={f.usuario} chamado={c.id} lojaChamado={f.loja} aoMudar={() => setN(n + 1)} />}
   </aside>;
 }
+/** Admin Master: manda por e-mail um QR Code novo do Google Autenticador (perdeu o celular ou o aplicativo). */
+export function NovoAutenticador({ chamadoId, uid, nome, temEmail = true }: { chamadoId?: string; uid?: string; nome: string; temEmail?: boolean }) {
+  const s = useSessao(), toast = useToast(), [ab, setAb] = useState(false), [motivo, setMotivo] = useState('');
+  if (s.plat !== 'OWNER') return null;
+  return <>
+    <button className="btn sec sm" style={{ marginTop: 10 }} disabled={!temEmail} title={temEmail ? '' : 'Sem e-mail cadastrado'} onClick={() => { setMotivo(''); setAb(true); }}><KeyRound size={14} />Enviar QR Code novo do autenticador</button>
+    {ab && <Modal titulo="Novo QR Code do autenticador" sub={`${nome} · vai por e-mail, com link válido por 24 horas`} icone={<KeyRound />} aoFechar={() => setAb(false)}
+      rodape={<BotaoAcao desabilitado={motivo.trim().length < 5} acao={async () => { const r: any = await api('enviarNovoAutenticador', { chamadoId, uid, motivo }); toast(`Enviado para ${r.email}`); setAb(false); }}>Enviar por e-mail</BotaoAcao>}>
+      <div className="col"><Aviso tipo="alerta">Antes de enviar, confirme que é mesmo a pessoa (por exemplo: dados do cadastro, matrícula, ligação no telefone cadastrado). Quem tiver o e-mail e a senha dela entra na conta.</Aviso>
+        <span className="peq mut">A pessoa abre o link, escaneia o QR Code novo no Google Autenticador e entra com a senha e o código novo. O código antigo continua valendo até o novo ser usado. Fica registrado na auditoria{chamadoId ? ' da empresa e no atendimento' : ''}.</span>
+        <Campo rotulo="Como a identidade foi confirmada"><input className="inp" value={motivo} maxLength={200} placeholder="Ex.: confirmou matrícula e CPF por ligação ao telefone cadastrado" onChange={(e) => setMotivo(e.target.value)} /></Campo></div></Modal>}
+  </>;
+}
+
 const Kv = ({ k, v }: { k: string; v: ReactNode }) => <div className="cs-kv"><span>{k}</span><b>{v}</b></div>;
 const FORMA: Record<string, string> = { DINHEIRO: 'Dinheiro', PIX: 'PIX', CREDITO: 'Crédito', DEBITO: 'Débito', CREDITO_TROCA: 'Crédito de troca', CREDIARIO: 'Crediário', BOLETO: 'Boleto' };
 

@@ -5,7 +5,12 @@
  * Obrigatória para a plataforma; opcional para usuários das empresas (quem ativar passa a precisar sempre).
  */
 import { db, auth, erro, exigirLogin, agora } from './contexto';
-import { chamada } from './comum';
+import { chamada, APP_URL, notificar } from './comum';
+import { randomBytes, createHash } from 'node:crypto';
+import { exigirPlataforma } from './contexto';
+import { prepararAuditoria } from './lib/auditoria';
+import { enviarEmail } from './email';
+import { texto } from './lib/valida';
 import { cifrar, decifrar } from './lib/cifra';
 import { chaveDaPlataforma } from './chaves';
 import { novoSegredo, verificar, urlOtp } from './lib/totp';
@@ -21,7 +26,13 @@ async function conferir(uid: string, cod: string) {
   const sg = decifrar<string>(await chaveDaPlataforma(), s.get('segredo'));
   const falhas = Number(s.get('falhas') || 0), ate = Number(s.get('bloqueadoAte') || 0);
   if (ate > agora()) throw erro('resource-exhausted', 'Muitos códigos errados. Aguarde alguns minutos.');
-  const passo = verificar(sg, String(cod || ''), agora(), Number(s.get('ultimoPasso') ?? -1));
+  let passo = verificar(sg, String(cod || ''), agora(), Number(s.get('ultimoPasso') ?? -1));
+  // autenticador novo enviado pelo Admin Master por e-mail: o primeiro código certo dele passa a valer e o antigo deixa de valer
+  const pend = s.get('pendente');
+  if (passo === null && pend?.segredo && Number(pend.expira) > agora()) {
+    const sgN = decifrar<string>(await chaveDaPlataforma(), pend.segredo), pN = verificar(sgN, String(cod || ''), agora(), -1);
+    if (pN !== null) { await SEG(uid).update({ segredo: pend.segredo, ultimoPasso: pN, falhas: 0, pendente: null, trocadoEm: agora(), trocadoPor: pend.criadoPor || null }); return (await SEG(uid).get()); }
+  }
   if (passo === null) { await SEG(uid).update({ falhas: falhas + 1, ...(falhas + 1 >= 5 ? { bloqueadoAte: agora() + 5 * 60e3, falhas: 0 } : {}) }); throw erro('invalid-argument', 'Código incorreto ou já usado. Confira o horário do celular.'); }
   await SEG(uid).update({ ultimoPasso: passo, falhas: 0 });
   return s;
@@ -63,4 +74,55 @@ export const desativar2fa = chamada('desativar2fa', async (req) => {
   const u = await auth.getUser(uid), { mfa, exige2fa, ...resto } = (u.customClaims || {}) as any;
   await auth.setCustomUserClaims(uid, resto);
   return { ok: true };
+});
+
+// ======================= autenticador novo enviado por e-mail (Admin Master) =======================
+const hashT = (t: string) => createHash('sha256').update(t).digest('hex');
+const RAIZ = () => { try { return new URL(APP_URL.value()).origin + '/'; } catch { return 'https://nexumrh.github.io/'; } };
+const PORTAL_DO_PAPEL: Record<string, string> = { ADMIN: 'administrador', FINANCEIRO: 'administrador', SUPORTE_INT: 'administrador', GERENTE: 'gerente-datacon', VENDEDOR: 'vendedor-datacon', CAIXA: 'administrador', OWNER: 'admin-master', SUPORTE: 'suporte-datacon' };
+/**
+ * Quem perdeu o celular ou o Google Autenticador: o Admin Master manda por e-mail um link com o QR Code novo.
+ * O código antigo continua valendo até a pessoa usar o primeiro código do novo; o link vale 24 horas.
+ * Para usuário de empresa, sempre a partir de um atendimento do SOLUTION (fica registrado no chamado e na auditoria da empresa).
+ */
+export const enviarNovoAutenticador = chamada('enviarNovoAutenticador', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']), d = req.data || {}, motivo = texto(d.motivo, 200);
+  if (motivo.length < 5) throw erro('invalid-argument', 'Informe como a identidade da pessoa foi confirmada.');
+  let uid = String(d.uid || ''), tid = '', protocolo = '', papel = '';
+  if (d.chamadoId) { const ch = await db.collection('suporteChamados').doc(String(d.chamadoId)).get(); if (!ch.exists) throw erro('not-found', 'Chamado não encontrado.'); uid = String(ch.get('uid')); tid = String(ch.get('tid')); protocolo = String(ch.get('protocolo') || ch.id); papel = String(ch.get('papel') || ''); }
+  else { const eq = await db.collection('plataforma').doc('equipe').collection('usuarios').doc(uid).get(); if (!eq.exists) throw erro('permission-denied', 'Para usuário de empresa, envie a partir do atendimento no SOLUTION.'); papel = String(eq.get('papel') || 'SUPORTE'); }
+  const u = await auth.getUser(uid).catch(() => null); if (!u) throw erro('not-found', 'Usuário não encontrado.');
+  const email = String(u.email || '');
+  if (!email || email.endsWith('@cpf.datacon.app')) throw erro('failed-precondition', 'Esta pessoa não tem e-mail cadastrado. Cadastre o e-mail dela antes de enviar.');
+  const s = await SEG(uid).get(); if (!s.get('ativo')) throw erro('failed-precondition', 'Esta pessoa não usa o autenticador.');
+  const token = randomBytes(24).toString('base64url'), expira = agora() + 24 * 3600e3, sg = novoSegredo();
+  await SEG(uid).update({ pendente: { segredo: cifrar(await chaveDaPlataforma(), sg), tokenHash: hashT(token), expira, criadoEm: agora(), criadoPor: p.nome, motivo, visto: false } });
+  const link = `${RAIZ()}${PORTAL_DO_PAPEL[papel] || 'administrador'}/autenticador?t=${token}`;
+  const corpo = `<p>Olá, ${String(u.displayName || '').split(' ')[0] || 'tudo bem'}.</p><p>A equipe DATACON gerou um <b>novo QR Code do Google Autenticador</b> para a sua conta, como você pediu ao suporte.</p>
+<p style="text-align:center;margin:22px 0"><a href="${link}" style="background:#1D4ED8;color:#fff;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir o QR Code novo</a></p>
+<ol><li>Abra o link no computador (ou em outro aparelho) e, no celular, escaneie o QR Code com o Google Autenticador.</li><li>Entre no DATACON normalmente e digite o código de 6 números da conta nova.</li><li>Pronto: o código antigo deixa de valer. Pode apagar a conta antiga do DATACON no aplicativo.</li></ol>
+<p style="color:#5B6577;font-size:12px">O link vale por 24 horas. Se você não pediu isso, não abra o link e avise o suporte: a sua senha continua sendo necessária para entrar.</p>`;
+  const r = await enviarEmail(email, 'DATACON · Novo QR Code do autenticador', corpo, 'autenticador-novo');
+  if (!r.ok) { await SEG(uid).update({ pendente: null }); throw erro('failed-precondition', r.erro || 'Não foi possível enviar o e-mail agora.'); }
+  await db.runTransaction(async (tx) => {
+    const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = tid ? await prepararAuditoria(db, tx, `tenants/${tid}`) : null;
+    aP.registrar({ operacao: 'Novo autenticador enviado por e-mail', uid: p.uid, nome: p.nome, papel: p.papel, alvo: `${u.displayName || uid}${protocolo ? ` (atendimento ${protocolo})` : ''}`, motivo });
+    if (aT) { aT.registrar({ operacao: 'Admin Master enviou um novo QR Code do autenticador por e-mail', uid: p.uid, nome: `${p.nome} (Admin Master)`, papel: 'PLATAFORMA', alvo: String(u.displayName || uid), motivo: `${motivo}${protocolo ? ` · atendimento ${protocolo}` : ''}` }); notificar(tx, tid, uid, 'SEGURANCA', 'O suporte enviou para o seu e-mail um novo QR Code do Google Autenticador. Se não foi você que pediu, avise o administrador.', uid); aT.fechar(); }
+    aP.fechar();
+  });
+  const m = email.replace(/^(.).*(@.*)$/, '$1***$2');
+  return { ok: true, email: m, expira };
+});
+
+/** Página do link do e-mail: devolve o endereço do QR Code novo (sem login: quem tem o link é o dono do e-mail; a senha continua obrigatória). */
+export const lerNovoAutenticador = chamada('lerNovoAutenticador', async (req) => {
+  const t = String(req.data?.t || '');
+  if (t.length < 20) throw erro('invalid-argument', 'Link inválido.');
+  const q = await db.collection('segredos2fa').where('pendente.tokenHash', '==', hashT(t)).limit(1).get();
+  const d = q.docs[0];
+  if (!d || Number(d.get('pendente.expira')) < agora()) throw erro('failed-precondition', 'Este link venceu ou já foi usado. Peça outro ao suporte.');
+  const sg = decifrar<string>(await chaveDaPlataforma(), d.get('pendente.segredo')), u = await auth.getUser(d.id).catch(() => null);
+  const conta = String(u?.email || d.id).replace('@cpf.datacon.app', '');
+  await d.ref.update({ 'pendente.visto': true, 'pendente.vistoEm': agora() });
+  return { url: urlOtp(sg, conta), segredo: sg, conta, expira: d.get('pendente.expira') };
 });
