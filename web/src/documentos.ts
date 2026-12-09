@@ -236,3 +236,49 @@ export function pdfTransferencia(t: any, empresa: string) {
   pdf.setFontSize(7.5); pdf.setTextColor(120); pdf.text('A loja de destino confere cada item no DATACON (Transferências > abrir a transferência > Conferência do recebimento). Diferenças ficam registradas.', W / 2, 283, { align: 'center' }); pdf.setTextColor(0);
   return pdf;
 }
+
+/**
+ * Conversa completa de um atendimento do SOLUTION, em PDF com a marca DATACON.
+ * Com senha: o arquivo só abre com a matrícula de quem abriu o chamado.
+ */
+export function pdfConversa(c: any, senha?: string) {
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4', ...(senha ? { encryption: { userPassword: senha, ownerPassword: senha + '#DC' + Date.now().toString(36), userPermissions: ['print', 'copy'] } } : {}) } as any);
+  const W = 210, H = 297, m = 14, L = W - m * 2, prot = /^\d{10}$/.test(c.protocolo || '') ? `${c.protocolo.slice(0, 4)}.${c.protocolo.slice(4)}` : c.protocolo || 'sem protocolo';
+  const cab = (primeira: boolean) => {
+    pdf.setFillColor(11, 31, 58); pdf.rect(0, 0, W, primeira ? 32 : 16, 'F'); marcaDatacon(pdf, m, primeira ? 10 : 4, primeira ? 11 : 8, true);
+    pdf.setTextColor(255); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(primeira ? 13 : 9);
+    pdf.text(primeira ? 'CONVERSA DO ATENDIMENTO' : `Atendimento ${prot}`, W - m, primeira ? 14 : 9.5, { align: 'right' });
+    if (primeira) { pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.text(`SOLUTION · Protocolo ${prot}`, W - m, 20, { align: 'right' }); pdf.text(`Emitido em ${dt(Date.now())}`, W - m, 25, { align: 'right' }); }
+    pdf.setTextColor(0);
+  };
+  cab(true);
+  let y = 40;
+  // ficha do atendimento
+  pdf.setDrawColor(210, 216, 228); pdf.setFillColor(248, 250, 253); pdf.roundedRect(m, y, L, 30, 2, 2, 'FD');
+  const kv = (x: number, yy: number, k: string, v: string) => { pdf.setFont('helvetica', 'bold'); pdf.setFontSize(6.8); pdf.setTextColor(100, 110, 128); pdf.text(k.toUpperCase(), x, yy); pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(15, 23, 42); pdf.text(pdf.splitTextToSize(v || '—', 58)[0], x, yy + 4.4); };
+  kv(m + 4, y + 6, 'Solicitante', `${c.nome} (${c.papel})`); kv(m + 66, y + 6, 'Empresa', `${c.empresa}${c.empresaCodigo ? ` · cód. ${c.empresaCodigo}` : ''}`); kv(m + 128, y + 6, 'Loja', c.loja);
+  kv(m + 4, y + 18, 'Assunto', c.assunto); kv(m + 66, y + 18, 'Aberto em', dt(c.criadoEm)); kv(m + 128, y + 18, c.concluidoEm ? 'Concluído em' : 'Situação', c.concluidoEm ? dt(c.concluidoEm) : c.status);
+  y += 38;
+  if (c.atendente || c.ordem || c.avaliacao) { pdf.setFontSize(8.5); pdf.setTextColor(90, 100, 118); pdf.text([c.atendente ? `Atendente: ${c.atendente}` : '', c.ordem ? `Ordem: ${c.ordem}` : '', c.avaliacao?.nota ? `Avaliação: ${c.avaliacao.nota} de 5` : ''].filter(Boolean).join('   ·   '), m, y); pdf.setTextColor(0); y += 7; }
+  // mensagens em balões
+  const NOME: Record<string, string> = { user: c.nome, bot: 'Assistente DATACON', atendente: 'Suporte DATACON' };
+  for (const x of c.msgs || []) {
+    const eu = x.de === 'user', larg = L * 0.74, txt = pdf.splitTextToSize(String(x.t || '') + (x.arquivo ? `\n[anexo: ${x.arquivo}]` : ''), larg - 8);
+    pdf.setFontSize(9); const alt = txt.length * 4.2 + 11;
+    if (y + alt > H - 18) { pdf.addPage(); cab(false); y = 24; }
+    const bx = eu ? m : W - m - larg;
+    if (eu) { pdf.setFillColor(241, 245, 249); pdf.setDrawColor(226, 232, 240); } else if (x.de === 'bot') { pdf.setFillColor(245, 243, 255); pdf.setDrawColor(221, 214, 254); } else { pdf.setFillColor(29, 78, 216); pdf.setDrawColor(29, 78, 216); }
+    pdf.roundedRect(bx, y, larg, alt, 2.5, 2.5, 'FD');
+    const claro = !eu && x.de !== 'bot';
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(7.5); pdf.setTextColor(claro ? 255 : 71, claro ? 255 : 85, claro ? 255 : 105);
+    pdf.text(`${NOME[x.de] || x.por || ''}${x.de === 'atendente' && x.por ? ` · ${x.por}` : ''}`, bx + 4, y + 5);
+    pdf.setFont('helvetica', 'normal'); pdf.text(dt(x.em), bx + larg - 4, y + 5, { align: 'right' });
+    pdf.setFontSize(9); pdf.setTextColor(claro ? 255 : 15, claro ? 255 : 23, claro ? 255 : 42); pdf.text(txt, bx + 4, y + 10);
+    pdf.setTextColor(0); y += alt + 4;
+  }
+  // rodapé em todas as páginas
+  const n = pdf.getNumberOfPages();
+  for (let i = 1; i <= n; i++) { pdf.setPage(i); pdf.setDrawColor(226, 232, 240); pdf.line(m, H - 12, W - m, H - 12); pdf.setFontSize(7.5); pdf.setTextColor(110, 118, 135);
+    pdf.text(`DATACON SOLUTION · Atendimento ${prot} · documento confidencial (LGPD)${senha ? ' · protegido por senha' : ''}`, m, H - 7.5); pdf.text(`${i} / ${n}`, W - m, H - 7.5, { align: 'right' }); }
+  return pdf;
+}

@@ -2916,6 +2916,8 @@ __export(suporteMais_exports, {
   MOTIVOS_PADRAO: () => MOTIVOS_PADRAO,
   TEMAS: () => TEMAS,
   aplicarAtrasoNexumPay: () => aplicarAtrasoNexumPay,
+  aprenderAgora: () => aprenderAgora,
+  aprendizadoSuporte: () => aprendizadoSuporte,
   artigosDaBase: () => artigosDaBase,
   assinatura: () => assinatura,
   avaliarArtigoBase: () => avaliarArtigoBase,
@@ -2958,6 +2960,7 @@ __export(suporteMais_exports, {
   salvarRespostaPronta: () => salvarRespostaPronta,
   salvarStatusSistema: () => salvarStatusSistema,
   saudacao: () => saudacao,
+  statusAprendizado: () => statusAprendizado,
   suporteMotorAgendado: () => suporteMotorAgendado,
   temasDoChamado: () => temasDoChamado,
   ultimaReal: () => ultimaReal,
@@ -3030,7 +3033,7 @@ async function avisar(ref, campo, t, confere = (s) => !s.get(campo)) {
 }
 async function motorFila(cfg) {
   const [eq, abertos] = await Promise.all([EQUIPE3.where("ativo", "==", true).get(), CH.where("status", "==", "HUMANO").limit(300).get()]);
-  const treinado = (u) => !cfg.exigirTreinamento || u.get("papel") === "OWNER" || MODULOS_SUPORTE.every((m) => u.get(`treino.${m.id}.aprovado`) === true);
+  const treinado = (_u) => true;
   const disp = eq.docs.filter((u) => disponivel2(u) && treinado(u)), noHorario = dentroDoHorario(cfg);
   const carga = new Map(disp.map((u) => [u.id, 0]));
   for (const c of abertos.docs) {
@@ -3420,7 +3423,100 @@ async function aplicarAtrasoNexumPay(tid, dias, total2, qtd) {
   });
   return passo;
 }
-var CH, P4, EQUIPE3, EMPRESAS5, CFG3, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T6, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte;
+async function aprenderComAtendimentos(quem2 = "IA SOLUTION") {
+  const res = { analisados: 0, artigos: 0, respostas: 0, macros: 0, modelosPadrao: 0, artigosPadrao: 0, semIA: false };
+  const ja = new Set((await BASE.select("origem").get()).docs.map((x) => x.get("origem")).filter(Boolean));
+  const novosArt = ARTIGOS.filter((a2) => !ja.has(a2.id));
+  if (novosArt.length) {
+    const b = db.batch();
+    novosArt.forEach((a2) => {
+      const passos = a2.texto.split("\n").map((l) => l.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean).map((t) => ({ texto: t, imagem: null }));
+      b.set(BASE.doc(), { titulo: a2.titulo, resumo: "", passos, texto: a2.texto, categoria: "FUNCIONALIDADE", ativo: true, publico: true, palavras: a2.palavras.slice(0, 25), origem: a2.id, criadoEm: agora(), criadoPor: quem2, atualizadoEm: agora(), atualizadoPor: quem2, usos: 0, util: 0, naoUtil: 0 });
+    });
+    await b.commit();
+    res.artigosPadrao = novosArt.length;
+  }
+  const rps = (await RP.get()).docs, temRp = new Set(rps.flatMap((x) => [String(x.get("atalho") || ""), normA(x.get("titulo"))]));
+  const motivos = (await configSuporte()).motivos;
+  const faltamRp = MODELOS_RESPOSTA.filter((m2) => !temRp.has(m2.atalho) && !temRp.has(normA(m2.titulo)));
+  if (faltamRp.length) {
+    const b = db.batch();
+    faltamRp.forEach((m2, i) => b.set(RP.doc(), { etiquetas: [], concluir: false, motivo: "", ...m2, ...m2.concluir && !motivos.includes(m2.motivo || "") ? { motivo: motivos[0] } : {}, ativo: true, ordem: 100 + i, usos: 0, criadoEm: agora(), criadoPor: quem2 }));
+    await b.commit();
+    res.modelosPadrao = faltamRp.length;
+    faltamRp.forEach((m2) => {
+      temRp.add(m2.atalho);
+      temRp.add(normA(m2.titulo));
+    });
+  }
+  const est = await APRENDIZADO.get(), desde = Number(est.get("ultimoConcluidoEm")) || agora() - 14 * DIA6;
+  const chs = (await CH.where("status", "==", "CONCLUIDO").where("concluidoEm", ">", desde).orderBy("concluidoEm").limit(25).get()).docs;
+  const m = await modeloPlataforma().catch(() => null);
+  let ultimo = desde;
+  if (!m) res.semIA = true;
+  else {
+    const titulosBase = new Set((await BASE.select("titulo").get()).docs.map((x) => normA(x.get("titulo"))));
+    const limpa = (t) => String(t || "").replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g, "[CPF]").replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, "[telefone]").replace(/\b\d{15}\b/g, "[IMEI]").slice(0, 900);
+    const sis = 'Voc\xEA analisa um atendimento conclu\xEDdo do suporte do sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, metas) e transforma o que o atendente ensinou em conhecimento reutiliz\xE1vel. Responda S\xD3 um JSON: {"util":true|false,"artigo":{"titulo":"","passos":["",""],"palavras":["",""]},"resposta":{"titulo":"","atalho":"","texto":""},"macro":true|false}. Regras: portugu\xEAs do Brasil; "util" false se a conversa n\xE3o ensinou nada geral (sem resposta, assunto pessoal, fora do sistema); NUNCA inclua nomes de pessoas, empresas, CPF, telefone, IMEI ou valores; na resposta use {nome} para o nome da pessoa; atalho s\xF3 letras min\xFAsculas sem espa\xE7o (at\xE9 15); passos curtos e numerados na ordem; "macro" true s\xF3 se a resposta resolve e o atendimento pode ser conclu\xEDdo com ela.';
+    for (const c of chs) {
+      ultimo = Math.max(ultimo, Number(c.get("concluidoEm")) || 0);
+      const msgs = (c.get("msgs") || []).filter((x) => !x.aviso && x.de !== "interno");
+      if (!msgs.some((x) => x.de === "atendente" && !x.auto) || !msgs.some((x) => x.de === "user")) continue;
+      if (c.get("avaliacao")?.nota && c.get("avaliacao").nota <= 2) continue;
+      res.analisados++;
+      const conversa = msgs.slice(-30).map((x) => `${x.de === "user" ? "USU\xC1RIO" : x.de === "bot" ? "ASSISTENTE" : "ATENDENTE"}: ${limpa(x.t)}`).join("\n");
+      let j = null;
+      try {
+        j = JSON.parse(String(await chat(m, sis, `Assunto: ${c.get("assunto")}
+Motivo da conclus\xE3o: ${c.get("motivoConclusao") || ""}
+
+${conversa}`, true)).replace(/^```json|```$/g, "").trim());
+      } catch {
+        continue;
+      }
+      if (!j?.util) continue;
+      const a2 = j.artigo, r = j.resposta;
+      if (a2?.titulo && Array.isArray(a2.passos) && a2.passos.length && !titulosBase.has(normA(a2.titulo))) {
+        const passos = a2.passos.slice(0, 12).map((t) => ({ texto: String(t || "").replace(/^\s*\d+[.)]\s*/, "").slice(0, 600), imagem: null })).filter((x) => x.texto);
+        await BASE.add({
+          titulo: texto(a2.titulo, 120),
+          resumo: "",
+          passos,
+          texto: passos.map((x, i) => `${i + 1}. ${x.texto}`).join("\n"),
+          categoria: "FUNCIONALIDADE",
+          ativo: true,
+          publico: true,
+          palavras: (Array.isArray(a2.palavras) ? a2.palavras : []).map((x) => texto(x, 40).toLowerCase()).filter((x) => x.length >= 3).slice(0, 25),
+          origem: `ia:${c.id}`,
+          ia: true,
+          criadoEm: agora(),
+          criadoPor: quem2,
+          atualizadoEm: agora(),
+          atualizadoPor: quem2,
+          usos: 0,
+          util: 0,
+          naoUtil: 0
+        });
+        titulosBase.add(normA(a2.titulo));
+        res.artigos++;
+      }
+      const atalho = String(r?.atalho || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 15);
+      if (r?.titulo && r?.texto && atalho && !temRp.has(atalho) && !temRp.has(normA(r.titulo))) {
+        const macro = j.macro === true && motivos.includes(c.get("motivoConclusao"));
+        await RP.add({ titulo: texto(r.titulo, 60), atalho, texto: String(r.texto).slice(0, 1500), etiquetas: (c.get("etiquetas") || []).slice(0, 5), concluir: macro, motivo: macro ? c.get("motivoConclusao") : "", ativo: true, ia: true, origem: `ia:${c.id}`, usos: 0, criadoEm: agora(), criadoPor: quem2, atualizadoEm: agora(), atualizadoPor: quem2 });
+        temRp.add(atalho);
+        temRp.add(normA(r.titulo));
+        res.respostas++;
+        if (macro) res.macros++;
+      }
+    }
+  }
+  const total2 = { artigos: (Number(est.get("total.artigos")) || 0) + res.artigos + res.artigosPadrao, respostas: (Number(est.get("total.respostas")) || 0) + res.respostas + res.modelosPadrao, macros: (Number(est.get("total.macros")) || 0) + res.macros };
+  await APRENDIZADO.set({ ultimoConcluidoEm: res.semIA ? desde : ultimo, ultimaExecucao: agora(), ultimoResultado: res, total: total2 }, { merge: true });
+  cacheBase = null;
+  return res;
+}
+var CH, P4, EQUIPE3, EMPRESAS5, CFG3, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T6, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte, APRENDIZADO, normA, aprendizadoSuporte, aprenderAgora, statusAprendizado;
 var init_suporteMais = __esm({
   "../functions/src/suporteMais.ts"() {
     "use strict";
@@ -3732,8 +3828,13 @@ ${conversa}`)).trim();
     TIPOS_AVISO = ["INFO", "NOVIDADE", "ALERTA", "MANUTENCAO"];
     PORTAIS = ["admin", "gerente", "vendedor", "caixa"];
     salvarAvisoPlataforma = chamada("salvarAvisoPlataforma", async (req) => {
-      const p = await exigirPlataforma(req, ["OWNER"]), d = req.data || {};
+      const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]), d = req.data || {};
+      const tidAlvo = d.tid ? String(d.tid) : null, empAlvo = tidAlvo ? await db.collection("tenants").doc(tidAlvo).get() : null;
+      if (tidAlvo && !empAlvo?.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
       const av = {
+        tid: tidAlvo,
+        empresaNome: empAlvo?.get("nome") || null,
+        autor: p.nome,
         titulo: texto(d.titulo, 80),
         texto: texto(d.texto, 400),
         tipo: TIPOS_AVISO.includes(d.tipo) ? d.tipo : "INFO",
@@ -3755,7 +3856,7 @@ ${conversa}`)).trim();
       return { id: ref.id };
     });
     excluirAvisoPlataforma = chamada("excluirAvisoPlataforma", async (req) => {
-      await exigirPlataforma(req, ["OWNER"]);
+      await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
       await AVISOS.doc(String(req.data?.id || "")).delete();
       return { ok: true };
     });
@@ -3963,7 +4064,35 @@ ${conversa}`)).trim();
       { titulo: "Resolvido (macro: concluir)", atalho: "resolvido", texto: "Que bom que resolvemos, {nome}! Vou concluir o atendimento. Se precisar, \xE9 s\xF3 abrir o chat de novo. Obrigado por falar com o SOLUTION.", concluir: true, motivo: "D\xFAvida de uso do sistema" },
       { titulo: "Senha resolvida (macro)", atalho: "senhaok", texto: "Acesso resolvido, {nome}! Vou concluir o atendimento. Qualquer coisa \xE9 s\xF3 chamar.", concluir: true, motivo: "Acesso e senha", etiquetas: ["Acesso"] },
       { titulo: "Caixa resolvido (macro)", atalho: "caixaok", texto: "Caixa funcionando, {nome}! Vou concluir o atendimento. Bom trabalho!", concluir: true, motivo: "Caixa e recebimento", etiquetas: ["Caixa"] },
-      { titulo: "Sem resposta (macro: concluir)", atalho: "semresposta", texto: "Como n\xE3o tivemos retorno, vou concluir este atendimento, {nome}. Se ainda precisar, \xE9 s\xF3 iniciar um novo chat.", concluir: true, motivo: "Outro" }
+      { titulo: "Sem resposta (macro: concluir)", atalho: "semresposta", texto: "Como n\xE3o tivemos retorno, vou concluir este atendimento, {nome}. Se ainda precisar, \xE9 s\xF3 iniciar um novo chat.", concluir: true, motivo: "Outro" },
+      // ---- abertura e cordialidade
+      { titulo: "Boas-vindas", atalho: "ola", texto: "Ol\xE1, {nome}! Sou do SOLUTION, o suporte do DATACON. J\xE1 estou com o seu atendimento {protocolo}. Como posso ajudar?" },
+      { titulo: "Agradecer a paci\xEAncia", atalho: "obrigado", texto: "Obrigado pela paci\xEAncia, {nome}. J\xE1 estou cuidando disso para voc\xEA." },
+      { titulo: "Pedir desculpas", atalho: "desculpa", texto: "Pe\xE7o desculpas pelo transtorno, {nome}. Vou resolver o mais r\xE1pido poss\xEDvel e te mantenho informado(a) por aqui." },
+      { titulo: "Transferindo para colega", atalho: "transferir", texto: "Vou passar o seu atendimento para um colega especialista nesse assunto, {nome}. Ele continua daqui mesmo, sem voc\xEA precisar repetir nada." },
+      { titulo: "Retorno amanh\xE3", atalho: "amanha", texto: "J\xE1 registrei tudo, {nome}. Preciso confirmar um detalhe com a equipe e retorno amanh\xE3 cedo por aqui, no atendimento {protocolo}." },
+      { titulo: "Fora do hor\xE1rio", atalho: "horario", texto: "O nosso atendimento humano funciona em hor\xE1rio comercial, {nome}. Deixe a sua d\xFAvida aqui que respondemos assim que a equipe voltar, no protocolo {protocolo}." },
+      { titulo: "Confirmar dados da pessoa", atalho: "confirmar", texto: "Por seguran\xE7a, me confirme o seu nome completo e a sua matr\xEDcula (aparece no topo do sistema, ao lado do seu nome), {nome}." },
+      // ---- vendas, estorno e cancelamento
+      { titulo: "Cancelamento de venda paga", atalho: "cancelapaga", texto: "Entendi, {nome}. Vou cancelar a venda {ordem} por desist\xEAncia do cliente. Os produtos voltam para o estoque da loja e o estorno ao cliente \xE9 feito em dinheiro, saindo do caixa aberto da loja (o caixa j\xE1 desconta sozinho).", etiquetas: ["Cancelamento", "Vendas"] },
+      { titulo: "Venda cancelada (macro)", atalho: "canceladaok", texto: "Pronto, {nome}! A venda foi cancelada, os produtos voltaram ao estoque e o estorno em dinheiro j\xE1 saiu do caixa da loja. Entregue o valor ao cliente. Vou concluir o atendimento.", concluir: true, motivo: "Cancelamento de venda", etiquetas: ["Cancelamento"] },
+      { titulo: "Estorno pendente no caixa", atalho: "estornocaixa", texto: "O estorno ficou pendente porque a loja estava sem caixa aberto, {nome}. Ao abrir o caixa, v\xE1 em Estornos e pague em dinheiro: o valor sai do caixa automaticamente.", etiquetas: ["Caixa"] },
+      { titulo: "Comprovante de venda", atalho: "comprovante", texto: 'Ao finalizar a venda aparece o comprovante na tela. Toque em "Comprovante em PDF" para imprimir ou mandar ao cliente. Tamb\xE9m d\xE1 para gerar depois, abrindo a venda em Ordens e protocolos.', etiquetas: ["Vendas"] },
+      { titulo: "Guia de garantia", atalho: "guiagarantia", texto: 'Com a venda paga, toque em "Guia de garantia" no comprovante. A guia sai em PDF com a logo da loja e os prazos da loja e do fabricante. O texto da guia \xE9 configurado pelo administrador em Garantias \u2192 Guia de garantia.', etiquetas: ["Garantia"] },
+      { titulo: "Venda n\xE3o aparece no caixa", atalho: "naoaparece", texto: "A venda aparece no caixa s\xF3 depois de finalizada pelo vendedor e na mesma loja do caixa, {nome}. Confira se o caixa est\xE1 aberto na loja certa e toque em Atualizar.", etiquetas: ["Caixa", "Vendas"] },
+      // ---- estoque e transferências
+      { titulo: "Romaneio de transfer\xEAncia", atalho: "romaneio", texto: 'Na transfer\xEAncia, toque em "Romaneio (PDF)" para imprimir a lista dos itens e mandar junto com os produtos. A loja de destino confere item por item no sistema ao receber.', etiquetas: ["Estoque"] },
+      { titulo: "Aparelho em outra loja", atalho: "outraloja", texto: "Esse aparelho est\xE1 cadastrado em outra loja, {nome}. Para vender aqui, fa\xE7a uma transfer\xEAncia da loja de origem para a sua; depois de conferida, ele fica dispon\xEDvel.", etiquetas: ["Estoque"] },
+      { titulo: "Cadastrar acess\xF3rio", atalho: "novoacessorio", texto: 'Em Acess\xF3rios \u2192 "Novo acess\xF3rio", escolha Capa, Pel\xEDcula ou Acess\xF3rio, a categoria, o modelo, a marca, o custo e o pre\xE7o. A quantidade inicial j\xE1 entra no estoque da loja.', etiquetas: ["Estoque"] },
+      // ---- acesso e conta
+      { titulo: "Gerente n\xE3o cadastra equipe", atalho: "soadmin", texto: 'Lojas, gerentes e vendedores s\xE3o cadastrados s\xF3 pelo administrador da empresa, {nome}. Pe\xE7a para ele em Gerentes e vendedores \u2192 "Cadastrar usu\xE1rio".', etiquetas: ["Acesso"] },
+      { titulo: "E-mail obrigat\xF3rio no cadastro", atalho: "email", texto: "No cadastro de usu\xE1rio todos os dados s\xE3o obrigat\xF3rios, inclusive o e-mail: \xE9 por ele que a pessoa recebe a matr\xEDcula e o link para criar a senha.", etiquetas: ["Acesso"] },
+      { titulo: "Notifica\xE7\xF5es (sininho)", atalho: "sininho", texto: "As notifica\xE7\xF5es ficam no sininho no topo da tela. O n\xFAmero vermelho mostra as novas; ao abrir, elas s\xE3o marcadas como lidas." },
+      // ---- conversa por e-mail e encerramento
+      { titulo: "Conversa enviada por e-mail", atalho: "pdfemail", texto: "Enviei a conversa completa deste atendimento em PDF para o e-mail informado, {nome}. Para abrir o arquivo, use como senha a sua matr\xEDcula do DATACON." },
+      { titulo: "Pesquisa de satisfa\xE7\xE3o", atalho: "avaliar", texto: "Antes de sair, {nome}, avalie o atendimento com as estrelas aqui do chat. A sua opini\xE3o ajuda o SOLUTION a melhorar." },
+      { titulo: "Acesso liberado (macro)", atalho: "liberadook", texto: "Acesso liberado, {nome}! J\xE1 pode entrar de novo. Vou concluir o atendimento; qualquer coisa \xE9 s\xF3 chamar.", concluir: true, motivo: "Acesso e senha", etiquetas: ["Acesso"] },
+      { titulo: "Encaminhado \xE0 equipe t\xE9cnica (macro)", atalho: "tecnicaok", texto: "Encaminhei para a equipe t\xE9cnica, {nome}. Voc\xEA recebe a resposta por e-mail em at\xE9 72 horas, com o protocolo {protocolo}. Vou concluir este chat por aqui.", concluir: true, motivo: "Outro" }
     ];
     salvarRespostaPronta = chamada("salvarRespostaPronta", async (req) => {
       const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]), d = req.data || {};
@@ -4019,6 +4148,20 @@ ${conversa}`)).trim();
       });
       return r;
     });
+    APRENDIZADO = P4.doc("suporteAprendizado");
+    normA = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    aprendizadoSuporte = onSchedule({ schedule: "40 3 * * *", region: REGIAO, timeZone: "America/Sao_Paulo", timeoutSeconds: 540 }, async () => {
+      await aprenderComAtendimentos();
+    });
+    aprenderAgora = chamada("aprenderAgora", async (req) => {
+      const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
+      return aprenderComAtendimentos(`IA SOLUTION (pedido por ${p.nome})`);
+    });
+    statusAprendizado = chamada("statusAprendizado", async (req) => {
+      await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
+      const s = await APRENDIZADO.get();
+      return { ultimaExecucao: s.get("ultimaExecucao") || null, ultimoResultado: s.get("ultimoResultado") || null, total: s.get("total") || { artigos: 0, respostas: 0, macros: 0 } };
+    });
   }
 });
 
@@ -4034,7 +4177,10 @@ __export(centralSuporte_exports, {
   baixarAnexoSuporte: () => baixarAnexoSuporte,
   buscarEmpresaSuporte: () => buscarEmpresaSuporte,
   cadastrarAtendente: () => cadastrarAtendente,
+  conversaChamado: () => conversaChamado,
   emailRetornoTecnico: () => emailRetornoTecnico,
+  enviarChatEquipe: () => enviarChatEquipe,
+  enviarConversaEmail: () => enviarConversaEmail,
   enviarFormularioChamado: () => enviarFormularioChamado,
   fichaChamado: () => fichaChamado,
   iaTecnico: () => iaTecnico,
@@ -4139,7 +4285,7 @@ async function montarFormulario(s) {
     { k: "ordem", rot: "N\xFAmero da ordem", v: String(s.get("ordemProtocolo") || ""), obrig: false, dica: "VEN-000123 (se for sobre uma venda)" }
   ] };
 }
-var CH2, TEC, P5, EQUIPE4, EMPRESAS6, CONTADORES3, T7, MAX_MSGS2, MAX_ARQ, PRAZO_TECNICO, PAPEL2, protFmt2, primeiro3, fmtCpf, urlSuporte, achaArquivo, baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, pessoa, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, MOTIVOS, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, textoAcesso, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte, enviarFormularioChamado, iaTecnico, emailRetornoTecnico;
+var CH2, TEC, P5, EQUIPE4, EMPRESAS6, CONTADORES3, T7, MAX_MSGS2, MAX_ARQ, PRAZO_TECNICO, PAPEL2, protFmt2, primeiro3, fmtCpf, urlSuporte, achaArquivo, baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, pessoa, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, MOTIVOS, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, textoAcesso, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte, enviarFormularioChamado, iaTecnico, emailRetornoTecnico, conversaChamado, enviarConversaEmail, enviarChatEquipe;
 var init_centralSuporte = __esm({
   "../functions/src/centralSuporte.ts"() {
     "use strict";
@@ -4661,6 +4807,66 @@ ${primeiro3(p.nome)} \xB7 Equipe t\xE9cnica DATACON`, "retorno-tecnico");
       await ref.update({ retornoEmailEm: agora(), msgs: [...t.get("msgs") || [], { de: "sistema", t: `Retorno enviado por e-mail para ${email}.`, em: agora(), por: "Sistema" }].slice(-MAX_MSGS2) });
       return { ok: true, email };
     });
+    conversaChamado = chamada("conversaChamado", async (req) => {
+      const a2 = await atendente(req), s = await CH2.doc(String(req.data?.id || "")).get();
+      if (!s.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
+      const tid = s.get("tid"), uid = s.get("uid");
+      await garantirMatriculas(tid, [uid]).catch(() => null);
+      const m = await T7(tid).collection("membros").doc(uid).get();
+      await db.runTransaction(async (tx) => {
+        const aP = await prepararAuditoria(db, tx, "plataforma");
+        aP.registrar({ operacao: "Conversa do atendimento exportada em PDF", uid: a2.uid, nome: a2.nome, papel: a2.papel, alvo: s.get("protocolo") || s.id, motivo: "Atendimento do SOLUTION" });
+        aP.fechar();
+      });
+      return {
+        id: s.id,
+        protocolo: s.get("protocolo") || null,
+        assunto: s.get("assunto") || "",
+        categoria: s.get("categoria") || "",
+        status: s.get("status"),
+        criadoEm: s.get("criadoEm"),
+        concluidoEm: s.get("concluidoEm") || null,
+        empresa: s.get("empresaNome"),
+        empresaCodigo: s.get("empresaCodigo") || "",
+        loja: s.get("lojaNome") || "",
+        nome: s.get("nome"),
+        papel: PAPEL2[s.get("papel")] || s.get("papel"),
+        matricula: String(m.get("matricula") || ""),
+        email: String(m.get("email") || ""),
+        atendente: s.get("atendente")?.nome || "",
+        avaliacao: s.get("avaliacao") || null,
+        ordem: s.get("ordemProtocolo") || null,
+        msgs: (s.get("msgs") || []).filter((x) => x.de !== "interno").map((x) => ({ de: x.de, t: String(x.t || ""), em: x.em, por: x.por || "", arquivo: x.arquivo?.nome || null }))
+      };
+    });
+    enviarConversaEmail = chamada("enviarConversaEmail", async (req) => {
+      const a2 = await atendente(req), para = String(req.data?.email || "").trim().toLowerCase(), pdf = String(req.data?.pdf || "");
+      if (!emailValido(para)) throw erro("invalid-argument", "Informe um e-mail v\xE1lido.");
+      if (!/^[A-Za-z0-9+/=]+$/.test(pdf) || pdf.length > 7e6 || !Buffer.from(pdf.slice(0, 12), "base64").toString("latin1").startsWith("%PDF")) throw erro("invalid-argument", "PDF inv\xE1lido.");
+      const s = await CH2.doc(String(req.data?.id || "")).get();
+      if (!s.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
+      const prot = protFmt2(s.get("protocolo")) || s.id;
+      const corpo = `<div style="font-family:Arial,sans-serif;color:#0F172A;max-width:560px"><div style="background:#0B1F3A;color:#fff;padding:18px 22px;border-radius:10px 10px 0 0"><b style="font-size:18px;letter-spacing:.04em">DATACON</b><div style="opacity:.8;font-size:13px">SOLUTION \xB7 Central de atendimento</div></div>
+<div style="border:1px solid #E3E8F0;border-top:0;padding:20px 22px;border-radius:0 0 10px 10px"><p>Ol\xE1,</p><p>Segue em anexo a conversa completa do atendimento <b>${prot}</b> (${String(s.get("assunto") || "").replace(/[<>]/g, "")}).</p>
+<p>O arquivo \xE9 protegido: <b>a senha para abrir \xE9 a matr\xEDcula de ${String(s.get("nome") || "").replace(/[<>]/g, "")}</b> no DATACON (a mesma mostrada no topo do sistema, por exemplo M1234567).</p>
+<p style="color:#5B6577;font-size:12px">Enviado por ${a2.nome} (${a2.matricula}). Se voc\xEA n\xE3o esperava este e-mail, apague-o.</p></div></div>`;
+      const r = await enviarEmail(para, `DATACON SOLUTION \xB7 Atendimento ${prot}`, corpo, "solution-conversa", [{ nome: `atendimento-${prot.replace(/[^\w.-]/g, "")}.pdf`, base64: pdf }]);
+      if (!r.ok) throw erro("failed-precondition", r.erro || "N\xE3o foi poss\xEDvel enviar o e-mail agora.");
+      await db.runTransaction(async (tx) => {
+        const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${s.get("tid")}`);
+        aP.registrar({ operacao: "Conversa do atendimento enviada por e-mail", uid: a2.uid, nome: a2.nome, papel: a2.papel, alvo: prot, motivo: `Para ${para}` });
+        aT.registrar({ operacao: "SOLUTION enviou a conversa do atendimento por e-mail (PDF com senha)", uid: a2.uid, nome: `${a2.nome} (SOLUTION, ${a2.matricula})`, papel: "PLATAFORMA", alvo: prot, motivo: `Para ${para}` });
+        aP.fechar();
+        aT.fechar();
+      });
+      return { ok: true };
+    });
+    enviarChatEquipe = chamada("enviarChatEquipe", async (req) => {
+      const a2 = await atendente(req), t = texto(req.data?.texto, 1e3);
+      if (!t) throw erro("invalid-argument", "Escreva a mensagem.");
+      await db.collection("plataforma").doc("equipe").collection("chat").add({ uid: a2.uid, nome: a2.nome, matricula: a2.matricula, papel: a2.papel, t, em: agora() });
+      return { ok: true };
+    });
   }
 });
 
@@ -4694,6 +4900,8 @@ __export(src_exports, {
   analiseFraudes: () => analiseFraudes,
   anonimizarCliente: () => anonimizarCliente,
   antesDoLogin: () => antesDoLogin,
+  aprenderAgora: () => aprenderAgora,
+  aprendizadoSuporte: () => aprendizadoSuporte,
   aprovarComissoes: () => aprovarComissoes,
   aprovarConvite: () => aprovarConvite,
   aprovarEmpresa: () => aprovarEmpresa,
@@ -4753,6 +4961,7 @@ __export(src_exports, {
   consultarNfce: () => consultarNfce,
   consultarOrdemAdministrativa: () => consultarOrdemAdministrativa,
   consultarVendaSolution: () => consultarVendaSolution,
+  conversaChamado: () => conversaChamado,
   converterOrcamento: () => converterOrcamento,
   criarPedidoCompra: () => criarPedidoCompra,
   criarVenda: () => criarVenda,
@@ -4768,7 +4977,9 @@ __export(src_exports, {
   entrarCaixa: () => entrarCaixa,
   entrarComMatricula: () => entrarComMatricula,
   entrarEmpresaTeste: () => entrarEmpresaTeste,
+  enviarChatEquipe: () => enviarChatEquipe,
   enviarCobrancaPessoa: () => enviarCobrancaPessoa,
+  enviarConversaEmail: () => enviarConversaEmail,
   enviarDocumento: () => enviarDocumento,
   enviarEmailCliente: () => enviarEmailCliente,
   enviarFechamentoCaixa: () => enviarFechamentoCaixa,
@@ -4925,6 +5136,7 @@ __export(src_exports, {
   solicitarCancelamento: () => solicitarCancelamento,
   solicitarTransferencia: () => solicitarTransferencia,
   status2fa: () => status2fa,
+  statusAprendizado: () => statusAprendizado,
   statusAsaas: () => statusAsaas,
   statusEmail: () => statusEmail,
   statusEntrega: () => statusEntrega,
@@ -11859,6 +12071,9 @@ var concluirPedidoDesbloqueio = chamada("concluirPedidoDesbloqueio", async (req)
   });
   return { ok: true };
 });
+
+// ../functions/src/index.ts
+init_suporteMais();
 
 // nucleo.js
 init_env();

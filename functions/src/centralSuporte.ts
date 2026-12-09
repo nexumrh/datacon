@@ -538,3 +538,52 @@ export const emailRetornoTecnico = chamada('emailRetornoTecnico', async (req) =>
   await ref.update({ retornoEmailEm: agora(), msgs: [...(t.get('msgs') || []), { de: 'sistema', t: `Retorno enviado por e-mail para ${email}.`, em: agora(), por: 'Sistema' }].slice(-MAX_MSGS) });
   return { ok: true, email };
 });
+
+// ======================= conversa completa em PDF (protegido pela matrícula) e envio por e-mail =======================
+/** Dados da conversa para o PDF. A senha do PDF é a matrícula de quem abriu o chamado. */
+export const conversaChamado = chamada('conversaChamado', async (req) => {
+  const a = await atendente(req), s = await CH.doc(String(req.data?.id || '')).get();
+  if (!s.exists) throw erro('not-found', 'Chamado não encontrado.');
+  const tid = s.get('tid'), uid = s.get('uid');
+  await garantirMatriculas(tid, [uid]).catch(() => null);
+  const m = await T(tid).collection('membros').doc(uid).get();
+  await db.runTransaction(async (tx) => {
+    const aP = await prepararAuditoria(db, tx, 'plataforma');
+    aP.registrar({ operacao: 'Conversa do atendimento exportada em PDF', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo') || s.id, motivo: 'Atendimento do SOLUTION' });
+    aP.fechar();
+  });
+  return { id: s.id, protocolo: s.get('protocolo') || null, assunto: s.get('assunto') || '', categoria: s.get('categoria') || '', status: s.get('status'), criadoEm: s.get('criadoEm'), concluidoEm: s.get('concluidoEm') || null,
+    empresa: s.get('empresaNome'), empresaCodigo: s.get('empresaCodigo') || '', loja: s.get('lojaNome') || '', nome: s.get('nome'), papel: PAPEL[s.get('papel')] || s.get('papel'),
+    matricula: String(m.get('matricula') || ''), email: String(m.get('email') || ''), atendente: s.get('atendente')?.nome || '', avaliacao: s.get('avaliacao') || null, ordem: s.get('ordemProtocolo') || null,
+    msgs: (s.get('msgs') || []).filter((x: any) => x.de !== 'interno').map((x: any) => ({ de: x.de, t: String(x.t || ''), em: x.em, por: x.por || '', arquivo: x.arquivo?.nome || null })) };
+});
+
+export const enviarConversaEmail = chamada('enviarConversaEmail', async (req) => {
+  const a = await atendente(req), para = String(req.data?.email || '').trim().toLowerCase(), pdf = String(req.data?.pdf || '');
+  if (!emailValido(para)) throw erro('invalid-argument', 'Informe um e-mail válido.');
+  if (!/^[A-Za-z0-9+/=]+$/.test(pdf) || pdf.length > 7_000_000 || !Buffer.from(pdf.slice(0, 12), 'base64').toString('latin1').startsWith('%PDF')) throw erro('invalid-argument', 'PDF inválido.');
+  const s = await CH.doc(String(req.data?.id || '')).get();
+  if (!s.exists) throw erro('not-found', 'Chamado não encontrado.');
+  const prot = protFmt(s.get('protocolo')) || s.id;
+  const corpo = `<div style="font-family:Arial,sans-serif;color:#0F172A;max-width:560px"><div style="background:#0B1F3A;color:#fff;padding:18px 22px;border-radius:10px 10px 0 0"><b style="font-size:18px;letter-spacing:.04em">DATACON</b><div style="opacity:.8;font-size:13px">SOLUTION · Central de atendimento</div></div>
+<div style="border:1px solid #E3E8F0;border-top:0;padding:20px 22px;border-radius:0 0 10px 10px"><p>Olá,</p><p>Segue em anexo a conversa completa do atendimento <b>${prot}</b> (${String(s.get('assunto') || '').replace(/[<>]/g, '')}).</p>
+<p>O arquivo é protegido: <b>a senha para abrir é a matrícula de ${String(s.get('nome') || '').replace(/[<>]/g, '')}</b> no DATACON (a mesma mostrada no topo do sistema, por exemplo M1234567).</p>
+<p style="color:#5B6577;font-size:12px">Enviado por ${a.nome} (${a.matricula}). Se você não esperava este e-mail, apague-o.</p></div></div>`;
+  const r = await enviarEmail(para, `DATACON SOLUTION · Atendimento ${prot}`, corpo, 'solution-conversa', [{ nome: `atendimento-${prot.replace(/[^\w.-]/g, '')}.pdf`, base64: pdf }]);
+  if (!r.ok) throw erro('failed-precondition', r.erro || 'Não foi possível enviar o e-mail agora.');
+  await db.runTransaction(async (tx) => {
+    const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${s.get('tid')}`);
+    aP.registrar({ operacao: 'Conversa do atendimento enviada por e-mail', uid: a.uid, nome: a.nome, papel: a.papel, alvo: prot, motivo: `Para ${para}` });
+    aT.registrar({ operacao: 'SOLUTION enviou a conversa do atendimento por e-mail (PDF com senha)', uid: a.uid, nome: `${a.nome} (SOLUTION, ${a.matricula})`, papel: 'PLATAFORMA', alvo: prot, motivo: `Para ${para}` });
+    aP.fechar(); aT.fechar();
+  });
+  return { ok: true };
+});
+
+// ======================= chat interno da equipe SOLUTION (também aparece no Admin Master) =======================
+export const enviarChatEquipe = chamada('enviarChatEquipe', async (req) => {
+  const a = await atendente(req), t = texto(req.data?.texto, 1000);
+  if (!t) throw erro('invalid-argument', 'Escreva a mensagem.');
+  await db.collection('plataforma').doc('equipe').collection('chat').add({ uid: a.uid, nome: a.nome, matricula: a.matricula, papel: a.papel, t, em: agora() });
+  return { ok: true };
+});

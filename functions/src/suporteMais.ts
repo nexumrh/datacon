@@ -17,7 +17,7 @@ import { texto, codigoEmpresa, soDigitos, emailValido } from './lib/valida';
 import { Artigo, respostaAutomatica, ARTIGOS } from './lib/ajuda';
 import { getStorage } from 'firebase-admin/storage';
 import { exigirLogin } from './contexto';
-import { MODULOS_SUPORTE, corrigirModulo } from './lib/treinoSuporte';
+import { corrigirModulo } from './lib/treinoSuporte';
 import { modeloPlataforma as modelo, chat } from './ia';
 import { enviarEmail, emailLigado } from './email';
 import { chaveDaEmpresa } from './chaves';
@@ -159,7 +159,7 @@ async function avisar(ref: FirebaseFirestore.DocumentReference, campo: string, t
 }
 async function motorFila(cfg: ConfigSuporte) {
   const [eq, abertos] = await Promise.all([EQUIPE.where('ativo', '==', true).get(), CH.where('status', '==', 'HUMANO').limit(300).get()]);
-  const treinado = (u: FirebaseFirestore.DocumentSnapshot) => !cfg.exigirTreinamento || u.get('papel') === 'OWNER' || MODULOS_SUPORTE.every((m) => u.get(`treino.${m.id}.aprovado`) === true);
+  const treinado = (_u: FirebaseFirestore.DocumentSnapshot) => true; // o treinamento da equipe saiu do SOLUTION
   const disp = eq.docs.filter((u) => disponivel(u) && treinado(u)), noHorario = dentroDoHorario(cfg);
   const carga = new Map<string, number>(disp.map((u) => [u.id, 0]));
   for (const c of abertos.docs) { const uid = c.get('atendente.uid'); if (uid && carga.has(uid)) carga.set(uid, carga.get(uid)! + 1); }
@@ -497,8 +497,10 @@ export const listarCobrancas = chamada('listarCobrancas', async (req) => {
 // ================================================================================================= avisos e status
 const TIPOS_AVISO = ['INFO', 'NOVIDADE', 'ALERTA', 'MANUTENCAO'], PORTAIS = ['admin', 'gerente', 'vendedor', 'caixa'];
 export const salvarAvisoPlataforma = chamada('salvarAvisoPlataforma', async (req) => {
-  const p = await exigirPlataforma(req, ['OWNER']), d = req.data || {};
-  const av = { titulo: texto(d.titulo, 80), texto: texto(d.texto, 400), tipo: TIPOS_AVISO.includes(d.tipo) ? d.tipo : 'INFO', inicio: Number(d.inicio) || agora(), fim: Number(d.fim) || agora() + 7 * DIA,
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {};
+  const tidAlvo = d.tid ? String(d.tid) : null, empAlvo = tidAlvo ? await db.collection('tenants').doc(tidAlvo).get() : null;
+  if (tidAlvo && !empAlvo?.exists) throw erro('not-found', 'Empresa não encontrada.');
+  const av = { tid: tidAlvo, empresaNome: empAlvo?.get('nome') || null, autor: p.nome, titulo: texto(d.titulo, 80), texto: texto(d.texto, 400), tipo: TIPOS_AVISO.includes(d.tipo) ? d.tipo : 'INFO', inicio: Number(d.inicio) || agora(), fim: Number(d.fim) || agora() + 7 * DIA,
     portais: (Array.isArray(d.portais) ? d.portais : PORTAIS).filter((x: string) => PORTAIS.includes(x)), ativo: d.ativo !== false, link: /^https:\/\//.test(String(d.link || '')) ? String(d.link).slice(0, 300) : null, imagem: /^[a-z0-9]{6,40}$/.test(String(d.imagem?.id || '')) ? { id: String(d.imagem.id), nome: texto(d.imagem.nome, 120) } : null, popup: d.popup === true || !!d.imagem?.id, atualizadoEm: agora(), por: p.nome };
   if (av.titulo.length < 3 && !av.imagem) throw erro('invalid-argument', 'Escreva o título do aviso ou anexe a imagem.');
   if (!av.portais.length) throw erro('invalid-argument', 'Escolha ao menos um portal.');
@@ -507,7 +509,7 @@ export const salvarAvisoPlataforma = chamada('salvarAvisoPlataforma', async (req
   await ref.set(d.id ? av : { ...av, criadoEm: agora() }, { merge: true });
   return { id: ref.id };
 });
-export const excluirAvisoPlataforma = chamada('excluirAvisoPlataforma', async (req) => { await exigirPlataforma(req, ['OWNER']); await AVISOS.doc(String(req.data?.id || '')).delete(); return { ok: true }; });
+export const excluirAvisoPlataforma = chamada('excluirAvisoPlataforma', async (req) => { await exigirPlataforma(req, ['OWNER', 'SUPORTE']); await AVISOS.doc(String(req.data?.id || '')).delete(); return { ok: true }; });
 
 const COMP = ['servidor', 'caixa', 'fiscal', 'metas', 'email', 'ia', 'cobranca'];
 const NOME_COMP: Record<string, string> = { servidor: 'Sistema e acesso', caixa: 'Caixa e pagamentos', fiscal: 'Nota fiscal', metas: 'Minhas Metas', email: 'E-mails', ia: 'Inteligência artificial', cobranca: 'Boletos (Asaas)' };
@@ -777,6 +779,34 @@ export const MODELOS_RESPOSTA: { titulo: string; atalho: string; texto: string; 
   { titulo: 'Senha resolvida (macro)', atalho: 'senhaok', texto: 'Acesso resolvido, {nome}! Vou concluir o atendimento. Qualquer coisa é só chamar.', concluir: true, motivo: 'Acesso e senha', etiquetas: ['Acesso'] },
   { titulo: 'Caixa resolvido (macro)', atalho: 'caixaok', texto: 'Caixa funcionando, {nome}! Vou concluir o atendimento. Bom trabalho!', concluir: true, motivo: 'Caixa e recebimento', etiquetas: ['Caixa'] },
   { titulo: 'Sem resposta (macro: concluir)', atalho: 'semresposta', texto: 'Como não tivemos retorno, vou concluir este atendimento, {nome}. Se ainda precisar, é só iniciar um novo chat.', concluir: true, motivo: 'Outro' },
+  // ---- abertura e cordialidade
+  { titulo: 'Boas-vindas', atalho: 'ola', texto: 'Olá, {nome}! Sou do SOLUTION, o suporte do DATACON. Já estou com o seu atendimento {protocolo}. Como posso ajudar?' },
+  { titulo: 'Agradecer a paciência', atalho: 'obrigado', texto: 'Obrigado pela paciência, {nome}. Já estou cuidando disso para você.' },
+  { titulo: 'Pedir desculpas', atalho: 'desculpa', texto: 'Peço desculpas pelo transtorno, {nome}. Vou resolver o mais rápido possível e te mantenho informado(a) por aqui.' },
+  { titulo: 'Transferindo para colega', atalho: 'transferir', texto: 'Vou passar o seu atendimento para um colega especialista nesse assunto, {nome}. Ele continua daqui mesmo, sem você precisar repetir nada.' },
+  { titulo: 'Retorno amanhã', atalho: 'amanha', texto: 'Já registrei tudo, {nome}. Preciso confirmar um detalhe com a equipe e retorno amanhã cedo por aqui, no atendimento {protocolo}.' },
+  { titulo: 'Fora do horário', atalho: 'horario', texto: 'O nosso atendimento humano funciona em horário comercial, {nome}. Deixe a sua dúvida aqui que respondemos assim que a equipe voltar, no protocolo {protocolo}.' },
+  { titulo: 'Confirmar dados da pessoa', atalho: 'confirmar', texto: 'Por segurança, me confirme o seu nome completo e a sua matrícula (aparece no topo do sistema, ao lado do seu nome), {nome}.' },
+  // ---- vendas, estorno e cancelamento
+  { titulo: 'Cancelamento de venda paga', atalho: 'cancelapaga', texto: 'Entendi, {nome}. Vou cancelar a venda {ordem} por desistência do cliente. Os produtos voltam para o estoque da loja e o estorno ao cliente é feito em dinheiro, saindo do caixa aberto da loja (o caixa já desconta sozinho).', etiquetas: ['Cancelamento', 'Vendas'] },
+  { titulo: 'Venda cancelada (macro)', atalho: 'canceladaok', texto: 'Pronto, {nome}! A venda foi cancelada, os produtos voltaram ao estoque e o estorno em dinheiro já saiu do caixa da loja. Entregue o valor ao cliente. Vou concluir o atendimento.', concluir: true, motivo: 'Cancelamento de venda', etiquetas: ['Cancelamento'] },
+  { titulo: 'Estorno pendente no caixa', atalho: 'estornocaixa', texto: 'O estorno ficou pendente porque a loja estava sem caixa aberto, {nome}. Ao abrir o caixa, vá em Estornos e pague em dinheiro: o valor sai do caixa automaticamente.', etiquetas: ['Caixa'] },
+  { titulo: 'Comprovante de venda', atalho: 'comprovante', texto: 'Ao finalizar a venda aparece o comprovante na tela. Toque em "Comprovante em PDF" para imprimir ou mandar ao cliente. Também dá para gerar depois, abrindo a venda em Ordens e protocolos.', etiquetas: ['Vendas'] },
+  { titulo: 'Guia de garantia', atalho: 'guiagarantia', texto: 'Com a venda paga, toque em "Guia de garantia" no comprovante. A guia sai em PDF com a logo da loja e os prazos da loja e do fabricante. O texto da guia é configurado pelo administrador em Garantias → Guia de garantia.', etiquetas: ['Garantia'] },
+  { titulo: 'Venda não aparece no caixa', atalho: 'naoaparece', texto: 'A venda aparece no caixa só depois de finalizada pelo vendedor e na mesma loja do caixa, {nome}. Confira se o caixa está aberto na loja certa e toque em Atualizar.', etiquetas: ['Caixa', 'Vendas'] },
+  // ---- estoque e transferências
+  { titulo: 'Romaneio de transferência', atalho: 'romaneio', texto: 'Na transferência, toque em "Romaneio (PDF)" para imprimir a lista dos itens e mandar junto com os produtos. A loja de destino confere item por item no sistema ao receber.', etiquetas: ['Estoque'] },
+  { titulo: 'Aparelho em outra loja', atalho: 'outraloja', texto: 'Esse aparelho está cadastrado em outra loja, {nome}. Para vender aqui, faça uma transferência da loja de origem para a sua; depois de conferida, ele fica disponível.', etiquetas: ['Estoque'] },
+  { titulo: 'Cadastrar acessório', atalho: 'novoacessorio', texto: 'Em Acessórios → "Novo acessório", escolha Capa, Película ou Acessório, a categoria, o modelo, a marca, o custo e o preço. A quantidade inicial já entra no estoque da loja.', etiquetas: ['Estoque'] },
+  // ---- acesso e conta
+  { titulo: 'Gerente não cadastra equipe', atalho: 'soadmin', texto: 'Lojas, gerentes e vendedores são cadastrados só pelo administrador da empresa, {nome}. Peça para ele em Gerentes e vendedores → "Cadastrar usuário".', etiquetas: ['Acesso'] },
+  { titulo: 'E-mail obrigatório no cadastro', atalho: 'email', texto: 'No cadastro de usuário todos os dados são obrigatórios, inclusive o e-mail: é por ele que a pessoa recebe a matrícula e o link para criar a senha.', etiquetas: ['Acesso'] },
+  { titulo: 'Notificações (sininho)', atalho: 'sininho', texto: 'As notificações ficam no sininho no topo da tela. O número vermelho mostra as novas; ao abrir, elas são marcadas como lidas.' },
+  // ---- conversa por e-mail e encerramento
+  { titulo: 'Conversa enviada por e-mail', atalho: 'pdfemail', texto: 'Enviei a conversa completa deste atendimento em PDF para o e-mail informado, {nome}. Para abrir o arquivo, use como senha a sua matrícula do DATACON.' },
+  { titulo: 'Pesquisa de satisfação', atalho: 'avaliar', texto: 'Antes de sair, {nome}, avalie o atendimento com as estrelas aqui do chat. A sua opinião ajuda o SOLUTION a melhorar.' },
+  { titulo: 'Acesso liberado (macro)', atalho: 'liberadook', texto: 'Acesso liberado, {nome}! Já pode entrar de novo. Vou concluir o atendimento; qualquer coisa é só chamar.', concluir: true, motivo: 'Acesso e senha', etiquetas: ['Acesso'] },
+  { titulo: 'Encaminhado à equipe técnica (macro)', atalho: 'tecnicaok', texto: 'Encaminhei para a equipe técnica, {nome}. Você recebe a resposta por e-mail em até 72 horas, com o protocolo {protocolo}. Vou concluir este chat por aqui.', concluir: true, motivo: 'Outro' },
 ];
 export const salvarRespostaPronta = chamada('salvarRespostaPronta', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {};
@@ -844,3 +874,73 @@ export async function aplicarAtrasoNexumPay(tid: string, dias: number, total: nu
   });
   return passo;
 }
+
+// ================================================================================================= aprendizado automático do SOLUTION
+/**
+ * A IA aprende sozinha com os atendimentos concluídos: para cada atendimento resolvido por um atendente,
+ * cria (quando ainda não existe nada parecido) um artigo na base de conhecimento, uma resposta pronta e,
+ * quando o atendimento terminou resolvido, uma macro que responde e conclui. Tudo fica marcado "Criado pela IA"
+ * para a equipe revisar, editar ou excluir. Roda todo dia de madrugada e pelo botão "Aprender agora".
+ */
+const APRENDIZADO = P.doc('suporteAprendizado');
+const normA = (t: string) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+async function aprenderComAtendimentos(quem = 'IA SOLUTION') {
+  const res = { analisados: 0, artigos: 0, respostas: 0, macros: 0, modelosPadrao: 0, artigosPadrao: 0, semIA: false };
+  // 1) base e respostas padrão sempre presentes
+  const ja = new Set((await BASE.select('origem').get()).docs.map((x) => x.get('origem')).filter(Boolean));
+  const novosArt = ARTIGOS.filter((a) => !ja.has(a.id));
+  if (novosArt.length) { const b = db.batch(); novosArt.forEach((a) => { const passos = a.texto.split('\n').map((l) => l.replace(/^\s*\d+[.)]\s*/, '').trim()).filter(Boolean).map((t) => ({ texto: t, imagem: null })); b.set(BASE.doc(), { titulo: a.titulo, resumo: '', passos, texto: a.texto, categoria: 'FUNCIONALIDADE', ativo: true, publico: true, palavras: a.palavras.slice(0, 25), origem: a.id, criadoEm: agora(), criadoPor: quem, atualizadoEm: agora(), atualizadoPor: quem, usos: 0, util: 0, naoUtil: 0 }); }); await b.commit(); res.artigosPadrao = novosArt.length; }
+  const rps = (await RP.get()).docs, temRp = new Set(rps.flatMap((x) => [String(x.get('atalho') || ''), normA(x.get('titulo'))]));
+  const motivos = (await configSuporte()).motivos;
+  const faltamRp = MODELOS_RESPOSTA.filter((m) => !temRp.has(m.atalho) && !temRp.has(normA(m.titulo)));
+  if (faltamRp.length) { const b = db.batch(); faltamRp.forEach((m, i) => b.set(RP.doc(), { etiquetas: [], concluir: false, motivo: '', ...m, ...(m.concluir && !motivos.includes(m.motivo || '') ? { motivo: motivos[0] } : {}), ativo: true, ordem: 100 + i, usos: 0, criadoEm: agora(), criadoPor: quem })); await b.commit(); res.modelosPadrao = faltamRp.length; faltamRp.forEach((m) => { temRp.add(m.atalho); temRp.add(normA(m.titulo)); }); }
+  // 2) atendimentos concluídos desde a última vez
+  const est = await APRENDIZADO.get(), desde = Number(est.get('ultimoConcluidoEm')) || agora() - 14 * DIA;
+  const chs = (await CH.where('status', '==', 'CONCLUIDO').where('concluidoEm', '>', desde).orderBy('concluidoEm').limit(25).get()).docs;
+  const m = await modelo().catch(() => null);
+  let ultimo = desde;
+  if (!m) res.semIA = true;
+  else {
+    const titulosBase = new Set((await BASE.select('titulo').get()).docs.map((x) => normA(x.get('titulo'))));
+    const limpa = (t: string) => String(t || '').replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g, '[CPF]').replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, '[telefone]').replace(/\b\d{15}\b/g, '[IMEI]').slice(0, 900);
+    const sis = 'Você analisa um atendimento concluído do suporte do sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, metas) e transforma o que o atendente ensinou em conhecimento reutilizável. Responda SÓ um JSON: {"util":true|false,"artigo":{"titulo":"","passos":["",""],"palavras":["",""]},"resposta":{"titulo":"","atalho":"","texto":""},"macro":true|false}. Regras: português do Brasil; "util" false se a conversa não ensinou nada geral (sem resposta, assunto pessoal, fora do sistema); NUNCA inclua nomes de pessoas, empresas, CPF, telefone, IMEI ou valores; na resposta use {nome} para o nome da pessoa; atalho só letras minúsculas sem espaço (até 15); passos curtos e numerados na ordem; "macro" true só se a resposta resolve e o atendimento pode ser concluído com ela.';
+    for (const c of chs) {
+      ultimo = Math.max(ultimo, Number(c.get('concluidoEm')) || 0);
+      const msgs = (c.get('msgs') || []).filter((x: any) => !x.aviso && x.de !== 'interno');
+      if (!msgs.some((x: any) => x.de === 'atendente' && !x.auto) || !msgs.some((x: any) => x.de === 'user')) continue;
+      if (c.get('avaliacao')?.nota && c.get('avaliacao').nota <= 2) continue;
+      res.analisados++;
+      const conversa = msgs.slice(-30).map((x: any) => `${x.de === 'user' ? 'USUÁRIO' : x.de === 'bot' ? 'ASSISTENTE' : 'ATENDENTE'}: ${limpa(x.t)}`).join('\n');
+      let j: any = null;
+      try { j = JSON.parse(String(await chat(m, sis, `Assunto: ${c.get('assunto')}\nMotivo da conclusão: ${c.get('motivoConclusao') || ''}\n\n${conversa}`, true)).replace(/^```json|```$/g, '').trim()); } catch { continue; }
+      if (!j?.util) continue;
+      const a = j.artigo, r = j.resposta;
+      if (a?.titulo && Array.isArray(a.passos) && a.passos.length && !titulosBase.has(normA(a.titulo))) {
+        const passos = a.passos.slice(0, 12).map((t: any) => ({ texto: String(t || '').replace(/^\s*\d+[.)]\s*/, '').slice(0, 600), imagem: null })).filter((x: any) => x.texto);
+        await BASE.add({ titulo: texto(a.titulo, 120), resumo: '', passos, texto: passos.map((x: any, i: number) => `${i + 1}. ${x.texto}`).join('\n'), categoria: 'FUNCIONALIDADE', ativo: true, publico: true,
+          palavras: (Array.isArray(a.palavras) ? a.palavras : []).map((x: any) => texto(x, 40).toLowerCase()).filter((x: string) => x.length >= 3).slice(0, 25), origem: `ia:${c.id}`, ia: true, criadoEm: agora(), criadoPor: quem, atualizadoEm: agora(), atualizadoPor: quem, usos: 0, util: 0, naoUtil: 0 });
+        titulosBase.add(normA(a.titulo)); res.artigos++;
+      }
+      const atalho = String(r?.atalho || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 15);
+      if (r?.titulo && r?.texto && atalho && !temRp.has(atalho) && !temRp.has(normA(r.titulo))) {
+        const macro = j.macro === true && motivos.includes(c.get('motivoConclusao'));
+        await RP.add({ titulo: texto(r.titulo, 60), atalho, texto: String(r.texto).slice(0, 1500), etiquetas: (c.get('etiquetas') || []).slice(0, 5), concluir: macro, motivo: macro ? c.get('motivoConclusao') : '', ativo: true, ia: true, origem: `ia:${c.id}`, usos: 0, criadoEm: agora(), criadoPor: quem, atualizadoEm: agora(), atualizadoPor: quem });
+        temRp.add(atalho); temRp.add(normA(r.titulo)); res.respostas++; if (macro) res.macros++;
+      }
+    }
+  }
+  const total = { artigos: (Number(est.get('total.artigos')) || 0) + res.artigos + res.artigosPadrao, respostas: (Number(est.get('total.respostas')) || 0) + res.respostas + res.modelosPadrao, macros: (Number(est.get('total.macros')) || 0) + res.macros };
+  await APRENDIZADO.set({ ultimoConcluidoEm: res.semIA ? desde : ultimo, ultimaExecucao: agora(), ultimoResultado: res, total }, { merge: true });
+  cacheBase = null;
+  return res;
+}
+export const aprendizadoSuporte = onSchedule({ schedule: '40 3 * * *', region: REGIAO, timeZone: 'America/Sao_Paulo', timeoutSeconds: 540 }, async () => { await aprenderComAtendimentos(); });
+export const aprenderAgora = chamada('aprenderAgora', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
+  return aprenderComAtendimentos(`IA SOLUTION (pedido por ${p.nome})`);
+});
+export const statusAprendizado = chamada('statusAprendizado', async (req) => {
+  await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
+  const s = await APRENDIZADO.get();
+  return { ultimaExecucao: s.get('ultimaExecucao') || null, ultimoResultado: s.get('ultimoResultado') || null, total: s.get('total') || { artigos: 0, respostas: 0, macros: 0 } };
+});

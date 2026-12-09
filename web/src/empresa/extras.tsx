@@ -22,7 +22,7 @@ export function AvisosFaixa() {
   const s = useSessao(), q = useMemo(() => query(collection(db, 'avisosPlataforma'), where('ativo', '==', true)), []);
   const itens: any[] = useLista(q, [q]).itens || [], [fechados, setFechados] = useState<string[]>(() => (lerLS('dc.avisosFechados') || '').split(',').filter(Boolean));
   const meu = PORTAL && PORTAL !== 'master' && PORTAL !== 'suporte' ? PORTAL : ({ ADMIN: 'admin', FINANCEIRO: 'admin', SUPORTE_INT: 'admin', GERENTE: 'gerente', VENDEDOR: 'vendedor', CAIXA: 'caixa' } as Record<string, string>)[s.membro?.papel || ''] || 'admin';
-  const agora = Date.now(), l = itens.filter((a) => a.inicio <= agora && a.fim >= agora && (a.portais || []).includes(meu) && !fechados.includes(a.id + (a.atualizadoEm || '')));
+  const agora = Date.now(), l = itens.filter((a) => a.inicio <= agora && a.fim >= agora && (a.portais || []).includes(meu) && (!a.tid || a.tid === s.tid) && !fechados.includes(a.id + (a.atualizadoEm || '')));
   const pop = l.find((a) => a.popup && a.imagem?.id && !fechados.includes('pop' + a.id + (a.atualizadoEm || '')));
   const fecharPop = () => { if (!pop) return; const n = [...fechados, 'pop' + pop.id + (pop.atualizadoEm || '')].slice(-50); setFechados(n); gravarLS('dc.avisosFechados', n.join(',')); };
   if (!l.length) return null;

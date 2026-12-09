@@ -11,6 +11,13 @@ import { useLista, useDoc } from '../dados';
 import { Modal, Campo, Aviso, BotaoAcao, fmtData, brl, useToast, Topo, Kpi as KpiG, Abas, Vazio, mascaraTel } from '../ui';
 import { Building2, CheckCircle2, AlertTriangle, Smartphone, Send, Megaphone, Activity, CalendarDays, ImageIcon, Bot } from 'lucide-react';
 import { ModalBloqueio } from './controle';
+import type { ReactNode } from 'react';
+import { BookOpen, Wallet, Sparkles, RefreshCw } from 'lucide-react';
+
+/** Cabeçalho padrão das telas do SOLUTION: faixa com ícone, título, descrição e ações. */
+export function CabSol({ icone, titulo, sub, acoes, tom = 'azul' }: { icone: ReactNode; titulo: string; sub?: ReactNode; acoes?: ReactNode; tom?: 'azul' | 'roxo' | 'verde' | 'ambar' }) {
+  return <div className={'sol-cab ' + tom}><span className="sol-cab-ic">{icone}</span><div className="sol-cab-t"><h1>{titulo}</h1>{sub && <p>{sub}</p>}</div>{acoes && <div className="sol-cab-a">{acoes}</div>}</div>;
+}
 import { useEmailLigado, linkEmail, linkWhats } from './links';
 import { ArtigoVisor, ImagemBase, prepararImagem } from '../artigoVisor';
 
@@ -79,7 +86,8 @@ export function BaseConhecimento({ aoUsar, aoEnviar }: { aoUsar?: (texto: string
   const comImg = itens.filter((a) => (a.passos || []).some((p: any) => p.imagem)).length, semImg = itens.length - comImg;
   const contar = (k: string) => itens.filter((a) => a.categoria === k).length;
   return <div className="col" style={{ maxWidth: aoUsar || aoEnviar ? undefined : 1060 }}>
-    {!aoUsar && !aoEnviar && <div className="linha entre"><div><h1>Base de conhecimento</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Passo a passo com imagens. O assistente do chat mostra o artigo antes de chamar um atendente, e a equipe manda o artigo pronto na conversa.</p></div>
+    {!aoUsar && !aoEnviar && <><CabSol icone={<BookOpen />} tom="roxo" titulo="Base de conhecimento" sub="Passo a passo com imagens. A IA aprende sozinha com os atendimentos concluídos e cria artigos, respostas prontas e macros." /><Aprendizado /></>}
+    {!aoUsar && !aoEnviar && <div className="linha entre"><div />
       <div className="linha"><BotaoAcao classe="btn sec" acao={async () => { const r: any = await api('importarArtigosPadrao'); toast(r.criados ? `${r.criados} artigo(s) importado(s): coloque as imagens` : 'Os artigos prontos já foram importados'); }}>Importar artigos prontos</BotaoAcao><button className="btn" onClick={() => setF(novoArtigo())}>Novo artigo</button></div></div>}
     {!aoUsar && !aoEnviar && itens.length > 0 && <div className="grade g4">
       <div className="card"><span className="peq mut">Artigos</span><b style={{ fontSize: 24, display: 'block' }}>{itens.length}</b></div>
@@ -165,7 +173,8 @@ export function Mensalidades() {
   const l = (r || []).filter((c) => !q || `${c.empresaNome} ${c.empresaCodigo} ${c.descricao}`.toLowerCase().includes(q.toLowerCase()));
   const atraso = (r || []).filter((c) => c.diasAtraso > 0), asaasOk = asa?.configurado && asa?.ativo;
   return <div className="col" style={{ maxWidth: 1200 }}>
-    <div className="linha entre"><div><h1>Mensalidades</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>Geradas todo mês pelo valor da assinatura. Com o Asaas ligado, cada mensalidade tem boleto (com PIX) e a baixa é automática. A régua de cobrança avisa, bloqueia as vendas e suspende sozinha; o pagamento libera na hora.</p></div>
+    <CabSol icone={<Wallet />} tom="verde" titulo="Mensalidades" sub="Geradas todo mês pelo valor da assinatura, com boleto e PIX pelo Asaas e baixa automática. A régua de cobrança avisa, bloqueia as vendas e suspende sozinha; o pagamento libera na hora." />
+    <div className="linha entre"><div />
       <div className="linha">{asaasOk && <BotaoAcao classe="btn sec" acao={async () => { const x: any = await api('conferirPagamentosAsaas'); toast(`${x.conferidos} boleto(s) conferido(s) · ${x.pagos} pago(s)`); setN(n + 1); }}>Conferir pagamentos</BotaoAcao>}
         {asaasOk && <BotaoAcao classe="btn sec" acao={async () => { const x: any = await api('gerarBoletoAsaas', { todas: true }); toast(`${x.gerados} boleto(s) gerado(s)${x.falhas.length ? ` · ${x.falhas.length} com erro` : ''}`, x.falhas.length > 0); if (x.falhas.length) console.warn(x.falhas); setN(n + 1); }}>Gerar boletos em aberto</BotaoAcao>}
         <BotaoAcao classe="btn" acao={async () => { const x: any = await api('gerarMensalidades', {}); toast(`${x.criadas} mensalidade(s) gerada(s) para ${x.competencia}`); setN(n + 1); }}>Gerar as do mês</BotaoAcao></div></div>
@@ -262,7 +271,6 @@ export function ConfigSuporte() {
       <div className="grade g3"><Campo rotulo="Encerrar sem resposta (min)" dica="Depois da resposta do atendente, se a pessoa não responder nesse tempo o chat fecha com a pesquisa. 0 = desligado."><input className="inp" type="number" value={f.encerrarSemRespostaMin} onChange={(e) => setF({ ...f, encerrarSemRespostaMin: e.target.value })} /></Campo>
         <Campo rotulo="Problema geral: chamados parecidos" dica="Quantos chamados do mesmo assunto disparam o alerta."><input className="inp" type="number" value={f.incidenteLimiar} onChange={(e) => setF({ ...f, incidenteLimiar: e.target.value })} /></Campo>
         <Campo rotulo="…dentro de (min)"><input className="inp" type="number" value={f.incidenteJanelaMin} onChange={(e) => setF({ ...f, incidenteJanelaMin: e.target.value })} /></Campo></div>
-      <label className="linha"><input type="checkbox" checked={!!f.exigirTreinamento} onChange={(e) => setF({ ...f, exigirTreinamento: e.target.checked })} /> <span><b>Exigir o treinamento</b> — só recebe chamados da distribuição automática quem concluiu todos os módulos.</span></label>
       <Campo rotulo="Motivos de conclusão (um por linha)" dica="O atendente escolhe um ao concluir. Aparecem no painel de desempenho."><textarea className="inp" rows={8} value={f.motivosTxt} onChange={(e) => setF({ ...f, motivosTxt: e.target.value })} /></Campo></div>
     <div className="card col"><b>Horário de atendimento humano</b>
       <label className="linha"><input type="checkbox" checked={f.horario.ativo} onChange={(e) => setF({ ...f, horario: { ...f.horario, ativo: e.target.checked } })} /> <span><b>Ligado</b> — fora do horário o chat avisa quando a equipe volta (o assistente continua respondendo) e os prazos não contam.</span></label>
@@ -286,19 +294,20 @@ export function ConfigSuporte() {
 // ================================================================================================= avisos gerais
 const TIPOS_AV: Record<string, [string, string]> = { INFO: ['Informação', '#1D4ED8'], NOVIDADE: ['Novidade', '#7C3AED'], ALERTA: ['Alerta', '#B45309'], MANUTENCAO: ['Manutenção', '#B91C1C'] };
 const PORTS: Record<string, string> = { admin: 'Administrador', gerente: 'Gerente', vendedor: 'Vendedor', caixa: 'Caixa' };
-export function AvisosPlataforma() {
+export function AvisosPlataforma({ embutido = false }: { embutido?: boolean }) {
   const toast = useToast(), cons = useMemo(() => query(collection(db, 'avisosPlataforma'), orderBy('inicio', 'desc'), limit(100)), []);
   const itens: any[] = useLista(cons, [cons]).itens || [], [f, setF] = useState<any>(null), [fil, setFil] = useState<'no' | 'agenda' | 'fim' | 'todos'>('todos');
   const sit = (a: any) => (!a.ativo || a.fim < Date.now() ? 'fim' : a.inicio > Date.now() ? 'agenda' : 'no');
   const lista = itens.filter((a) => fil === 'todos' || sit(a) === fil);
   const novo = () => setF({ titulo: '', texto: '', tipo: 'INFO', ini: paraData(Date.now()), fimD: paraData(Date.now() + 7 * DIA), portais: Object.keys(PORTS), ativo: true, link: '' });
   return <div className="col" style={{ maxWidth: 1000 }}>
-    <Topo titulo="Avisos gerais" sub="Comunicados para todas as empresas: faixa no topo dos portais e do caixa, ou arte em tela cheia ao entrar." acoes={<button className="btn" onClick={novo}><Megaphone size={16} />Novo aviso</button>} />
+    {embutido ? <div className="linha entre"><span className="peq mut">Faixa no topo dos portais escolhidos, ou arte em tela cheia ao entrar. Pode ir para todas as empresas ou só para uma.</span><button className="btn" onClick={novo}><Megaphone size={16} />Novo comunicado</button></div>
+      : <Topo titulo="Avisos gerais" sub="Comunicados para todas as empresas: faixa no topo dos portais e do caixa, ou arte em tela cheia ao entrar." acoes={<button className="btn" onClick={novo}><Megaphone size={16} />Novo aviso</button>} />}
     <div className="kpis"><KpiG rotulo="No ar agora" valor={itens.filter((a) => sit(a) === 'no').length} icone={<Megaphone />} tom="ok" /><KpiG rotulo="Agendados" valor={itens.filter((a) => sit(a) === 'agenda').length} icone={<CalendarDays />} tom="neutro" /><KpiG rotulo="Encerrados" valor={itens.filter((a) => sit(a) === 'fim').length} icone={<CheckCircle2 />} tom="neutro" /></div>
     <Abas valor={fil} aoMudar={setFil} opcoes={[{ k: 'todos', t: 'Todos', n: itens.length }, { k: 'no', t: 'No ar' }, { k: 'agenda', t: 'Agendados' }, { k: 'fim', t: 'Encerrados' }]} />
     {!lista.length ? <div className="card"><Vazio icone={<Megaphone />} titulo="Nenhum aviso nesta lista">Crie um aviso para avisar manutenção, novidade ou alerta.</Vazio></div> : lista.map((a) => { const no = a.ativo && a.inicio <= Date.now() && a.fim >= Date.now();
       return <div key={a.id} className="card col" style={{ gap: 6, borderLeft: `4px solid ${TIPOS_AV[a.tipo]?.[1]}` }}>{a.imagem?.id && <ImagemBase id={a.imagem.id} style={{ maxHeight: 160, width: 'auto', alignSelf: 'flex-start' }} />}<div className="linha entre"><b>{a.titulo}</b><span className="linha" style={{ gap: 6 }}><span className="selo" style={{ color: TIPOS_AV[a.tipo]?.[1] }}>{TIPOS_AV[a.tipo]?.[0]}</span><span className={'selo ' + (no ? 'ok' : '')}>{no ? 'No ar' : a.ativo ? (a.inicio > Date.now() ? 'Agendado' : 'Encerrado') : 'Desligado'}</span></span></div>
-        {a.texto && <span>{a.texto}</span>}<span className="peq mut">{fmtData(a.inicio)} até {fmtData(a.fim)} · {(a.portais || []).map((p: string) => PORTS[p]).join(', ')}</span>
+        {a.texto && <span>{a.texto}</span>}<span className="peq mut">{fmtData(a.inicio)} até {fmtData(a.fim)} · {(a.portais || []).map((p: string) => PORTS[p]).join(', ')} · {a.empresaNome ? `só ${a.empresaNome}` : 'todas as empresas'}{a.autor ? ` · por ${a.autor}` : ''}</span>
         <div className="linha"><button className="btn sec sm" onClick={() => setF({ ...a, ini: paraData(a.inicio), fimD: paraData(a.fim), link: a.link || '' })}>Editar</button><BotaoAcao classe="btn perigo sm" confirmar="Excluir o aviso?" acao={() => api('excluirAvisoPlataforma', { id: a.id })}>Excluir</BotaoAcao></div></div>; })}
     {f && <Modal larga titulo={f.id ? 'Editar aviso' : 'Novo aviso'} sub="Prévia de como a empresa vai ver logo abaixo do título" icone={<Megaphone />} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => { await api('salvarAvisoPlataforma', { ...f, inicio: new Date(f.ini + 'T00:00:00').getTime(), fim: deData(f.fimD) }); toast('Aviso salvo'); setF(null); }}>Salvar</BotaoAcao>}>
       <div className="col"><div className="faixa-amb" style={{ background: TIPOS_AV[f.tipo]?.[1], borderRadius: 10, textAlign: 'left' }}><b>{f.titulo || 'Título do aviso'}</b>{f.texto ? ` · ${f.texto}` : ''}</div>
@@ -313,6 +322,7 @@ export function AvisosPlataforma() {
           <span className="peq mut">Dica: use uma arte no formato 1080 × 1080 ou 1200 × 800. Sem imagem, o aviso aparece como faixa no topo.</span></div>
         <div className="grade g2"><Campo rotulo="Começa em"><input className="inp" type="date" value={f.ini} onChange={(e) => setF({ ...f, ini: e.target.value })} /></Campo><Campo rotulo="Termina em"><input className="inp" type="date" value={f.fimD} onChange={(e) => setF({ ...f, fimD: e.target.value })} /></Campo></div>
         <div className="linha">{Object.entries(PORTS).map(([k, n]) => <label key={k} className="linha" style={{ gap: 5 }}><input type="checkbox" checked={f.portais.includes(k)} onChange={(e) => setF({ ...f, portais: e.target.checked ? [...f.portais, k] : f.portais.filter((x: string) => x !== k) })} />{n}</label>)}</div>
+        <EmpresaAlvo valor={f.tid || ''} aoMudar={(tid) => setF({ ...f, tid: tid || null })} />
         <label className="linha"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} /> Ligado</label></div></Modal>}
   </div>;
 }
@@ -324,10 +334,13 @@ const NOME_COMP_ST: Record<string, string> = { servidor: 'Sistema e acesso', cai
 export function StatusSistemaEditor() {
   const toast = useToast(), st = useDoc(doc(db, 'statusSistema', 'atual'), []), [f, setF] = useState<any>(null);
   useEffect(() => { if (st !== undefined && !f) setF({ componentes: Object.fromEntries(Object.keys(NOME_COMP_ST).map((k) => [k, st?.manual?.[k]?.status || 'AUTO'])), mensagem: st?.mensagem || '', horas: 4 }); }, [st]);
+  const [aba, setAba] = useState<'status' | 'comunicados'>('status');
   if (!f) return <p className="mut">Carregando…</p>;
+  if (aba === 'comunicados') return <div className="col" style={{ maxWidth: 1000 }}><CabSol icone={<Megaphone />} titulo="Status e comunicados" sub="Comunicados do SOLUTION: aparecem no topo dos portais (ou em tela cheia, com imagem) para quem você escolher." /><Abas valor={aba} aoMudar={setAba} opcoes={[{ k: 'status', t: 'Status dos serviços' }, { k: 'comunicados', t: 'Comunicados' }]} /><AvisosPlataforma embutido /></div>;
   const comp = st?.componentes || {}, auto = st?.auto || {}, problemas = Object.keys(NOME_COMP_ST).filter((k) => (comp[k] || 'OK') !== 'OK');
-  return <div className="col" style={{ maxWidth: 900 }}>
-    <Topo titulo="Status do sistema" sub="O servidor confere a cada 2 minutos os erros por serviço, os e-mails e os problemas gerais. As empresas veem esta situação na página de status." acoes={<BotaoAcao classe="btn sec" acao={async () => { await api('verificarStatusSistema'); toast('Verificado agora'); }}><Activity size={15} />Verificar agora</BotaoAcao>} />
+  return <div className="col" style={{ maxWidth: 1000 }}>
+    <CabSol icone={<Activity />} titulo="Status e comunicados" sub="Situação dos serviços (conferida a cada 2 minutos) e os comunicados do SOLUTION para administradores, gerentes, vendedores e caixas." acoes={aba === 'status' && <BotaoAcao classe="btn sec" acao={async () => { await api('verificarStatusSistema'); toast('Verificado agora'); }}><Activity size={15} />Verificar agora</BotaoAcao>} />
+    <Abas valor={aba} aoMudar={setAba} opcoes={[{ k: 'status', t: 'Status dos serviços' }, { k: 'comunicados', t: 'Comunicados' }]} />
     <div className="card linha" style={{ gap: 14, flexWrap: 'nowrap', background: problemas.length ? 'var(--errof)' : 'var(--okf)', borderColor: problemas.length ? '#F3C4C4' : '#BBF7D0' }}>
       <span style={{ width: 46, height: 46, borderRadius: 14, background: '#fff', display: 'grid', placeItems: 'center', color: problemas.length ? 'var(--erro)' : 'var(--ok)', flex: 'none' }}>{problemas.length ? <AlertTriangle /> : <CheckCircle2 />}</span>
       <div style={{ flex: 1 }}><b style={{ fontSize: 18 }}>{problemas.length ? `${problemas.length} serviço(s) com problema` : 'Todos os serviços funcionando'}</b><div className="peq mut">{st?.verificadoEm ? `Última verificação: ${fmtData(st.verificadoEm)}${st.bancoMs ? ` · resposta do banco ${st.bancoMs} ms` : ''}` : 'Ainda não verificado'}</div></div></div>
@@ -419,4 +432,23 @@ function CobrarEmpresa({ e, aoFechar }: { e: any; aoFechar: () => void }) {
       <Campo rotulo="Mensagem (pode editar)"><textarea className="inp" rows={11} value={texto} onChange={(x) => setTexto(x.target.value)} /></Campo>
       <span className="peq mut">Link do aplicativo: <a href={URL_NEXUM_PAY} target="_blank" rel="noopener">{URL_NEXUM_PAY}</a></span></div>
   </Modal>;
+}
+
+/** Escolha da empresa do comunicado (vazio = todas). */
+function EmpresaAlvo({ valor, aoMudar }: { valor: string; aoMudar: (tid: string) => void }) {
+  const q = useMemo(() => query(collection(db, 'plataforma', 'registro', 'empresas'), limit(500)), []);
+  const es: any[] = useLista(q, [q]).itens || [];
+  return <Campo rotulo="Para quais empresas"><select className="inp" value={valor} onChange={(e) => aoMudar(e.target.value)}><option value="">Todas as empresas</option>{es.sort((a, b) => String(a.nomeFantasia || a.razaoSocial || '').localeCompare(String(b.nomeFantasia || b.razaoSocial || ''))).map((e) => <option key={e.id} value={e.id}>{e.nomeFantasia || e.razaoSocial || e.id}{e.codigo ? ` · cód. ${e.codigo}` : ''}</option>)}</select></Campo>;
+}
+
+/** Painel do aprendizado automático da base de conhecimento. */
+function Aprendizado() {
+  const toast = useToast(), [st, setSt] = useState<any>(null), [n, setN] = useState(0);
+  useEffect(() => { api('statusAprendizado').then(setSt).catch(() => setSt(false)); }, [n]);
+  const r = st?.ultimoResultado;
+  return <div className="sol-ia"><span className="sol-ia-ic"><Sparkles size={20} /></span>
+    <div style={{ flex: 1, minWidth: 220 }}><b>Aprendizado automático ligado</b><div className="peq">Todo dia de madrugada a IA lê os atendimentos concluídos e cria o que ainda não existe. Tudo fica marcado “Criado pela IA” para a equipe revisar.</div>
+      {st && <div className="peq" style={{ marginTop: 4, opacity: .9 }}>{st.ultimaExecucao ? `Última vez: ${fmtData(st.ultimaExecucao).slice(0, 16)}${r ? ` · ${r.analisados} atendimento(s) lido(s), ${r.artigos} artigo(s), ${r.respostas} resposta(s), ${r.macros} macro(s)${r.semIA ? ' · provedor de IA não configurado' : ''}` : ''}` : 'Ainda não rodou.'}</div>}</div>
+    {st && <div className="sol-ia-n"><div><b>{st.total?.artigos || 0}</b><span>artigos</span></div><div><b>{st.total?.respostas || 0}</b><span>respostas</span></div><div><b>{st.total?.macros || 0}</b><span>macros</span></div></div>}
+    <BotaoAcao classe="btn sol-ia-b" acao={async () => { const x: any = await api('aprenderAgora'); toast(x.semIA ? `Base completada (${x.artigosPadrao + x.modelosPadrao} itens). Configure o provedor de IA para aprender com os atendimentos.` : `Aprendido: ${x.artigos} artigo(s), ${x.respostas} resposta(s) e ${x.macros} macro(s)`); setN(n + 1); }}><RefreshCw size={15} />Aprender agora</BotaoAcao></div>;
 }

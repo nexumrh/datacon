@@ -18,7 +18,7 @@ export { criarPedidoCompra, aprovarPedidoCompra, enviarPedidoCompra, cancelarPed
 export { painelEmpresarial } from './gestao';
 export { comissaoPorVenda, comissaoPorRecebivel, salvarRegraComissao, recalcularComissoes, aprovarComissoes, pagarComissoes, salvarMeta, excluirMeta, painelMetas, fecharMesMetas, salvarCampanha, resultadoCampanha, encerrarCampanha, ranking, salvarIntegracaoMetas, statusIntegracaoMetas, enviarMinhasMetasAgora, integracaoMetasAgendada, statusMetasPlataforma, salvarMetasPlataforma } from './comissoes';
 export { abrirChamado, opcaoChamado, mensagemChamado, pedirAtendente, concluirChamado, avaliarChamado, atualizarChamado } from './suporte';
-export { baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte } from './centralSuporte';
+export { baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte , conversaChamado, enviarConversaEmail, enviarChatEquipe } from './centralSuporte';
 export { consultarGarantia, abrirAssistencia, atualizarAssistencia, garantiasVencendo, alertasGarantia } from './garantias';
 export { enviarDocumento, baixarDocumento, excluirDocumento } from './documentos';
 export { avisoNovaVenda, avisosPeriodicos, salvarPreferenciasAvisos, salvarWebhookAvisos, statusWebhookAvisos, enviarWebhookAviso } from './avisos';
@@ -43,3 +43,4 @@ export { statusAsaas, salvarAsaas, gerarBoletoAsaas, conferirPagamentosAsaas, ca
 export { salvarMesas, abrirComanda, lancarPedido, statusPedido, statusEntrega, cancelarPedido, trocarMesa, fecharComanda, cancelarComanda } from './restaurante';
 export { entrarEmpresaTeste, sairEmpresaTeste } from './demo';
 export { meuBloqueio, pedirDesbloqueio, listarPedidosDesbloqueio, concluirPedidoDesbloqueio } from './bloqueioEmpresa';
+export { aprendizadoSuporte, aprenderAgora, statusAprendizado } from './suporteMais';
