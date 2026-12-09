@@ -555,9 +555,23 @@ export const iaTecnico = chamada('iaTecnico', async (req) => {
   const m = await modeloPlataforma().catch(() => null);
   if (!m) return { texto: '', aviso: 'Provedor de IA não configurado (Admin Master → Provedor de IA).' };
   const conversa = (t.get('msgs') || []).slice(-30).map((x: any) => `${x.de === 'tecnico' ? 'EQUIPE TÉCNICA' : x.de === 'sistema' ? 'SISTEMA' : 'ATENDENTE'}: ${String(x.t || '').slice(0, 1200)}`).join('\n');
+  // mais contexto: a conversa original com a pessoa, o robô de diagnóstico (roda se ainda não rodou), artigos da base e casos parecidos já resolvidos
+  let original = '', baseTxt = '', casos = '';
+  const ch = t.get('chamadoId') ? await CH.doc(String(t.get('chamadoId'))).get().catch(() => null) : null;
+  if (ch?.exists) {
+    original = `\n\nAtendimento original (${PAPEL[ch.get('papel')] || ch.get('papel')}, ${ch.get('empresaNome')}${ch.get('lojaNome') ? `, ${ch.get('lojaNome')}` : ''}):\n` + (ch.get('msgs') || []).filter((x: any) => !x.aviso && x.de !== 'interno').slice(-16).map((x: any) => `${x.de === 'user' ? 'PESSOA' : x.de === 'bot' ? 'ASSISTENTE' : 'ATENDENTE'}: ${String(x.t || '').slice(0, 500)}`).join('\n');
+    if (!t.get('diagnostico')) { try { const { diagnosticoParaIA } = await import('./tecnicoFerramentas'); const d = await diagnosticoParaIA(ch); if (d) await t.ref.update({ diagnostico: d }).catch(() => null); (t as any)._dg = d; } catch { /* sem robô */ } }
+  }
+  const chave = `${t.get('assunto')} ${(t.get('msgs') || [])[0]?.t || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter((w: string) => w.length >= 5);
+  if (chave.length) {
+    const [kb, ant] = await Promise.all([db.collection('baseConhecimento').where('ativo', '==', true).limit(150).get().catch(() => null), TEC.where('status', '==', 'CONCLUIDO').limit(60).get().catch(() => null)]);
+    const nota = (txt: string) => chave.reduce((a: number, w: string) => a + (txt.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(w) ? 1 : 0), 0);
+    baseTxt = (kb?.docs || []).map((d) => ({ d, n: nota(`${d.get('titulo')} ${(d.get('palavras') || []).join(' ')}`) })).filter((x) => x.n >= 1).sort((a, b) => b.n - a.n).slice(0, 2).map((x) => `- ${x.d.get('titulo')}: ${String(x.d.get('texto') || '').slice(0, 600)}`).join('\n');
+    casos = (ant?.docs || []).filter((d) => d.id !== t.id).map((d) => ({ d, n: nota(String(d.get('assunto') || '')) })).filter((x) => x.n >= 1).sort((a, b) => b.n - a.n).slice(0, 2).map((x) => { const r = [...(x.d.get('msgs') || [])].reverse().find((y: any) => y.de === 'tecnico'); return r ? `- ${x.d.get('assunto')}: ${String(r.t).slice(0, 400)}` : ''; }).filter(Boolean).join('\n');
+  }
   try {
-    const dg = t.get('diagnostico'), diag = dg ? `\n\nRobô de diagnóstico (${new Date(dg.em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}): ${dg.resumo}\n${(dg.itens || []).filter((i: any) => i.status !== 'ok').map((i: any) => `- ${i.titulo}: ${i.detalhe}`).join('\n') || '- tudo certo'}` : '\n\n(O robô de diagnóstico ainda não rodou: se for problema de acesso, sugira rodar o robô na ficha.)';
-    const r = (await chat(m, SIS_TECNICO, `Assunto: ${t.get('assunto')}${diag}\n\n${conversa}`, false, 1600)).trim();
+    const dg = t.get('diagnostico') || (t as any)._dg, diag = dg ? `\n\nRobô de diagnóstico (${new Date(dg.em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}): ${dg.resumo}\n${(dg.itens || []).filter((i: any) => i.status !== 'ok').map((i: any) => `- ${i.titulo}: ${i.detalhe}`).join('\n') || '- tudo certo'}` : '\n\n(O robô de diagnóstico ainda não rodou: se for problema de acesso, sugira rodar o robô na ficha.)';
+    const r = (await chat(m, SIS_TECNICO, `Assunto: ${t.get('assunto')}${diag}${original}\n\nConversa do chamado técnico:\n${conversa}${baseTxt ? `\n\nArtigos da base de conhecimento:\n${baseTxt}` : ''}${casos ? `\n\nCasos parecidos já resolvidos pela equipe técnica:\n${casos}` : ''}`, false, 1800)).trim();
     return { texto: textoLimpo(r) };
   } catch (e: any) { return { texto: '', aviso: `A IA não respondeu (${String(e?.message || e).slice(0, 80)}).` }; }
 });

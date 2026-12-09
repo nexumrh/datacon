@@ -188,3 +188,9 @@ export const acaoTecnicaEmail = chamada('acaoTecnicaEmail', async (req) => {
   });
   return { ok: true, email: email.replace(/^(.).*(@.*)$/, '$1***$2') };
 });
+
+/** Diagnóstico para a IA da equipe técnica (sem registrar em nome de ninguém). */
+export async function diagnosticoParaIA(ch: FirebaseFirestore.DocumentSnapshot) {
+  const d = await diagnosticar(String(ch.get('tid')), String(ch.get('uid')));
+  return { em: agora(), por: 'Robô (automático)', resumo: d.resumo, itens: d.itens };
+}
