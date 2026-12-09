@@ -26,7 +26,9 @@ service cloud.firestore {
     // Usuário da empresa, com a empresa ativa na identidade, empresa ATIVA e usuário ATIVO.
     function naEmpresa(tid) {
       return logado()
-        && request.auth.token.get('plat', '') == ''
+        // conta da plataforma: só a própria empresa de teste (criada pelo servidor com demoDe = uid)
+        && (request.auth.token.get('plat', '') == ''
+            || (tid.matches('DEMO-.*') && doisFatores() && tenantDoc(tid).data.get('demoDe', '') == request.auth.uid))
         && request.auth.token.get('tid', '') == tid
         && (request.auth.token.get('exige2fa', false) != true || doisFatores())
         && tenantDoc(tid).data.situacao == 'ATIVA'

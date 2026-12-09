@@ -1,11 +1,12 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles, Hammer, BarChart3, BookOpen, Wallet, SlidersHorizontal, Megaphone, Activity, SmilePlus } from 'lucide-react';
+import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles, Hammer, BarChart3, BookOpen, Wallet, SlidersHorizontal, Megaphone, Activity, SmilePlus, FlaskConical } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
 import { MesaEmbutida } from './central';
 import { ProvedorIA, Bloqueios, Equipe, CancelamentoAdm, TecnicosPlataforma, BotaoTecnicos } from './admin2';
 import { LinksDatacon } from './links';
+import { EmpresaTeste } from './teste';
 import { IncidentesFaixa } from './central';
 import { Desempenho, BaseConhecimento, Mensalidades, ConfigSuporte, AvisosPlataforma, StatusSistemaEditor, NpsResultados } from './gestao';
 import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma } from './paginas';
@@ -40,6 +41,7 @@ export default function Painel() {
       { para: '/plataforma/ia', rotulo: 'Provedor de IA', icone: <Sparkles /> },
       { para: '/plataforma/config', rotulo: 'Configurações', icone: <Settings /> },
     ] : []),
+    { para: '/plataforma/teste', rotulo: 'Empresa de teste', icone: <FlaskConical />, grupo: 'Testes' },
     { para: '/plataforma/seguranca', rotulo: 'Minha conta', icone: <ShieldCheck /> },
   ];
   if (!s.doisFatores) return <Casca itens={[]} sub="Plataforma SaaS"><Seguranca obrigatorio /></Casca>;
@@ -55,6 +57,7 @@ export default function Painel() {
         <Route path="tecnico" element={<Tecnico />} /><Route path="ia" element={<ProvedorIA />} /><Route path="config" element={<ConfigPlataforma />} />
       </>}
       <Route path="seguranca" element={<Seguranca />} />
+      <Route path="teste" element={<EmpresaTeste />} />
       <Route path="*" element={<Navigate to="/plataforma" replace />} />
     </Routes>
     {owner && <BotaoTecnicos />}

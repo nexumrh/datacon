@@ -28,14 +28,16 @@ function Exige({ children, quem }: { children: JSX.Element; quem: 'logado' | 'pl
   // conta da plataforma aberta num portal de empresa: mostra o aviso do portal certo, sem pedir o código
   if (s.precisaCodigo && !(PORTAL && !['master', 'suporte'].includes(PORTAL) && s.plat)) return <Codigo />;
   if (quem === 'plataforma' && !s.plat) return <Navigate to="/empresas" replace />;
-  if (quem === 'empresa' && s.plat) return <Navigate to="/plataforma" replace />;
+  // Admin Master só entra em portal de empresa com a empresa de teste dele (s.tid)
+  if (quem === 'empresa' && s.plat && !s.tid) return <Navigate to="/plataforma" replace />;
   if (quem === 'empresa' && !s.tid) return <Navigate to="/empresas" replace />;
   return children;
 }
 function Raiz() {
   const s = useSessao();
   if (s.carregando) return null;
-  return <Navigate to={!s.user ? '/entrar' : s.plat ? '/plataforma' : s.tid ? '/app' : '/empresas'} replace />;
+  const empresaTeste = s.plat && s.tid && PORTAL && !['master', 'suporte'].includes(PORTAL);
+  return <Navigate to={!s.user ? '/entrar' : s.plat && !empresaTeste ? '/plataforma' : s.tid ? '/app' : '/empresas'} replace />;
 }
 
 /** Manutenção ligada pelo dono no Nexum Pay (statusSistema/manutencao): bloqueia os portais das empresas e o caixa; Admin Master e suporte continuam. */

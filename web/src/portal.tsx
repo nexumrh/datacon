@@ -28,6 +28,7 @@ function Errado({ certo }: { certo: ChavePortal }) {
     <h2>Este é o portal do {NOME_PORTAL.toLowerCase()}</h2>
     <p className="mut" style={{ margin: 0 }}>O seu acesso é pelo portal <b>{p.nome}</b>. Use o mesmo login e a mesma senha.</p>
     <div className="linha"><a className="btn" href={p.url}>Abrir o portal {p.nome.toLowerCase()}</a><button className="btn sec" onClick={() => s.sair()}>Sair</button></div>
+    {certo === 'master' && <p className="peq" style={{ margin: 0 }}>Para testar este portal com a conta do Admin Master, abra o Admin Master e use <b>Empresa de teste</b>.</p>}
     <p className="peq mut mono" style={{ margin: 0 }}>{p.url}</p></div></div>;
 }
 
@@ -38,7 +39,7 @@ export function PortalCerto({ children }: { children: ReactNode }) {
   if (!PORTAL) return <>{children}</>;
   if (PORTAL === 'master') return s.plat === 'SUPORTE' ? <Errado certo="suporte" /> : s.plat ? <>{children}</> : s.membro ? <Errado certo={portalDoPapel(s.membro.papel)} /> : <>{children}</>;
   if (PORTAL === 'suporte') return s.plat ? <>{children}</> : s.membro ? <Errado certo={portalDoPapel(s.membro.papel)} /> : <>{children}</>;
-  if (s.plat) return <Errado certo="master" />;
+  if (s.plat && !s.tid) return <Errado certo="master" />;
   if (s.membro && !PORTAIS[PORTAL].papeis.includes(s.membro.papel)) return <Errado certo={portalDoPapel(s.membro.papel)} />;
   return <>{children}</>;
 }
