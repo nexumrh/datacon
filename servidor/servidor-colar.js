@@ -1890,7 +1890,7 @@ var init_ajuda = __esm({
         id: "cancelamento",
         titulo: "Cancelar uma venda",
         palavras: ["cancelar venda", "cancelamento", "cancelar ordem", "cancelar pedido"],
-        texto: '1. Venda sem pagamento: quem tem permiss\xE3o cancela informando o motivo.\n2. Venda com pagamento: s\xF3 o administrador, e o valor vira estorno.\n3. Ordem aberta que ningu\xE9m consegue cancelar: abra um chamado de "Solicita\xE7\xE3o de cancelamento" com o protocolo.'
+        texto: '1. O cancelamento de ordens (abertas ou j\xE1 pagas) \xE9 feito s\xF3 pelo SOLUTION: no chat, toque em "Cancelar uma venda" e informe o n\xFAmero da ordem e o motivo.\n2. Venda j\xE1 paga: os produtos voltam ao estoque e o valor \xE9 devolvido ao cliente em dinheiro, saindo do caixa da loja automaticamente.\n3. Ordem sem pagamento em at\xE9 1 hora \xE9 cancelada sozinha e os produtos voltam ao estoque.'
       },
       {
         id: "garantia",
@@ -4007,7 +4007,7 @@ ${conversa}`)).trim();
       { titulo: "Or\xE7amento", atalho: "orcamento", texto: 'O or\xE7amento fica salvo em Ordens e protocolos. Para virar venda, abra o or\xE7amento e toque em "Converter em venda" (o aparelho precisa estar dispon\xEDvel).', etiquetas: ["Vendas"] },
       { titulo: "Desconto acima do limite", atalho: "desconto", texto: 'Desconto acima do limite do seu perfil precisa da autoriza\xE7\xE3o do gerente ou do administrador. A venda fica "desconto pendente" at\xE9 algu\xE9m autorizar em Ordens e protocolos.', etiquetas: ["Vendas"] },
       { titulo: "Aparelho reservado", atalho: "reservado", texto: "O aparelho est\xE1 reservado para outra venda que ainda n\xE3o foi paga. A reserva cai sozinha no prazo configurado, ou quem tem permiss\xE3o libera em Ordens e protocolos.", etiquetas: ["Vendas", "Estoque"] },
-      { titulo: "Cancelar uma venda", atalho: "cancelar", texto: "Venda sem pagamento: quem tem permiss\xE3o cancela em Ordens e protocolos informando o motivo. Venda j\xE1 paga: s\xF3 o administrador, e o valor vira estorno no caixa. Me passe o n\xFAmero da ordem (VEN-\u2026) se quiser que eu confira.", etiquetas: ["Cancelamento"] },
+      { titulo: "Cancelar uma venda", atalho: "cancelar", texto: "O cancelamento de ordens \xE9 feito s\xF3 pelo SOLUTION, {nome}. Me passe o n\xFAmero da ordem (VEN-\u2026) e o motivo. Se a venda j\xE1 foi paga, os produtos voltam ao estoque e o valor \xE9 devolvido ao cliente em dinheiro, saindo do caixa da loja. Ordem sem pagamento em at\xE9 1 hora \xE9 cancelada sozinha.", etiquetas: ["Cancelamento"] },
       { titulo: "Troca e devolu\xE7\xE3o", atalho: "troca", texto: 'Abra a venda em Ordens e protocolos e escolha "Troca ou devolu\xE7\xE3o". A troca gera cr\xE9dito para uma nova venda; devolu\xE7\xE3o com estorno precisa da autoriza\xE7\xE3o do administrador e o valor \xE9 pago pelo caixa.', etiquetas: ["Vendas"] },
       { titulo: "Garantia e assist\xEAncia", atalho: "garantia", texto: 'Em Garantias e assist\xEAncia, consulte pelo IMEI ou pelo n\xFAmero da ordem. "Abrir assist\xEAncia" registra o defeito e gera o termo para o cliente assinar; o sistema avisa quando o prazo de 30 dias est\xE1 chegando.', etiquetas: ["Vendas"] },
       { titulo: "Cadastro de cliente", atalho: "cliente", texto: 'Em Clientes, toque em "Novo cliente" e informe nome, CPF e telefone. Por seguran\xE7a, n\xE3o mande dados de clientes aqui no chat.' },
@@ -7856,7 +7856,7 @@ var abrirCaixa = chamada("abrirCaixa", async (req) => {
   const ab = await col6(c, "caixas").where("operadorUid", "==", c.uid).where("status", "==", "ABERTO").limit(1).get();
   if (!ab.empty) throw erro("failed-precondition", `Voc\xEA j\xE1 tem o caixa ${ab.docs[0].get("codigo")} aberto. Feche-o antes.`);
   const ref = col6(c, "caixas").doc();
-  return db.runTransaction(async (tx) => {
+  const r = await db.runTransaction(async (tx) => {
     const ct = await tx.get(col6(c, "meta").doc("contadores")), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     const n = (Number(ct.get("CX")) || 0) + 1, cod = codigo("CX", n, 6);
     tx.set(col6(c, "meta").doc("contadores"), { CX: n }, { merge: true });
@@ -7865,7 +7865,51 @@ var abrirCaixa = chamada("abrirCaixa", async (req) => {
     a.fechar();
     return { id: ref.id, codigo: cod };
   });
+  const estornos = await descontarEstornosSolution(c, ref.id, lojaId).catch(() => ({ qtd: 0, total: 0 }));
+  return { ...r, estornos };
 });
+async function descontarEstornosSolution(c, caixaId, lojaId) {
+  const vs = await col6(c, "vendas").where("lojaId", "==", lojaId).where("estornoPendente", "==", true).limit(100).get();
+  let qtd = 0, total2 = 0;
+  for (const d of vs.docs) {
+    const v0 = d.data();
+    const temSolution = (v0.devolucoes || []).some((x) => x.solution && x.estorno?.status === "PENDENTE_CAIXA") || v0.estornoCancelamento?.solution && v0.estornoCancelamento.status === "PENDENTE_CAIXA";
+    if (!temSolution) continue;
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(d.ref), v = s.data(), cx = await tx.get(col6(c, "caixas").doc(caixaId));
+      if (cx.get("status") !== "ABERTO") return;
+      let valor = 0;
+      const upd = { atualizadoEm: agora() };
+      const devs = (v.devolucoes || []).map((x) => {
+        if (x.solution && x.estorno?.status === "PENDENTE_CAIXA") {
+          valor += x.estorno.valor;
+          return { ...x, estorno: { ...x.estorno, status: "PAGO", forma: "DINHEIRO", pagoPor: "Autom\xE1tico (abertura do caixa)", pagoEm: agora(), caixaId } };
+        }
+        return x;
+      });
+      if ((v.devolucoes || []).length) upd.devolucoes = devs;
+      let canc = v.estornoCancelamento;
+      if (canc?.solution && canc.status === "PENDENTE_CAIXA") {
+        valor += canc.valor;
+        canc = { ...canc, status: "PAGO", forma: "DINHEIRO", pagoPor: "Autom\xE1tico (abertura do caixa)", pagoEm: agora(), caixaId };
+        upd.estornoCancelamento = canc;
+      }
+      valor = r2(valor);
+      if (!valor) return;
+      upd.estornoPendente = devs.some((x) => x.estorno?.status === "PENDENTE_CAIXA") || canc?.status === "PENDENTE_CAIXA";
+      upd.historico = FieldValue.arrayUnion({ evento: `Estorno pago: R$ ${valor.toFixed(2)} (DINHEIRO)`, em: agora(), uid: "sistema", por: "DATACON (autom\xE1tico)", obs: `Descontado na abertura do caixa ${cx.get("codigo")}` });
+      const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+      tx.update(d.ref, upd);
+      tx.create(col6(c, "lancamentosCaixa").doc(), { caixaId, lojaId, tipo: "ESTORNO", forma: "DINHEIRO", valor: -valor, vendaId: d.id, protocolo: v.protocolo, comprovante: "SOLUTION", automatico: true, uid: c.uid, nome: c.nome, em: agora() });
+      notificar(tx, c.tid, c.uid, "ESTORNO", `Estorno de R$ ${valor.toFixed(2)} da ordem ${v.protocolo} (cancelada pelo SOLUTION) descontado do caixa ${cx.get("codigo")}: entregue o valor em dinheiro ao cliente.`, d.id);
+      a.registrar({ operacao: "Estorno do SOLUTION descontado na abertura do caixa", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: v.protocolo, protocolo: v.protocolo, depois: { valor, forma: "DINHEIRO", caixa: cx.get("codigo") } });
+      a.fechar();
+      qtd++;
+      total2 += valor;
+    });
+  }
+  return { qtd, total: r2(total2) };
+}
 var caixaAtual = chamada("caixaAtual", async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, "caixa.ver");
@@ -7909,6 +7953,7 @@ var pagarEstorno = chamada("pagarEstorno", async (req) => {
     const upd = { atualizadoEm: agora() };
     if (d.origem === "CANCELAMENTO") {
       if (v.estornoCancelamento?.status !== "PENDENTE_CAIXA") throw erro("failed-precondition", "N\xE3o h\xE1 estorno de cancelamento pendente.");
+      if (v.estornoCancelamento.solution && forma !== "DINHEIRO") throw erro("failed-precondition", "Cancelamento feito pelo SOLUTION: o estorno \xE9 em dinheiro.");
       valor = v.estornoCancelamento.valor;
       upd.estornoCancelamento = { ...v.estornoCancelamento, status: "PAGO", forma, comprovante: comprovante || null, pagoPor: c.nome, pagoUid: c.uid, pagoEm: agora(), caixaId: cx.id };
     } else {
@@ -8189,7 +8234,7 @@ async function criarVendaInterna(c, d, extra = {}, interno) {
       contingencia: Number(d._offlineEm) > 0 && Number(d._offlineEm) <= agora() ? { registradoNoAparelhoEm: Number(d._offlineEm), sincronizadoEm: agora() } : null,
       validadeEm: ehOrc ? agora() + (Number(cfg.validadeOrcamentoDias) || 7) * DIA : null,
       reservado: reservaAgora,
-      reservaAte: reservaAgora ? agora() + (Number(cfg.reservaMinutos) || 60) * 6e4 : null,
+      reservaAte: reservaAgora ? agora() + Math.min(60, Number(cfg.reservaMinutos) || 60) * 6e4 : null,
       criadoEm: agora(),
       atualizadoEm: agora(),
       historico: [evento(c, ehOrc ? "Or\xE7amento emitido" : "Venda registrada", obs)],
@@ -8252,7 +8297,7 @@ var converterOrcamento = chamada("converterOrcamento", async (req) => {
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     const limite = limiteDesconto(c.papel, cfg), precisaAut = tot.descontoPct > limite + 1e-3, status = precisaAut ? "DESCONTO_PENDENTE" : "AGUARDANDO_PAGAMENTO";
     reservar(tx, c.tenantRef, v, ref.id, L, c);
-    tx.update(ref, { ...cliente || {}, tipo: "VENDA", status, itens, ...tot, descontoGeral: r2(Number(d.descontoGeral ?? v.descontoGeral) || 0), descontoAutorizado: !precisaAut, limiteDescontoPct: limite, pagamentosPrevistos: pagamentos, reservado: true, reservaAte: agora() + (Number(cfg.reservaMinutos) || 60) * 6e4, convertidoEm: agora(), atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, "Or\xE7amento convertido em venda")) });
+    tx.update(ref, { ...cliente || {}, tipo: "VENDA", status, itens, ...tot, descontoGeral: r2(Number(d.descontoGeral ?? v.descontoGeral) || 0), descontoAutorizado: !precisaAut, limiteDescontoPct: limite, pagamentosPrevistos: pagamentos, reservado: true, reservaAte: agora() + Math.min(60, Number(cfg.reservaMinutos) || 60) * 6e4, convertidoEm: agora(), atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, "Or\xE7amento convertido em venda")) });
     if (precisaAut) notificar(tx, c.tid, "LOJA", "DESCONTO", `${c.nome} pediu autoriza\xE7\xE3o de desconto de ${tot.descontoPct}% na venda ${v.protocolo}.`, ref.id, v.lojaId);
     a.registrar({ operacao: "Or\xE7amento convertido em venda", uid: c.uid, nome: c.nome, papel: c.papel, loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, antes: { total: v.total }, depois: { total: tot.total, status } });
     a.fechar();
@@ -8417,6 +8462,7 @@ var reativarReserva = chamada("reativarReserva", async (req) => {
 var cancelarVenda = chamada("cancelarVenda", async (req) => {
   const c = await exigirEmpresa(req), motivo = texto(req.data?.motivo, 300);
   exigirPermissao(c, "protocolos.cancelar");
+  throw erro("failed-precondition", 'O cancelamento de ordens \xE9 feito s\xF3 pelo SOLUTION. Abra o chat, toque em "Cancelar uma venda" e informe o n\xFAmero da ordem e o motivo. Ordem sem pagamento \xE9 cancelada sozinha em 1 hora.');
   if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo do cancelamento.");
   const ref = c.tenantRef.collection("vendas").doc(String(req.data?.vendaId || ""));
   await db.runTransaction(async (tx) => {
@@ -8471,7 +8517,7 @@ var solicitarCancelamento = chamada("solicitarCancelamento", async (req) => {
 var registrarDevolucao = chamada("registrarDevolucao", async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {}, tipo = d.tipo === "TROCA" ? "TROCA" : "DEVOLUCAO", motivo = texto(d.motivo, 300);
   exigirPermissao(c, "devolucoes.cadastrar");
-  if (tipo === "DEVOLUCAO") exigirPermissao(c, "devolucoes.aprovar");
+  if (tipo === "DEVOLUCAO") throw erro("failed-precondition", 'Devolu\xE7\xE3o com dinheiro de volta \xE9 um cancelamento: \xE9 feita s\xF3 pelo SOLUTION. Abra o chat e toque em "Cancelar uma venda". A troca (cr\xE9dito para nova venda) continua aqui.');
   if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
   const estornoForma = String(d.estornoForma || "");
   if (tipo === "DEVOLUCAO" && !["DINHEIRO", "PIX", "ESTORNO_CARTAO", "FINANCIAMENTO"].includes(estornoForma)) throw erro("invalid-argument", "Escolha como o valor ser\xE1 devolvido.");
@@ -8526,6 +8572,14 @@ var expirarVendas = onSchedule({ schedule: "every 10 minutes", region: REGIAO, t
   const sis = { uid: "sistema", nome: "DATACON (autom\xE1tico)", papel: "SISTEMA" };
   const venc = await db.collectionGroup("vendas").where("status", "==", "ORCAMENTO").where("validadeEm", "<", agora()).limit(300).get();
   const res = await db.collectionGroup("vendas").where("status", "in", RESERVAM).where("reservaAte", "<", agora()).limit(300).get();
+  const velhas = await db.collectionGroup("vendas").where("status", "==", "RESERVA_VENCIDA").limit(300).get();
+  for (const d of velhas.docs) {
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(d.ref), v = s.data();
+      if (v.status !== "RESERVA_VENCIDA" || (v.pagamentos || []).length) return;
+      tx.update(d.ref, { status: "CANCELADA", reservado: false, canceladoPor: sis.nome, canceladoEm: agora(), motivoCancelamento: "Sem pagamento em at\xE9 1 hora", atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(sis, "Ordem cancelada", "Sem pagamento em at\xE9 1 hora")) });
+    });
+  }
   for (const d of [...venc.docs, ...res.docs]) {
     const T13 = d.ref.parent.parent;
     await db.runTransaction(async (tx) => {
@@ -8534,8 +8588,15 @@ var expirarVendas = onSchedule({ schedule: "every 10 minutes", region: REGIAO, t
       if (!orc && !reserva) return;
       const L = v.reservado ? await lerItens(tx, T13, v) : null;
       if (L) liberar(tx, T13, v, d.id, L, sis, orc ? "Or\xE7amento vencido" : "Reserva vencida");
-      tx.update(d.ref, { status: orc ? "ORCAMENTO_VENCIDO" : "RESERVA_VENCIDA", reservado: false, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(sis, orc ? "Or\xE7amento vencido" : "Reserva vencida: produtos liberados")) });
-      if (reserva) notificar(tx, T13.id, v.vendedorUid, "RESERVA_VENCIDA", `A reserva da venda ${v.protocolo} venceu e os produtos foram liberados. Reative ou registre como perdida.`, d.id);
+      const cancela = reserva && !(v.pagamentos || []).length;
+      tx.update(d.ref, {
+        status: orc ? "ORCAMENTO_VENCIDO" : cancela ? "CANCELADA" : "RESERVA_VENCIDA",
+        reservado: false,
+        atualizadoEm: agora(),
+        ...cancela ? { canceladoPor: sis.nome, canceladoEm: agora(), motivoCancelamento: "Sem pagamento em at\xE9 1 hora" } : {},
+        historico: FieldValue.arrayUnion(evento(sis, orc ? "Or\xE7amento vencido" : cancela ? "Ordem cancelada" : "Reserva vencida: produtos liberados", cancela ? "Sem pagamento em at\xE9 1 hora: produtos de volta ao estoque" : null))
+      });
+      if (reserva) notificar(tx, T13.id, v.vendedorUid, cancela ? "CANCELAMENTO" : "RESERVA_VENCIDA", cancela ? `A ordem ${v.protocolo} foi cancelada: sem pagamento em at\xE9 1 hora. Os produtos voltaram ao estoque.` : `A reserva da venda ${v.protocolo} venceu com pagamento parcial. Fale com o SOLUTION.`, d.id);
     });
   }
 });
@@ -8591,6 +8652,7 @@ var consultarVendaSolution = chamada("consultarVendaSolution", async (req) => {
   const { ref } = await ordemPorProtocolo(String(ch.get("tid")), String(req.data?.protocolo || ""));
   const v = (await ref.get()).data();
   const credito = r2((v.pagamentos || []).filter((p) => p.forma === "CREDITO_TROCA").reduce((s, p) => s + p.valor, 0));
+  const pagoDin = r2((v.pagamentos || []).filter((p) => p.forma !== "CREDITO_TROCA").reduce((s, p) => s + p.valor, 0));
   return {
     protocolo: v.protocolo,
     situacao: STATUS_VENDA[v.status]?.rotulo || v.status,
@@ -8600,11 +8662,12 @@ var consultarVendaSolution = chamada("consultarVendaSolution", async (req) => {
     cliente: v.cliente?.nome || null,
     total: v.total,
     pagamentos: (v.pagamentos || []).map((p) => ({ forma: p.forma, valor: p.valor })),
-    estornoDinheiro: r2(v.total - credito),
+    estornoDinheiro: STATUS_VENDA[v.status]?.aberta ? pagoDin : r2(v.total - credito),
     creditoDevolvido: credito,
     itens: (v.itens || []).map((i) => ({ codigo: i.codigo, descricao: i.descricao, qtd: i.qtd, total: i.total })),
     pagaEm: v.pagaEm || null,
-    motivoInelegivel: v.status !== "PAGA" ? v.status === "DEVOLVIDA_PARCIAL" ? "Esta venda j\xE1 teve devolu\xE7\xE3o parcial: o restante \xE9 feito na loja, pela devolu\xE7\xE3o." : `A venda est\xE1 "${STATUS_VENDA[v.status]?.rotulo || v.status}": s\xF3 venda paga \xE9 cancelada por aqui.` : null
+    aberta: STATUS_VENDA[v.status]?.aberta === true,
+    motivoInelegivel: v.status === "PAGA" || STATUS_VENDA[v.status]?.aberta ? null : `A ordem est\xE1 "${STATUS_VENDA[v.status]?.rotulo || v.status}": n\xE3o h\xE1 o que cancelar.`
   };
 });
 var cancelarVendaSolution = chamada("cancelarVendaSolution", async (req) => {
@@ -8620,8 +8683,41 @@ var cancelarVendaSolution = chamada("cancelarVendaSolution", async (req) => {
   const quem2 = { uid: p.uid, nome: `SOLUTION (${p.nome})`, papel: "PLATAFORMA" };
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref), v = s.data();
-    if (v.status !== "PAGA") throw erro("failed-precondition", "S\xF3 venda paga, sem devolu\xE7\xE3o anterior, \xE9 cancelada pelo SOLUTION.");
+    const aberta = STATUS_VENDA[v.status]?.aberta === true;
+    if (v.status !== "PAGA" && !aberta) throw erro("failed-precondition", "S\xF3 ordem aberta ou venda paga (sem devolu\xE7\xE3o anterior) \xE9 cancelada pelo SOLUTION.");
     const cx = abertos.length ? await tx.get(abertos[0].ref) : null, caixaOk = cx?.exists && cx.get("status") === "ABERTO";
+    if (aberta) {
+      const pagos = (v.pagamentos || []).filter((x) => x.forma !== "CREDITO_TROCA"), cred = (v.pagamentos || []).filter((x) => x.forma === "CREDITO_TROCA");
+      const vEst = r2(pagos.reduce((a, x) => a + x.valor, 0)), vCred = r2(cred.reduce((a, x) => a + x.valor, 0));
+      const orig = v.trocaDe && vCred ? await tx.get(T13.collection("vendas").doc(v.trocaDe.id)) : null;
+      const L = await lerItens(tx, T13, v);
+      const aP2 = await prepararAuditoria(db, tx, "plataforma"), aT2 = await prepararAuditoria(db, tx, `tenants/${tid}`);
+      liberar(tx, T13, v, ref.id, L, quem2, "Cancelada pelo SOLUTION");
+      if (orig?.exists) tx.update(orig.ref, { creditoTrocaUsado: r2(Math.max(0, (orig.get("creditoTrocaUsado") || 0) - vCred)), historico: FieldValue.arrayUnion(evento(quem2, "Cr\xE9dito de troca devolvido", `${v.protocolo} cancelada: R$ ${vCred.toFixed(2)}`)) });
+      const pg = Boolean(caixaOk && vEst > 0);
+      tx.update(ref, {
+        status: "CANCELADA",
+        reservado: false,
+        canceladoPor: quem2.nome,
+        canceladoUid: p.uid,
+        canceladoEm: agora(),
+        motivoCancelamento: motivo,
+        canceladaPeloSolution: { referencia, atendente: p.nome, motivo, em: agora() },
+        atualizadoEm: agora(),
+        ...vEst ? { estornoPendente: !pg, estornoCancelamento: { valor: vEst, forma: "DINHEIRO", solution: true, pagamentos: pagos.map((x) => ({ forma: x.forma, valor: x.valor })), status: pg ? "PAGO" : "PENDENTE_CAIXA", autorizadoPor: quem2.nome, autorizadoUid: p.uid, ...pg ? { pagoPor: "Autom\xE1tico (SOLUTION)", pagoEm: agora(), caixaId: cx.id, comprovante: referencia } : {} } } : {},
+        historico: FieldValue.arrayUnion(evento(quem2, "Ordem cancelada pelo SOLUTION", `${motivo}${vEst ? ` \xB7 estorno de R$ ${vEst.toFixed(2)} em dinheiro ${pg ? `descontado do caixa ${cx.get("codigo")}` : "pendente no caixa"}` : ""}`))
+      });
+      if (pg) tx.create(T13.collection("lancamentosCaixa").doc(), { caixaId: cx.id, lojaId: v.lojaId, tipo: "ESTORNO", forma: "DINHEIRO", valor: -vEst, vendaId: ref.id, protocolo: v.protocolo, comprovante: referencia, automatico: true, uid: p.uid, nome: quem2.nome, em: agora() });
+      const msgC = !vEst ? "" : pg ? ` Devolva R$ ${vEst.toFixed(2)} em dinheiro ao cliente: o valor j\xE1 saiu do caixa ${cx.get("codigo")}.` : ` O estorno de R$ ${vEst.toFixed(2)} em dinheiro sai sozinho do caixa quando ele for aberto.`;
+      notificar(tx, tid, "LOJA", "ORDEM_CANCELADA_ADM", `Ordem ${v.protocolo} cancelada pelo SOLUTION (${referencia}): ${motivo}. N\xE3o receba pagamento desta ordem.${msgC}`, ref.id, v.lojaId);
+      if (v.vendedorUid) notificar(tx, tid, v.vendedorUid, "CANCELAMENTO", `Ordem ${v.protocolo} cancelada pelo SOLUTION: ${motivo}`, ref.id);
+      tx.update(chRef, { msgs: FieldValue.arrayUnion({ de: "atendente", auto: true, t: `Ordem ${v.protocolo} cancelada (${motivo}). Os produtos voltaram ao estoque.${vEst ? ` Estorno de R$ ${vEst.toFixed(2)} em dinheiro ${pg ? "j\xE1 descontado do caixa da loja" : "sai do caixa da loja quando ele for aberto"}.` : ""}`, em: agora(), por: p.nome }), atualizadoEm: agora() });
+      aP2.registrar({ operacao: "SOLUTION: cancelamento de ordem aberta", uid: p.uid, nome: p.nome, papel: p.papel, alvo: `${tid}/${v.protocolo}`, motivo, autorizacao: referencia, protocolo: v.protocolo });
+      aT2.registrar({ operacao: "Ordem cancelada pelo SOLUTION", uid: p.uid, nome: quem2.nome, papel: "PLATAFORMA", loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo, autorizacao: referencia, antes: { status: v.status }, depois: { status: "CANCELADA", estorno: vEst } });
+      aP2.fechar();
+      aT2.fechar();
+      return { protocolo: v.protocolo, valor: vEst, credito: vCred, pago: pg, caixa: pg ? cx.get("codigo") : null };
+    }
     const creditos = (v.pagamentos || []).filter((x) => x.forma === "CREDITO_TROCA"), valorCredito = r2(creditos.reduce((a, x) => a + x.valor, 0));
     const valor = r2(v.total - valorCredito);
     const origem = v.trocaDe && valorCredito ? await tx.get(T13.collection("vendas").doc(v.trocaDe.id)) : null;
@@ -10291,14 +10387,49 @@ var listarEmpresasSuporte = chamada("listarEmpresasSuporte", async (req) => {
 });
 
 // ../functions/src/suporte.ts
+init_vendas();
 var ordemNoTexto = (t) => {
   const m = String(t || "").match(/\bVEN[\s-]?\d{1,6}\b/i);
   return m ? normOrdem(m[0]) : "";
 };
 var CH4 = db.collection("suporteChamados");
+var brlB = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+var dataB = (ms2) => ms2 ? new Date(ms2).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+var PROXIMO = {
+  ORCAMENTO: '\xC9 um or\xE7amento: para virar venda, abra em Ordens e protocolos e toque em "Converter em venda".',
+  DESCONTO_PENDENTE: "O desconto est\xE1 aguardando a autoriza\xE7\xE3o do gerente ou do administrador. Sem pagamento em at\xE9 1 hora, a ordem \xE9 cancelada sozinha.",
+  AGUARDANDO_PAGAMENTO: "O cliente paga no caixa da loja. Sem pagamento em at\xE9 1 hora, a ordem \xE9 cancelada sozinha e os produtos voltam ao estoque.",
+  PAGA: "Venda conclu\xEDda. O comprovante e a guia de garantia podem ser gerados de novo em Ordens e protocolos.",
+  CANCELADA: "A ordem foi cancelada e os produtos voltaram ao estoque.",
+  DEVOLVIDA: "Os produtos voltaram ao estoque e o valor foi devolvido ao cliente."
+};
+async function situacaoOrdemBot(c, prot) {
+  const ix = await db.collection("tenants").doc(c.tid).collection("indices").doc("prot_" + prot).get();
+  if (!ix.exists) return { ok: false, t: `N\xE3o encontrei a ordem ${prot} na ${c.empresaNome}. Confira o n\xFAmero no comprovante ou em Ordens e protocolos e me mande de novo.` };
+  const v = (await db.collection("tenants").doc(c.tid).collection("vendas").doc(String(ix.get("id"))).get()).data();
+  if (!v) return { ok: false, t: `N\xE3o encontrei a ordem ${prot}.` };
+  if (c.escopo === "proprio" && v.vendedorUid !== c.uid) return { ok: false, t: `A ordem ${prot} \xE9 de outro vendedor, ent\xE3o n\xE3o posso mostrar os detalhes para voc\xEA. Pe\xE7a ao seu gerente.` };
+  if (c.escopo === "lojas" && !(c.lojas || []).includes(v.lojaId)) return { ok: false, t: `A ordem ${prot} \xE9 de uma loja que n\xE3o \xE9 sua.` };
+  const pago = (v.pagamentos || []).reduce((a, p) => a + (Number(p.valor) || 0), 0);
+  const itens = (v.itens || []).slice(0, 6).map((i) => `\u2022 ${i.qtd > 1 ? `${i.qtd}x ` : ""}${i.descricao} (${brlB(i.total)})`).join("\n");
+  const venc = ["AGUARDANDO_PAGAMENTO", "DESCONTO_PENDENTE"].includes(v.status) && v.reservaAte ? `
+Prazo para pagar: at\xE9 ${dataB(v.reservaAte)}` : "";
+  return { ok: true, t: `Ordem ${v.protocolo}
+Situa\xE7\xE3o: ${STATUS_VENDA[v.status]?.rotulo || v.status}
+Loja: ${v.lojaNome || "\u2014"} \xB7 vendedor ${v.vendedorNome || "\u2014"}
+Criada em ${dataB(v.criadoEm)}
+Total: ${brlB(v.total)}${pago ? ` \xB7 pago ${brlB(pago)}` : ""}${venc}${itens ? `
+
+Itens:
+${itens}` : ""}
+
+${PROXIMO[v.status] || ""}${v.canceladaPeloSolution ? "\nCancelada pelo SOLUTION." : ""}`.trim() };
+}
+var BOTOES_ORDEM = [{ id: "ordem", t: "Consultar outra ordem" }, { id: "cancelar", t: "Preciso cancelar esta ordem" }, { id: "resolvido", t: "Resolveu" }, { id: "atendente", t: "Falar com um atendente" }];
 var MAX_MSGS4 = 300;
 var comArtigo = (ids) => ids?.[0]?.startsWith("kb_") ? { artigo: ids[0].slice(3) } : {};
 var MENU_CHAT = [
+  { id: "ordem", t: "Consultar ordem" },
   { id: "venda", t: "Fazer uma venda" },
   { id: "caixa", t: "Caixa e pagamento" },
   { id: "estoque", t: "Estoque e IMEI" },
@@ -10312,6 +10443,7 @@ var MENU_CHAT = [
   { id: "atendente", t: "Falar com um atendente" }
 ];
 var OPCOES = {
+  ordem: { categoria: "FUNCIONALIDADE", pede: "Me passe o n\xFAmero da ordem (est\xE1 no comprovante e em Ordens e protocolos). Pode ser VEN-000123 ou s\xF3 o n\xFAmero, por exemplo 123." },
   venda: { categoria: "FUNCIONALIDADE", artigo: "venda" },
   caixa: { categoria: "FUNCIONALIDADE", artigo: "caixa" },
   estoque: { categoria: "FUNCIONALIDADE", artigo: "estoque" },
@@ -10418,10 +10550,16 @@ var opcaoChamado = chamada("opcaoChamado", async (req) => {
     if (opcao === "atendente") {
       msgs.push(msgHumano(null, fora));
       Object.assign(up, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true });
+    } else if (opcao === "cancelar") {
+      msgs.push({ de: "bot", t: `Cancelamento de ordem \xE9 feito pela equipe do SOLUTION.${s.get("ordemProtocolo") ? ` J\xE1 deixei a ordem ${s.get("ordemProtocolo")} separada para o atendente.` : " Escreva aqui o n\xFAmero da ordem e o motivo (por exemplo: desist\xEAncia do cliente)."}
+
+Se a venda j\xE1 foi paga, os produtos voltam ao estoque e o valor \xE9 devolvido ao cliente em dinheiro, saindo do caixa da loja.`, em: agora() + 1, por: ASSISTENTE }, msgHumano(null, fora));
+      Object.assign(up, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true, categoria: "CANCELAMENTO", prioridade: "ALTA", ...s.get("assunto") === "Atendimento pelo chat" ? { assunto: "Cancelar uma venda" } : {} });
+      notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} pediu o cancelamento de uma ordem ao SOLUTION${s.get("ordemProtocolo") ? ` (${s.get("ordemProtocolo")})` : ""}.`, ref.id);
     } else if (opcao === "menu") msgs.push({ de: "bot", t: "Certo! Sobre o que voc\xEA quer falar?", em: agora() + 1, por: ASSISTENTE, botoes: MENU_CHAT });
     else {
       const o = OPCOES[opcao], art = kb || (o.artigo ? ARTIGOS.find((x) => x.id === o.artigo) : null);
-      Object.assign(up, { categoria: o.categoria, ...s.get("assunto") === "Atendimento pelo chat" ? { assunto: rotulo } : {} });
+      Object.assign(up, { categoria: o.categoria, aguardaOrdem: opcao === "ordem", ...s.get("assunto") === "Atendimento pelo chat" ? { assunto: rotulo } : {} });
       msgs.push(art ? { de: "bot", t: `${art.titulo}
 ${art.texto}
 
@@ -10445,7 +10583,10 @@ var mensagemChamado = chamada("mensagemChamado", async (req) => {
   }
   const arquivo2 = d.anexo ? await salvarAnexo(`suporte/${ref.id}`, d.anexo, c.uid) : null;
   const base = await artigosDaBase(), fora = await avisoForaDoHorario();
-  const s1 = await ref.get(), viaIA = s1.get("status") === "BOT" && ehDono(c, s1) && t && !arquivo2 && !pedeHumano(t) && !respostaAutomatica(t, base) ? await respostaIAChat(t) : null;
+  const s1 = await ref.get();
+  const protBot = s1.get("status") === "BOT" && ehDono(c, s1) && t && !arquivo2 ? ordemNoTexto(t) || (s1.get("aguardaOrdem") && /\d/.test(t) ? normOrdem(t) : "") : "";
+  const ordemBot = protBot ? await situacaoOrdemBot(c, protBot) : null;
+  const viaIA = !ordemBot && s1.get("status") === "BOT" && ehDono(c, s1) && t && !arquivo2 && !pedeHumano(t) && !respostaAutomatica(t, base) ? await respostaIAChat(t) : null;
   const r = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     exigirChamado(c, s);
@@ -10453,7 +10594,8 @@ var mensagemChamado = chamada("mensagemChamado", async (req) => {
     const interno = !ehDono(c, s);
     const msgs = [{ de: interno ? "interno" : "user", t: t || (arquivo2 ? `Arquivo: ${arquivo2.nome}` : ""), em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome, ...arquivo2 ? { arquivo: arquivo2 } : {} }];
     let status = s.get("status");
-    if (status === "BOT" && !interno) {
+    if (status === "BOT" && !interno && ordemBot) msgs.push({ de: "bot", t: ordemBot.t, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_ORDEM });
+    else if (status === "BOT" && !interno) {
       const auto = arquivo2 || pedeHumano(t) ? null : respostaAutomatica(t, base);
       msgs.push(auto ? { de: "bot", t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos) } : viaIA ? { de: "bot", t: `${viaIA}
 
@@ -10465,6 +10607,7 @@ Isso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ia: tru
       msgs: [...s.get("msgs") || [], ...msgs].slice(-MAX_MSGS4),
       status,
       atualizadoEm: agora(),
+      ...ordemBot ? { aguardaOrdem: false, ...ordemBot.ok ? { ordemProtocolo: protBot, referencia: s.get("referencia") || protBot } : {} } : {},
       ...ord ? { ordemProtocolo: ord, referencia: s.get("referencia") || ord } : {},
       ...status === "HUMANO" ? { naoLidoEquipe: !interno || s.get("naoLidoEquipe") } : {},
       ...status === "HUMANO" && s.get("status") !== "HUMANO" ? { encaminhadoEm: agora(), concluidoEm: null } : {},
