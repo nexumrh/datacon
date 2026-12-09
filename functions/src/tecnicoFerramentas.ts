@@ -145,6 +145,10 @@ export const corrigirDiagnostico = chamada('corrigirDiagnostico', async (req) =>
 export const acaoTecnicaEmail = chamada('acaoTecnicaEmail', async (req) => {
   const a = await atendente(req), d = req.data || {}, tipo = String(d.tipo || '');
   if (a.papel !== 'OWNER' && tipo !== 'evidencias') throw erro('permission-denied', 'Só a equipe técnica (Admin Master) faz esta ação.');
+  if (tipo !== 'evidencias') { // senha, QR e links: só a equipe técnica, de dentro de um chamado técnico (o SOLUTION não envia)
+    const tc = d.tecnicoId ? await db.collection('chamadosTecnicos').doc(String(d.tecnicoId)).get() : null;
+    if (!tc?.exists || tc.get('chamadoId') !== String(d.chamadoId || '')) throw erro('permission-denied', 'Senha nova, QR Code e links de acesso só a equipe técnica envia, pelo chamado técnico. Abra um chamado técnico.');
+  }
   const { ch, tid, uid } = await alvo(d.chamadoId);
   const [u, m] = await Promise.all([auth.getUser(uid).catch(() => null), T(tid).collection('membros').doc(uid).get()]);
   if (!u || !m.exists) throw erro('failed-precondition', 'A pessoa não tem mais acesso a esta empresa.');

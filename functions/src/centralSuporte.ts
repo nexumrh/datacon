@@ -398,7 +398,23 @@ export const responderChamadoTecnico = chamada('responderChamadoTecnico', async 
     tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(d.concluir ? { concluidoEm: agora(), concluidoPor: a.nome } : {}), ...(tecnico && msgs.length && !s.get('respondidoTecnicoEm') ? { respondidoTecnicoEm: agora(), noPrazo: agora() <= (Number(s.get('prazoEm')) || Infinity) } : {}),
       ...(msgs.length ? (tecnico ? { naoLidoSuporte: true, naoLidoTecnico: false } : { naoLidoTecnico: true, naoLidoSuporte: false }) : {}) });
   });
-  return { ok: true };
+  if (!d.concluir) return { ok: true };
+  // ao concluir: manda sozinho por e-mail a solução para a pessoa (se ainda não foi encaminhada) e o retorno para o atendente
+  const auto: { pessoa?: string | null; atendente?: string | null; avisos: string[] } = { avisos: [] };
+  const fim = await ref.get(), resp = [...(fim.get('msgs') || [])].reverse().find((m: any) => m.de === 'tecnico');
+  if (resp && fim.get('chamadoId') && !fim.get('encaminhado')) {
+    try {
+      const bruto = String(resp.t || ''), pc = bruto.split(/para o cliente\s*:/i);
+      const msg = (pc.length > 1 ? pc[pc.length - 1] : bruto).trim().slice(0, 4000), limpa = msg.replace(/^#{1,6}\s*/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^>\s?/gm, '').trim();
+      const { encaminharTec } = await import('./suporteExtra');
+      const r: any = await encaminharTec(a, ref, msg, limpa, fim);
+      auto.pessoa = r.emailEnviado ? r.email : null; if (r.emailErro) auto.avisos.push(r.emailErro);
+    } catch (e: any) { auto.avisos.push(`Pessoa: ${e?.message || e}`); }
+  }
+  if (resp && tecnico && !fim.get('retornoEmailEm')) {
+    try { const r = await retornoAtendente(ref, undefined, a.nome); auto.atendente = r.email; } catch (e: any) { auto.avisos.push(`Atendente: ${e?.message || e}`); }
+  }
+  return { ok: true, auto };
 });
 
 export const lerChamadoTecnico = chamada('lerChamadoTecnico', async (req) => {
@@ -578,6 +594,11 @@ export const iaTecnico = chamada('iaTecnico', async (req) => {
 /** Admin Master manda a resposta do chamado técnico por e-mail para o atendente que abriu (e, se pedir, para a empresa). */
 export const emailRetornoTecnico = chamada('emailRetornoTecnico', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']), d = req.data || {}, ref = TEC.doc(String(d.id || ''));
+  return retornoAtendente(ref, d.texto, p.nome);
+});
+/** E-mail de retorno ao atendente que abriu o chamado técnico (também automático ao concluir). */
+async function retornoAtendente(ref: FirebaseFirestore.DocumentReference, txt?: string, quem = 'Equipe') {
+  const d = { texto: txt }, p = { nome: quem };
   const t = await ref.get(); if (!t.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
   const resp = String(d.texto || [...(t.get('msgs') || [])].reverse().find((m: any) => m.de === 'tecnico')?.t || '').trim();
   if (resp.length < 3) throw erro('failed-precondition', 'Responda o chamado antes de mandar o retorno.');
@@ -588,7 +609,7 @@ export const emailRetornoTecnico = chamada('emailRetornoTecnico', async (req) =>
   if (!r.ok) throw erro('failed-precondition', `Não foi possível enviar: ${r.erro || 'falha'}`);
   await ref.update({ retornoEmailEm: agora(), msgs: [...(t.get('msgs') || []), { de: 'sistema', t: `Retorno enviado por e-mail para ${email}.`, em: agora(), por: 'Sistema' }].slice(-MAX_MSGS) });
   return { ok: true, email };
-});
+}
 
 // ======================= conversa completa em PDF (protegido pela matrícula) e envio por e-mail =======================
 /** Dados da conversa para o PDF. A senha do PDF é a matrícula de quem abriu o chamado. */

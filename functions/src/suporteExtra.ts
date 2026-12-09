@@ -183,6 +183,11 @@ export const encaminharRespostaTecnico = chamada('encaminharRespostaTecnico', as
   const msgLimpa = msg.replace(/^\s*\|?\s*-{3,}.*$/gm, '').replace(/^\s*\|(.+)\|\s*$/gm, (_x, l) => l.split('|').map((y: string) => y.trim()).filter(Boolean).join(' · ')).replace(/^#{1,6}\s*/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^>\s?/gm, '').replace(/\n{3,}/g, '\n\n').trim();
   const t = await ref.get(); if (!t.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
   if (a.papel !== 'OWNER' && t.get('criadoPor')?.uid !== a.uid) throw erro('permission-denied', 'Quem encaminha é o atendente que abriu o chamado técnico (ou o Admin Master).');
+  return encaminharTec(a, ref, msg, msgLimpa, t);
+});
+
+/** Encaminha a resposta técnica para a pessoa do atendimento (e-mail + chat + aviso). Usado também ao concluir. */
+export async function encaminharTec(a: any, ref: FirebaseFirestore.DocumentReference, msg: string, msgLimpa: string, t: FirebaseFirestore.DocumentSnapshot) {
   if (!t.get('chamadoId')) throw erro('failed-precondition', 'Este chamado técnico não está ligado a um atendimento.');
   const ch = await CH.doc(t.get('chamadoId')).get(); if (!ch.exists) throw erro('not-found', 'Atendimento não encontrado.');
   const email = await emailDaPessoa(ch), prot = protFmt(ch.get('protocolo'));
@@ -205,7 +210,7 @@ export const encaminharRespostaTecnico = chamada('encaminharRespostaTecnico', as
     notificar(tx, ch.get('tid'), ch.get('uid'), 'CHAMADO_RESPONDIDO', `Resposta do atendimento ${prot}: ${msg.slice(0, 160)}${msg.length > 160 ? '…' : ''}`, ch.id);
   });
   return { ok: true, emailEnviado, emailErro, email: email || null, prazoEstourado: agora() > (Number(t.get('prazoEm')) || Infinity) && !t.get('respondidoTecnicoEm') ? PRAZO_TECNICO : null };
-});
+}
 
 // ================================================================================================= mensalidade: só para administrador e gerente
 /** O suporte manda a cobrança da mensalidade só para quem responde pela empresa (administrador ou gerente). */

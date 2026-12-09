@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 /** Admin Master: bloqueio de acesso, equipe de suporte, chamados, cancelamento administrativo e provedor de IA. */
 import { useEffect, useMemo, useState } from 'react';
 import { collection, query, orderBy, limit, doc } from 'firebase/firestore';
@@ -146,6 +147,8 @@ export function TecnicosPlataforma({ compacto = false }: { compacto?: boolean } 
 export function BotaoTecnicos() {
   const cons = useMemo(() => query(collection(db, 'chamadosTecnicos'), orderBy('atualizadoEm', 'desc'), limit(200)), []);
   const itens = useLista(cons, [cons]).itens || [], [aberto, setAberto] = useState(false), novos = itens.filter((t: any) => t.naoLidoTecnico).length, abertos = itens.filter((t: any) => t.status === 'ABERTO').length;
+  const loc = useLocation();
+  if (/\/plataforma\/tecnicos/.test(loc.pathname)) return null; // na própria página não cobre a caixa de resposta
   return <>
     <button className="am-tec-flu" onClick={() => setAberto(true)} title="Chamados técnicos do SOLUTION"><Wrench size={15} /> Chamados técnicos{(novos || abertos) ? <em className={novos ? 'r' : ''}>{novos || abertos}</em> : null}</button>
     {aberto && <Modal xl titulo="Chamados técnicos" sub="Dúvidas que a equipe SOLUTION manda para o Admin Master" icone={<Wrench />} aoFechar={() => setAberto(false)}><div className="am-tec-modal"><TecnicosPlataforma compacto /></div></Modal>}
