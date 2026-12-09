@@ -11,6 +11,8 @@ import { collection, query, orderBy, limit, doc } from 'firebase/firestore';
 import { updatePassword } from 'firebase/auth';
 import { Clock, Inbox, UserRound, Layers, Bot, CheckCircle2, Wrench, Building2, Users, KeyRound, ShieldCheck, LogOut, Paperclip, Send, StickyNote, ArrowRightLeft, Check, Search, Ban, Store, UserX, Power, ShoppingCart, X, Phone, Mail, MessageSquareText, History, BarChart3, BookOpen, Wallet, Activity, Sparkles, Tag, GraduationCap, AlertTriangle, Zap, FilePlus2, FileText } from 'lucide-react';
 import { db, api, auth } from '../fb';
+import { pdfConversa, entregarPdf } from '../documentos';
+import { FileDown } from 'lucide-react';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
 import { Modal, Campo, Aviso, BotaoAcao, fmtData, fmtTel, fmtCnpj, useToast, Marca, brl } from '../ui';
@@ -18,8 +20,7 @@ import Seguranca from '../paginas/Seguranca';
 import { Delegacoes } from './paginas';
 import { lerArquivo, baixarArquivo, ChipArquivo, ACEITA, tam } from '../anexos';
 import { ArtigoVisor } from '../artigoVisor';
-import { Desempenho, BaseConhecimento, Mensalidades, StatusSistemaEditor, NovaCobranca, BaixarCobranca, waCobranca } from './gestao';
-import { MODULOS_SUPORTE, NOTA_MINIMA } from '@nucleo/treinoSuporte';
+import { CabSol, Desempenho, BaseConhecimento, Mensalidades, StatusSistemaEditor, NovaCobranca, BaixarCobranca, waCobranca } from './gestao';
 import { collection as col2, where } from 'firebase/firestore';
 export { lerArquivo, baixarArquivo, ChipArquivo } from '../anexos';
 
@@ -117,12 +118,10 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
       <h6>Ferramentas</h6>
       <Item k="tecnico" ic={<Wrench size={18} />} t="Equipe técnica" num={tecNovos} alerta={tecNovos > 0} />
       <Item k="base" ic={<BookOpen size={18} />} t="Base de conhecimento" />
-      {s.plat === 'OWNER' && <Item k="desempenho" ic={<BarChart3 size={18} />} t="Desempenho" />}
       <Item k="mensalidades" ic={<Wallet size={18} />} t="Mensalidades" />
       <Item k="status" ic={<Activity size={18} />} t="Status do sistema" />
       <Item k="empresas" ic={<Building2 size={18} />} t="Empresas e bloqueios" />
-      {s.plat === 'OWNER' && <Item k="equipe" ic={<Users size={18} />} t="Equipe SOLUTION" />}
-      <Item k="treino" ic={<GraduationCap size={18} />} t="Treinamento" num={MODULOS_SUPORTE.filter((m) => !eu?.treino?.[m.id]?.aprovado).length} alerta={MODULOS_SUPORTE.some((m) => !eu?.treino?.[m.id]?.aprovado)} />
+      <Item k="equipe" ic={<Users size={18} />} t="Equipe SOLUTION" />
       <Item k="conta" ic={<ShieldCheck size={18} />} t="Minha conta" />
       <div className="cs-eu"><Av nome={eu?.nome || s.user?.email || ''} t={34} /><div style={{ minWidth: 0, flex: 1 }}><b>{eu?.nome || '…'}</b><small>{mat ? `Matrícula ${mat}` : s.user?.email}</small>
         <select className={'cs-pres ' + presenca} value={presenca} onChange={(e) => mudarPresenca(e.target.value)}><option value="disponivel">● Disponível</option><option value="pausa">● Em pausa</option><option value="offline">● Offline</option></select></div>
@@ -159,9 +158,9 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
     </> : <section className="cs-pagina">
       {vista === 'tecnico' && <ChamadosTecnicos itens={tecs} sel={selT} setSel={setSelT} />}
       {vista === 'empresas' && <EmpresasSuporte />}
-      {vista === 'equipe' && s.plat === 'OWNER' && <EquipeSuporte />}
+      {vista === 'equipe' && <EquipeSuporte />}
       {vista === 'conta' && <Seguranca />}
-      {vista === 'desempenho' && s.plat === 'OWNER' && <Desempenho />}{vista === 'base' && <BaseConhecimento />}{vista === 'mensalidades' && <Mensalidades />}{vista === 'status' && <StatusSistemaEditor />}{vista === 'treino' && <Treinamento eu={eu} />}
+      {vista === 'base' && <BaseConhecimento />}{vista === 'mensalidades' && <Mensalidades />}{vista === 'status' && <StatusSistemaEditor />}
     </section>}
     {modalL === 'procurar' && <ProcurarChamado aoFechar={() => setModalL('')} abrir={abrirAchado} abrirTec={(id) => { setModalL(''); setVista('tecnico'); setSelT(id); }} />}
     {modalL === 'abrir' && <AbrirChamado aoFechar={() => setModalL('')} abrir={abrirAchado} />}
@@ -171,10 +170,11 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
 // ------------------------------------------------------------------------------------------------ procurar e abrir chamado
 const PESO: Record<string, number> = { BAIXA: 0, NORMAL: 1, ALTA: 2, URGENTE: 3 };
 function ProcurarChamado({ aoFechar, abrir, abrirTec }: { aoFechar: () => void; abrir: (id: string) => void; abrirTec: (id: string) => void }) {
-  const toast = useToast(), [q, setQ] = useState(''), [r, setR] = useState<any>(null), [oc, setOc] = useState(false), [st, setSt] = useState('');
+  const toast = useToast(), [q, setQ] = useState(''), [r, setR] = useState<any>(null), [oc, setOc] = useState(false), [st, setSt] = useState(''), [conv, setConv] = useState<string | null>(null);
   const buscar = async () => { if (q.trim().length < 2) return; setOc(true); try { setR(await api('procurarChamados', { q })); } catch (e: any) { toast(e.message, true); } finally { setOc(false); } };
   const l = (r?.itens || []).filter((c: any) => !st || c.status === st);
-  return <Modal larga titulo="Procurar chamado" aoFechar={aoFechar}><div className="col">
+  if (conv) return <ConversaCompleta id={conv} aoVoltar={() => setConv(null)} abrir={() => abrir(conv)} />;
+  return <Modal xl titulo="Procurar chamado" sub="Protocolo, ordem, chamado técnico, código da empresa, nome ou assunto" icone={<Search />} aoFechar={aoFechar}><div className="col">
     <div className="linha"><input className="inp" style={{ flex: 1 }} autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && buscar()} placeholder="Protocolo (2026.000123), ordem (VEN-000123), TEC-00001, código da empresa, nome ou assunto" />
       <select className="inp" style={{ width: 170 }} value={st} onChange={(e) => setSt(e.target.value)}><option value="">Todas as situações</option><option value="HUMANO">Em atendimento</option><option value="BOT">Com o assistente</option><option value="CONCLUIDO">Concluídos</option></select>
       <button className="btn" disabled={oc} onClick={buscar}><Search size={15} />{oc ? 'Buscando…' : 'Buscar'}</button></div>
@@ -185,9 +185,32 @@ function ProcurarChamado({ aoFechar, abrir, abrirTec }: { aoFechar: () => void; 
       {l.map((c: any) => <tr key={c.id}><td className="mono">{protFmt(c.protocolo)}</td><td><b>{c.nome}</b><div className="peq mut">{PAPEL[c.papel] || c.papel}</div></td><td>{c.empresaNome}<div className="peq mut">cód. {c.empresaCodigo}</div></td>
         <td className="peq">{c.assunto}{c.prioridade !== 'NORMAL' && <> · <b style={{ color: PRIO[c.prioridade]?.[1] }}>{PRIO[c.prioridade]?.[0]}</b></>}</td><td className="mono peq">{c.ordemProtocolo || '—'}</td>
         <td><span className="cs-st" style={{ color: ST[c.status]?.[1], background: (ST[c.status]?.[1] || '#64748B') + '18' }}>{ST[c.status]?.[0] || c.status}</span>{c.atendente && <div className="peq mut">{c.atendente}</div>}</td>
-        <td className="peq">{fmtData(c.atualizadoEm).slice(0, 16)}</td><td><button className="btn sm" onClick={() => abrir(c.id)}>Abrir</button></td></tr>)}
+        <td className="peq">{fmtData(c.atualizadoEm).slice(0, 16)}</td><td><div className="linha" style={{ gap: 6, flexWrap: 'nowrap' }}><button className="btn sec sm" onClick={() => setConv(c.id)}><FileText size={14} />Conversa</button><button className="btn sm" onClick={() => abrir(c.id)}>Abrir</button></div></td></tr>)}
     </tbody></table></div>}
   </div></Modal>;
+}
+
+/** Conversa completa do atendimento: leitura, PDF com a marca DATACON (senha = matrícula de quem abriu) e envio por e-mail. */
+function ConversaCompleta({ id, aoVoltar, abrir }: { id: string; aoVoltar: () => void; abrir: () => void }) {
+  const toast = useToast(), [c, setC] = useState<any>(null), [erro, setErro] = useState(''), [email, setEmail] = useState(''), [comSenha, setComSenha] = useState(true);
+  useEffect(() => { api('conversaChamado', { id }).then((x: any) => { setC(x); setEmail(x.email || ''); }).catch((e: any) => setErro(e.message)); }, [id]);
+  const senha = comSenha && c?.matricula ? c.matricula : undefined;
+  const gerar = () => pdfConversa(c, senha);
+  const nome = c ? `atendimento-${String(c.protocolo || id)}` : 'atendimento';
+  return <Modal xl titulo={c ? `Atendimento ${protFmt(c.protocolo)}` : 'Conversa do atendimento'} sub={c ? `${c.nome} · ${c.papel} · ${c.empresa}${c.loja ? ` · ${c.loja}` : ''}` : 'Carregando…'} icone={<FileText />} aoFechar={aoVoltar}
+    rodape={c && <div className="linha entre" style={{ width: '100%' }}><button className="btn sec" onClick={aoVoltar}>Voltar à busca</button><div className="linha"><button className="btn sec" onClick={abrir}>Abrir o chamado</button><button className="btn sec" onClick={() => entregarPdf(gerar(), nome, 'baixar')}><FileDown size={15} />Baixar PDF</button></div></div>}>
+    {erro ? <Aviso tipo="erro">{erro}</Aviso> : !c ? <p className="mut">Carregando a conversa…</p> : <div className="conv-grade">
+      <div className="conv-msgs">{c.msgs.map((m: any, k: number) => <div key={k} className={'conv-m ' + m.de}><div className="conv-q"><b>{m.de === 'user' ? c.nome : m.de === 'bot' ? 'Assistente DATACON' : `Suporte DATACON${m.por ? ` · ${m.por}` : ''}`}</b><small>{fmtData(m.em).slice(0, 16)}</small></div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div>{m.arquivo && <small className="mut">Anexo: {m.arquivo}</small>}</div>)}</div>
+      <div className="col conv-lado">
+        <div className="card col" style={{ gap: 6 }}><b className="peq">Resumo</b><Kv k="Assunto" v={c.assunto} /><Kv k="Aberto em" v={fmtData(c.criadoEm).slice(0, 16)} /><Kv k="Situação" v={ST[c.status]?.[0] || c.status} />{c.atendente && <Kv k="Atendente" v={c.atendente} />}{c.ordem && <Kv k="Ordem" v={c.ordem} />}<Kv k="Mensagens" v={String(c.msgs.length)} /></div>
+        <div className="card col" style={{ gap: 8 }}><b className="linha" style={{ gap: 6 }}><Mail size={16} />Enviar por e-mail</b>
+          <span className="peq mut">O PDF vai com a marca DATACON. Com senha, o arquivo só abre com a matrícula de {c.nome.split(' ')[0]}{c.matricula ? ` (${c.matricula})` : ''}.</span>
+          <input className="inp" type="email" placeholder="e-mail de quem vai receber" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <label className="linha peq"><input type="checkbox" checked={comSenha} disabled={!c.matricula} onChange={(e) => setComSenha(e.target.checked)} /> Proteger com a matrícula como senha</label>
+          {!c.matricula && <Aviso tipo="alerta">Esta pessoa não tem matrícula: o PDF irá sem senha.</Aviso>}
+          <BotaoAcao desabilitado={!/^\S+@\S+\.\S+$/.test(email)} acao={async () => { const b64 = gerar().output('datauristring').split(',')[1]; await api('enviarConversaEmail', { id, email, pdf: b64 }); toast(`PDF enviado para ${email}`); }}><Send size={15} />Enviar PDF</BotaoAcao></div>
+      </div></div>}
+  </Modal>;
 }
 
 function AbrirChamado({ aoFechar, abrir }: { aoFechar: () => void; abrir: (id: string) => void }) {
@@ -388,27 +411,6 @@ export function IncidentesFaixa({ verChamados, irStatus, motivos }: { verChamado
   </div>;
 }
 
-function Treinamento({ eu }: { eu: any }) {
-  const toast = useToast(), [sel, setSel] = useState<string | null>(null), [resp, setResp] = useState<number[]>([]), [res, setRes] = useState<any>(null), [etapa, setEtapa] = useState<'ler' | 'teste'>('ler');
-  const m = MODULOS_SUPORTE.find((x) => x.id === sel), feitos = MODULOS_SUPORTE.filter((x) => eu?.treino?.[x.id]?.aprovado).length;
-  if (m) return <div className="col" style={{ maxWidth: 820 }}>
-    <button className="btn sec sm" style={{ alignSelf: 'flex-start' }} onClick={() => { setSel(null); setRes(null); }}>← Voltar aos módulos</button>
-    <h1>{m.titulo}</h1>
-    {etapa === 'ler' ? <>{m.secoes.map((x) => <div key={x.t} className="card col" style={{ gap: 6 }}><b>{x.t}</b><span style={{ lineHeight: 1.6 }}>{x.texto}</span></div>)}
-      <button className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => { setEtapa('teste'); setResp([]); setRes(null); }}>Fazer o teste</button></>
-      : <>{m.quiz.map((qq, i) => <div key={i} className="card col" style={{ gap: 6 }}><b>{i + 1}. {qq.p}</b>{qq.op.map((o, k) => <label key={k} className={'cs-op' + (res ? (k === qq.c ? ' certo' : resp[i] === k ? ' errado' : '') : '')}><input type="radio" name={'q' + i} disabled={!!res} checked={resp[i] === k} onChange={() => { const n = [...resp]; n[i] = k; setResp(n); }} /> {o}</label>)}</div>)}
-        {res ? <Aviso tipo={res.aprovado ? 'ok' : 'alerta'}>{res.aprovado ? `Aprovado! Nota ${res.nota}% (${res.acertos} de ${res.total}).` : `Nota ${res.nota}%. Precisa de ${NOTA_MINIMA}%. Releia o módulo e tente de novo.`}</Aviso> : null}
-        <div className="linha">{!res ? <BotaoAcao desabilitado={resp.filter((x) => x !== undefined).length < m.quiz.length} acao={async () => { const r: any = await api('concluirModuloSuporte', { modulo: m.id, respostas: resp }); setRes(r); if (r.aprovado) toast('Módulo concluído'); }}>Corrigir</BotaoAcao>
-          : <><button className="btn sec" onClick={() => { setEtapa('ler'); setRes(null); }}>Reler o módulo</button>{!res.aprovado && <button className="btn" onClick={() => { setResp([]); setRes(null); }}>Tentar de novo</button>}</>}</div></>}
-  </div>;
-  return <div className="col" style={{ maxWidth: 900 }}>
-    <div><h1>Treinamento da equipe</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>{feitos} de {MODULOS_SUPORTE.length} módulos concluídos. Leia cada módulo e faça o teste (mínimo {NOTA_MINIMA}%).</p></div>
-    <div style={{ height: 10, background: '#E2E8F0', borderRadius: 9 }}><div style={{ width: `${feitos / MODULOS_SUPORTE.length * 100}%`, height: 10, background: '#16A34A', borderRadius: 9 }} /></div>
-    {MODULOS_SUPORTE.map((x) => { const t = eu?.treino?.[x.id]; return <button key={x.id} className="card cs-mod" onClick={() => { setSel(x.id); setEtapa('ler'); setRes(null); setResp([]); }}>
-      <GraduationCap size={22} /><div style={{ flex: 1, textAlign: 'left' }}><b>{x.titulo}</b><div className="peq mut">{x.min} min · {x.quiz.length} perguntas</div></div>
-      {t?.aprovado ? <span className="selo ok">Concluído · {t.nota}%</span> : t ? <span className="selo alerta">Refazer · {t.nota}%</span> : <span className="selo">Pendente</span>}</button>; })}
-  </div>;
-}
 
 function Transferir({ id, aoFechar }: { id: string; aoFechar: () => void }) {
   const toast = useToast(), [l, setL] = useState<any[] | null>(null), [motivo, setMotivo] = useState('');
@@ -605,10 +607,37 @@ function EmpresasSuporte() {
 }
 
 function EquipeSuporte() {
+  const s = useSessao(), owner = s.plat === 'OWNER', [aba, setAba] = useState<'equipe' | 'chat' | 'desempenho'>('equipe');
   const [l, setL] = useState<any[] | null>(null);
   useEffect(() => { const f = () => api('listarEquipeSuporte').then((r: any) => setL(r.itens)).catch(() => setL([])); f(); const i = setInterval(f, 30000); return () => clearInterval(i); }, []);
-  return <div className="col" style={{ maxWidth: 900 }}><div><h1>Equipe SOLUTION</h1><p className="mut" style={{ margin: '4px 0 0' }}>Quem está disponível agora. O cadastro de atendentes é feito pelo Admin Master.</p></div>
-    {!l ? <p className="mut">Carregando…</p> : <div className="grade g3">{l.map((u) => <div key={u.uid} className="card linha" style={{ flexWrap: 'nowrap' }}><Av nome={u.nome} t={42} /><div className="col" style={{ gap: 2 }}><b>{u.nome}</b><span className="peq mut">{u.matricula ? `Matrícula ${u.matricula}` : u.papel === 'OWNER' ? 'Admin Master' : ''}</span><span className={'cs-pd ' + u.presenca}>{u.presenca === 'disponivel' ? 'Disponível' : u.presenca === 'pausa' ? 'Em pausa' : 'Offline'}</span></div></div>)}</div>}
+  const disp = (l || []).filter((u) => u.presenca === 'disponivel').length;
+  return <div className="col" style={{ maxWidth: 1100 }}>
+    <CabSol icone={<Users />} titulo="Equipe SOLUTION" sub="Quem está disponível agora e a conversa interna da equipe. O cadastro de atendentes é feito pelo Admin Master." />
+    <Abas valor={aba} aoMudar={setAba} opcoes={[{ k: 'equipe', t: 'Equipe', n: l?.length }, { k: 'chat', t: 'Chat da equipe' }, ...(owner ? [{ k: 'desempenho' as const, t: 'Desempenho' }] : [])]} />
+    {aba === 'equipe' && <>
+      <div className="kpis"><KpiT rotulo="Na equipe" valor={l?.length ?? '…'} icone={<Users />} /><KpiT rotulo="Disponíveis" valor={disp} icone={<CheckCircle2 />} tom="ok" /><KpiT rotulo="Em pausa" valor={(l || []).filter((u) => u.presenca === 'pausa').length} icone={<Clock />} tom="alerta" /><KpiT rotulo="Offline" valor={(l || []).filter((u) => !['disponivel', 'pausa'].includes(u.presenca)).length} icone={<Power />} tom="neutro" /></div>
+      {!l ? <p className="mut">Carregando…</p> : <div className="grade g3">{l.map((u) => <div key={u.uid} className="card linha sol-membro" style={{ flexWrap: 'nowrap' }}><span className="sol-av-wrap"><Av nome={u.nome} t={46} /><i className={'sol-pt ' + (u.presenca || 'offline')} /></span><div className="col" style={{ gap: 2, minWidth: 0 }}><b>{u.nome}</b><span className="peq mut">{u.matricula ? `Matrícula ${u.matricula}` : u.papel === 'OWNER' ? 'Admin Master' : ''}</span><span className={'cs-pd ' + u.presenca}>{u.presenca === 'disponivel' ? 'Disponível' : u.presenca === 'pausa' ? 'Em pausa' : 'Offline'}</span></div></div>)}</div>}
+    </>}
+    {aba === 'chat' && <ChatEquipe />}
+    {aba === 'desempenho' && owner && <Desempenho />}
+  </div>;
+}
+
+/** Chat interno da equipe SOLUTION. Aparece no SOLUTION e no Admin Master. */
+export function ChatEquipe() {
+  const s = useSessao(), uid = s.user?.uid, toast = useToast(), [t, setT] = useState(''), [env, setEnv] = useState(false), fim = useRef<HTMLDivElement>(null);
+  const q = useMemo(() => query(collection(db, 'plataforma', 'equipe', 'chat'), orderBy('em', 'desc'), limit(150)), []);
+  const msgs = ((useLista(q, [q]).itens || []) as any[]).slice().reverse();
+  useEffect(() => { fim.current?.scrollIntoView({ block: 'nearest' }); }, [msgs.length]);
+  const enviar = async () => { const x = t.trim(); if (!x || env) return; setEnv(true); try { await api('enviarChatEquipe', { texto: x }); setT(''); } catch (e: any) { toast(e.message, true); } finally { setEnv(false); } };
+  let dia = '';
+  return <div className="card sol-chat">
+    <div className="sol-chat-cab"><Users size={16} /><b>Chat da equipe</b><span className="peq mut">Só a equipe SOLUTION e o Admin Master veem estas mensagens.</span></div>
+    <div className="sol-chat-l">{!msgs.length ? <Vazio icone={<Send />} titulo="Nenhuma mensagem ainda">Combine plantões, avise sobre um problema geral ou peça ajuda a um colega.</Vazio> : msgs.map((m) => {
+      const d = new Date(m.em).toLocaleDateString('pt-BR'), novoDia = d !== dia; dia = d; const eu = m.uid === uid;
+      return <div key={m.id}>{novoDia && <div className="sol-chat-dia"><span>{d}</span></div>}<div className={'sol-msg' + (eu ? ' eu' : '')}>{!eu && <Av nome={m.nome} t={30} />}<div className="sol-msg-b"><div className="sol-msg-q"><b>{eu ? 'Você' : m.nome}</b>{m.papel === 'OWNER' && <i>Admin Master</i>}<small>{hora(m.em)}</small></div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div></div></div></div>;
+    })}<div ref={fim} /></div>
+    <div className="sol-chat-in"><textarea className="inp" rows={2} placeholder="Mensagem para a equipe (Enter envia · Shift + Enter quebra a linha)" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }} /><button className="btn" disabled={!t.trim() || env} onClick={enviar}><Send size={15} />Enviar</button></div>
   </div>;
 }
 
@@ -646,13 +675,14 @@ export function ChamadosTecnicos({ itens, sel, setSel }: { itens: any[]; sel: st
   const atual = itens.find((t) => t.id === sel);
   return <div className="cs-tec">
     <div className="col" style={{ minWidth: 0 }}>
-      <div className="linha entre"><div><h1>{tecnico ? 'Chamados técnicos' : 'Equipe técnica'}</h1><p className="mut peq" style={{ margin: '2px 0 0' }}>{tecnico ? 'Dúvidas que a equipe SOLUTION encaminhou para você.' : 'Dúvidas enviadas à equipe técnica (Admin Master).'}</p></div>{!tecnico && <button className="btn" onClick={() => setNovo(true)}><Wrench size={15} />Novo chamado técnico</button>}</div>
+      <CabSol icone={<Wrench />} tom="ambar" titulo={tecnico ? 'Chamados técnicos' : 'Equipe técnica'} sub={tecnico ? 'Dúvidas que a equipe SOLUTION encaminhou para você. Prazo de resposta: 72 horas.' : 'Dúvidas que o SOLUTION não resolveu e foram para a equipe técnica (Admin Master). Prazo: 72 horas, com resposta também por e-mail.'} />
+      <div className="linha entre"><div />{!tecnico && <button className="btn" onClick={() => setNovo(true)}><Wrench size={15} />Novo chamado técnico</button>}</div>
       <div className="kpis" style={{ gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}><KpiT rotulo="Em aberto" valor={itens.filter((t) => t.status !== 'CONCLUIDO').length} icone={<Wrench />} tom={itens.some((t) => t.status !== 'CONCLUIDO') ? 'alerta' : 'neutro'} />
         <KpiT rotulo="Sem leitura" valor={itens.filter((t) => (tecnico ? t.naoLidoTecnico : t.naoLidoSuporte)).length} icone={<Mail />} tom={itens.some((t) => (tecnico ? t.naoLidoTecnico : t.naoLidoSuporte)) ? 'erro' : 'neutro'} />
         <KpiT rotulo="Concluídos" valor={itens.filter((t) => t.status === 'CONCLUIDO').length} icone={<Check />} tom="ok" /></div>
       <Abas valor={st} aoMudar={setSt} opcoes={[{ k: 'abertos', t: 'Em aberto', n: itens.filter((t) => t.status !== 'CONCLUIDO').length }, ...(tecnico ? [] : [{ k: 'meus', t: 'Meus' }]), { k: 'fim', t: 'Concluídos' }, { k: 'todos', t: 'Todos', n: itens.length }]} />
       {!l.length ? <div className="card"><Vazio icone={<Wrench />} titulo="Nenhum chamado técnico nesta lista">Quando a equipe SOLUTION não souber responder, a dúvida chega aqui.</Vazio></div> : <div className="cs-tec-l">{l.map((t) => { const novo = tecnico ? t.naoLidoTecnico : t.naoLidoSuporte && t.criadoPor?.uid === s.user?.uid;
-        return <button key={t.id} className={'cs-tec-i' + (sel === t.id ? ' on' : '') + (novo ? ' novo' : '')} onClick={() => setSel(t.id)}>
+        return <button key={t.id} className={'cs-tec-i' + (sel === t.id ? ' on' : '') + (novo ? ' novo' : '')} style={{ borderLeft: `4px solid ${PRIO[t.prioridade]?.[1] || '#CBD5E1'}` }} onClick={() => setSel(t.id)}>
           <div className="linha entre" style={{ flexWrap: 'nowrap' }}><b>{t.numero} · {t.assunto}</b><small>{hora(t.atualizadoEm)}</small></div>
           <span className="peq mut">{t.criadoPor?.nome} ({t.criadoPor?.matricula}){t.protocolo ? ` · protocolo ${protFmt(t.protocolo)} · ${t.empresaNome}` : ''}</span>
           <span className="linha" style={{ gap: 5 }}><i className="cs-tag" style={{ color: PRIO[t.prioridade]?.[1] }}>{PRIO[t.prioridade]?.[0]}</i><i className="cs-tag" style={{ color: STT[t.status]?.[1] }}>{STT[t.status]?.[0]}</i>{(() => { const pz = prazoTec(t); return pz && <i className="cs-tag" style={{ color: pz[1] }}>{pz[0]}</i>; })()}{t.encaminhado && <i className="cs-tag" style={{ color: '#15803D' }}>Encaminhado à pessoa</i>}</span></button>; })}</div>}

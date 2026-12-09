@@ -255,6 +255,11 @@ service cloud.firestore {
       allow write: if false;
     }
     match /plataforma/registro/cnpjs/{id} { allow read, write: if false; }
+    // chat interno da equipe SOLUTION (lido pela equipe e pelo Admin Master; escrita só pelo servidor)
+    match /plataforma/equipe/chat/{id} {
+      allow read: if ehPlataforma();
+      allow write: if false;
+    }
     match /plataforma/equipe/usuarios/{uid} {
       allow read: if ehOwner() || (ehPlataforma() && uid == request.auth.uid);
       allow write: if false;
