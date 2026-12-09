@@ -513,3 +513,76 @@ export const cancelamentoAdministrativo = chamada('cancelamentoAdministrativo', 
   });
 });
 
+
+// ======================= SOLUTION: cancelamento de venda paga por desistência do cliente =======================
+/**
+ * O atendente do SOLUTION cancela, dentro de um chamado da empresa, uma venda já paga por desistência do cliente.
+ * Os produtos voltam ao estoque da loja e o estorno é sempre em DINHEIRO, saindo do caixa aberto da loja
+ * (o lançamento entra no caixa e o dinheiro esperado no fechamento já cai sozinho). Sem caixa aberto,
+ * o estorno fica pendente e o caixa paga em dinheiro ao abrir.
+ */
+export const consultarVendaSolution = chamada('consultarVendaSolution', async (req) => {
+  await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
+  const ch = await db.collection('suporteChamados').doc(String(req.data?.chamadoId || '')).get();
+  if (!ch.exists) throw erro('not-found', 'Chamado não encontrado.');
+  const { ref } = await ordemPorProtocolo(String(ch.get('tid')), String(req.data?.protocolo || ''));
+  const v: any = (await ref.get()).data();
+  const credito = r2((v.pagamentos || []).filter((p: any) => p.forma === 'CREDITO_TROCA').reduce((s: number, p: any) => s + p.valor, 0));
+  return { protocolo: v.protocolo, situacao: STATUS_VENDA[v.status]?.rotulo || v.status, status: v.status, loja: v.lojaNome, vendedor: v.vendedorNome || null, cliente: v.cliente?.nome || null, total: v.total,
+    pagamentos: (v.pagamentos || []).map((p: any) => ({ forma: p.forma, valor: p.valor })), estornoDinheiro: r2(v.total - credito), creditoDevolvido: credito,
+    itens: (v.itens || []).map((i: any) => ({ codigo: i.codigo, descricao: i.descricao, qtd: i.qtd, total: i.total })), pagaEm: v.pagaEm || null,
+    motivoInelegivel: v.status !== 'PAGA' ? (v.status === 'DEVOLVIDA_PARCIAL' ? 'Esta venda já teve devolução parcial: o restante é feito na loja, pela devolução.' : `A venda está "${STATUS_VENDA[v.status]?.rotulo || v.status}": só venda paga é cancelada por aqui.`) : null };
+});
+
+export const cancelarVendaSolution = chamada('cancelarVendaSolution', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
+  const motivo = texto(req.data?.motivo, 300) || 'Desistência do cliente';
+  if (motivo.length < 5) throw erro('invalid-argument', 'Informe o motivo.');
+  const chRef = db.collection('suporteChamados').doc(String(req.data?.chamadoId || '')), ch = await chRef.get();
+  if (!ch.exists) throw erro('not-found', 'Chamado não encontrado.');
+  const tid = String(ch.get('tid')), referencia = String(ch.get('protocolo') || ch.id);
+  const { T, ref } = await ordemPorProtocolo(tid, String(req.data?.protocolo || ''));
+  const pre: any = (await ref.get()).data();
+  // caixa aberto da loja da venda (o mais recente), para o estorno sair em dinheiro na hora
+  const abertos = (await T.collection('caixas').where('lojaId', '==', pre.lojaId).where('status', '==', 'ABERTO').get()).docs.sort((a, b) => (b.get('abertoEm') || 0) - (a.get('abertoEm') || 0));
+  const quem = { uid: p.uid, nome: `SOLUTION (${p.nome})`, papel: 'PLATAFORMA' };
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref), v: any = s.data();
+    if (v.status !== 'PAGA') throw erro('failed-precondition', 'Só venda paga, sem devolução anterior, é cancelada pelo SOLUTION.');
+    const cx = abertos.length ? await tx.get(abertos[0].ref) : null, caixaOk = cx?.exists && cx.get('status') === 'ABERTO';
+    const creditos = (v.pagamentos || []).filter((x: any) => x.forma === 'CREDITO_TROCA'), valorCredito = r2(creditos.reduce((a: number, x: any) => a + x.valor, 0));
+    const valor = r2(v.total - valorCredito);
+    const origem = v.trocaDe && valorCredito ? await tx.get(T.collection('vendas').doc(v.trocaDe.id)) : null;
+    const itensDev = (v.itens || []).map((i: any) => ({ itemId: i.itemId, qtd: i.qtd, defeituoso: false, itemTipo: i.itemTipo, semEstoque: i.semEstoque === true, codigo: i.codigo, descricao: i.descricao, valor: r2(i.total) }));
+    const aps = await Promise.all(itensDev.filter((i: any) => i.itemTipo === 'APARELHO').map((i: any) => tx.get(T.collection('aparelhos').doc(i.itemId))));
+    const sds = await Promise.all(itensDev.filter((i: any) => i.itemTipo === 'ACESSORIO' && !i.semEstoque).map((i: any) => tx.get(T.collection('saldos').doc(`${v.lojaId}_${i.itemId}`))));
+    const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    const base = { protocolo: v.protocolo, uid: p.uid, nome: quem.nome, papel: quem.papel, em: agora(), motivo: `Cancelada pelo SOLUTION (${referencia}): ${motivo}` };
+    aps.forEach((ap) => {
+      if (!ap.exists) return; const i = itensDev.find((x: any) => x.itemId === ap.id);
+      tx.update(ap.ref, { status: 'DISPONIVEL', lojaId: v.lojaId, lojaNome: v.lojaNome, venda: FieldValue.delete(), devolvidoEm: agora(), ultimaMovEm: agora() });
+      tx.create(T.collection('movimentacoes').doc(), { ...base, tipo: 'DEVOLUCAO_VENDA', itemTipo: 'APARELHO', itemId: ap.id, codigo: ap.get('codigo'), imei: ap.get('imei'), descricao: i.descricao, lojaId: v.lojaId, qtd: 1, statusAntes: 'VENDIDO', statusDepois: 'DISPONIVEL' });
+    });
+    itensDev.filter((i: any) => i.itemTipo === 'ACESSORIO' && !i.semEstoque).forEach((i: any) => {
+      const sd = sds.find((x) => x.id === `${v.lojaId}_${i.itemId}`)!, antes = sd.exists ? Number(sd.get('qtd')) || 0 : 0;
+      tx.set(sd.ref, { lojaId: v.lojaId, acessorioId: i.itemId, codigo: i.codigo, qtd: antes + i.qtd, atualizadoEm: agora() }, { merge: true });
+      tx.create(T.collection('movimentacoes').doc(), { ...base, tipo: 'DEVOLUCAO_VENDA', itemTipo: 'ACESSORIO', itemId: i.itemId, codigo: i.codigo, descricao: i.descricao, lojaId: v.lojaId, qtd: i.qtd, saldoAntes: antes, saldoDepois: antes + i.qtd });
+    });
+    if (origem?.exists) tx.update(origem.ref, { creditoTrocaUsado: r2(Math.max(0, (origem.get('creditoTrocaUsado') || 0) - valorCredito)), historico: FieldValue.arrayUnion(evento(quem, 'Crédito de troca devolvido', `${v.protocolo} cancelada: R$ ${valorCredito.toFixed(2)}`)) });
+    const pago = Boolean(caixaOk && valor > 0);
+    const estorno = valor > 0 ? { forma: 'DINHEIRO', valor, status: pago ? 'PAGO' : 'PENDENTE_CAIXA', autorizadoPor: quem.nome, autorizadoUid: p.uid, ...(pago ? { pagoPor: 'Automático (SOLUTION)', pagoEm: agora(), caixaId: cx!.id, comprovante: referencia } : {}) } : null;
+    const dev = { id: String(Date.now()), tipo: 'DEVOLUCAO', itens: itensDev, valor, motivo: base.motivo, por: quem.nome, uid: p.uid, em: agora(), estorno, solution: { referencia, atendente: p.nome } };
+    tx.update(ref, { status: 'DEVOLVIDA', devolucoes: FieldValue.arrayUnion(dev), estornoPendente: Boolean(estorno && !pago), canceladaPeloSolution: { referencia, atendente: p.nome, motivo, em: agora() }, atualizadoEm: agora(),
+      historico: FieldValue.arrayUnion(evento(quem, 'Venda cancelada pelo SOLUTION', `${motivo} · estorno de R$ ${valor.toFixed(2)} em dinheiro ${pago ? `descontado do caixa ${cx!.get('codigo')}` : 'pendente no caixa'}`)) });
+    if (pago) tx.create(T.collection('lancamentosCaixa').doc(), { caixaId: cx!.id, lojaId: v.lojaId, tipo: 'ESTORNO', forma: 'DINHEIRO', valor: -valor, vendaId: ref.id, protocolo: v.protocolo, comprovante: referencia, automatico: true, uid: p.uid, nome: quem.nome, em: agora() });
+    const msgCaixa = !valor ? '' : pago ? ` Devolva R$ ${valor.toFixed(2)} em dinheiro ao cliente: o valor já saiu do caixa ${cx!.get('codigo')}.` : ` Estorno de R$ ${valor.toFixed(2)} em dinheiro pendente: pague no caixa ao abrir.`;
+    notificar(tx, tid, 'LOJA', 'ESTORNO', `Venda ${v.protocolo} cancelada pelo SOLUTION (${referencia}): ${motivo}.${msgCaixa}`, ref.id, v.lojaId);
+    notificar(tx, tid, 'ADMIN', 'CANCELAMENTO_ADMINISTRATIVO', `O SOLUTION cancelou a venda paga ${v.protocolo} (${referencia}) por ${motivo.toLowerCase()}. Produtos de volta ao estoque.${msgCaixa}`, ref.id);
+    if (v.vendedorUid) notificar(tx, tid, v.vendedorUid, 'CANCELAMENTO', `Venda ${v.protocolo} cancelada pelo SOLUTION: ${motivo}`, ref.id);
+    tx.update(chRef, { msgs: FieldValue.arrayUnion({ de: 'atendente', auto: true, t: `Venda ${v.protocolo} cancelada (${motivo}). Produtos voltaram ao estoque. ${valor ? `Estorno de R$ ${valor.toFixed(2)} em dinheiro ${pago ? 'já descontado do caixa da loja' : 'pendente no caixa da loja'}.` : ''}`, em: agora(), por: p.nome }), atualizadoEm: agora() });
+    aP.registrar({ operacao: 'SOLUTION: cancelamento de venda paga', uid: p.uid, nome: p.nome, papel: p.papel, alvo: `${tid}/${v.protocolo}`, motivo, autorizacao: referencia, protocolo: v.protocolo });
+    aT.registrar({ operacao: 'Venda paga cancelada pelo SOLUTION', uid: p.uid, nome: quem.nome, papel: 'PLATAFORMA', loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo, autorizacao: referencia, antes: { status: 'PAGA' }, depois: { status: 'DEVOLVIDA', estorno: valor, forma: 'DINHEIRO', caixa: pago ? cx!.get('codigo') : 'pendente' } });
+    aP.fechar(); aT.fechar();
+    return { protocolo: v.protocolo, valor, credito: valorCredito, pago, caixa: pago ? cx!.get('codigo') : null };
+  });
+});
