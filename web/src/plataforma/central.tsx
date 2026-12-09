@@ -351,7 +351,7 @@ function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string
           const lado = m.de === 'atendente' ? 'eu' : m.de === 'user' ? 'ele' : m.de === 'interno' ? 'int' : 'bot';
           return <div key={i} className={'cs-msg ' + lado}>
             <small className="cs-por">{lado === 'eu' ? m.por || 'SOLUTION' : lado === 'bot' ? m.por || 'Assistente DATACON' : m.por || c.nome}{m.auto ? ' · automática' : ''}</small>
-            {m.t && !(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && <div className="cs-txt">{m.t}</div>}
+            {m.t && !(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && <div className="cs-txt"><TextoMsg t={m.t} /></div>}
             {m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: c.id, arquivo: m.arquivo.id })} />}
             {m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}><BookOpen size={14} />Passo a passo com imagens</button>}
             {m.formulario && <div className="cs-form">{m.formulario.campos.map((f: any) => <div key={f.k}><span>{f.rot}</span><b>{(m.formulario.valores?.[f.k] ?? f.v) || '—'}</b></div>)}<small>{m.formulario.respondido ? `Respondido em ${fmtData(m.formulario.respondidoEm).slice(0, 16)}` : 'Aguardando a pessoa responder'}</small></div>}
@@ -553,10 +553,10 @@ export function FerramentasTecnicas({ c, emailCadastro = '', compacto = false }:
 }
 /** No chamado técnico (Admin Master): as ferramentas sobre a pessoa do atendimento ligado. */
 function FerramentasDoTecnico({ t }: { t: any }) {
-  const c = useDoc(doc(db, 'suporteChamados', t.chamadoId), [t.chamadoId]), [ab, setAb] = useState(true);
+  const c = useDoc(doc(db, 'suporteChamados', t.chamadoId), [t.chamadoId]), ab = true;
   if (!c) return null;
   return <div className="card col" style={{ gap: 8, borderLeft: '4px solid #1D4ED8' }}>
-    <button className="linha entre" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit' }} onClick={() => setAb(!ab)}><b className="linha" style={{ gap: 6 }}><Wrench size={16} />Ferramentas técnicas · {c.nome} ({PAPEL[c.papel] || c.papel})</b><span className="peq mut">{ab ? 'Esconder' : 'Mostrar'}</span></button>
+    <div className="linha entre"><b className="linha" style={{ gap: 6 }}><Wrench size={16} />{c.nome} · {PAPEL[c.papel] || c.papel}</b><span className="peq mut">{c.empresaNome}{c.lojaNome ? ` · ${c.lojaNome}` : ''}</span></div>
     {ab && <FerramentasTecnicas c={{ ...c, id: t.chamadoId }} emailCadastro={t.pedidoQr?.email || ""} />}
   </div>;
 }
@@ -920,10 +920,13 @@ function ConversaTecnica({ t, tecnico }: { t: any; tecnico: boolean }) {
   useEffect(() => { if ((tecnico && t.naoLidoTecnico) || (!tecnico && t.naoLidoSuporte)) api('lerChamadoTecnico', { id: t.id }).catch(() => null); }, [t.id, t.naoLidoTecnico, t.naoLidoSuporte]);
   useEffect(() => { if (corpo.current) corpo.current.scrollTop = corpo.current.scrollHeight; }, [t.msgs?.length, t.id]);
   const enviar = async (extra: any = {}) => { setOc(true); try { await api('responderChamadoTecnico', { id: t.id, texto: txt, ...extra, ...(anexo ? { anexo: await lerArquivo(anexo) } : {}) }); setTxt(''); setAnexo(null); } catch (e: any) { toast(e.message, true); } finally { setOc(false); } };
-  return <div className="card cs-tec-c">
-    <div className="linha entre"><div><b>{t.numero} · {t.assunto}</b><div className="peq mut">{t.criadoPor?.nome} · matrícula {t.criadoPor?.matricula} · {fmtData(t.criadoEm)}{t.protocolo ? ` · protocolo ${protFmt(t.protocolo)} (${t.empresaNome}, cód. ${t.empresaCodigo})` : ''}</div></div>
+  const [aba, setAba] = useState<'conversa' | 'ferramentas'>('conversa');
+  useEffect(() => setAba('conversa'), [t.id]);
+  return <div className="card cs-tec-c tec2">
+    <div className="linha entre tec2-cab"><div><b>{t.numero} · {t.assunto}</b><div className="peq mut">{t.criadoPor?.nome} · matrícula {t.criadoPor?.matricula} · {fmtData(t.criadoEm)}{t.protocolo ? ` · protocolo ${protFmt(t.protocolo)} (${t.empresaNome}, cód. ${t.empresaCodigo})` : ''}</div></div>
       <div className="linha">{t.status !== 'CONCLUIDO' ? <BotaoAcao classe="btn sm cs-ok" confirmar="Concluir o chamado técnico? Depois de concluído, ninguém manda mais mensagens nele (uma dúvida nova vira um chamado novo)." acao={() => api('responderChamadoTecnico', { id: t.id, concluir: true })}><Check size={14} />Concluir</BotaoAcao> : <span className="selo ok">Concluído{t.concluidoPor ? ` por ${t.concluidoPor}` : ''}</span>}</div></div>
-    {tecnico && t.chamadoId && <FerramentasDoTecnico t={t} />}
+    {tecnico && t.chamadoId && <div className="tec2-abas"><button className={aba === 'conversa' ? 'on' : ''} onClick={() => setAba('conversa')}><MessageSquareText size={15} />Conversa<em>{(t.msgs || []).filter((m: any) => m.de !== 'sistema').length}</em></button><button className={aba === 'ferramentas' ? 'on' : ''} onClick={() => setAba('ferramentas')}><Cpu size={15} />Ferramentas técnicas{t.diagnostico && (t.diagnostico.itens || []).some((i: any) => i.status === 'erro') ? <em className="r">!</em> : null}</button></div>}
+    {aba === 'ferramentas' && tecnico && t.chamadoId ? <div className="tec2-ferr"><FerramentasDoTecnico t={t} /></div> : <>
     {t.pedidoQr && <div className="cs-risco ret" style={{ margin: 0 }}><KeyRound size={18} /><div><b>Pedido de QR Code novo do Google Autenticador</b><span>Enviar para <b>{t.pedidoQr.email}</b> (e-mail que a pessoa informou ao SOLUTION{t.pedidoQr.pedidoPor ? `, pedido por ${t.pedidoQr.pedidoPor}` : ''}).{t.pedidoQr.enviadoEm ? ` Enviado em ${fmtData(t.pedidoQr.enviadoEm).slice(0, 16)}.` : ''}</span></div>
       {tecnico && <BotaoAcao classe="btn sm" confirmar={`Enviar o QR Code novo do autenticador para ${t.pedidoQr.email}? O link vale 24 horas e o código antigo continua até o novo ser usado.`} acao={async () => { const r: any = await api('enviarNovoAutenticador', { tecnicoId: t.id, motivo: `Pedido do SOLUTION no ${t.numero}; e-mail informado pela pessoa no atendimento ${protFmt(t.protocolo)}` }); toast(`QR Code enviado para ${r.email}`); }}><Send size={14} />{t.pedidoQr.enviadoEm ? 'Enviar de novo' : 'Enviar QR Code'}</BotaoAcao>}</div>}
     {pz && <div className="cs-aviso" style={{ color: pz[1], margin: 0 }}><Clock size={13} style={{ verticalAlign: -2 }} /> {pz[0]}{t.prazoEm ? ` · responder até ${fmtData(t.prazoEm).slice(0, 16)}` : ''}</div>}
@@ -934,7 +937,7 @@ function ConversaTecnica({ t, tecnico }: { t: any; tecnico: boolean }) {
         <textarea className="inp" rows={8} value={enc} onChange={(e) => setEnc(e.target.value)} /></div></Modal>}
     {tecnico && t.status !== 'CONCLUIDO' && <div className="linha" style={{ gap: 6 }}><BotaoAcao classe="btn sec sm" acao={async () => { const r: any = await api('iaTecnico', { id: t.id }); if (r.aviso) toast(r.aviso, !r.texto); if (r.texto) setTxt(r.texto); }}><Sparkles size={14} />Sugerir resposta (IA)</BotaoAcao>
       {(t.msgs || []).some((m: any) => m.de === 'tecnico') && <BotaoAcao classe="btn sec sm" acao={async () => { const r: any = await api('emailRetornoTecnico', { id: t.id }); toast(`Retorno enviado para ${r.email}`); }}><Mail size={14} />Enviar retorno por e-mail ao atendente</BotaoAcao>}</div>}
-    <div className="cs-msgs" ref={corpo} style={{ background: '#F8FAFC', borderRadius: 10 }}>{(t.msgs || []).map((m: any, i: number) => { if (m.de === 'sistema') return <div key={i} className="cs-dia" style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div>; const meu = tecnico ? m.de === 'tecnico' : m.de === 'suporte';
+    <div className="cs-msgs tec2-msgs" ref={corpo}>{(t.msgs || []).map((m: any, i: number) => { if (m.de === 'sistema') return <div key={i} className="cs-dia" style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div>; const meu = tecnico ? m.de === 'tecnico' : m.de === 'suporte';
       return <div key={i} className={'cs-msg ' + (meu ? 'eu' : 'ele')}><small className="cs-por">{m.por}</small>{m.t && !(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && <div className="cs-txt">{m.t}</div>}
         {m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ tecnico: t.id, arquivo: m.arquivo.id })} />}<small className="cs-h">{fmtData(m.em).slice(0, 16)}</small></div>; })}</div>
     {t.status === 'CONCLUIDO' ? <div className="cs-aviso" style={{ margin: 0 }}>Chamado técnico concluído{t.concluidoEm ? ` em ${fmtData(t.concluidoEm).slice(0, 16)}` : ''}: não recebe mais mensagens. Para outra dúvida, abra um novo chamado técnico.{!tecnico && <button className="btn sm" style={{ marginLeft: 8 }} onClick={() => setNovoT(true)}><Wrench size={14} />Novo chamado técnico</button>}</div> : <>
@@ -943,6 +946,13 @@ function ConversaTecnica({ t, tecnico }: { t: any; tecnico: boolean }) {
       <textarea rows={2} value={txt} onChange={(e) => setTxt(e.target.value)} placeholder={tecnico ? 'Resposta da equipe técnica para o atendente…' : 'Complemente a dúvida…'} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (txt.trim() || anexo) enviar(); } }} />
       <label className="cs-ic" title="Anexar arquivo"><Paperclip size={18} /><input type="file" hidden accept={ACEITA} onChange={(e) => { setAnexo(e.target.files?.[0] || null); e.target.value = ''; }} /></label>
       <button className="cs-env" disabled={oc || (!txt.trim() && !anexo)} onClick={() => enviar()}>{oc ? '…' : <Send size={17} />}</button></div></>}
+    </>}
     {novoT && <NovoTecnico aoFechar={() => setNovoT(false)} />}
   </div>;
+}
+
+/** Texto das mensagens sem marcas de formatação cruas: **negrito** vira negrito; tabelas, títulos e separadores viram texto limpo. */
+function TextoMsg({ t }: { t: string }) {
+  const limpo = String(t || '').replace(/^\s*\|?\s*-{3,}.*$/gm, '').replace(/^\s*\|(.+)\|\s*$/gm, (_x, l) => l.split('|').map((y: string) => y.trim()).filter(Boolean).join(' · ')).replace(/^#{1,6}\s*/gm, '').replace(/^>\s?/gm, '').replace(/^\s*[-*_]{3,}\s*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+  return <>{limpo.split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? <b key={i}>{x}</b> : x))}</>;
 }

@@ -520,3 +520,18 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .ft-it.erro{border-color:#FECACA;background:#FEF2F2}.ft-it.alerta{border-color:#FDE68A;background:#FFFBEB}
 .ft-it .btn{flex:none;white-space:nowrap}
 .ft-acoes{display:flex;flex-wrap:wrap;gap:6px}
+/* ===== chamado técnico: conversa sempre visível, ferramentas em aba ===== */
+.tec2{overflow:hidden;padding:0!important;gap:0!important}
+.tec2>*{margin-left:16px!important;margin-right:16px!important}
+.tec2>.tec2-cab{margin:0!important;padding:14px 16px;border-bottom:1px solid var(--linha);background:linear-gradient(180deg,#F8FAFF,#fff)}
+.tec2>.cs-aviso,.tec2>.cs-risco,.tec2>.linha{margin-top:8px!important}
+.tec2-abas{display:flex;gap:4px;margin-top:10px!important;border-bottom:1px solid var(--linha)}
+.tec2-abas button{display:inline-flex;align-items:center;gap:6px;background:none;border:0;border-bottom:2.5px solid transparent;padding:8px 12px;font:600 13.5px var(--f,inherit);color:#64748B;cursor:pointer;margin-bottom:-1px}
+.tec2-abas button.on{color:#1D4ED8;border-bottom-color:#1D4ED8}
+.tec2-abas em{font-style:normal;font-size:11px;background:#EEF3FF;color:#1D4ED8;border-radius:99px;padding:1px 7px}.tec2-abas em.r{background:#FEE2E2;color:#B91C1C}
+.tec2-ferr{flex:1;overflow:auto;padding:12px 0 16px}
+.tec2-msgs{flex:1;min-height:280px;overflow:auto;background:#F4F6FA!important;border-radius:14px;padding:14px!important;margin-top:10px!important;border:1px solid var(--linha)}
+.tec2-msgs .cs-msg{max-width:78%;box-shadow:0 1px 2px rgba(15,23,42,.05)}
+.tec2-msgs .cs-txt{white-space:pre-wrap;line-height:1.5}
+.tec2>.cs-comp-l{margin-bottom:14px!important;margin-top:8px!important;background:#fff}
+.tec2>.cs-aviso:last-child{margin-bottom:14px!important}
