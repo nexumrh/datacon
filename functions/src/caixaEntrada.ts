@@ -34,7 +34,8 @@ export const entrarCaixa = chamada('entrarCaixa', async (req) => {
   // entrada pela matrícula (M + 7 números): vira o CPF da pessoa nesta empresa
   let cpf = soDigitos(d.cpf);
   const mat = normMatricula(d.matricula || (soDigitos(d.cpf).length <= 8 ? d.cpf : ''));
-  if (mat) { const m = await db.collection('matriculas').doc(mat).get(); if (!m.exists || m.get('tid') !== tid) throw erro('permission-denied', 'Matrícula ou senha do caixa incorretas.'); const mb = await T(tid).collection('membros').doc(String(m.get('uid'))).get(); cpf = soDigitos(mb.get('cpf') || ''); }
+  if (mat) { const m = await db.collection('matriculas').doc(mat).get(); if (m.exists && m.get('tid') !== tid) { const u = await auth.getUser(String(m.get('uid'))).catch(() => null); if (u?.customClaims?.plat) throw erro('failed-precondition', 'Admin Master: toque em "Entrar com login completo" e entre com o seu e-mail e senha. O caixa abre na Empresa de teste.'); throw erro('permission-denied', 'Esta matrícula é de outra empresa. Toque em "Trocar a empresa" e escolha a empresa certa.'); }
+  if (!m.exists) throw erro('permission-denied', 'Matrícula ou senha do caixa incorretas.'); const mb = await T(tid).collection('membros').doc(String(m.get('uid'))).get(); cpf = soDigitos(mb.get('cpf') || ''); }
   if (!cpfValido(cpf)) throw erro('invalid-argument', 'CPF inválido.');
   const tent = T(tid).collection('tentativasCaixa').doc(sha256(cpf)), tn = await tent.get();
   if ((Number(tn.get('erros')) || 0) >= MAX_ERROS && agora() - (Number(tn.get('em')) || 0) < ESPERA) throw erro('resource-exhausted', 'Muitas tentativas com este CPF. Aguarde 15 minutos.');
