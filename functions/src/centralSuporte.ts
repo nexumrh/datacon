@@ -525,6 +525,9 @@ const FATOS_DATACON = [
   'Cadastro de lojas, gerentes e vendedores: só o administrador da empresa.',
   'DATACON CAIXA: entrada rápida com matrícula e senha do caixa da loja, ou login completo. Fechamento em 4 passos; diferença exige justificativa.',
   'DATACON Gestor: app do celular do administrador e do gerente (vendas do dia, abrir e fechar caixa, chat com o SOLUTION).',
+  'Robô de diagnóstico (ficha do atendimento e chamado técnico): confere conta, empresa, lojas, matrícula, autenticador, entrada do caixa, caixa esquecido e erros do servidor das últimas 48 horas, e corrige com um toque (desbloquear caixa/autenticador, gerar matrícula, religar acesso, reativar conta).',
+  'Ferramentas por e-mail da equipe técnica: criar senha nova, links de acesso com a matrícula, pedir prints (evidências) e QR Code novo do autenticador, sempre para o e-mail que a pessoa informou no atendimento.',
+  'O caixa NÃO tem recebimento de mercadoria: entrada de produtos é no Estoque (Entrada de aparelhos e Acessórios). No caixa aparecem as VENDAS da loja aguardando pagamento.',
 ];
 const SIS_TECNICO = `Você ajuda o Admin Master (equipe técnica do DATACON) a responder um chamado que o atendente do SOLUTION não soube resolver.
 Fatos do sistema (use só estes; não invente funções, telas, códigos de backup ou prazos):
@@ -533,7 +536,8 @@ Formato OBRIGATÓRIO, em português do Brasil, texto simples (sem tabelas, sem t
 Resposta: uma ou duas frases dizendo o que fazer.
 Passos: no máximo 5 passos numerados, curtos.
 Para o cliente: uma frase que o atendente pode mandar.
-Se faltar informação, troque os passos por uma única pergunta objetiva do que precisa ser verificado.`;
+Se faltar informação, troque os passos por uma única pergunta objetiva do que precisa ser verificado.
+Use o resultado do robô quando houver: aponte a causa e a correção dele.`;
 /** Tira markdown pesado da resposta da IA (tabelas, títulos, negrito, separadores) e limita o tamanho. */
 function textoLimpo(t: string) {
   return String(t || '').replace(/^\s*\|?\s*-{3,}.*$/gm, '').replace(/^\s*\|(.+)\|\s*$/gm, (_m, l) => l.split('|').map((x: string) => x.trim()).filter(Boolean).join(' · '))
@@ -548,7 +552,8 @@ export const iaTecnico = chamada('iaTecnico', async (req) => {
   if (!m) return { texto: '', aviso: 'Provedor de IA não configurado (Admin Master → Provedor de IA).' };
   const conversa = (t.get('msgs') || []).slice(-30).map((x: any) => `${x.de === 'tecnico' ? 'EQUIPE TÉCNICA' : x.de === 'sistema' ? 'SISTEMA' : 'ATENDENTE'}: ${String(x.t || '').slice(0, 1200)}`).join('\n');
   try {
-    const r = (await chat(m, SIS_TECNICO, `Assunto: ${t.get('assunto')}\n\n${conversa}`)).trim();
+    const dg = t.get('diagnostico'), diag = dg ? `\n\nRobô de diagnóstico (${new Date(dg.em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}): ${dg.resumo}\n${(dg.itens || []).filter((i: any) => i.status !== 'ok').map((i: any) => `- ${i.titulo}: ${i.detalhe}`).join('\n') || '- tudo certo'}` : '\n\n(O robô de diagnóstico ainda não rodou: se for problema de acesso, sugira rodar o robô na ficha.)';
+    const r = (await chat(m, SIS_TECNICO, `Assunto: ${t.get('assunto')}${diag}\n\n${conversa}`)).trim();
     return { texto: textoLimpo(r) };
   } catch (e: any) { return { texto: '', aviso: `A IA não respondeu (${String(e?.message || e).slice(0, 80)}).` }; }
 });

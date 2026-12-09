@@ -11,7 +11,7 @@ import { db, erro, agora } from './contexto';
 import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { texto, soDigitos, codigoEmpresa } from './lib/valida';
-import { enviarEmail, emailLigado } from './email';
+import { enviarEmail, emailLigado, emailSuporte } from './email';
 import { atendente, PRAZO_TECNICO } from './centralSuporte';
 import { assinatura } from './suporteMais';
 
@@ -179,6 +179,8 @@ export const enviarTranscricao = chamada('enviarTranscricao', async (req) => {
 export const encaminharRespostaTecnico = chamada('encaminharRespostaTecnico', async (req) => {
   const a = await atendente(req), d = req.data || {}, ref = TEC.doc(String(d.id || '')), msg = texto(d.texto, 4000);
   if (msg.length < 3) throw erro('invalid-argument', 'Escreva a resposta para a pessoa.');
+  // sem marcas de formatação (tabelas, títulos, negrito) no chat e no e-mail
+  const msgLimpa = msg.replace(/^\s*\|?\s*-{3,}.*$/gm, '').replace(/^\s*\|(.+)\|\s*$/gm, (_x, l) => l.split('|').map((y: string) => y.trim()).filter(Boolean).join(' · ')).replace(/^#{1,6}\s*/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^>\s?/gm, '').replace(/\n{3,}/g, '\n\n').trim();
   const t = await ref.get(); if (!t.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
   if (a.papel !== 'OWNER' && t.get('criadoPor')?.uid !== a.uid) throw erro('permission-denied', 'Quem encaminha é o atendente que abriu o chamado técnico (ou o Admin Master).');
   if (!t.get('chamadoId')) throw erro('failed-precondition', 'Este chamado técnico não está ligado a um atendimento.');
@@ -188,14 +190,15 @@ export const encaminharRespostaTecnico = chamada('encaminharRespostaTecnico', as
   if (!email) emailErro = 'A pessoa não tem e-mail cadastrado: a resposta foi só pelo sistema.';
   else if (!emailLigado()) emailErro = 'E-mail automático desligado (Brevo não configurado): a resposta foi só pelo sistema.';
   else {
-    const corpo = `Olá, ${primeiro(ch.get('nome'))}!\n\nTemos a resposta do seu atendimento no SOLUTION.\n\nProtocolo: ${prot}\nAssunto: ${ch.get('assunto')}\n\nResposta:\n${msg}\n\nSe ainda precisar de ajuda, é só abrir o chat no DATACON e informar o protocolo ${prot}.\n\n${primeiro(a.nome)} · SOLUTION`;
+    const linhas = msgLimpa.split('\n').map((x) => x.trim()).filter(Boolean), passos = linhas.filter((x) => /^\d+[.)]\s/.test(x)).map((x) => x.replace(/^\d+[.)]\s*/, '')), resto = linhas.filter((x) => !/^\d+[.)]\s/.test(x));
+    const corpo = emailSuporte({ ola: `Olá, ${primeiro(ch.get('nome'))}!`, texto: [`Temos a resposta da equipe técnica para o seu atendimento ${prot}${ch.get('assunto') ? ` (${ch.get('assunto')})` : ''}.`, ...resto], passos, nota: 'Se ainda precisar de ajuda, abra o chat do SOLUTION no sistema e informe o protocolo.', assinatura: `Equipe técnica DATACON · ${a.nome}` });
     const r = await enviarEmail(email, `Resposta do seu atendimento ${prot} · SOLUTION`, corpo, 'suporte-resposta-tecnica'); emailEnviado = r.ok; emailErro = r.ok ? null : r.erro || 'Falha no envio';
   }
   const nRef = ch.ref.collection('interno').doc('notas');
   await db.runTransaction(async (tx) => {
     const [c2, n, t2] = await Promise.all([tx.get(ch.ref), tx.get(nRef), tx.get(ref)]);
     const aberto = c2.get('status') !== 'CONCLUIDO';
-    if (aberto) tx.update(ch.ref, { naoLidoUsuario: true, atualizadoEm: agora(), msgs: [...(c2.get('msgs') || []), { de: 'atendente', t: `Resposta da equipe técnica:\n${msg}`, em: agora(), por: assinatura(a) }].slice(-MAX_MSGS) });
+    if (aberto) tx.update(ch.ref, { naoLidoUsuario: true, atualizadoEm: agora(), msgs: [...(c2.get('msgs') || []), { de: 'atendente', t: `Resposta da equipe técnica:\n${msgLimpa}`, em: agora(), por: assinatura(a) }].slice(-MAX_MSGS) });
     tx.set(nRef, { itens: [...(n.get('itens') || []), { t: `Resposta da equipe técnica (${t2.get('numero')}) encaminhada${emailEnviado ? ` por e-mail para ${email}` : ' pelo sistema'}${aberto ? ' e no chat' : ''}.`, em: agora(), por: assinatura(a), uid: a.uid, acao: true }].slice(-200) });
     tx.update(ref, { encaminhado: { em: agora(), por: a.nome, email: emailEnviado ? email : null, texto: msg }, atualizadoEm: agora(),
       msgs: [...(t2.get('msgs') || []), { de: 'suporte', t: `Resposta encaminhada para ${ch.get('nome')}${emailEnviado ? ` por e-mail (${email})` : ' pelo sistema'}:\n${msg}`, em: agora(), por: assinatura(a), uid: a.uid }].slice(-MAX_MSGS) });
