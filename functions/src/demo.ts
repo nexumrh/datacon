@@ -23,7 +23,10 @@ export const entrarEmpresaTeste = chamada('entrarEmpresaTeste', async (req) => {
   const ramo = req.data?.ramo ? ramoDe(req.data.ramo) : null;
   const tid = tidDemo(p.uid), T = db.collection('tenants').doc(tid);
   const email = (await auth.getUser(p.uid)).email || '';
-  await db.runTransaction(async (tx) => {
+  // já está na empresa de teste com este perfil (várias abas, Gestor e caixa chamam ao mesmo tempo): não mexe em nada
+  const [t0, m0] = await Promise.all([T.get(), T.collection('membros').doc(p.uid).get()]);
+  const jaPronto = t0.exists && t0.get('demoDe') === p.uid && m0.exists && m0.get('papel') === papel && m0.get('status') === 'ATIVO' && (m0.get('lojas') || []).length > 0 && (!ramo || ramoDe(t0.get('config')?.ramo) === ramo);
+  if (!jaPronto) await db.runTransaction(async (tx) => {
     const [t, m, lj] = await Promise.all([tx.get(T), tx.get(T.collection('membros').doc(p.uid)), tx.get(T.collection('lojas'))]);
     const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
     let lojas = lj.docs.filter((d) => d.get('situacao') === 'ATIVA').map((d) => d.id);
@@ -52,7 +55,7 @@ export const entrarEmpresaTeste = chamada('entrarEmpresaTeste', async (req) => {
   });
   await garantirIdEmpresa(tid).catch(() => null);
   const cl = (await auth.getUser(p.uid)).customClaims || {};
-  await auth.setCustomUserClaims(p.uid, { ...cl, tid });
+  if (cl.tid !== tid) await auth.setCustomUserClaims(p.uid, { ...cl, tid });
   return { tid, papel };
 });
 

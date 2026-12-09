@@ -425,22 +425,28 @@ var init_firestore = __esm({
         return lerDocs(refs.flat());
       }
       async runTransaction(fn) {
-        for (let t = 0; t < 6; t++) {
-          const { transaction } = await rest(`${raiz()}:beginTransaction`, {});
+        const disputa = (e) => e?.code === "aborted" && !/already exists/i.test(String(e?.message || ""));
+        let ant = null;
+        for (let t = 0; t < 7; t++) {
+          const { transaction } = await rest(`${raiz()}:beginTransaction`, ant ? { options: { readWrite: { retryTransaction: ant } } } : {});
           const tx = new Transaction(transaction);
           let r;
           try {
             r = await fn(tx);
           } catch (e) {
             await rest(`${raiz()}:rollback`, { transaction }).catch(() => null);
-            throw e;
+            if (!disputa(e) || t === 6) throw e;
+            ant = transaction;
+            await new Promise((ok) => setTimeout(ok, 80 * 2 ** t + Math.random() * 150));
+            continue;
           }
           try {
             await commit(tx.e, transaction);
             return r;
           } catch (e) {
-            if (e.code !== "aborted" || t === 5) throw e;
-            await new Promise((ok) => setTimeout(ok, 100 * 2 ** t + Math.random() * 100));
+            if (!disputa(e) || t === 6) throw e;
+            ant = transaction;
+            await new Promise((ok) => setTimeout(ok, 80 * 2 ** t + Math.random() * 150));
           }
         }
       }
@@ -6666,7 +6672,9 @@ var entrarEmpresaTeste = chamada("entrarEmpresaTeste", async (req) => {
   const ramo = req.data?.ramo ? ramoDe(req.data.ramo) : null;
   const tid = tidDemo(p.uid), T15 = db.collection("tenants").doc(tid);
   const email = (await auth2.getUser(p.uid)).email || "";
-  await db.runTransaction(async (tx) => {
+  const [t0, m0] = await Promise.all([T15.get(), T15.collection("membros").doc(p.uid).get()]);
+  const jaPronto = t0.exists && t0.get("demoDe") === p.uid && m0.exists && m0.get("papel") === papel && m0.get("status") === "ATIVO" && (m0.get("lojas") || []).length > 0 && (!ramo || ramoDe(t0.get("config")?.ramo) === ramo);
+  if (!jaPronto) await db.runTransaction(async (tx) => {
     const [t, m, lj] = await Promise.all([tx.get(T15), tx.get(T15.collection("membros").doc(p.uid)), tx.get(T15.collection("lojas"))]);
     const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
     let lojas = lj.docs.filter((d) => d.get("situacao") === "ATIVA").map((d) => d.id);
@@ -6719,7 +6727,7 @@ var entrarEmpresaTeste = chamada("entrarEmpresaTeste", async (req) => {
   });
   await garantirIdEmpresa(tid).catch(() => null);
   const cl = (await auth2.getUser(p.uid)).customClaims || {};
-  await auth2.setCustomUserClaims(p.uid, { ...cl, tid });
+  if (cl.tid !== tid) await auth2.setCustomUserClaims(p.uid, { ...cl, tid });
   return { tid, papel };
 });
 var sairEmpresaTeste = chamada("sairEmpresaTeste", async (req) => {
