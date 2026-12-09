@@ -17,6 +17,7 @@
  * Arquivos: até 5 MB (PDF, imagens, planilhas e documentos do Office, TXT/CSV, XML), guardados no armazenamento do
  * servidor em suporte/{chamado}/… e baixados só por quem pode ver o chamado.
  */
+import { MOTIVOS_BLOQUEIO, codigoBloqueio } from './lib/bloqueio';
 import { randomBytes, randomInt } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
 import { db, auth, erro, exigirEmpresa, exigirPlataforma, agora, CtxPlataforma } from './contexto';
@@ -222,16 +223,16 @@ async function garantirMatriculas(tid: string, uids: string[]) {
 const pessoa = (m: FirebaseFirestore.DocumentSnapshot, ultimoAcesso: number | null = null) => ({
   uid: m.id, nome: String(m.get('nome') || ''), matricula: m.get('matricula') || '', cpf: fmtCpf(m.get('cpf') || ''), telefone: soDigitos(m.get('telefone') || ''), email: m.get('email') || '',
   papel: m.get('papel'), papelNome: PAPEL[m.get('papel')] || m.get('papel'), status: m.get('status'), lojas: m.get('lojas') || [], suspensoPlataforma: !!m.get('suspensoPlataforma'),
-  suspensaoMotivo: m.get('suspensoPlataforma') ? m.get('bloqueioMotivo') || '' : '', criadoEm: m.get('criadoEm') || null, ultimoAcesso,
+  suspensaoMotivo: m.get('suspensoPlataforma') ? m.get('bloqueioMotivo') || '' : '', bloqueioCodigo: m.get('suspensoPlataforma') ? m.get('bloqueioCodigo') || '' : '', criadoEm: m.get('criadoEm') || null, ultimoAcesso,
 });
 async function dadosEmpresa(tid: string) {
   const [t, e, l, fin] = await Promise.all([T(tid).get(), EMPRESAS.doc(tid).get(), T(tid).collection('lojas').get(), financeiroEmpresa(tid).catch(() => null)]);
   return {
     tid, nome: String(t.get('nome') || e.get('nomeFantasia') || ''), codigo: t.get('codigo') || codigoEmpresa(tid), razaoSocial: e.get('razaoSocial') || '', cnpj: e.get('cnpj') || '',
-    cidade: [e.get('cidade'), e.get('uf')].filter(Boolean).join('/'), situacao: t.get('situacao') || 'ATIVA', situacaoMotivo: e.get('situacaoMotivo') || '',
+    cidade: [e.get('cidade'), e.get('uf')].filter(Boolean).join('/'), situacao: t.get('situacao') || 'ATIVA', situacaoMotivo: e.get('situacaoMotivo') || '', bloqueioCodigo: e.get('bloqueioCodigo') || '', demo: e.get('demo') === true, criadoEm: e.get('criadoEm') || null,
     plano: e.get('plano') || null, assinatura: e.get('assinatura')?.situacao || null, responsavel: { nome: e.get('responsavelNome') || '', email: e.get('responsavelEmail') || '', telefone: soDigitos(e.get('responsavelTelefone') || '') },
     bloqueioVendas: t.get('bloqueioVendas')?.ativo ? t.get('bloqueioVendas') : null, financeiro: fin, valorMensal: Number(e.get('assinatura')?.valor) || 0, diaVencimento: e.get('assinatura')?.diaVencimento || null,
-    lojas: l.docs.map((x) => ({ id: x.id, nome: x.get('nome'), codigo: x.get('codigo'), situacao: x.get('situacao'), suspensaPlataforma: !!x.get('suspensaPlataforma'), suspensaoMotivo: x.get('suspensaPlataforma') ? x.get('situacaoMotivo') || '' : '' })).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo))),
+    lojas: l.docs.map((x) => ({ id: x.id, nome: x.get('nome'), codigo: x.get('codigo'), situacao: x.get('situacao'), suspensaPlataforma: !!x.get('suspensaPlataforma'), suspensaoMotivo: x.get('suspensaPlataforma') ? x.get('situacaoMotivo') || '' : '', bloqueioCodigo: x.get('suspensaPlataforma') ? x.get('bloqueioCodigo') || '' : '' })).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo))),
   };
 }
 
@@ -276,7 +277,8 @@ export const buscarEmpresaSuporte = chamada('buscarEmpresaSuporte', async (req) 
   await atendente(req);
   const q = texto(req.data?.q, 80), dig = soDigitos(q);
   let tids: string[] = [];
-  if (/^\d{4,5}$/.test(dig) && dig.length === q.replace(/\s/g, '').length) tids = [`TENANT-${String(Number(dig) - 1000).padStart(4, '0')}`];
+  if (req.data?.tid) tids = [String(req.data.tid).slice(0, 60)];
+  else if (/^\d{4,5}$/.test(dig) && dig.length === q.replace(/\s/g, '').length) tids = [`TENANT-${String(Number(dig) - 1000).padStart(4, '0')}`];
   else if (dig.length === 14) tids = (await EMPRESAS.where('cnpj', '==', dig).limit(3).get()).docs.map((d) => d.id);
   else if (q.length >= 2) { const all = await EMPRESAS.limit(500).get(); const k = q.toLowerCase(); tids = all.docs.filter((d) => `${d.get('nomeFantasia')} ${d.get('razaoSocial')}`.toLowerCase().includes(k)).slice(0, 10).map((d) => d.id); }
   const out = [];
@@ -285,7 +287,7 @@ export const buscarEmpresaSuporte = chamada('buscarEmpresaSuporte', async (req) 
 });
 
 // ================================================================================================= ações administrativas
-const MOTIVOS: Record<string, string> = { FALTA_PAGAMENTO: 'Falta de pagamento', FRAUDE: 'Suspeita de fraude', USO_INDEVIDO: 'Uso indevido', PEDIDO_EMPRESA: 'Pedido da empresa', SEGURANCA: 'Segurança', OUTRO: 'Outro motivo' };
+const MOTIVOS: Record<string, string> = Object.fromEntries(Object.entries(MOTIVOS_BLOQUEIO).map(([k, v]) => [k, v.nome]));
 
 /**
  * acao: VENDAS (bloquear/liberar vendas da empresa), LOJA (suspender/reativar), USUARIO (suspender/reativar) ou
@@ -306,18 +308,18 @@ export const acaoSuporte = chamada('acaoSuporte', async (req) => {
     const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
     const reg = (op: string, alvo: string) => { aP.registrar({ operacao: op, uid: a.uid, nome: a.nome, papel: a.papel, alvo, motivo }); aT.registrar({ operacao: op, uid: a.uid, nome: quem, papel: 'PLATAFORMA', alvo, motivo }); resumo = op; };
     if (acao === 'VENDAS') {
-      tx.update(tRef, { bloqueioVendas: ativar ? null : { ativo: true, motivo, categoria: cat, em: agora(), por: quem } });
+      tx.update(tRef, { bloqueioVendas: ativar ? null : { ativo: true, motivo, categoria: cat, codigo: codigoBloqueio('V', cat), em: agora(), por: quem } });
       reg(ativar ? 'Vendas da empresa liberadas pelo Suporte DATACON' : 'Vendas da empresa bloqueadas pelo Suporte DATACON', tid);
       notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? 'As vendas da sua empresa foram liberadas pelo Suporte DATACON.' : `As vendas da sua empresa foram bloqueadas pelo Suporte DATACON. Motivo: ${motivo}. Fale com o Suporte DATACON.`);
     } else if (acao === 'LOJA') {
       if (!l?.exists) throw erro('not-found', 'Loja não encontrada.');
-      if (!ativar) tx.update(lRef!, { situacao: 'INATIVA', suspensaPlataforma: true, situacaoMotivo: motivo, situacaoEm: agora(), situacaoAntesSuspensao: l.get('situacao') });
+      if (!ativar) tx.update(lRef!, { situacao: 'INATIVA', suspensaPlataforma: true, situacaoMotivo: motivo, bloqueioCategoria: cat, bloqueioCodigo: codigoBloqueio('L', cat), situacaoEm: agora(), situacaoAntesSuspensao: l.get('situacao') });
       else { if (!l.get('suspensaPlataforma')) throw erro('failed-precondition', 'Esta loja não foi suspensa pela plataforma.'); tx.update(lRef!, { situacao: l.get('situacaoAntesSuspensao') || 'ATIVA', suspensaPlataforma: false, situacaoMotivo: `Reativada pelo Suporte DATACON`, situacaoEm: agora() }); }
       reg(ativar ? `Loja ${l.get('nome')} reativada pelo Suporte DATACON` : `Loja ${l.get('nome')} suspensa pelo Suporte DATACON`, l.id);
       notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? `A loja ${l.get('nome')} foi reativada pelo Suporte DATACON.` : `A loja ${l.get('nome')} foi suspensa pelo Suporte DATACON. Motivo: ${motivo}.`, undefined, l.id);
     } else if (acao === 'USUARIO') {
       if (!m?.exists) throw erro('not-found', 'Usuário não encontrado.');
-      if (!ativar) { tx.update(mRef!, { status: 'BLOQUEADO', suspensoPlataforma: true, bloqueioMotivo: motivo, bloqueioEm: agora(), bloqueioPor: quem, statusAntesSuspensao: m.get('status') }); revogar = m.id; }
+      if (!ativar) { tx.update(mRef!, { status: 'BLOQUEADO', suspensoPlataforma: true, bloqueioMotivo: motivo, bloqueioCategoria: cat, bloqueioCodigo: codigoBloqueio('U', cat), bloqueioEm: agora(), bloqueioPor: quem, statusAntesSuspensao: m.get('status') }); revogar = m.id; }
       else { if (!m.get('suspensoPlataforma')) throw erro('failed-precondition', 'Este usuário não foi suspenso pela plataforma.'); tx.update(mRef!, { status: m.get('statusAntesSuspensao') === 'BLOQUEADO' ? 'BLOQUEADO' : 'ATIVO', suspensoPlataforma: false, bloqueioMotivo: null, bloqueioEm: agora(), bloqueioPor: quem }); }
       reg(ativar ? `Usuário ${m.get('nome')} reativado pelo Suporte DATACON` : `Usuário ${m.get('nome')} (${PAPEL[m.get('papel')] || m.get('papel')}) suspenso pelo Suporte DATACON`, m.id);
       notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? `${m.get('nome')} foi reativado pelo Suporte DATACON.` : `${m.get('nome')} foi suspenso pelo Suporte DATACON. Motivo: ${motivo}.`);
@@ -325,7 +327,8 @@ export const acaoSuporte = chamada('acaoSuporte', async (req) => {
       if (!e?.exists) throw erro('not-found', 'Empresa não encontrada.');
       const situacao = ativar ? 'ATIVA' : 'SUSPENSA';
       if (t.get('situacao') === situacao) throw erro('failed-precondition', `A empresa já está ${ativar ? 'ativa' : 'suspensa'}.`);
-      tx.update(eRef!, { situacao, situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: false }); tx.update(tRef, { situacao });
+      tx.update(eRef!, { situacao, situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: false, bloqueioCategoria: ativar ? null : cat, bloqueioCodigo: ativar ? null : codigoBloqueio('E', cat) });
+      tx.update(tRef, { situacao, bloqueio: ativar ? null : { categoria: cat, codigo: codigoBloqueio('E', cat), motivo, em: agora() } });
       reg(ativar ? 'Ambiente da empresa reativado pelo Suporte DATACON' : 'Ambiente da empresa suspenso pelo Suporte DATACON', tid);
       notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? 'O ambiente da sua empresa foi reativado.' : `O ambiente da sua empresa foi suspenso. Motivo: ${motivo}. Fale com o Suporte DATACON.`);
     }

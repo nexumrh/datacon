@@ -24,7 +24,8 @@ export default function Empresas() {
     {l && !l.length && <Aviso tipo="alerta">Seu acesso ainda não está ligado a nenhuma empresa. Se você cadastrou a sua empresa, aguarde a aprovação; se é funcionário, peça o link de ativação a quem fez o seu cadastro.</Aviso>}
     {l?.map((e) => <div key={e.tenantId} className="card linha entre" style={{ padding: 14, boxShadow: 'none' }}>
       <div><b>{e.nome}</b><div className="peq mut">{e.papelNome} · código {codigoEmpresa(e.tenantId, e.codigo)}</div></div>
-      {e.situacao !== 'ATIVA' ? <SeloStatus s={e.situacao} /> : e.status !== 'ATIVO' ? <SeloStatus s={e.status} /> : <BotaoAcao classe="btn sm" acao={() => escolher(e.tenantId)}>Entrar</BotaoAcao>}
+      {e.bloqueio ? <div className="linha" style={{ gap: 6 }}><span className="selo erro">Bloqueado · {e.bloqueio}</span><BotaoAcao classe="btn sm sec" acao={() => escolher(e.tenantId)}>Ver detalhes</BotaoAcao></div>
+        : e.situacao !== 'ATIVA' ? <SeloStatus s={e.situacao} /> : e.status !== 'ATIVO' ? <SeloStatus s={e.status} /> : <BotaoAcao classe="btn sm" acao={() => escolher(e.tenantId)}>Entrar</BotaoAcao>}
     </div>)}
     <button className="btn sec" onClick={s.sair}>Sair</button>
   </div></div>;

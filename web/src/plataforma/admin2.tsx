@@ -4,7 +4,8 @@ import { collection, query, orderBy, limit, doc } from 'firebase/firestore';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, fmtTel, useToast, codigoEmpresa, mascaraTel, mascaraCpf } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, fmtTel, useToast, codigoEmpresa, mascaraTel, mascaraCpf, Abas } from '../ui';
+import { ListaEmpresasControle, PedidosDesbloqueio } from './controle';
 import { ChamadosTecnicos, ChipArquivo, baixarArquivo } from './central';
 import { PORTAIS } from '../portal';
 import { MODULOS_SUPORTE } from '@nucleo/treinoSuporte';
@@ -16,9 +17,21 @@ const Kpi = ({ r, v, cor }: { r: string; v: any; cor?: string }) => <div classNa
 const Passo = ({ n, t, on, ok }: { n: number; t: string; on: boolean; ok: boolean }) => <div className={'am-passo' + (on ? ' on' : '') + (ok ? ' ok' : '')}><i>{ok ? '✓' : n}</i><span>{t}</span></div>;
 
 // ====================================================================================================== Bloqueio de acesso
+/** Bloqueio de acesso: todas as empresas (ficha com empresa, vendas, lojas e pessoas), pedidos de desbloqueio e contas bloqueadas em todo o DATACON. */
+export function Bloqueios() {
+  const [aba, setAba] = useState<'empresas' | 'pedidos' | 'contas'>('empresas'), [pend, setPend] = useState<number | undefined>(undefined);
+  return <div className="col">
+    <Topo titulo="Bloqueio de acesso" sub="Bloqueie ou libere a empresa, as vendas, uma loja ou uma pessoa, com motivo e código. Quem é bloqueado vê o código na tela; só o administrador da empresa pede o desbloqueio." />
+    <Abas valor={aba} aoMudar={setAba} opcoes={[{ k: 'empresas', t: 'Empresas' }, { k: 'pedidos', t: 'Pedidos de desbloqueio', n: pend }, { k: 'contas', t: 'Contas bloqueadas em todo o DATACON' }]} />
+    {aba === 'empresas' && <ListaEmpresasControle />}
+    {aba === 'pedidos' && <PedidosDesbloqueio aoContar={setPend} />}
+    {aba === 'contas' && <ContasBloqueadas />}
+  </div>;
+}
+
 const CAT_BLOQ: Record<string, string> = { FRAUDE: 'Suspeita de fraude', ABUSO: 'Uso indevido', CONTRATO: 'Ordem contratual ou judicial', PEDIDO_EMPRESA: 'Pedido da empresa', SEGURANCA: 'Segurança da conta', OUTRO: 'Outro motivo' };
 
-export function Bloqueios() {
+function ContasBloqueadas() {
   const toast = useToast(), [login, setLogin] = useState(''), [conta, setConta] = useState<any>(null), [f, setF] = useState({ categoria: 'FRAUDE', motivo: '' });
   const [lista, setLista] = useState<any>(null), [n, setN] = useState(0), [busca, setBusca] = useState(''), [lib, setLib] = useState<any>(null);
   useEffect(() => { api('listarBloqueiosPlataforma').then(setLista).catch(() => setLista({ itens: [] })); }, [n]);
@@ -28,7 +41,6 @@ export function Bloqueios() {
   };
   const b = busca.trim().toLowerCase(), itens = (lista?.itens || []).filter((x: any) => !b || `${x.nome} ${x.login} ${x.motivo}`.toLowerCase().includes(b));
   return <div className="col">
-    <Topo titulo="Bloqueio de acesso à plataforma" sub="Bloqueia ou libera uma conta em todo o DATACON, em todas as empresas. A pessoa sai na hora de todos os aparelhos. Use em caso de fraude, uso indevido ou ordem contratual." />
     <div className="grade g3"><Kpi r="Contas bloqueadas" v={lista ? lista.itens.length : '…'} cor={lista?.itens.length ? 'var(--erro)' : undefined} /><Kpi r="Bloqueadas nos últimos 30 dias" v={lista ? lista.itens.filter((x: any) => Date.now() - x.em < 30 * 864e5).length : '…'} /><Kpi r="Por suspeita de fraude" v={lista ? lista.itens.filter((x: any) => x.categoria === 'FRAUDE').length : '…'} /></div>
     <div className="grade g2" style={{ alignItems: 'start' }}>
       <div className="card col">

@@ -4,6 +4,7 @@
  * telefone, e-mail), ações (bloquear vendas, suspender loja, usuário ou empresa), chamados para a equipe técnica,
  * equipe e presença. Entrada só com a senha + Google Authenticator; no primeiro acesso troca a senha provisória.
  */
+import { ModalBloqueio } from './controle';
 import { useEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import { collection, query, orderBy, limit, doc } from 'firebase/firestore';
 import { updatePassword } from 'firebase/auth';
@@ -529,13 +530,8 @@ function EnviarCobranca({ emp, usuario, aoFechar }: { emp: any; usuario?: any; a
 }
 
 function ModalAcao({ a, chamado, aoFechar, aoFeito }: { a: Acao; chamado?: string; aoFechar: () => void; aoFeito: () => void }) {
-  const toast = useToast(), [cat, setCat] = useState(a.ativar ? 'OUTRO' : 'FALTA_PAGAMENTO'), [m, setM] = useState('');
-  return <Modal titulo={a.titulo} aoFechar={aoFechar} rodape={<><button className="btn sec" onClick={aoFechar}>Cancelar</button>
-    <BotaoAcao classe={a.ativar ? 'btn' : 'btn perigo'} desabilitado={!a.ativar && cat === 'OUTRO' && m.trim().length < 3} acao={async () => { const r: any = await api('acaoSuporte', { ...a, categoria: cat, motivo: m, chamado }); toast(r.resumo || 'Feito'); aoFeito(); }}>{a.ativar ? 'Confirmar reativação' : 'Confirmar'}</BotaoAcao></>}>
-    <div className="col"><Aviso tipo={a.ativar ? 'info' : 'alerta'}>{a.aviso} O administrador da empresa recebe um aviso e tudo fica na auditoria.</Aviso>
-      {!a.ativar && <Campo rotulo="Motivo"><select className="inp" value={cat} onChange={(e) => setCat(e.target.value)}>{Object.entries(MOTIVOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Campo>}
-      <Campo rotulo={a.ativar ? 'Observação (opcional)' : 'Detalhes do motivo'}><textarea className="inp" rows={3} value={m} onChange={(e) => setM(e.target.value)} placeholder={a.ativar ? 'Ex.: pagamento confirmado' : 'Ex.: mensalidade de novembro em aberto'} /></Campo></div>
-  </Modal>;
+  const nome = a.titulo.replace(/^(Suspender|Reativar|Bloquear|Liberar)\s+(as vendas|a loja|a empresa)?\s*/i, '');
+  return <ModalBloqueio a={{ acao: a.acao as any, ativar: a.ativar, tid: a.tid, lojaId: (a as any).lojaId, uid: (a as any).uid, nome }} chamado={chamado} aoFechar={aoFechar} aoFeito={aoFeito} />;
 }
 
 function MembrosEmpresa({ emp, chamado, aoFechar }: { emp: any; chamado?: string; aoFechar: () => void }) {

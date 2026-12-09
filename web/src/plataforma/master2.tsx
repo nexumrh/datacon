@@ -8,6 +8,8 @@ import { collection, doc, query, orderBy, limit, where } from 'firebase/firestor
 import { Building2, Users, KeyRound, Mail, Phone, Search, ShieldCheck, Store, CheckCircle2, XCircle, Clock, ExternalLink, Globe, Star, AlertTriangle, Activity, LogIn, Send, Copy } from 'lucide-react';
 import { db, api } from '../fb';
 import { useLista, useDoc } from '../dados';
+import { Abas } from '../ui';
+import { ControleEmpresa, ModalBloqueio } from './controle';
 import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCnpj, fmtCpf, fmtTel, brl, useToast, codigoEmpresa } from '../ui';
 import { EnviarMensagem, Destino, LINKS } from './links';
 
@@ -75,6 +77,7 @@ function AnalisarSolicitacao({ s, aoFechar, aprovada }: { s: any; aoFechar: () =
 export function Empresas() {
   const { itens, erro } = useLista(query(R('empresas'), orderBy('criadoEm', 'desc'), limit(500)));
   const planos = useLista(query(R('planos'), orderBy('nome'))).itens || [];
+  const [bloq, setBloq] = useState<any>(null);
   const [q, setQ] = useState(''), [f, setF] = useState(''), [ficha, setFicha] = useState<string | null>(null), [ass, setAss] = useState<any>(null), [sit, setSit] = useState<any>(null), [motivo, setMotivo] = useState(''), toast = useToast();
   const todos = itens || [], k = q.trim().toLowerCase();
   const FIL: Record<string, (e: any) => boolean> = { '': () => true, ATIVA: (e) => e.situacao === 'ATIVA', SUSPENSA: (e) => e.situacao !== 'ATIVA', ATRASADA: (e) => ['ATRASADA', 'PENDENTE'].includes(e.assinatura?.situacao), SEM: (e) => !e.plano };
@@ -89,15 +92,16 @@ export function Empresas() {
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
     <div className="card" style={{ padding: 0 }}>{!itens ? <Carregando /> : !l.length ? <div className="vazio">Nenhuma empresa.</div> : <div className="rolagem"><table className="tab"><thead><tr><th>Código</th><th>Empresa</th><th>Responsável</th><th>Plano e assinatura</th><th>Uso</th><th>Situação</th><th></th></tr></thead><tbody>
       {l.map((e: any) => <tr key={e.id} className="clic" onClick={() => setFicha(e.tenantId)}><td className="mono"><b>{codigoEmpresa(e.tenantId, e.codigo)}</b></td>
-        <td><div className="linha" style={{ gap: 10, flexWrap: 'nowrap' }}><Av nome={e.nomeFantasia || e.razaoSocial} t={34} /><div><b>{e.nomeFantasia || e.razaoSocial}</b><div className="peq mut">{fmtCnpj(e.cnpj)} · {e.cidade}/{e.uf}</div></div></div></td>
+        <td><div className="linha" style={{ gap: 10, flexWrap: 'nowrap' }}><Av nome={e.nomeFantasia || e.razaoSocial} t={34} /><div><b>{e.nomeFantasia || e.razaoSocial}</b>{e.demo && <span className="selo azul" style={{ marginLeft: 6 }}>Teste</span>}<div className="peq mut">{fmtCnpj(e.cnpj)} · {e.cidade}/{e.uf}</div></div></div></td>
         <td className="peq">{e.responsavelNome || '—'}<div className="mut">{e.responsavelTelefone ? fmtTel(e.responsavelTelefone) : e.responsavelEmail}</div></td>
         <td>{e.plano || <span className="mut">Sem plano</span>}<div><SeloStatus s={e.assinatura?.situacao || 'SEM_PLANO'} /> {e.assinatura?.valor ? <span className="peq">{brl(e.assinatura.valor)}/mês · dia {e.assinatura.diaVencimento || '—'}</span> : null}</div></td>
         <td className="peq">{e.qtdLojas || 0}{e.limiteLojas ? '/' + e.limiteLojas : ''} lojas<br />{e.qtdUsuarios || 0}{e.limiteUsuarios ? '/' + e.limiteUsuarios : ''} usuários</td>
         <td><SeloStatus s={e.situacao} /></td>
         <td onClick={(x) => x.stopPropagation()}><div className="linha fim" style={{ gap: 4 }}><button className="btn sm" onClick={() => setFicha(e.tenantId)}>Ficha</button><button className="btn sec sm" onClick={() => setAss({ tenantId: e.tenantId, nome: e.nomeFantasia || e.razaoSocial, planoId: e.planoId || '', sit: e.assinatura?.situacao || 'PENDENTE', valor: e.assinatura?.valor ?? '', dia: e.assinatura?.diaVencimento || 10 })}>Assinatura</button>
-          <button className={'btn sm ' + (e.situacao === 'ATIVA' ? 'perigo' : 'sec')} onClick={() => { setSit(e); setMotivo(''); }}>{e.situacao === 'ATIVA' ? 'Suspender' : 'Reativar'}</button></div></td></tr>)}
+          <button className={'btn sm ' + (e.situacao === 'ATIVA' ? 'perigo' : 'sec')} onClick={() => setBloq({ acao: 'EMPRESA', ativar: e.situacao !== 'ATIVA', tid: e.tenantId, nome: e.nomeFantasia || e.razaoSocial })}>{e.situacao === 'ATIVA' ? 'Bloquear' : 'Liberar'}</button></div></td></tr>)}
     </tbody></table></div>}</div>
     {ficha && <FichaEmpresa tid={ficha} aoFechar={() => setFicha(null)} />}
+    {bloq && <ModalBloqueio a={bloq} aoFechar={() => setBloq(null)} aoFeito={() => { setBloq(null); toast('Situação alterada'); }} />}
     {sit && <Modal titulo={(sit.situacao === 'ATIVA' ? 'Suspender ' : 'Reativar ') + (sit.nomeFantasia || sit.razaoSocial)} aoFechar={() => setSit(null)} rodape={
       <BotaoAcao classe={sit.situacao === 'ATIVA' ? 'btn perigo' : 'btn'} desabilitado={motivo.trim().length < 5} acao={async () => { await api('alterarSituacaoEmpresa', { tenantId: sit.tenantId, situacao: sit.situacao === 'ATIVA' ? 'SUSPENSA' : 'ATIVA', motivo }); toast('Situação alterada'); setSit(null); }}>Confirmar</BotaoAcao>}>
       {sit.situacao === 'ATIVA' && <Aviso tipo="alerta">Com o ambiente suspenso, nenhum usuário da empresa consegue acessar o DATACON até a reativação. A empresa é notificada.</Aviso>}
@@ -114,15 +118,16 @@ export function Empresas() {
 
 /** Ficha completa da empresa: dados, assinatura, lojas e a equipe com login e matrícula (sem senha), com reenvio de acesso. */
 export function FichaEmpresa({ tid, aoFechar }: { tid: string; aoFechar: () => void }) {
-  const toast = useToast(), [f, setF] = useState<any>(null), [aba, setAba] = useState<'equipe' | 'dados' | 'lojas'>('equipe'), [env, setEnv] = useState<any>(null), [pap, setPap] = useState('');
+  const toast = useToast(), [f, setF] = useState<any>(null), [aba, setAba] = useState<'equipe' | 'dados' | 'lojas' | 'controle'>('equipe'), [env, setEnv] = useState<any>(null), [pap, setPap] = useState('');
   useEffect(() => { api('fichaEmpresaPlataforma', { tid }).then(setF).catch((e) => { toast(e.message, true); aoFechar(); }); }, [tid]);
   const e = f?.empresa, eq: any[] = (f?.equipe || []).filter((u: any) => !pap || u.papel === pap);
-  return <Modal larga titulo={e ? `${e.nome} · código ${e.codigo}` : 'Carregando a ficha…'} aoFechar={aoFechar}>
+  return <Modal xl titulo={e ? e.nome : 'Carregando a ficha…'} sub={e ? `Código ${e.codigo} · ${fmtCnpj(e.cnpj)}` : undefined} icone={<Building2 />} aoFechar={aoFechar}>
     {!f ? <Carregando /> : <div className="col">
       <div className="m2-ficha-top"><Av nome={e.nome} t={56} /><div className="col" style={{ gap: 2, flex: 1 }}><b style={{ fontSize: 18 }}>{e.nome}</b><span className="peq mut">{e.razaoSocial} · {fmtCnpj(e.cnpj)} · {e.cidade}/{e.uf}</span>
         <span className="linha" style={{ gap: 6 }}><SeloStatus s={e.situacao} />{e.bloqueioVendas && <span className="selo erro">Vendas bloqueadas</span>}<span className="selo azul">{e.plano || 'Sem plano'}</span>{e.assinatura?.valor ? <span className="selo">{brl(e.assinatura.valor)}/mês</span> : null}</span></div>
         <div className="grade g3" style={{ minWidth: 330 }}><Kpi r="Pessoas" v={f.equipe.filter((u: any) => !u.removido).length} /><Kpi r="Lojas" v={f.lojas.length} /><Kpi r="Desde" v={<span style={{ fontSize: 14 }}>{e.criadoEm ? fmtData(e.criadoEm).slice(0, 10) : '—'}</span>} /></div></div>
-      <div className="abas" style={{ maxWidth: 420 }}>{[['equipe', `Equipe e logins (${f.equipe.length})`], ['dados', 'Dados e responsável'], ['lojas', `Lojas (${f.lojas.length})`]].map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k as any)}>{t}</button>)}</div>
+      <Abas valor={aba} aoMudar={setAba} opcoes={[{ k: 'equipe', t: 'Equipe e logins', n: f.equipe.length }, { k: 'dados', t: 'Dados e responsável' }, { k: 'lojas', t: 'Lojas', n: f.lojas.length }, { k: 'controle', t: 'Bloqueios' }]} />
+      {aba === 'controle' && <ControleEmpresa tid={tid} />}
       {aba === 'equipe' && <>
         <div className="linha entre"><div className="am-chips">{[['', 'Todos'], ['ADMIN', 'Administradores'], ['GERENTE', 'Gerentes'], ['VENDEDOR', 'Vendedores'], ['CAIXA', 'Caixa']].map(([k, t]) => <button key={k} className={pap === k ? 'on' : ''} onClick={() => setPap(k)}>{t}</button>)}</div><span className="peq mut">Senhas não aparecem: use “Reenviar acesso” para a pessoa criar uma nova.</span></div>
         <div className="rolagem"><table className="tab"><thead><tr><th>Pessoa</th><th>Perfil</th><th>Matrícula</th><th>Login</th><th>Contato</th><th>Último acesso</th><th>Situação</th><th></th></tr></thead><tbody>

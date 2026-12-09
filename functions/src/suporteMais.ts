@@ -13,7 +13,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, erro, exigirEmpresa, exigirPlataforma, agora, REGIAO } from './contexto';
 import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
-import { texto, codigoEmpresa } from './lib/valida';
+import { texto, codigoEmpresa, soDigitos, emailValido } from './lib/valida';
 import { Artigo, respostaAutomatica, ARTIGOS } from './lib/ajuda';
 import { getStorage } from 'firebase-admin/storage';
 import { exigirLogin } from './contexto';
@@ -49,12 +49,14 @@ export interface ConfigSuporte {
   encerrarSemRespostaMin: number; exigirTreinamento: boolean; incidenteLimiar: number; incidenteJanelaMin: number;
   horario: { ativo: boolean; dias: Dia[]; plantao: string; mensagem: string };
   cobranca: { ligado: boolean; avisarDias: number; bloquearVendasDias: number; suspenderDias: number; diaGerar: number };
+  contatoWhatsapp: string; contatoEmail: string; mensagemBloqueio: string; maxChamadosHora: number; avisarSlaEstourado: boolean; reabrirAteHoras: number;
   prazoRetornoHoras: number; prazoTecnicoHoras: number; iaNoChat: boolean; avisosFila: boolean; formularioAuto: boolean; saudacaoModelo: string; mensagemFinal: string; pesquisaSatisfacao: boolean; pedirOrdem: boolean;
 }
 const DIAS_PADRAO: Dia[] = [{ aberto: false, abre: '08:00', fecha: '12:00' }, ...Array.from({ length: 5 }, () => ({ aberto: true, abre: '08:00', fecha: '18:00' })), { aberto: true, abre: '08:00', fecha: '12:00' }];
 const PADRAO: ConfigSuporte = { slaPrimeiraMin: 15, slaResolverHoras: 4, autoDistribuir: true, maxPorAtendente: 6, motivos: MOTIVOS_PADRAO, encerrarSemRespostaMin: 3, exigirTreinamento: false, incidenteLimiar: 5, incidenteJanelaMin: 15,
   horario: { ativo: false, dias: DIAS_PADRAO, plantao: '', mensagem: '' }, cobranca: { ligado: false, avisarDias: 1, bloquearVendasDias: 10, suspenderDias: 30, diaGerar: 1 },
-  prazoRetornoHoras: 72, prazoTecnicoHoras: 72, iaNoChat: true, avisosFila: true, formularioAuto: false, saudacaoModelo: '', mensagemFinal: '', pesquisaSatisfacao: true, pedirOrdem: true };
+  prazoRetornoHoras: 72, prazoTecnicoHoras: 72, iaNoChat: true, avisosFila: true, formularioAuto: false, saudacaoModelo: '', mensagemFinal: '', pesquisaSatisfacao: true, pedirOrdem: true,
+  contatoWhatsapp: '', contatoEmail: '', mensagemBloqueio: '', maxChamadosHora: 10, avisarSlaEstourado: true, reabrirAteHoras: 0 };
 let cacheCfg: { em: number; c: ConfigSuporte } | null = null;
 export async function configSuporte(): Promise<ConfigSuporte> {
   if (cacheCfg && agora() - cacheCfg.em < 30e3) return cacheCfg.c;
@@ -109,7 +111,9 @@ export const salvarConfigSuporte = chamada('salvarConfigSuporte', async (req) =>
   };
   if (d.encerrarSemRespostaMin === undefined || d.encerrarSemRespostaMin === '') cfg.encerrarSemRespostaMin = 3;
   Object.assign(cfg, { prazoRetornoHoras: n(d.prazoRetornoHoras, 1, 240, 72), prazoTecnicoHoras: n(d.prazoTecnicoHoras, 1, 240, 72), iaNoChat: d.iaNoChat !== false, avisosFila: d.avisosFila !== false, formularioAuto: d.formularioAuto === true,
-    saudacaoModelo: String(d.saudacaoModelo || '').slice(0, 400).trim(), mensagemFinal: String(d.mensagemFinal || '').slice(0, 400).trim(), pesquisaSatisfacao: d.pesquisaSatisfacao !== false, pedirOrdem: d.pedirOrdem !== false });
+    saudacaoModelo: String(d.saudacaoModelo || '').slice(0, 400).trim(), mensagemFinal: String(d.mensagemFinal || '').slice(0, 400).trim(), pesquisaSatisfacao: d.pesquisaSatisfacao !== false, pedirOrdem: d.pedirOrdem !== false,
+    contatoWhatsapp: soDigitos(d.contatoWhatsapp).slice(0, 13), contatoEmail: emailValido(String(d.contatoEmail || '').trim()) ? String(d.contatoEmail).trim().toLowerCase() : '', mensagemBloqueio: texto(d.mensagemBloqueio, 300),
+    maxChamadosHora: n(d.maxChamadosHora, 1, 50, 10), avisarSlaEstourado: d.avisarSlaEstourado !== false, reabrirAteHoras: 0 });
   if (cfg.cobranca.suspenderDias <= cfg.cobranca.bloquearVendasDias) throw erro('invalid-argument', 'A suspensão precisa vir depois do bloqueio de vendas.');
   await db.runTransaction(async (tx) => {
     const ant = await tx.get(CFG), a = await prepararAuditoria(db, tx, 'plataforma');

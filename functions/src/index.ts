@@ -42,3 +42,4 @@ export { responderFormularioChamado } from './suporte';
 export { statusAsaas, salvarAsaas, gerarBoletoAsaas, conferirPagamentosAsaas, cancelarBoletoAsaas } from './asaas';
 export { salvarMesas, abrirComanda, lancarPedido, statusPedido, statusEntrega, cancelarPedido, trocarMesa, fecharComanda, cancelarComanda } from './restaurante';
 export { entrarEmpresaTeste, sairEmpresaTeste } from './demo';
+export { meuBloqueio, pedirDesbloqueio, listarPedidosDesbloqueio, concluirPedidoDesbloqueio } from './bloqueioEmpresa';
