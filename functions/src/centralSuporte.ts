@@ -352,6 +352,9 @@ export const acaoSuporte = chamada('acaoSuporte', async (req) => {
 export const abrirChamadoTecnico = chamada('abrirChamadoTecnico', async (req) => {
   const a = await atendente(req), d = req.data || {}, assunto = [texto(d.tipo, 60), texto(d.assunto, 140)].filter(Boolean).join(' · '), t = texto(d.texto, 4000), prioridade = ['BAIXA', 'NORMAL', 'ALTA', 'URGENTE'].includes(d.prioridade) ? d.prioridade : 'NORMAL';
   if (assunto.length < 3 || (!t && !d.anexo)) throw erro('invalid-argument', 'Escreva o assunto e a dúvida.');
+  // pedido de QR Code novo do autenticador: o e-mail é o que a pessoa informou ao SOLUTION no atendimento
+  const emailQr = d.pedido === 'QR_AUTENTICADOR' ? String(d.emailQr || '').trim().toLowerCase() : '';
+  if (d.pedido === 'QR_AUTENTICADOR' && (!emailValido(emailQr) || !d.chamado)) throw erro('invalid-argument', 'Informe o e-mail que a pessoa passou no atendimento.');
   const ref = TEC.doc();
   const arquivo = d.anexo ? await salvarAnexo(`tecnico/${ref.id}`, d.anexo, a.uid) : null;
   const ch = d.chamado ? await CH.doc(String(d.chamado)).get() : null, prazoTec = ((await configSuporte()).prazoTecnicoHoras || 72) * 3600e3;
@@ -359,6 +362,7 @@ export const abrirChamadoTecnico = chamada('abrirChamadoTecnico', async (req) =>
     const k = await tx.get(CONTADORES), n = (Number(k.get('tecnico')) || 0) + 1, num = `TEC-${String(n).padStart(5, '0')}`;
     tx.set(CONTADORES, { tecnico: n }, { merge: true });
     tx.create(ref, { numero: num, assunto, prioridade, status: 'ABERTO', prazoEm: agora() + prazoTec, avisarPessoa: d.avisarPessoa !== false, criadoPor: { uid: a.uid, nome: a.nome, matricula: a.matricula }, criadoEm: agora(), atualizadoEm: agora(), naoLidoTecnico: true, naoLidoSuporte: false,
+      ...(emailQr ? { pedidoQr: { email: emailQr, pedidoPor: a.nome, em: agora() } } : {}),
       chamadoId: ch?.exists ? ch.id : null, protocolo: ch?.exists ? ch.get('protocolo') : null, empresaNome: ch?.exists ? ch.get('empresaNome') : null, empresaCodigo: ch?.exists ? ch.get('empresaCodigo') || codigoEmpresa(ch.get('tid')) : null,
       msgs: [{ de: 'suporte', t: t || `Arquivo: ${arquivo!.nome}`, em: agora(), por: assinatura(a), uid: a.uid, ...(arquivo ? { arquivo } : {}) }, { de: 'sistema', t: `Chamado técnico ${num} recebido. Prioridade ${prioridade.toLowerCase()}. A equipe técnica responde em até ${Math.round(prazoTec / 3600e3)} horas (até ${new Date(agora() + prazoTec - 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4})-(\d\d)-(\d\d)/, '$3/$2/$1')}). Você recebe a resposta aqui e por e-mail.`, em: agora() + 1, por: 'Sistema' }] });
     return num;
@@ -515,7 +519,7 @@ export const enviarFormularioChamado = chamada('enviarFormularioChamado', async 
 /** O que o DATACON realmente faz (a IA só pode orientar com base nisto). */
 const FATOS_DATACON = [
   'Login: CPF ou matrícula (M + 7 números) e senha; administrador pode entrar com e-mail. Senha esquecida: o administrador da empresa manda um link de nova senha.',
-  'Google Autenticador: se a pessoa perdeu o celular ou o aplicativo, o Admin Master usa "Enviar QR Code novo do autenticador" na ficha do atendimento (ou na Equipe SOLUTION). Vai um link por e-mail, válido por 24 horas; o código antigo vale até o novo ser usado. Não existem códigos de backup.',
+  'Google Autenticador: se a pessoa perdeu o celular ou o aplicativo, o atendente do SOLUTION pergunta no chat o e-mail onde ela quer receber e usa "Pedir QR Code novo" na ficha; o pedido chega à equipe técnica com esse e-mail e o Admin Master toca em "Enviar QR Code". Vai um link por e-mail, válido por 24 horas; o código antigo vale até o novo ser usado. Não existem códigos de backup. Nunca sugira outro e-mail: use o que o SOLUTION mandou.',
   'Resetar o sistema da pessoa (SOLUTION e Admin Master, na ficha do atendimento): desconecta todos os aparelhos, limpa os dados guardados no navegador/app, destrava tentativas erradas de senha do caixa e do autenticador. A pessoa entra de novo com login e senha.',
   'Cancelamento de venda: só o SOLUTION faz, a pedido do gerente ou do administrador da loja; estorno sempre em dinheiro, descontado do caixa da loja. Ordem sem pagamento em 1 hora é cancelada sozinha.',
   'Cadastro de lojas, gerentes e vendedores: só o administrador da empresa.',

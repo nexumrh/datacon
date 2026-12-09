@@ -806,6 +806,8 @@ export const MODELOS_RESPOSTA: { titulo: string; atalho: string; texto: string; 
   { titulo: 'Conversa enviada por e-mail', atalho: 'pdfemail', texto: 'Enviei a conversa completa deste atendimento em PDF para o e-mail informado, {nome}. Para abrir o arquivo, use como senha a sua matrícula do DATACON.' },
   { titulo: 'Pesquisa de satisfação', atalho: 'avaliar', texto: 'Antes de sair, {nome}, avalie o atendimento com as estrelas aqui do chat. A sua opinião ajuda o SOLUTION a melhorar.' },
   { titulo: 'Acesso liberado (macro)', atalho: 'liberadook', texto: 'Acesso liberado, {nome}! Já pode entrar de novo. Vou concluir o atendimento; qualquer coisa é só chamar.', concluir: true, motivo: 'Acesso e senha', etiquetas: ['Acesso'] },
+  { titulo: 'Pedir e-mail para o QR Code do autenticador', atalho: 'qrcode', texto: 'Certo, {nome}! Vamos gerar um QR Code novo do Google Autenticador para você. Me informe o e-mail onde quer receber o link (de preferência o seu e-mail pessoal ou o da loja). O link vale por 24 horas.', etiquetas: ['Acesso'] },
+  { titulo: 'QR Code do autenticador pedido', atalho: 'qrpedido', texto: 'Obrigado, {nome}! Já pedi o QR Code novo para a equipe técnica. Você recebe no e-mail informado um link: abra, escaneie o QR Code no Google Autenticador e entre com a sua senha e o código novo.', etiquetas: ['Acesso'] },
   { titulo: 'Encaminhado à equipe técnica (macro)', atalho: 'tecnicaok', texto: 'Encaminhei para a equipe técnica, {nome}. Você recebe a resposta por e-mail em até 72 horas, com o protocolo {protocolo}. Vou concluir este chat por aqui.', concluir: true, motivo: 'Outro' },
 ];
 export const salvarRespostaPronta = chamada('salvarRespostaPronta', async (req) => {
