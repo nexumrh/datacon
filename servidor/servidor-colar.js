@@ -629,7 +629,7 @@ var init_perms = __esm({
       metas: "Minhas Metas",
       campanhas: "Campanhas",
       ranking: "Ranking",
-      suporte: "Suporte DATACON",
+      suporte: "SOLUTION",
       relatorios: "Relat\xF3rios",
       auditoria: "Auditoria",
       intelligence: "DATACON Intelligence",
@@ -911,6 +911,17 @@ async function novaMatricula(dados) {
   }
   throw erro("resource-exhausted", "N\xE3o foi poss\xEDvel gerar a matr\xEDcula. Tente de novo.");
 }
+async function reservarMatriculaConvite(tid, conviteId, email) {
+  const ref = T(tid).collection("convites").doc(conviteId), c = await ref.get();
+  if (ehMatricula(c.get("matricula"))) return c.get("matricula");
+  const mat = await novaMatricula({ tipo: "MEMBRO", uid: "", tid, email });
+  await Promise.all([ref.update({ matricula: mat }), MAT.doc(mat).update({ conviteId })]);
+  return mat;
+}
+async function vincularMatriculaReservada(tid, uid, mat) {
+  if (!ehMatricula(mat)) return;
+  await Promise.all([MAT.doc(mat).set({ uid }, { merge: true }), T(tid).collection("membros").doc(uid).update({ matricula: mat })]);
+}
 async function garantirMatriculaMembro(tid, uid) {
   const ref = T(tid).collection("membros").doc(uid), m = await ref.get();
   if (!m.exists) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
@@ -1123,7 +1134,7 @@ O cadastro${emp} no DATACON foi aprovado. Seja bem-vindo(a)!
 
 Sistema (administrador, gerentes e vendedores):
 ${L.sistema}
-Entre com o seu e-mail${d.email ? " (" + d.email + ")" : ""} e a senha que voc\xEA criou no cadastro.
+${d.matricula ? `Sua matr\xEDcula: ${d.matricula}. Para entrar, digite s\xF3 os n\xFAmeros (${d.matricula.slice(1)}) ou o seu e-mail, e a senha que voc\xEA criou no cadastro.` : `Entre com o seu e-mail${d.email ? " (" + d.email + ")" : ""} e a senha que voc\xEA criou no cadastro.`}
 
 Portal do caixa:
 ${L.caixa}
@@ -1965,7 +1976,7 @@ var init_treinoSuporte = __esm({
         titulo: "1. O portal do suporte e a fila",
         min: 6,
         secoes: [
-          { t: "Para que serve o portal", texto: "O Suporte DATACON atende administradores, gerentes, vendedores e operadores de caixa de todas as empresas que usam o DATACON. Tudo chega pelo chat do sistema: primeiro o assistente responde pela base de conhecimento; quando ele n\xE3o resolve, o chamado vem para a equipe." },
+          { t: "Para que serve o portal", texto: "O SOLUTION atende administradores, gerentes, vendedores e operadores de caixa de todas as empresas que usam o DATACON. Tudo chega pelo chat do sistema: primeiro o assistente responde pela base de conhecimento; quando ele n\xE3o resolve, o chamado vem para a equipe." },
           { t: "As filas", texto: "Caixa de entrada: chamados esperando um atendente, do mais antigo para o mais novo. Meus atendimentos: os que est\xE3o com voc\xEA. Todos em atendimento: a vis\xE3o da equipe inteira. Com o assistente: conversas que ainda n\xE3o pediram atendente. Conclu\xEDdos: o hist\xF3rico." },
           { t: "Presen\xE7a e distribui\xE7\xE3o", texto: "No rodap\xE9 do menu fica a sua presen\xE7a: Dispon\xEDvel, Em pausa ou Offline. Com a distribui\xE7\xE3o autom\xE1tica ligada, o chamado novo vai para quem est\xE1 Dispon\xEDvel e tem menos atendimentos abertos. Vai almo\xE7ar ou sair? Troque para Em pausa ou Offline: assim ningu\xE9m fica esperando por voc\xEA." },
           { t: "Prazos", texto: "Cada chamado mostra h\xE1 quanto tempo a pessoa espera. Amarelo: perto do prazo. Vermelho: prazo estourado. Se voc\xEA estiver em pausa ou offline e o prazo estourar, o chamado passa sozinho para outra pessoa. Com o dobro do prazo sem resposta, tamb\xE9m passa." }
@@ -3020,7 +3031,7 @@ Conta pra gente como foi o atendimento?`, em: agora(), por: "Assistente DATACON"
       const msgs = [...s.get("msgs") || []], nRef = c.ref.collection("interno").doc("notas"), n = await tx.get(nRef);
       const novo = s.get("protocolo") ? null : await reservarProtocolo(tx), prot = s.get("protocolo") || novo.p;
       novo?.gravar();
-      if (at?.uid) msgs.push({ de: "atendente", t: `Para agilizar, o seu atendimento passou para ${primeiro2(ag.nome)}, do Suporte DATACON.`, em: agora(), por: "Suporte DATACON", auto: true });
+      if (at?.uid) msgs.push({ de: "atendente", t: `Para agilizar, o seu atendimento passou para ${primeiro2(ag.nome)}, do SOLUTION.`, em: agora(), por: "SOLUTION", auto: true });
       msgs.push({ de: "atendente", t: saudacao(s.get("nome"), ag, prot), em: agora() + 1, por: assinatura(ag), auto: true });
       tx.update(c.ref, { protocolo: prot, atendente: { ...ag, em: agora() }, assumidoEm: s.get("assumidoEm") || agora(), naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), msgs: msgs.slice(-MAX_MSGS), ...at?.uid ? { redistribuidoEm: agora() } : {} });
       tx.set(nRef, { itens: [...n.get("itens") || [], { t: `Atribu\xEDdo a ${ag.nome} (${ag.matricula}) pelo sistema: ${motivo}.`, em: agora(), por: "Sistema", acao: true }].slice(-200) });
@@ -3066,7 +3077,7 @@ async function motorCobranca(cfg) {
       const op = passo === "SUSPENDER" ? "Empresa suspensa pela cobran\xE7a autom\xE1tica" : passo === "BLOQUEAR" ? "Vendas bloqueadas pela cobran\xE7a autom\xE1tica" : "Aviso de mensalidade em atraso";
       aP.registrar({ operacao: op, uid: "sistema", nome: "Cobran\xE7a autom\xE1tica", papel: "PLATAFORMA", alvo: tid, motivo });
       aT.registrar({ operacao: op, uid: "sistema", nome: "Cobran\xE7a autom\xE1tica DATACON", papel: "PLATAFORMA", alvo: tid, motivo });
-      notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", passo === "AVISAR" ? `Mensalidade do DATACON em atraso (${brl2(total2)}). Regularize para evitar o bloqueio das vendas em ${Math.max(0, cfg.cobranca.bloquearVendasDias - dias)} dia(s).` : passo === "BLOQUEAR" ? `As vendas foram bloqueadas por falta de pagamento (${brl2(total2)} em atraso). Pague a mensalidade para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl2(total2)} em atraso). Fale com o Suporte DATACON.`);
+      notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", passo === "AVISAR" ? `Mensalidade do DATACON em atraso (${brl2(total2)}). Regularize para evitar o bloqueio das vendas em ${Math.max(0, cfg.cobranca.bloquearVendasDias - dias)} dia(s).` : passo === "BLOQUEAR" ? `As vendas foram bloqueadas por falta de pagamento (${brl2(total2)} em atraso). Pague a mensalidade para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl2(total2)} em atraso). Fale com o SOLUTION.`);
       aP.fechar();
       aT.fechar();
     });
@@ -3075,7 +3086,7 @@ async function motorCobranca(cfg) {
 
 ${passo === "AVISAR" ? "Identificamos mensalidade em atraso" : "As vendas da sua empresa foram bloqueadas por mensalidade em atraso"}: ${cobs.map((c) => `${c.get("descricao")} \u2014 ${brl2(c.get("valor"))}, vencida em ${dataBR(c.get("vencimento"))}`).join("; ")}.
 
-Assim que o pagamento for confirmado, ${passo === "AVISAR" ? "tudo continua normalmente" : "as vendas s\xE3o liberadas na hora"}. D\xFAvidas: chat do Suporte DATACON, dentro do sistema.`, "cobranca").catch(() => null);
+Assim que o pagamento for confirmado, ${passo === "AVISAR" ? "tudo continua normalmente" : "as vendas s\xE3o liberadas na hora"}. D\xFAvidas: chat do SOLUTION, dentro do sistema.`, "cobranca").catch(() => null);
     n++;
   }
   return n;
@@ -3301,7 +3312,7 @@ async function motorIncidentes(cfg) {
     if (!msg) continue;
     const avisados = inc.get("avisados") || [], desde2 = Number(inc.get("respondidoEm")) || agora();
     const novos = (await CH.where("criadoEm", ">=", desde2 - 5 * MIN).limit(200).get()).docs.filter((c) => !avisados.includes(c.id) && c.get("status") !== "CONCLUIDO" && temasDoChamado(c.data()).includes(inc.get("tema")) && (c.get("msgs") || []).some((m) => m.de === "user"));
-    for (const c of novos) await c.ref.update({ msgs: [...c.get("msgs") || [], { de: "bot", t: `Aviso do Suporte DATACON: ${msg}`, em: agora(), por: "Suporte DATACON" }].slice(-MAX_MSGS), naoLidoUsuario: true, incidenteId: inc.id, atualizadoEm: agora() }).catch(() => null);
+    for (const c of novos) await c.ref.update({ msgs: [...c.get("msgs") || [], { de: "bot", t: `Aviso do SOLUTION: ${msg}`, em: agora(), por: "SOLUTION" }].slice(-MAX_MSGS), naoLidoUsuario: true, incidenteId: inc.id, atualizadoEm: agora() }).catch(() => null);
     if (novos.length) await inc.ref.update({ avisados: [...avisados, ...novos.map((c) => c.id)].slice(-500), chamados: [.../* @__PURE__ */ new Set([...inc.get("chamados") || [], ...novos.map((c) => c.id)])].slice(-300) });
   }
   return n;
@@ -3327,7 +3338,7 @@ async function aplicarAtrasoNexumPay(tid, dias, total2, qtd) {
     const op = passo === "SUSPENDER" ? "Empresa suspensa pela cobran\xE7a autom\xE1tica" : passo === "BLOQUEAR" ? "Vendas bloqueadas pela cobran\xE7a autom\xE1tica" : "Aviso de mensalidade em atraso";
     aP.registrar({ operacao: op, uid: "sistema", nome: "Nexum Pay", papel: "PLATAFORMA", alvo: tid, motivo });
     aT.registrar({ operacao: op, uid: "sistema", nome: "Cobran\xE7a autom\xE1tica DATACON", papel: "PLATAFORMA", alvo: tid, motivo });
-    notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", passo === "AVISAR" ? `Mensalidade do DATACON em atraso (${brl2(total2)}). Pague pelo app Nexum Pay para evitar o bloqueio das vendas.` : passo === "BLOQUEAR" ? `As vendas foram bloqueadas por falta de pagamento (${brl2(total2)} em atraso). Pague pelo app Nexum Pay para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl2(total2)} em atraso). Pague pelo app Nexum Pay ou fale com o Suporte DATACON.`);
+    notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", passo === "AVISAR" ? `Mensalidade do DATACON em atraso (${brl2(total2)}). Pague pelo app Nexum Pay para evitar o bloqueio das vendas.` : passo === "BLOQUEAR" ? `As vendas foram bloqueadas por falta de pagamento (${brl2(total2)} em atraso). Pague pelo app Nexum Pay para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl2(total2)} em atraso). Pague pelo app Nexum Pay ou fale com o SOLUTION.`);
     aP.fechar();
     aT.fechar();
   });
@@ -3468,8 +3479,8 @@ var init_suporteMais = __esm({
     CONTADORES2 = db.collection("plataforma").doc("contadores");
     modeloSaudacao = "";
     saudacao = (nomeUsuario, a, protocolo) => modeloSaudacao ? modeloSaudacao.replace(/\{nome\}/g, primeiro2(nomeUsuario)).replace(/\{atendente\}/g, primeiro2(a.nome) || a.nome).replace(/\{protocolo\}/g, protFmt(protocolo)) : saudacaoPadrao(nomeUsuario, a, protocolo);
-    saudacaoPadrao = (nomeUsuario, a, protocolo) => `Ol\xE1, ${primeiro2(nomeUsuario)}! Meu nome \xE9 ${primeiro2(a.nome) || a.nome}, do Suporte DATACON. J\xE1 estou com o seu atendimento e o n\xFAmero do seu protocolo \xE9 ${protFmt(protocolo)}. Anote para acompanhar. Como posso ajudar?`;
-    assinatura = (a) => `${a.nome} \xB7 Suporte DATACON`;
+    saudacaoPadrao = (nomeUsuario, a, protocolo) => `Ol\xE1, ${primeiro2(nomeUsuario)}! Meu nome \xE9 ${primeiro2(a.nome) || a.nome}, do SOLUTION. J\xE1 estou com o seu atendimento e o n\xFAmero do seu protocolo \xE9 ${protFmt(protocolo)}. Anote para acompanhar. Como posso ajudar?`;
+    assinatura = (a) => `${a.nome} \xB7 SOLUTION`;
     disponivel2 = (u) => u.get("ativo") === true && u.get("presenca") === "disponivel" && agora() - (Number(u.get("presencaEm")) || 0) < 3 * MIN;
     ultimaDoUsuario = (msgs) => {
       const u = [...msgs || []].reverse().find((m) => m.de === "user" || m.de === "atendente");
@@ -3580,7 +3591,7 @@ var init_suporteMais = __esm({
       const conversa = (s.get("msgs") || []).filter((x) => !x.aviso).slice(-40).map((x) => `${x.de === "user" ? "USU\xC1RIO" : x.de === "bot" ? "ASSISTENTE" : "ATENDENTE"}: ${limpa(x.t)}`).join("\n");
       const base = (await artigosDaBase()).slice(0, 40).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 300)}`).join("\n");
       const contexto2 = `Sistema: DATACON (vendas de celulares, caixa, estoque com IMEI, clientes, notas fiscais, Minhas Metas). Usu\xE1rio: ${primeiro2(s.get("nome"))} (${s.get("papel")}) da empresa ${s.get("empresaNome")}. Assunto: ${s.get("assunto")}.`;
-      const sistema = modo === "resumo" ? "Voc\xEA ajuda a equipe do Suporte DATACON. Resuma o atendimento em portugu\xEAs do Brasil, em at\xE9 6 linhas: 1) o que a pessoa precisa; 2) o que j\xE1 foi feito; 3) humor da pessoa (calma, impaciente ou irritada) e se falou em cancelar; 4) pr\xF3ximo passo sugerido. N\xE3o invente fatos." : `Voc\xEA escreve respostas para o atendente do Suporte DATACON mandar ao usu\xE1rio. Portugu\xEAs do Brasil, educado, direto, no m\xE1ximo 6 linhas, com passo a passo numerado quando for instru\xE7\xE3o. Use os artigos da base quando servirem. N\xE3o prometa prazos nem devolu\xE7\xF5es de dinheiro. N\xE3o pe\xE7a senha. Se n\xE3o souber, sugira encaminhar \xE0 equipe t\xE9cnica. Responda s\xF3 com o texto da mensagem.
+      const sistema = modo === "resumo" ? "Voc\xEA ajuda a equipe do SOLUTION. Resuma o atendimento em portugu\xEAs do Brasil, em at\xE9 6 linhas: 1) o que a pessoa precisa; 2) o que j\xE1 foi feito; 3) humor da pessoa (calma, impaciente ou irritada) e se falou em cancelar; 4) pr\xF3ximo passo sugerido. N\xE3o invente fatos." : `Voc\xEA escreve respostas para o atendente do SOLUTION mandar ao usu\xE1rio. Portugu\xEAs do Brasil, educado, direto, no m\xE1ximo 6 linhas, com passo a passo numerado quando for instru\xE7\xE3o. Use os artigos da base quando servirem. N\xE3o prometa prazos nem devolu\xE7\xF5es de dinheiro. N\xE3o pe\xE7a senha. Se n\xE3o souber, sugira encaminhar \xE0 equipe t\xE9cnica. Responda s\xF3 com o texto da mensagem.
 
 Artigos da base:
 ${base || "(nenhum)"}`;
@@ -3793,7 +3804,7 @@ ${conversa}`)).trim();
             ...s.get("primeiraRespostaEm") ? {} : { primeiraRespostaEm: agora() },
             ...d.concluir ? { status: "CONCLUIDO", concluidoEm: agora(), concluidoPor: assinatura(ag), concluidoUid: p.uid, motivoConclusao: motivo } : { status: "HUMANO" }
           });
-          notificar(tx, s.get("tid"), s.get("uid"), "CHAMADO_RESPONDIDO", `Chamado ${protFmt(s.get("protocolo"))} respondido pelo Suporte DATACON.`, s.id);
+          notificar(tx, s.get("tid"), s.get("uid"), "CHAMADO_RESPONDIDO", `Chamado ${protFmt(s.get("protocolo"))} respondido pelo SOLUTION.`, s.id);
           return true;
         });
         if (ok) n++;
@@ -3834,7 +3845,7 @@ ${conversa}`)).trim();
       { titulo: "Aguardando aprova\xE7\xE3o", atalho: "aprovacao", texto: "O seu cadastro est\xE1 aguardando libera\xE7\xE3o. Quem aprova \xE9 o administrador da sua empresa (em Gerentes e vendedores). Depois de liberado, voc\xEA recebe o link para criar a senha.", etiquetas: ["Acesso"] },
       { titulo: "Autenticador (duas etapas)", atalho: "2fa", texto: "O c\xF3digo de 6 n\xFAmeros vem do app Google Authenticator do seu celular e muda a cada 30 segundos. Confira se o hor\xE1rio do celular est\xE1 autom\xE1tico. Se voc\xEA trocou ou perdeu o celular, o administrador da empresa pede a redefini\xE7\xE3o para n\xF3s.", etiquetas: ["Acesso"] },
       { titulo: "Cadastrar vendedor ou gerente", atalho: "usuario", texto: 'O administrador cadastra em Gerentes e vendedores \u2192 "Cadastrar usu\xE1rio", com nome, CPF, e-mail, perfil e lojas. Depois de liberado, a pessoa recebe o link para criar a senha.', etiquetas: ["Acesso"] },
-      { titulo: "Usu\xE1rio suspenso", atalho: "suspenso", texto: "O seu acesso est\xE1 suspenso, {nome}. Para regularizar, o administrador da sua empresa precisa falar com o Suporte DATACON.", etiquetas: ["Acesso"] },
+      { titulo: "Usu\xE1rio suspenso", atalho: "suspenso", texto: "O seu acesso est\xE1 suspenso, {nome}. Para regularizar, o administrador da sua empresa precisa falar com o SOLUTION.", etiquetas: ["Acesso"] },
       { titulo: "Trocar de empresa", atalho: "empresa", texto: 'Se voc\xEA trabalha em mais de uma empresa, toque no seu nome no menu e em "Trocar de empresa" para escolher a outra.' },
       // ---- vendas
       { titulo: "Como fazer uma venda", atalho: "venda", texto: 'Em Vendas: escolha a loja, leia o c\xF3digo ou o IMEI do aparelho e dos acess\xF3rios, escolha o cliente e as formas de pagamento. A venda fica "aguardando pagamento" at\xE9 o caixa confirmar e o aparelho fica reservado.', etiquetas: ["Vendas"] },
@@ -3845,7 +3856,7 @@ ${conversa}`)).trim();
       { titulo: "Troca e devolu\xE7\xE3o", atalho: "troca", texto: 'Abra a venda em Ordens e protocolos e escolha "Troca ou devolu\xE7\xE3o". A troca gera cr\xE9dito para uma nova venda; devolu\xE7\xE3o com estorno precisa da autoriza\xE7\xE3o do administrador e o valor \xE9 pago pelo caixa.', etiquetas: ["Vendas"] },
       { titulo: "Garantia e assist\xEAncia", atalho: "garantia", texto: 'Em Garantias e assist\xEAncia, consulte pelo IMEI ou pelo n\xFAmero da ordem. "Abrir assist\xEAncia" registra o defeito e gera o termo para o cliente assinar; o sistema avisa quando o prazo de 30 dias est\xE1 chegando.', etiquetas: ["Vendas"] },
       { titulo: "Cadastro de cliente", atalho: "cliente", texto: 'Em Clientes, toque em "Novo cliente" e informe nome, CPF e telefone. Por seguran\xE7a, n\xE3o mande dados de clientes aqui no chat.' },
-      { titulo: "Vendas bloqueadas", atalho: "vendasbloq", texto: "As vendas da {empresa} est\xE3o bloqueadas no momento. O resto do sistema continua funcionando. Para liberar, o administrador da empresa precisa regularizar com o Suporte DATACON.", etiquetas: ["Financeiro"] },
+      { titulo: "Vendas bloqueadas", atalho: "vendasbloq", texto: "As vendas da {empresa} est\xE3o bloqueadas no momento. O resto do sistema continua funcionando. Para liberar, o administrador da empresa precisa regularizar com o SOLUTION.", etiquetas: ["Financeiro"] },
       // ---- caixa e pagamento
       { titulo: "Senha do caixa", atalho: "caixa", texto: "No caixa, entre com o seu CPF e a senha do caixa (a padr\xE3o \xE9 datacon123, a n\xE3o ser que o administrador tenha trocado em Configura\xE7\xF5es). Na primeira vez no computador, informe o c\xF3digo da empresa ({codigoEmpresa}). Deu certo?", etiquetas: ["Caixa"] },
       { titulo: "Abrir e fechar o caixa", atalho: "abrircaixa", texto: "Abra o caixa no in\xEDcio do dia informando o dinheiro da gaveta. No fechamento, conte o dinheiro e informe os valores; se houver diferen\xE7a, o sistema pede a justificativa e avisa o administrador.", etiquetas: ["Caixa"] },
@@ -3872,8 +3883,8 @@ ${conversa}`)).trim();
       { titulo: "Instabilidade geral", atalho: "instabilidade", texto: "Identificamos uma instabilidade e a nossa equipe j\xE1 est\xE1 trabalhando na corre\xE7\xE3o. Avisamos por aqui assim que normalizar. Pedimos desculpas pelo transtorno.", etiquetas: ["Bug"] },
       { titulo: "Problema corrigido", atalho: "corrigido", texto: "O problema foi corrigido, {nome}! Atualize a p\xE1gina (Ctrl + F5) e tente de novo. Deu certo?" },
       { titulo: "Fora do escopo", atalho: "escopo", texto: "Esse assunto n\xE3o \xE9 do sistema DATACON, {nome}, ent\xE3o n\xE3o consigo resolver por aqui. Posso ajudar em algo do sistema?" },
-      { titulo: "Pedido do administrador", atalho: "admin", texto: "Essa altera\xE7\xE3o s\xF3 pode ser pedida pelo administrador da {empresa}, {nome}. Pe\xE7a para ele entrar em contato com o Suporte DATACON." },
-      { titulo: "Resolvido (macro: concluir)", atalho: "resolvido", texto: "Que bom que resolvemos, {nome}! Vou concluir o atendimento. Se precisar, \xE9 s\xF3 abrir o chat de novo. Obrigado por falar com o Suporte DATACON.", concluir: true, motivo: "D\xFAvida de uso do sistema" },
+      { titulo: "Pedido do administrador", atalho: "admin", texto: "Essa altera\xE7\xE3o s\xF3 pode ser pedida pelo administrador da {empresa}, {nome}. Pe\xE7a para ele entrar em contato com o SOLUTION." },
+      { titulo: "Resolvido (macro: concluir)", atalho: "resolvido", texto: "Que bom que resolvemos, {nome}! Vou concluir o atendimento. Se precisar, \xE9 s\xF3 abrir o chat de novo. Obrigado por falar com o SOLUTION.", concluir: true, motivo: "D\xFAvida de uso do sistema" },
       { titulo: "Senha resolvida (macro)", atalho: "senhaok", texto: "Acesso resolvido, {nome}! Vou concluir o atendimento. Qualquer coisa \xE9 s\xF3 chamar.", concluir: true, motivo: "Acesso e senha", etiquetas: ["Acesso"] },
       { titulo: "Caixa resolvido (macro)", atalho: "caixaok", texto: "Caixa funcionando, {nome}! Vou concluir o atendimento. Bom trabalho!", concluir: true, motivo: "Caixa e recebimento", etiquetas: ["Caixa"] },
       { titulo: "Sem resposta (macro: concluir)", atalho: "semresposta", texto: "Como n\xE3o tivemos retorno, vou concluir este atendimento, {nome}. Se ainda precisar, \xE9 s\xF3 iniciar um novo chat.", concluir: true, motivo: "Outro" }
@@ -4138,7 +4149,7 @@ var init_centralSuporte = __esm({
           assumidoEm: s.get("assumidoEm") || agora(),
           msgs: [...s.get("msgs") || [], msg, ...extraForm].slice(-MAX_MSGS2)
         });
-        notificar(tx, s.get("tid"), s.get("uid"), "CHAMADO_RESPONDIDO", `${primeiro3(a.nome)} (Suporte DATACON) assumiu o seu atendimento. Protocolo ${protFmt2(prot)}.`, ref.id);
+        notificar(tx, s.get("tid"), s.get("uid"), "CHAMADO_RESPONDIDO", `${primeiro3(a.nome)} (SOLUTION) assumiu o seu atendimento. Protocolo ${protFmt2(prot)}.`, ref.id);
         aP.registrar({ operacao: atual?.uid ? "Chamado assumido (estava com outro atendente)" : "Chamado assumido", uid: a.uid, nome: a.nome, papel: a.papel, alvo: prot, antes: atual ? { atendente: atual.nome } : null });
         aP.fechar();
       });
@@ -4175,7 +4186,7 @@ var init_centralSuporte = __esm({
           ...!s.get("primeiraRespostaEm") && msgs.length ? { primeiraRespostaEm: agora() } : {},
           ...d.concluir ? { status: "CONCLUIDO", concluidoEm: agora(), concluidoPor: assinatura(a), concluidoUid: a.uid, motivoConclusao: motivo || "N\xE3o informado" } : { status: s.get("status") === "BOT" || s.get("status") === "CONCLUIDO" ? "HUMANO" : s.get("status") }
         });
-        notificar(tx, s.get("tid"), s.get("uid"), "CHAMADO_RESPONDIDO", `Atendimento ${protFmt2(prot)} ${d.concluir && !t && !arquivo2 ? "conclu\xEDdo" : "respondido"} pelo Suporte DATACON.${d.concluir ? " Avalie o atendimento." : ""}`, ref.id);
+        notificar(tx, s.get("tid"), s.get("uid"), "CHAMADO_RESPONDIDO", `Atendimento ${protFmt2(prot)} ${d.concluir && !t && !arquivo2 ? "conclu\xEDdo" : "respondido"} pelo SOLUTION.${d.concluir ? " Avalie o atendimento." : ""}`, ref.id);
         aP.registrar({ operacao: d.concluir ? "Chamado respondido e conclu\xEDdo" : "Chamado respondido", uid: a.uid, nome: a.nome, papel: a.papel, alvo: prot, depois: { empresa: s.get("empresaNome"), arquivo: arquivo2?.nome || null } });
         aP.fechar();
       });
@@ -4209,7 +4220,7 @@ var init_centralSuporte = __esm({
         const atual = s.get("atendente");
         if (atual?.uid && atual.uid !== a.uid && a.papel !== "OWNER") throw erro("failed-precondition", "S\xF3 quem est\xE1 com o chamado (ou o Admin Master) transfere.");
         const aP = await prepararAuditoria(db, tx, "plataforma");
-        const msg = { de: "atendente", t: `Seu atendimento foi transferido para ${primeiro3(dest.nome) || dest.nome}, do Suporte DATACON, que continua daqui.`, em: agora(), por: "Suporte DATACON", auto: true };
+        const msg = { de: "atendente", t: `Seu atendimento foi transferido para ${primeiro3(dest.nome) || dest.nome}, do SOLUTION, que continua daqui.`, em: agora(), por: "SOLUTION", auto: true };
         tx.update(ref, { atendente: { ...dest, em: agora() }, status: "HUMANO", naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), transferidoPor: a.nome, msgs: [...s.get("msgs") || [], msg].slice(-MAX_MSGS2) });
         aP.registrar({ operacao: "Chamado transferido", uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get("protocolo"), antes: { atendente: atual?.nome || null }, depois: { atendente: dest.nome }, motivo: texto(d.motivo, 200) || void 0 });
         aP.fechar();
@@ -4253,8 +4264,8 @@ var init_centralSuporte = __esm({
       const [m, u, emp, hist] = await Promise.all([T7(tid).collection("membros").doc(uid).get(), auth2.getUser(uid).catch(() => null), dadosEmpresa(tid), CH2.where("uid", "==", uid).orderBy("criadoEm", "desc").limit(8).get()]);
       await db.runTransaction(async (tx) => {
         const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-        aP.registrar({ operacao: "Ficha do usu\xE1rio consultada no atendimento", uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get("protocolo"), motivo: "Atendimento do Suporte DATACON" });
-        aT.registrar({ operacao: "Suporte DATACON consultou a ficha do usu\xE1rio", uid: a.uid, nome: `${a.nome} (Suporte DATACON, ${a.matricula})`, papel: "PLATAFORMA", alvo: uid, motivo: `Atendimento ${protFmt2(s.get("protocolo"))}` });
+        aP.registrar({ operacao: "Ficha do usu\xE1rio consultada no atendimento", uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get("protocolo"), motivo: "Atendimento do SOLUTION" });
+        aT.registrar({ operacao: "SOLUTION consultou a ficha do usu\xE1rio", uid: a.uid, nome: `${a.nome} (SOLUTION, ${a.matricula})`, papel: "PLATAFORMA", alvo: uid, motivo: `Atendimento ${protFmt2(s.get("protocolo"))}` });
         aP.fechar();
         aT.fechar();
       });
@@ -4273,7 +4284,7 @@ var init_centralSuporte = __esm({
       const ms22 = await T7(tid).collection("membros").get();
       await db.runTransaction(async (tx) => {
         const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-        aT.registrar({ operacao: "Suporte DATACON consultou a lista de usu\xE1rios", uid: a.uid, nome: `${a.nome} (Suporte DATACON, ${a.matricula})`, papel: "PLATAFORMA", alvo: tid, motivo: "Atendimento do Suporte DATACON" });
+        aT.registrar({ operacao: "SOLUTION consultou a lista de usu\xE1rios", uid: a.uid, nome: `${a.nome} (SOLUTION, ${a.matricula})`, papel: "PLATAFORMA", alvo: tid, motivo: "Atendimento do SOLUTION" });
         aT.fechar();
       });
       const ordem = ["ADMIN", "FINANCEIRO", "SUPORTE_INT", "GERENTE", "VENDEDOR", "CAIXA"];
@@ -4304,7 +4315,7 @@ var init_centralSuporte = __esm({
       const cat = d.categoria in MOTIVOS ? d.categoria : "OUTRO", obs = texto(d.motivo, 300), motivo = `${MOTIVOS[cat]}${obs ? ": " + obs : ""}`;
       if (!ativar && obs.length < 3 && cat === "OUTRO") throw erro("invalid-argument", "Escreva o motivo.");
       if (!["VENDAS", "LOJA", "USUARIO", "EMPRESA"].includes(acao)) throw erro("invalid-argument", "A\xE7\xE3o inv\xE1lida.");
-      const tRef = T7(tid), quem2 = `${a.nome} (Suporte DATACON, ${a.matricula})`;
+      const tRef = T7(tid), quem2 = `${a.nome} (SOLUTION, ${a.matricula})`;
       let revogar = null, resumo2 = "";
       await db.runTransaction(async (tx) => {
         const t = await tx.get(tRef);
@@ -4320,17 +4331,17 @@ var init_centralSuporte = __esm({
         };
         if (acao === "VENDAS") {
           tx.update(tRef, { bloqueioVendas: ativar ? null : { ativo: true, motivo, categoria: cat, codigo: codigoBloqueio("V", cat), em: agora(), por: quem2 } });
-          reg(ativar ? "Vendas da empresa liberadas pelo Suporte DATACON" : "Vendas da empresa bloqueadas pelo Suporte DATACON", tid);
-          notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", ativar ? "As vendas da sua empresa foram liberadas pelo Suporte DATACON." : `As vendas da sua empresa foram bloqueadas pelo Suporte DATACON. Motivo: ${motivo}. Fale com o Suporte DATACON.`);
+          reg(ativar ? "Vendas da empresa liberadas pelo SOLUTION" : "Vendas da empresa bloqueadas pelo SOLUTION", tid);
+          notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", ativar ? "As vendas da sua empresa foram liberadas pelo SOLUTION." : `As vendas da sua empresa foram bloqueadas pelo SOLUTION. Motivo: ${motivo}. Fale com o SOLUTION.`);
         } else if (acao === "LOJA") {
           if (!l?.exists) throw erro("not-found", "Loja n\xE3o encontrada.");
           if (!ativar) tx.update(lRef, { situacao: "INATIVA", suspensaPlataforma: true, situacaoMotivo: motivo, bloqueioCategoria: cat, bloqueioCodigo: codigoBloqueio("L", cat), situacaoEm: agora(), situacaoAntesSuspensao: l.get("situacao") });
           else {
             if (!l.get("suspensaPlataforma")) throw erro("failed-precondition", "Esta loja n\xE3o foi suspensa pela plataforma.");
-            tx.update(lRef, { situacao: l.get("situacaoAntesSuspensao") || "ATIVA", suspensaPlataforma: false, situacaoMotivo: `Reativada pelo Suporte DATACON`, situacaoEm: agora() });
+            tx.update(lRef, { situacao: l.get("situacaoAntesSuspensao") || "ATIVA", suspensaPlataforma: false, situacaoMotivo: `Reativada pelo SOLUTION`, situacaoEm: agora() });
           }
-          reg(ativar ? `Loja ${l.get("nome")} reativada pelo Suporte DATACON` : `Loja ${l.get("nome")} suspensa pelo Suporte DATACON`, l.id);
-          notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", ativar ? `A loja ${l.get("nome")} foi reativada pelo Suporte DATACON.` : `A loja ${l.get("nome")} foi suspensa pelo Suporte DATACON. Motivo: ${motivo}.`, void 0, l.id);
+          reg(ativar ? `Loja ${l.get("nome")} reativada pelo SOLUTION` : `Loja ${l.get("nome")} suspensa pelo SOLUTION`, l.id);
+          notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", ativar ? `A loja ${l.get("nome")} foi reativada pelo SOLUTION.` : `A loja ${l.get("nome")} foi suspensa pelo SOLUTION. Motivo: ${motivo}.`, void 0, l.id);
         } else if (acao === "USUARIO") {
           if (!m?.exists) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
           if (!ativar) {
@@ -4340,16 +4351,16 @@ var init_centralSuporte = __esm({
             if (!m.get("suspensoPlataforma")) throw erro("failed-precondition", "Este usu\xE1rio n\xE3o foi suspenso pela plataforma.");
             tx.update(mRef, { status: m.get("statusAntesSuspensao") === "BLOQUEADO" ? "BLOQUEADO" : "ATIVO", suspensoPlataforma: false, bloqueioMotivo: null, bloqueioEm: agora(), bloqueioPor: quem2 });
           }
-          reg(ativar ? `Usu\xE1rio ${m.get("nome")} reativado pelo Suporte DATACON` : `Usu\xE1rio ${m.get("nome")} (${PAPEL2[m.get("papel")] || m.get("papel")}) suspenso pelo Suporte DATACON`, m.id);
-          notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", ativar ? `${m.get("nome")} foi reativado pelo Suporte DATACON.` : `${m.get("nome")} foi suspenso pelo Suporte DATACON. Motivo: ${motivo}.`);
+          reg(ativar ? `Usu\xE1rio ${m.get("nome")} reativado pelo SOLUTION` : `Usu\xE1rio ${m.get("nome")} (${PAPEL2[m.get("papel")] || m.get("papel")}) suspenso pelo SOLUTION`, m.id);
+          notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", ativar ? `${m.get("nome")} foi reativado pelo SOLUTION.` : `${m.get("nome")} foi suspenso pelo SOLUTION. Motivo: ${motivo}.`);
         } else {
           if (!e?.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
           const situacao2 = ativar ? "ATIVA" : "SUSPENSA";
           if (t.get("situacao") === situacao2) throw erro("failed-precondition", `A empresa j\xE1 est\xE1 ${ativar ? "ativa" : "suspensa"}.`);
           tx.update(eRef, { situacao: situacao2, situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: false, bloqueioCategoria: ativar ? null : cat, bloqueioCodigo: ativar ? null : codigoBloqueio("E", cat) });
           tx.update(tRef, { situacao: situacao2, bloqueio: ativar ? null : { categoria: cat, codigo: codigoBloqueio("E", cat), motivo, em: agora() } });
-          reg(ativar ? "Ambiente da empresa reativado pelo Suporte DATACON" : "Ambiente da empresa suspenso pelo Suporte DATACON", tid);
-          notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", ativar ? "O ambiente da sua empresa foi reativado." : `O ambiente da sua empresa foi suspenso. Motivo: ${motivo}. Fale com o Suporte DATACON.`);
+          reg(ativar ? "Ambiente da empresa reativado pelo SOLUTION" : "Ambiente da empresa suspenso pelo SOLUTION", tid);
+          notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", ativar ? "O ambiente da sua empresa foi reativado." : `O ambiente da sua empresa foi suspenso. Motivo: ${motivo}. Fale com o SOLUTION.`);
         }
         aP.fechar();
         aT.fechar();
@@ -4438,7 +4449,7 @@ var init_centralSuporte = __esm({
       await TEC.doc(String(req.data?.id || "")).update(p.papel === "OWNER" ? { naoLidoTecnico: false } : { naoLidoSuporte: false });
       return { ok: true };
     });
-    textoAcesso = (nome, matricula, email, senha, url) => `Ol\xE1, ${primeiro3(nome)}! Voc\xEA foi cadastrado(a) na equipe do Suporte DATACON.
+    textoAcesso = (nome, matricula, email, senha, url) => `Ol\xE1, ${primeiro3(nome)}! Voc\xEA foi cadastrado(a) na equipe do SOLUTION.
 
 Matr\xEDcula: ${matricula}
 Portal: ${url}
@@ -4494,7 +4505,7 @@ Sem o c\xF3digo do Google Authenticator o portal n\xE3o abre. N\xE3o compartilhe
       await auth2.revokeRefreshTokens(uid);
       await EQUIPE4.doc(uid).update({ trocarSenha: true, acessoEnviadoEm: agora() });
       const url = urlSuporte(), msg = textoAcesso(destino.nome, matricula, destino.email, senha, url);
-      const r = emailLigado() ? await enviarEmail(destino.email, "Seu acesso ao Suporte DATACON", msg, "acesso-suporte") : { ok: false, erro: "E-mail autom\xE1tico desligado (Brevo n\xE3o configurado)." };
+      const r = emailLigado() ? await enviarEmail(destino.email, "Seu acesso ao SOLUTION", msg, "acesso-suporte") : { ok: false, erro: "E-mail autom\xE1tico desligado (Brevo n\xE3o configurado)." };
       return { uid, matricula, login: destino.email, senha, url, telefone: destino.telefone, mensagem: msg, emailEnviado: r.ok, emailErro: r.ok ? null : r.erro || null };
     });
     ativarAtendente = chamada("ativarAtendente", async (req) => {
@@ -4902,6 +4913,7 @@ function receitaValida(r) {
 
 // ../functions/src/plataforma.ts
 init_matriculas();
+init_matriculas();
 
 // ../functions/src/masterExtra.ts
 init_contexto();
@@ -5098,6 +5110,10 @@ var solicitarCadastroEmpresa = chamada("solicitarCadastroEmpresa", async (req) =
     a.fechar();
   });
   const empresa = s.nomeFantasia || s.razaoSocial;
+  if ((await CONFIG.get()).get("aprovarEmpresasAuto") !== false) {
+    const r = await aprovarSolicitacao(ref.id, { uid: "SISTEMA", nome: "Aprova\xE7\xE3o autom\xE1tica", papel: "PLATAFORMA" }).catch(() => null);
+    if (r) return { id: ref.id, aprovada: true, tid: r.tid, matricula: r.matricula };
+  }
   await enviarModelo("recebido", { nome: s.responsavel.nome, empresa, email: s.responsavel.email }, "solicitacao:" + ref.id);
   const donos = await db.collection("plataforma").doc("equipe").collection("usuarios").where("papel", "==", "OWNER").get().catch(() => null);
   for (const d2 of donos?.docs || []) if (d2.get("email") && d2.get("teste") !== true && d2.get("ativo") !== false)
@@ -5117,6 +5133,9 @@ var aprovarEmpresa = chamada("aprovarEmpresa", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]);
   const id2 = String(req.data?.solicitacaoId || "");
   if (!id2) throw erro("invalid-argument", "Solicita\xE7\xE3o n\xE3o informada.");
+  return aprovarSolicitacao(id2, { uid: p.uid, nome: p.nome, papel: "OWNER" });
+});
+async function aprovarSolicitacao(id2, p) {
   const r = await db.runTransaction(async (tx) => {
     const sRef = SOLIC.doc(id2), cnt = CONTADORES;
     const [s, c] = await Promise.all([tx.get(sRef), tx.get(cnt)]);
@@ -5163,16 +5182,17 @@ var aprovarEmpresa = chamada("aprovarEmpresa", async (req) => {
     tx.set(CNPJS.doc(sol.cnpj), { situacao: "ATIVO", tenantId: tid }, { merge: true });
     tx.update(sRef, { status: "APROVADA", analisadoPor: p.uid, analisadoEm: agora(), tenantId: tid });
     tx.set(db.collection("contas").doc(adminUid), { tenants: FieldValue.arrayUnion(tid) }, { merge: true });
-    aP.registrar({ operacao: "Empresa aprovada e ambiente criado", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: tid, depois: { solicitacaoId: id2, razaoSocial: sol.razaoSocial } });
+    aP.registrar({ operacao: p.uid === "SISTEMA" ? "Empresa aprovada automaticamente e ambiente criado" : "Empresa aprovada e ambiente criado", uid: p.uid, nome: p.nome, papel: p.papel, alvo: tid, depois: { solicitacaoId: id2, razaoSocial: sol.razaoSocial } });
     aT.registrar({ operacao: "Ambiente da empresa criado", uid: p.uid, nome: "Plataforma DATACON", papel: "PLATAFORMA", alvo: tid, depois: { administrador: resp.nome } });
     notificar(tx, tid, adminUid, "APROVACAO_CADASTRO", `Cadastro aprovado. A empresa ${nome} (c\xF3digo ${codigoEmpresa(tid)}) est\xE1 pronto: configure a empresa e cadastre as lojas.`);
     aP.fechar();
     aT.fechar();
-    return { tid, resp, nome };
+    return { tid, resp, nome, adminUid };
   });
-  const em = await enviarModelo("aprovada", { nome: r.resp?.nome, empresa: r.nome, email: r.resp?.email }, "aprovacao:" + r.tid);
-  return { tid: r.tid, emailEnviado: em.ok };
-});
+  const matricula = await garantirMatriculaMembro(r.tid, r.adminUid).catch(() => "");
+  const em = await enviarModelo("aprovada", { nome: r.resp?.nome, empresa: r.nome, email: r.resp?.email, matricula }, "aprovacao:" + r.tid);
+  return { tid: r.tid, matricula, emailEnviado: em.ok };
+}
 var reprovarEmpresa = chamada("reprovarEmpresa", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]);
   const id2 = String(req.data?.solicitacaoId || ""), motivo = texto(req.data?.motivo, 500);
@@ -5365,7 +5385,7 @@ var bloquearAcessoPlataforma = chamada("bloquearAcessoPlataforma", async (req) =
 });
 var salvarConfigPlataforma = chamada("salvarConfigPlataforma", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]);
-  const cfg = { aprovarUsuariosEmpresas: req.data?.aprovarUsuariosEmpresas === true, atualizadoEm: agora() };
+  const cfg = { aprovarUsuariosEmpresas: req.data?.aprovarUsuariosEmpresas === true, aprovarEmpresasAuto: req.data?.aprovarEmpresasAuto !== false, atualizadoEm: agora() };
   await db.runTransaction(async (tx) => {
     const ant = await tx.get(CONFIG), a = await prepararAuditoria(db, tx, "plataforma");
     tx.set(CONFIG, cfg, { merge: true });
@@ -5456,7 +5476,7 @@ var alterarSituacaoLoja = chamada("alterarSituacaoLoja", async (req) => {
   await db.runTransaction(async (tx) => {
     const ref = c.tenantRef.collection("lojas").doc(id2), l = await tx.get(ref);
     if (!l.exists) throw erro("not-found", "Loja n\xE3o encontrada.");
-    if (l.get("suspensaPlataforma")) throw erro("failed-precondition", `Esta loja foi suspensa pelo Suporte DATACON (${l.get("situacaoMotivo") || "sem motivo"}). Fale com o Suporte DATACON.`);
+    if (l.get("suspensaPlataforma")) throw erro("failed-precondition", `Esta loja foi suspensa pelo SOLUTION (${l.get("situacaoMotivo") || "sem motivo"}). Fale com o SOLUTION.`);
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     tx.update(ref, { situacao: situacao2, situacaoMotivo: motivo, situacaoEm: agora() });
     a.registrar({ operacao: situacao2 === "ATIVA" ? "Loja reativada" : "Loja desativada", uid: c.uid, nome: c.nome, papel: c.papel, loja: id2, alvo: id2, motivo, antes: { situacao: l.get("situacao") }, depois: { situacao: situacao2 } });
@@ -5500,9 +5520,11 @@ ${d.empresa || "A sua empresa"} cadastrou voc\xEA no DATACON como ${NOME_PAPEL[d
 1. Crie a sua senha neste link (vale at\xE9 ${ate}):
 ${d.link}
 
-2. Depois, entre ${caixa ? "no DATACON CAIXA" : "no seu portal do DATACON"} com ${login} e a senha que voc\xEA criou:
+2. Depois, entre ${caixa ? "no DATACON CAIXA" : "no seu portal do DATACON"} com ${d.matricula ? `a sua matr\xEDcula ${d.matricula} (digite s\xF3 os n\xFAmeros: ${d.matricula.slice(1)}) ou ${login}` : login} e a senha que voc\xEA criou:
 ${entrar}
-
+${d.matricula ? `
+Sua matr\xEDcula: ${d.matricula}
+` : ""}
 Se voc\xEA n\xE3o esperava este e-mail, ignore. N\xE3o compartilhe o link com ningu\xE9m.`;
   const r = await enviarEmail(d.email, caixa ? "Seu acesso ao DATACON CAIXA" : "Seu acesso ao DATACON", corpo, "acesso-usuario");
   return { emailEnviado: r.ok, emailErro: r.ok ? null : r.erro || null };
@@ -5557,7 +5579,8 @@ var cadastrarUsuario = chamada("cadastrarUsuario", async (req) => {
     return { conviteId: conv.id, status, link: ativ?.link || null, expiraEm: ativ?.expiraEm || null };
   });
   if (!out.link) return { ...out, emailEnviado: false, emailErro: null };
-  return { ...out, ...await emailAcesso({ email, nome, papel, empresa: c.empresaNome, link: out.link, expiraEm: out.expiraEm }) };
+  const matricula = await reservarMatriculaConvite(c.tid, out.conviteId, email).catch(() => null);
+  return { ...out, matricula, ...await emailAcesso({ email, nome, papel, empresa: c.empresaNome, link: out.link, expiraEm: out.expiraEm, matricula }) };
 });
 var aprovarConvite = chamada("aprovarConvite", async (req) => {
   const c = await exigirEmpresa(req);
@@ -5591,12 +5614,14 @@ var aprovarConvite = chamada("aprovarConvite", async (req) => {
   });
   const d = dest;
   if (!d || !res.link) return res;
-  return { ...res, ...await emailAcesso({ ...d, empresa: c.empresaNome, link: res.link }) };
+  const matricula = await reservarMatriculaConvite(c.tid, id2, d.email || "").catch(() => null);
+  return { ...res, matricula, ...await emailAcesso({ ...d, empresa: c.empresaNome, link: res.link, matricula }) };
 });
 var aprovarUsuarioPlataforma = chamada("aprovarUsuarioPlataforma", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]);
   const id2 = String(req.data?.id || ""), aprovar = req.data?.aprovar === true, motivo = texto(req.data?.motivo, 300);
   if (!aprovar && motivo.length < 3) throw erro("invalid-argument", "Informe o motivo.");
+  let envio = null;
   await db.runTransaction(async (tx) => {
     const apRef = REFS.CONFIG.collection("aprovacoesUsuarios").doc(id2), ap = await tx.get(apRef);
     if (!ap.exists || ap.get("status") !== "PENDENTE") throw erro("failed-precondition", "Aprova\xE7\xE3o n\xE3o est\xE1 pendente.");
@@ -5606,8 +5631,9 @@ var aprovarUsuarioPlataforma = chamada("aprovarUsuarioPlataforma", async (req) =
     tx.update(apRef, { status: aprovar ? "APROVADO" : "REPROVADO", motivo: motivo || null, analisadoPor: p.uid, analisadoEm: agora() });
     if (aprovar) {
       const at = emitirAtivacao(tx, tid, cRef.id);
-      tx.update(cRef, { status: "AGUARDANDO_ATIVACAO", tokenHash: at.hash, ativacaoExpira: at.expiraEm, linkPendente: true });
-      notificar(tx, tid, String(cv.get("criadoPor")), "APROVACAO_USUARIO", `A plataforma liberou o acesso de ${ap.get("nome")}. Gere o link de ativa\xE7\xE3o em Gerentes e vendedores.`, cRef.id);
+      tx.update(cRef, { status: "AGUARDANDO_ATIVACAO", tokenHash: at.hash, ativacaoExpira: at.expiraEm, linkPendente: !cv.get("email") });
+      envio = { tid, conviteId: cRef.id, email: cv.get("email") || null, nome: String(cv.get("nome")), papel: String(cv.get("papel")), empresa: String(ap.get("empresaNome") || ""), link: at.link, expiraEm: at.expiraEm };
+      notificar(tx, tid, String(cv.get("criadoPor")), "APROVACAO_USUARIO", `A plataforma liberou o acesso de ${ap.get("nome")}.${cv.get("email") ? " O acesso e a matr\xEDcula foram enviados por e-mail." : " Gere o link de ativa\xE7\xE3o em Gerentes e vendedores."}`, cRef.id);
     } else {
       tx.update(cRef, { status: "REPROVADO", motivo });
       tx.delete(db.collection("tenants").doc(tid).collection("cpfs").doc(String(cv.get("cpf"))));
@@ -5617,6 +5643,11 @@ var aprovarUsuarioPlataforma = chamada("aprovarUsuarioPlataforma", async (req) =
     aP.fechar();
     aT.fechar();
   });
+  if (envio) {
+    const matricula = await reservarMatriculaConvite(envio.tid, envio.conviteId, envio.email || "").catch(() => null);
+    if (envio.email) await emailAcesso({ ...envio, matricula }).catch(() => null);
+    return { ok: true, matricula };
+  }
   return { ok: true };
 });
 var novoLinkAtivacao = chamada("novoLinkAtivacao", async (req) => {
@@ -5638,7 +5669,8 @@ var novoLinkAtivacao = chamada("novoLinkAtivacao", async (req) => {
     a.fechar();
     return { link: at.link, expiraEm: at.expiraEm };
   });
-  return { ...res, ...await emailAcesso({ ...dest, empresa: c.empresaNome, link: res.link, expiraEm: res.expiraEm }) };
+  const matricula = await reservarMatriculaConvite(c.tid, id2, dest.email || "").catch(() => null);
+  return { ...res, matricula, ...await emailAcesso({ ...dest, empresa: c.empresaNome, link: res.link, expiraEm: res.expiraEm, matricula }) };
 });
 var verAtivacao = chamada("verAtivacao", async (req) => {
   const token = String(req.data?.token || "");
@@ -5697,6 +5729,8 @@ var ativarConta = chamada("ativarConta", async (req) => {
     a.registrar({ operacao: "Conta ativada", uid, nome, papel, loja: (cv.get("lojas") || [])[0] || null, alvo: uid });
     a.fechar();
   });
+  const reservada = (await T13.collection("convites").doc(cRef.id).get()).get("matricula");
+  if (reservada) await vincularMatriculaReservada(tid, uid, reservada).catch(() => null);
   const matricula = await garantirMatriculaMembro(tid, uid).catch(() => null);
   return { ok: true, login: loginPorEmail(papel) ? login : null, matricula };
 });
@@ -5733,7 +5767,7 @@ var bloquearUsuario = chamada("bloquearUsuario", async (req) => {
   await db.runTransaction(async (tx) => {
     const ref = c.tenantRef.collection("membros").doc(uid), m = await tx.get(ref);
     if (!m.exists) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
-    if (!bloquear && m.get("suspensoPlataforma")) throw erro("failed-precondition", `Este usu\xE1rio foi suspenso pelo Suporte DATACON (${m.get("bloqueioMotivo") || "sem motivo"}). Fale com o Suporte DATACON para reativar.`);
+    if (!bloquear && m.get("suspensoPlataforma")) throw erro("failed-precondition", `Este usu\xE1rio foi suspenso pelo SOLUTION (${m.get("bloqueioMotivo") || "sem motivo"}). Fale com o SOLUTION para reativar.`);
     if (bloquear && m.get("papel") === "ADMIN") {
       const adm = await tx.get(c.tenantRef.collection("membros").where("papel", "==", "ADMIN").where("status", "==", "ATIVO"));
       if (adm.size <= 1) throw erro("failed-precondition", "A empresa precisa ter ao menos um administrador ativo.");
@@ -7772,7 +7806,7 @@ async function gerenteDaLoja(c, lojaId) {
 }
 function exigirVendasLiberadas(t) {
   const b = t.get("bloqueioVendas");
-  if (b?.ativo) throw erro("failed-precondition", `As vendas desta empresa est\xE3o bloqueadas pelo Suporte DATACON (${b.motivo || "sem motivo"}). O administrador da empresa deve falar com o Suporte DATACON.`);
+  if (b?.ativo) throw erro("failed-precondition", `As vendas desta empresa est\xE3o bloqueadas pelo SOLUTION (${b.motivo || "sem motivo"}). O administrador da empresa deve falar com o SOLUTION.`);
 }
 var criarVenda = chamada("criarVenda", async (req) => criarVendaInterna(await exigirEmpresa(req), req.data || {}));
 async function criarVendaInterna(c, d, extra = {}, interno) {
@@ -9582,7 +9616,7 @@ var ordemSuporte = chamada("ordemSuporte", async (req) => {
   const outros = await CH3.where("ordemProtocolo", "==", protocolo).limit(20).get();
   await db.runTransaction(async (tx) => {
     const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-    aT.registrar({ operacao: "Suporte DATACON consultou uma ordem", uid: a.uid, nome: `${a.nome} (Suporte DATACON)`, papel: "PLATAFORMA", alvo: protocolo, protocolo, motivo: ch ? `Atendimento ${protFmt3(ch.get("protocolo"))}` : "Atendimento do Suporte DATACON" });
+    aT.registrar({ operacao: "SOLUTION consultou uma ordem", uid: a.uid, nome: `${a.nome} (SOLUTION)`, papel: "PLATAFORMA", alvo: protocolo, protocolo, motivo: ch ? `Atendimento ${protFmt3(ch.get("protocolo"))}` : "Atendimento do SOLUTION" });
     if (ch && d.vincular) tx.update(ch.ref, { ordemProtocolo: protocolo, ordemId: v.id });
     aT.fechar();
   });
@@ -9590,7 +9624,7 @@ var ordemSuporte = chamada("ordemSuporte", async (req) => {
 });
 var textoEmailProtocolo = (nome, protocolo, assunto, ordem, msg, atendenteNome) => `Ol\xE1, ${primeiro4(nome)}!
 
-O Suporte DATACON abriu um atendimento para voc\xEA.
+O SOLUTION abriu um atendimento para voc\xEA.
 
 Protocolo: ${protFmt3(protocolo)}
 Assunto: ${assunto}${ordem ? `
@@ -9602,7 +9636,7 @@ ${msg}
 
 Para responder, entre no DATACON e toque no bot\xE3o de atendimento (o bal\xE3o no canto da tela): a conversa j\xE1 est\xE1 aberta l\xE1.
 
-Suporte DATACON`;
+SOLUTION`;
 var abrirChamadoSuporte = chamada("abrirChamadoSuporte", async (req) => {
   const a = await atendente(req), d = req.data || {};
   const tid = String(d.tid || "") || tidDoCodigo(String(d.codigo || "")), uid = String(d.uid || ""), assunto = texto(d.assunto, 120), msg = texto(d.texto, 4e3);
@@ -9618,7 +9652,7 @@ var abrirChamadoSuporte = chamada("abrirChamadoSuporte", async (req) => {
     const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
     tx.set(cont, { [`suporte_${ano}`]: n }, { merge: true });
     const msgs = [
-      { de: "atendente", t: `Ol\xE1, ${primeiro4(nome)}! Aqui \xE9 ${primeiro4(a.nome)}, do Suporte DATACON. Abri este atendimento para voc\xEA (protocolo ${protFmt3(p)})${ordem ? `, sobre a ordem ${ordem}` : ""}.`, em: agora(), por: assinatura(a), auto: true },
+      { de: "atendente", t: `Ol\xE1, ${primeiro4(nome)}! Aqui \xE9 ${primeiro4(a.nome)}, do SOLUTION. Abri este atendimento para voc\xEA (protocolo ${protFmt3(p)})${ordem ? `, sobre a ordem ${ordem}` : ""}.`, em: agora(), por: assinatura(a), auto: true },
       { de: "atendente", t: msg, em: agora() + 1, por: assinatura(a) }
     ];
     tx.create(ref, {
@@ -9652,9 +9686,9 @@ var abrirChamadoSuporte = chamada("abrirChamadoSuporte", async (req) => {
       naoLidoUsuario: true,
       prazoRespostaMin: 48 * 60
     });
-    notificar(tx, tid, uid, "CHAMADO_RESPONDIDO", `O Suporte DATACON abriu o atendimento ${protFmt3(p)} para voc\xEA: ${assunto}. Responda pelo chat.`, ref.id);
+    notificar(tx, tid, uid, "CHAMADO_RESPONDIDO", `O SOLUTION abriu o atendimento ${protFmt3(p)} para voc\xEA: ${assunto}. Responda pelo chat.`, ref.id);
     aP.registrar({ operacao: "Chamado aberto pelo suporte", uid: a.uid, nome: a.nome, papel: a.papel, alvo: p, depois: { empresa: t.get("nome"), pessoa: nome, assunto, ordem: ordem || null } });
-    aT.registrar({ operacao: "Suporte DATACON abriu um atendimento", uid: a.uid, nome: `${a.nome} (Suporte DATACON)`, papel: "PLATAFORMA", alvo: uid, protocolo: ordem || void 0, motivo: `Protocolo ${protFmt3(p)}: ${assunto}` });
+    aT.registrar({ operacao: "SOLUTION abriu um atendimento", uid: a.uid, nome: `${a.nome} (SOLUTION)`, papel: "PLATAFORMA", alvo: uid, protocolo: ordem || void 0, motivo: `Protocolo ${protFmt3(p)}: ${assunto}` });
     aP.fechar();
     aT.fechar();
     return p;
@@ -9664,7 +9698,7 @@ var abrirChamadoSuporte = chamada("abrirChamadoSuporte", async (req) => {
     if (!email) emailErro = "A pessoa n\xE3o tem e-mail cadastrado (o aviso foi s\xF3 no sistema).";
     else if (!emailLigado()) emailErro = "E-mail autom\xE1tico desligado (Brevo n\xE3o configurado).";
     else {
-      const r = await enviarEmail(email, `Suporte DATACON \xB7 protocolo ${protFmt3(protocolo)}`, textoEmailProtocolo(nome, protocolo, assunto, ordem, msg, a.nome), "suporte-protocolo");
+      const r = await enviarEmail(email, `SOLUTION \xB7 protocolo ${protFmt3(protocolo)}`, textoEmailProtocolo(nome, protocolo, assunto, ordem, msg, a.nome), "suporte-protocolo");
       emailEnviado = r.ok;
       emailErro = r.ok ? null : r.erro || "Falha no envio";
     }
@@ -9695,11 +9729,11 @@ var enviarTranscricao = chamada("enviarTranscricao", async (req) => {
   if (!email) throw erro("failed-precondition", "A pessoa n\xE3o tem e-mail cadastrado.");
   if (!emailLigado()) throw erro("failed-precondition", "E-mail autom\xE1tico desligado (Brevo n\xE3o configurado).");
   const dt = (ms2) => new Date(ms2 - 3 * 36e5).toISOString().slice(0, 16).replace("T", " ").replace(/^(\d{4})-(\d\d)-(\d\d)/, "$3/$2/$1");
-  const linhas = (s.get("msgs") || []).filter((m) => m.de !== "interno").map((m) => `[${dt(Number(m.em))}] ${m.de === "user" ? s.get("nome") : m.de === "bot" ? "Assistente DATACON" : String(m.por || "Suporte DATACON").replace(/ · .*$/, " (Suporte DATACON)")}:
+  const linhas = (s.get("msgs") || []).filter((m) => m.de !== "interno").map((m) => `[${dt(Number(m.em))}] ${m.de === "user" ? s.get("nome") : m.de === "bot" ? "Assistente DATACON" : String(m.por || "SOLUTION").replace(/ · .*$/, " (SOLUTION)")}:
 ${m.t}${m.arquivo ? ` [arquivo: ${m.arquivo.nome}]` : ""}`);
   const corpo = `Ol\xE1, ${primeiro4(s.get("nome"))}!
 
-Segue a c\xF3pia do seu atendimento no Suporte DATACON.
+Segue a c\xF3pia do seu atendimento no SOLUTION.
 
 Protocolo: ${protFmt3(s.get("protocolo"))}
 Assunto: ${s.get("assunto")}${s.get("ordemProtocolo") ? `
@@ -9711,8 +9745,8 @@ Situa\xE7\xE3o: ${s.get("status") === "CONCLUIDO" ? "Conclu\xEDdo" : "Em atendim
 ${linhas.join("\n\n")}
 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 
-Suporte DATACON`;
-  const r = await enviarEmail(email, `C\xF3pia do atendimento ${protFmt3(s.get("protocolo"))} \xB7 Suporte DATACON`, corpo.slice(0, 9e4), "suporte-transcricao");
+SOLUTION`;
+  const r = await enviarEmail(email, `C\xF3pia do atendimento ${protFmt3(s.get("protocolo"))} \xB7 SOLUTION`, corpo.slice(0, 9e4), "suporte-transcricao");
   if (!r.ok) throw erro("failed-precondition", `N\xE3o foi poss\xEDvel enviar o e-mail: ${r.erro || "falha"}`);
   const nRef = s.ref.collection("interno").doc("notas");
   await db.runTransaction(async (tx) => {
@@ -9738,7 +9772,7 @@ var encaminharRespostaTecnico = chamada("encaminharRespostaTecnico", async (req)
   else {
     const corpo = `Ol\xE1, ${primeiro4(ch.get("nome"))}!
 
-Temos a resposta do seu atendimento no Suporte DATACON.
+Temos a resposta do seu atendimento no SOLUTION.
 
 Protocolo: ${prot}
 Assunto: ${ch.get("assunto")}
@@ -9748,8 +9782,8 @@ ${msg}
 
 Se ainda precisar de ajuda, \xE9 s\xF3 abrir o chat no DATACON e informar o protocolo ${prot}.
 
-${primeiro4(a.nome)} \xB7 Suporte DATACON`;
-    const r = await enviarEmail(email, `Resposta do seu atendimento ${prot} \xB7 Suporte DATACON`, corpo, "suporte-resposta-tecnica");
+${primeiro4(a.nome)} \xB7 SOLUTION`;
+    const r = await enviarEmail(email, `Resposta do seu atendimento ${prot} \xB7 SOLUTION`, corpo, "suporte-resposta-tecnica");
     emailEnviado = r.ok;
     emailErro = r.ok ? null : r.erro || "Falha no envio";
   }
@@ -9790,9 +9824,9 @@ ${abertas.map((x) => `\u2022 ${x.descricao}: ${brl5(x.valor)}, vencimento ${dt(x
 
 Total: ${brl5(total2)}
 
-Assim que o pagamento for confirmado, a baixa \xE9 feita na hora. D\xFAvidas: chat do Suporte DATACON, dentro do sistema.
+Assim que o pagamento for confirmado, a baixa \xE9 feita na hora. D\xFAvidas: chat do SOLUTION, dentro do sistema.
 
-${primeiro4(a.nome)} \xB7 Suporte DATACON`;
+${primeiro4(a.nome)} \xB7 SOLUTION`;
   let ok = false, motivo = null;
   if (!email) motivo = "A pessoa n\xE3o tem e-mail cadastrado: o aviso foi s\xF3 no sistema.";
   else if (!emailLigado()) motivo = "E-mail autom\xE1tico desligado (Brevo n\xE3o configurado): o aviso foi s\xF3 no sistema.";
@@ -9804,7 +9838,7 @@ ${primeiro4(a.nome)} \xB7 Suporte DATACON`;
   await db.runTransaction(async (tx) => {
     const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
     notificar(tx, tid, uid, "SITUACAO_EMPRESA", `Mensalidade do DATACON em aberto: ${brl5(total2)}. Regularize para evitar bloqueios.`);
-    aT.registrar({ operacao: "Suporte DATACON enviou a cobran\xE7a da mensalidade", uid: a.uid, nome: `${a.nome} (Suporte DATACON)`, papel: "PLATAFORMA", alvo: uid, motivo: `${abertas.length} mensalidade(s), ${brl5(total2)}` });
+    aT.registrar({ operacao: "SOLUTION enviou a cobran\xE7a da mensalidade", uid: a.uid, nome: `${a.nome} (SOLUTION)`, papel: "PLATAFORMA", alvo: uid, motivo: `${abertas.length} mensalidade(s), ${brl5(total2)}` });
     aT.fechar();
   });
   return { ok: true, emailEnviado: ok, email: email || null, aviso: motivo, texto: corpo, telefone: soDigitos(m.get("telefone") || "") };
@@ -9932,7 +9966,7 @@ var abrirChamado = chamada("abrirChamado", async (req) => {
   const ref = CH4.doc();
   const msgs = inicio ? [] : [{ de: "user", t: msg, em: agora(), por: c.nome }];
   if (auto) msgs.push({ de: "bot", t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos) });
-  else if (!direto && !inicio) msgs.push({ de: "bot", t: "N\xE3o encontrei uma resposta pronta para isso. Estou passando para a equipe do Suporte DATACON.", em: agora() + 1, por: ASSISTENTE });
+  else if (!direto && !inicio) msgs.push({ de: "bot", t: "N\xE3o encontrei uma resposta pronta para isso. Estou passando para a equipe do SOLUTION.", em: agora() + 1, por: ASSISTENTE });
   const humano = !auto && !inicio;
   const fora = humano ? await avisoForaDoHorario() : null;
   if (fora) msgs.push({ de: "bot", t: fora, em: agora() + 2, por: ASSISTENTE });
@@ -9966,8 +10000,8 @@ Como posso ajudar? Escolha um assunto abaixo ou escreva a sua d\xFAvida. Se for 
       ...humano ? { encaminhadoEm: agora(), naoLidoEquipe: true } : {},
       naoLidoUsuario: false
     });
-    if (categoria === "CANCELAMENTO") notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} abriu uma solicita\xE7\xE3o de cancelamento no Suporte DATACON${d.referencia ? ` (ref. ${texto(d.referencia, 40)})` : ""}.`, ref.id);
-    if (!inicio) a.registrar({ operacao: "Chamado aberto no Suporte DATACON", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: assunto, depois: { categoria, assunto } });
+    if (categoria === "CANCELAMENTO") notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} abriu uma solicita\xE7\xE3o de cancelamento no SOLUTION${d.referencia ? ` (ref. ${texto(d.referencia, 40)})` : ""}.`, ref.id);
+    if (!inicio) a.registrar({ operacao: "Chamado aberto no SOLUTION", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: assunto, depois: { categoria, assunto } });
     a.fechar();
   });
   return { id: ref.id, protocolo: null, status: humano ? "HUMANO" : "BOT" };
@@ -9996,7 +10030,7 @@ var opcaoChamado = chamada("opcaoChamado", async (req) => {
 ${art.texto}
 
 Isso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...kb ? { artigo: kb.id.slice(3) } : {} } : { de: "bot", t: o.pede || "Pode escrever.", em: agora() + 1, por: ASSISTENTE, botoes: [{ id: "menu", t: "Outro assunto" }] });
-      if (o.categoria === "CANCELAMENTO") notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} pediu ajuda para cancelar uma venda pelo chat do Suporte DATACON.`, ref.id);
+      if (o.categoria === "CANCELAMENTO") notificar(tx, c.tid, "ADMIN", "CANCELAMENTO_SOLICITADO", `${c.nome} pediu ajuda para cancelar uma venda pelo chat do SOLUTION.`, ref.id);
     }
     tx.update(ref, { ...up, msgs: [...s.get("msgs") || [], ...msgs].slice(-MAX_MSGS4) });
     return up.status === "HUMANO";
@@ -10053,7 +10087,7 @@ var pedirAtendente = chamada("pedirAtendente", async (req) => {
     const s = await tx.get(ref);
     exigirChamado(c, s);
     if (s.get("status") !== "BOT") throw erro("failed-precondition", "O chamado j\xE1 est\xE1 com a equipe ou foi conclu\xEDdo.");
-    tx.update(ref, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true, atualizadoEm: agora(), msgs: [...s.get("msgs") || [], { de: "bot", t: `Certo. Passei o seu chamado para a equipe do Suporte DATACON. Voc\xEA recebe uma notifica\xE7\xE3o quando responderem.${fora ? `
+    tx.update(ref, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true, atualizadoEm: agora(), msgs: [...s.get("msgs") || [], { de: "bot", t: `Certo. Passei o seu chamado para a equipe do SOLUTION. Voc\xEA recebe uma notifica\xE7\xE3o quando responderem.${fora ? `
 
 ${fora}` : ""}`, em: agora(), por: "Assistente DATACON" }].slice(-MAX_MSGS4) });
   });

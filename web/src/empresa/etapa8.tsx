@@ -184,7 +184,7 @@ function DetalheAssistencia({ id, aoFechar }: { id: string; aoFechar: () => void
   </Modal>;
 }
 
-// ====================================================================================================== Suporte DATACON
+// ====================================================================================================== SOLUTION
 
 const CAT_SUP: Record<string, string> = { LOGIN: 'Login e acesso', CADASTRO: 'Cadastro', FUNCIONALIDADE: 'Dúvida sobre o sistema', PROBLEMA: 'Problema técnico', CANCELAMENTO: 'Solicitação de cancelamento', OUTRO: 'Outro assunto' };
 const ST_SUP: Record<string, [string, string]> = { BOT: ['Com o assistente', ''], HUMANO: ['Com o atendente', 'azul'], CONCLUIDO: ['Concluído', 'ok'] };
@@ -206,12 +206,12 @@ export function Suporte() {
   const kb: any[] = useLista(useMemo(() => query(collection(db, 'baseConhecimento'), where('ativo', '==', true), limit(200)), []), []).itens || [];
   const artigos = [...kb.map((k) => ({ id: 'kb_' + k.id, titulo: k.titulo, texto: k.texto, palavras: k.palavras || [] })), ...ARTIGOS].filter((a) => !nb || `${a.titulo} ${a.texto} ${(a.palavras || []).join(' ')}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(nb)).slice(0, nb ? 8 : 6);
   return <div className="col">
-    <Topo titulo="Suporte DATACON" sub="Ajuda na hora com o assistente, atendimento humano quando precisar e o histórico de todos os seus atendimentos." />
+    <Topo titulo="SOLUTION" sub="Ajuda na hora com o assistente, atendimento humano quando precisar e o histórico de todos os seus atendimentos." />
     <StatusSistema />
     <div className="sup-hero">
       <div className="col" style={{ gap: 6, flex: 1, minWidth: 260 }}>
         <b style={{ fontSize: 20 }}>Como podemos ajudar, {(s.membro?.nome || '').split(' ')[0]}?</b>
-        <span style={{ opacity: .85 }}>O assistente responde na hora sobre vendas, caixa, estoque, acesso e Minhas Metas. Se não resolver, um atendente do Suporte DATACON assume a conversa e informa o número do protocolo.</span>
+        <span style={{ opacity: .85 }}>O assistente responde na hora sobre vendas, caixa, estoque, acesso e Minhas Metas. Se não resolver, um atendente do SOLUTION assume a conversa e informa o número do protocolo.</span>
         <div className="linha" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
           {s.pode('suporte.cadastrar') && <button className="btn sup-btn" onClick={abrirChat}>Conversar agora</button>}
           {s.pode('suporte.cadastrar') && <button className="btn sup-btn sec" onClick={() => setNovo({ categoria: 'FUNCIONALIDADE', assunto: '', mensagem: '', lojaId: '', referencia: '', atendente: false })}>Abrir chamado detalhado</button>}
@@ -252,7 +252,7 @@ export function Suporte() {
     </div>
     {novo && <Modal larga titulo="Novo chamado" aoFechar={() => setNovo(null)} rodape={<BotaoAcao desabilitado={!novo.assunto.trim() || !novo.mensagem.trim()} acao={async () => { if (!navigator.onLine) { await enfileirar('abrirChamado', novo, `Chamado: ${novo.assunto}`, s.tid!); setNovo(null); toast('Sem internet: o chamado será enviado quando a conexão voltar.'); return; } const r = await api('abrirChamado', { ...novo, _idem: novaChave() }); setNovo(null); setSel(r.id); }}>Abrir chamado</BotaoAcao>}>
       <div className="col">
-        <Aviso>Não escreva CPF, telefone ou outros dados de clientes no chamado: a equipe do Suporte DATACON não precisa deles e não tem acesso aos dados da sua empresa.</Aviso>
+        <Aviso>Não escreva CPF, telefone ou outros dados de clientes no chamado: a equipe do SOLUTION não precisa deles e não tem acesso aos dados da sua empresa.</Aviso>
         <div className="grade g3"><Campo rotulo="Assunto do chamado"><select className="inp" value={novo.categoria} onChange={(e) => setNovo({ ...novo, categoria: e.target.value })}>{Object.entries(CAT_SUP).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Campo>
           <Campo rotulo="Loja (opcional)"><select className="inp" value={novo.lojaId} onChange={(e) => setNovo({ ...novo, lojaId: e.target.value })}><option value="">—</option>{L.filter((l) => s.escopo === 'todas' || (s.membro?.lojas || []).includes(l.id)).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo>
           {novo.categoria === 'CANCELAMENTO' && <Campo rotulo="Protocolo (ordem ou venda)"><input className="inp mono" value={novo.referencia} onChange={(e) => setNovo({ ...novo, referencia: e.target.value })} /></Campo>}</div>
@@ -283,7 +283,7 @@ function ChatChamado({ id, aoFechar }: { id: string; aoFechar: () => void }) {
       </div>
       {c.status === 'CONCLUIDO' && <span className="peq mut">Atendimento encerrado. Para continuar, inicie um novo chat.</span>}
       {c.status !== 'CONCLUIDO' && <div className="linha"><textarea className="inp" rows={2} style={{ flex: 1 }} placeholder="Escreva sua mensagem" value={t} onChange={(e) => setT(e.target.value)} />
-        <label className="btn sec" title="Anexar arquivo (até 5 MB)">📎{anexo ? ' 1' : ''}<input type="file" hidden accept={ACEITA} onChange={(e) => { setAnexo(e.target.files?.[0] || null); e.target.value = ''; }} /></label>
+        <label className="btn sec" title="Anexar arquivo (até 5 MB)">Anexo{anexo ? ' (1)' : ''}<input type="file" hidden accept={ACEITA} onChange={(e) => { setAnexo(e.target.files?.[0] || null); e.target.value = ''; }} /></label>
         <BotaoAcao desabilitado={!t.trim() && !anexo} acao={async () => { await api('mensagemChamado', { id, texto: t, ...(anexo ? { anexo: await lerArquivo(anexo) } : {}) }); setT(''); setAnexo(null); }}>Enviar</BotaoAcao></div>}
       {anexo && <span className="peq mut">Arquivo: {anexo.name} <button className="btn sec sm" onClick={() => setAnexo(null)}>Tirar</button></span>}
       {c.status === 'CONCLUIDO' && meu && !c.avaliacao && <div className="card col" style={{ boxShadow: 'none' }}><b>Como foi o atendimento?</b>

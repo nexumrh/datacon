@@ -1,4 +1,4 @@
-/** Arquivos do chat do Suporte DATACON (usuário e equipe): ler do computador, baixar e o "cartão" do arquivo. */
+/** Arquivos do chat do SOLUTION (usuário e equipe): ler do computador, baixar e o "cartão" do arquivo. */
 import { useState } from 'react';
 import { FileText, Download } from 'lucide-react';
 import { api } from './fb';

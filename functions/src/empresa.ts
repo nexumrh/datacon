@@ -82,7 +82,7 @@ export const alterarSituacaoLoja = chamada('alterarSituacaoLoja', async (req) =>
   await db.runTransaction(async (tx) => {
     const ref = c.tenantRef.collection('lojas').doc(id), l = await tx.get(ref);
     if (!l.exists) throw erro('not-found', 'Loja não encontrada.');
-    if (l.get('suspensaPlataforma')) throw erro('failed-precondition', `Esta loja foi suspensa pelo Suporte DATACON (${l.get('situacaoMotivo') || 'sem motivo'}). Fale com o Suporte DATACON.`);
+    if (l.get('suspensaPlataforma')) throw erro('failed-precondition', `Esta loja foi suspensa pelo SOLUTION (${l.get('situacaoMotivo') || 'sem motivo'}). Fale com o SOLUTION.`);
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     tx.update(ref, { situacao, situacaoMotivo: motivo, situacaoEm: agora() });
     a.registrar({ operacao: situacao === 'ATIVA' ? 'Loja reativada' : 'Loja desativada', uid: c.uid, nome: c.nome, papel: c.papel, loja: id, alvo: id, motivo, antes: { situacao: l.get('situacao') }, depois: { situacao } });

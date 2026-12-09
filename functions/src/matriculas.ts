@@ -22,6 +22,19 @@ async function novaMatricula(dados: { tipo: 'MEMBRO' | 'SUPORTE'; uid: string; t
   }
   throw erro('resource-exhausted', 'Não foi possível gerar a matrícula. Tente de novo.');
 }
+/** Reserva a matrícula já na aprovação do cadastro (antes da pessoa ativar a conta): vai no e-mail de acesso. */
+export async function reservarMatriculaConvite(tid: string, conviteId: string, email: string): Promise<string> {
+  const ref = T(tid).collection('convites').doc(conviteId), c = await ref.get();
+  if (ehMatricula(c.get('matricula'))) return c.get('matricula');
+  const mat = await novaMatricula({ tipo: 'MEMBRO', uid: '', tid, email });
+  await Promise.all([ref.update({ matricula: mat }), MAT.doc(mat).update({ conviteId })]);
+  return mat;
+}
+/** Na ativação: liga a matrícula reservada no convite à conta criada. */
+export async function vincularMatriculaReservada(tid: string, uid: string, mat: string) {
+  if (!ehMatricula(mat)) return;
+  await Promise.all([MAT.doc(mat).set({ uid }, { merge: true }), T(tid).collection('membros').doc(uid).update({ matricula: mat })]);
+}
 /** Matrícula da pessoa na empresa (gera na primeira vez; a antiga fica em matriculaAntiga). */
 export async function garantirMatriculaMembro(tid: string, uid: string): Promise<string> {
   const ref = T(tid).collection('membros').doc(uid), m = await ref.get();

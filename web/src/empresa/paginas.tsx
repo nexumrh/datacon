@@ -234,7 +234,7 @@ export function Configuracoes() {
     <Topo titulo="Configurações da empresa" sub="Fluxo de aprovação, limites comerciais e matriz de permissões. O administrador tem acesso total à própria empresa." acoes={podeAlterar && <BotaoAcao acao={async () => { await api('salvarConfiguracoes', { ...c, permissoes: perm }); toast('Configurações salvas'); }}>Salvar</BotaoAcao>} />
     <div className="card linha entre" style={{ flexWrap: 'wrap' }}>
       <div className="col" style={{ gap: 2 }}><span className="peq mut">Empresa</span><b style={{ fontSize: 18 }}>{s.empresa?.nome}</b></div>
-      <div className="col" style={{ gap: 2, textAlign: 'right' }}><span className="peq mut">Código da empresa</span><b className="mono" style={{ fontSize: 26, letterSpacing: 2 }}>{codigoEmpresa(s.tid, s.empresa?.codigo)}</b><span className="peq mut">Informe este código ao Suporte DATACON.</span></div>
+      <div className="col" style={{ gap: 2, textAlign: 'right' }}><span className="peq mut">Código da empresa</span><b className="mono" style={{ fontSize: 26, letterSpacing: 2 }}>{codigoEmpresa(s.tid, s.empresa?.codigo)}</b><span className="peq mut">Informe este código ao SOLUTION.</span></div>
     </div>
     <div className="card col">
       <h2>Ramo do negócio</h2>

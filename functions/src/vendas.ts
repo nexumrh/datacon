@@ -101,10 +101,10 @@ async function gerenteDaLoja(c: CtxEmpresa, lojaId: string) {
   return g.empty ? { uid: null, nome: '' } : { uid: g.docs[0].id, nome: String(g.docs[0].get('nome')) };
 }
 
-/** Vendas bloqueadas pelo Suporte DATACON (ex.: falta de pagamento): orçamentos e vendas novas não entram. */
+/** Vendas bloqueadas pelo SOLUTION (ex.: falta de pagamento): orçamentos e vendas novas não entram. */
 function exigirVendasLiberadas(t: FirebaseFirestore.DocumentSnapshot) {
   const b = t.get('bloqueioVendas');
-  if (b?.ativo) throw erro('failed-precondition', `As vendas desta empresa estão bloqueadas pelo Suporte DATACON (${b.motivo || 'sem motivo'}). O administrador da empresa deve falar com o Suporte DATACON.`);
+  if (b?.ativo) throw erro('failed-precondition', `As vendas desta empresa estão bloqueadas pelo SOLUTION (${b.motivo || 'sem motivo'}). O administrador da empresa deve falar com o SOLUTION.`);
 }
 
 export const criarVenda = chamada('criarVenda', async (req) => criarVendaInterna(await exigirEmpresa(req), req.data || {}));

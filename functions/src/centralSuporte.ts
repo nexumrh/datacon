@@ -1,5 +1,5 @@
 /**
- * CENTRAL DO SUPORTE DATACON (portal suporte-datacon): o CRM da equipe de suporte da plataforma.
+ * CENTRAL DO SOLUTION (portal suporte-datacon): o CRM da equipe de suporte da plataforma.
  *
  * - Atendimento: assumir o chamado (saudação automática com o nome e a matrícula do atendente), responder com
  *   arquivos, notas internas (só a equipe vê), transferir para um colega e concluir.
@@ -122,7 +122,7 @@ export const assumirChamado = chamada('assumirChamado', async (req) => {
     const extraForm = form ? [{ de: 'atendente', t: 'Para agilizar o seu atendimento, confira e complete os dados abaixo e toque em Enviar.', em: agora() + 1, por: assinatura(a), formulario: { ...form, campos: form.campos.map((c: any) => (c.k === 'protocolo' ? { ...c, v: protFmt(prot) } : c)) } }] : [];
     tx.update(ref, { protocolo: prot, atendente: { uid: a.uid, nome: a.nome, matricula: a.matricula, em: agora() }, status: 'HUMANO', naoLidoEquipe: false, naoLidoUsuario: true, atualizadoEm: agora(),
       ...(s.get('status') !== 'HUMANO' ? { encaminhadoEm: s.get('encaminhadoEm') || agora(), concluidoEm: null } : {}), assumidoEm: s.get('assumidoEm') || agora(), msgs: [...(s.get('msgs') || []), msg, ...extraForm].slice(-MAX_MSGS) });
-    notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `${primeiro(a.nome)} (Suporte DATACON) assumiu o seu atendimento. Protocolo ${protFmt(prot)}.`, ref.id);
+    notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `${primeiro(a.nome)} (SOLUTION) assumiu o seu atendimento. Protocolo ${protFmt(prot)}.`, ref.id);
     aP.registrar({ operacao: atual?.uid ? 'Chamado assumido (estava com outro atendente)' : 'Chamado assumido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: prot, antes: atual ? { atendente: atual.nome } : null });
     aP.fechar();
   });
@@ -154,7 +154,7 @@ export const responderChamadoPlataforma = chamada('responderChamadoPlataforma', 
       ...(!atual?.uid && msgs.length ? { atendente: { uid: a.uid, nome: a.nome, matricula: a.matricula, em: agora() }, assumidoEm: agora() } : {}),
       ...(!s.get('primeiraRespostaEm') && msgs.length ? { primeiraRespostaEm: agora() } : {}),
       ...(d.concluir ? { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: assinatura(a), concluidoUid: a.uid, motivoConclusao: motivo || 'Não informado' } : { status: s.get('status') === 'BOT' || s.get('status') === 'CONCLUIDO' ? 'HUMANO' : s.get('status') }) });
-    notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Atendimento ${protFmt(prot)} ${d.concluir && !t && !arquivo ? 'concluído' : 'respondido'} pelo Suporte DATACON.${d.concluir ? ' Avalie o atendimento.' : ''}`, ref.id);
+    notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Atendimento ${protFmt(prot)} ${d.concluir && !t && !arquivo ? 'concluído' : 'respondido'} pelo SOLUTION.${d.concluir ? ' Avalie o atendimento.' : ''}`, ref.id);
     aP.registrar({ operacao: d.concluir ? 'Chamado respondido e concluído' : 'Chamado respondido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: prot, depois: { empresa: s.get('empresaNome'), arquivo: arquivo?.nome || null } });
     aP.fechar();
   });
@@ -191,7 +191,7 @@ export const transferirChamado = chamada('transferirChamado', async (req) => {
     const atual = s.get('atendente');
     if (atual?.uid && atual.uid !== a.uid && a.papel !== 'OWNER') throw erro('failed-precondition', 'Só quem está com o chamado (ou o Admin Master) transfere.');
     const aP = await prepararAuditoria(db, tx, 'plataforma');
-    const msg = { de: 'atendente', t: `Seu atendimento foi transferido para ${primeiro(dest.nome) || dest.nome}, do Suporte DATACON, que continua daqui.`, em: agora(), por: 'Suporte DATACON', auto: true };
+    const msg = { de: 'atendente', t: `Seu atendimento foi transferido para ${primeiro(dest.nome) || dest.nome}, do SOLUTION, que continua daqui.`, em: agora(), por: 'SOLUTION', auto: true };
     tx.update(ref, { atendente: { ...dest, em: agora() }, status: 'HUMANO', naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), transferidoPor: a.nome, msgs: [...(s.get('msgs') || []), msg].slice(-MAX_MSGS) });
     aP.registrar({ operacao: 'Chamado transferido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo'), antes: { atendente: atual?.nome || null }, depois: { atendente: dest.nome }, motivo: texto(d.motivo, 200) || undefined });
     aP.fechar();
@@ -245,8 +245,8 @@ export const fichaChamado = chamada('fichaChamado', async (req) => {
   const [m, u, emp, hist] = await Promise.all([T(tid).collection('membros').doc(uid).get(), auth.getUser(uid).catch(() => null), dadosEmpresa(tid), CH.where('uid', '==', uid).orderBy('criadoEm', 'desc').limit(8).get()]);
   await db.runTransaction(async (tx) => {
     const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-    aP.registrar({ operacao: 'Ficha do usuário consultada no atendimento', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo'), motivo: 'Atendimento do Suporte DATACON' });
-    aT.registrar({ operacao: 'Suporte DATACON consultou a ficha do usuário', uid: a.uid, nome: `${a.nome} (Suporte DATACON, ${a.matricula})`, papel: 'PLATAFORMA', alvo: uid, motivo: `Atendimento ${protFmt(s.get('protocolo'))}` });
+    aP.registrar({ operacao: 'Ficha do usuário consultada no atendimento', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo'), motivo: 'Atendimento do SOLUTION' });
+    aT.registrar({ operacao: 'SOLUTION consultou a ficha do usuário', uid: a.uid, nome: `${a.nome} (SOLUTION, ${a.matricula})`, papel: 'PLATAFORMA', alvo: uid, motivo: `Atendimento ${protFmt(s.get('protocolo'))}` });
     aP.fechar(); aT.fechar();
   });
   return {
@@ -265,7 +265,7 @@ export const membrosEmpresaSuporte = chamada('membrosEmpresaSuporte', async (req
   const ms2 = await T(tid).collection('membros').get();
   await db.runTransaction(async (tx) => {
     const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-    aT.registrar({ operacao: 'Suporte DATACON consultou a lista de usuários', uid: a.uid, nome: `${a.nome} (Suporte DATACON, ${a.matricula})`, papel: 'PLATAFORMA', alvo: tid, motivo: 'Atendimento do Suporte DATACON' });
+    aT.registrar({ operacao: 'SOLUTION consultou a lista de usuários', uid: a.uid, nome: `${a.nome} (SOLUTION, ${a.matricula})`, papel: 'PLATAFORMA', alvo: tid, motivo: 'Atendimento do SOLUTION' });
     aT.fechar();
   });
   const ordem = ['ADMIN', 'FINANCEIRO', 'SUPORTE_INT', 'GERENTE', 'VENDEDOR', 'CAIXA'];
@@ -298,7 +298,7 @@ export const acaoSuporte = chamada('acaoSuporte', async (req) => {
   const cat = d.categoria in MOTIVOS ? d.categoria : 'OUTRO', obs = texto(d.motivo, 300), motivo = `${MOTIVOS[cat]}${obs ? ': ' + obs : ''}`;
   if (!ativar && obs.length < 3 && cat === 'OUTRO') throw erro('invalid-argument', 'Escreva o motivo.');
   if (!['VENDAS', 'LOJA', 'USUARIO', 'EMPRESA'].includes(acao)) throw erro('invalid-argument', 'Ação inválida.');
-  const tRef = T(tid), quem = `${a.nome} (Suporte DATACON, ${a.matricula})`;
+  const tRef = T(tid), quem = `${a.nome} (SOLUTION, ${a.matricula})`;
   let revogar: string | null = null, resumo = '';
   await db.runTransaction(async (tx) => {
     const t = await tx.get(tRef); if (!t.exists) throw erro('not-found', 'Empresa não encontrada.');
@@ -309,28 +309,28 @@ export const acaoSuporte = chamada('acaoSuporte', async (req) => {
     const reg = (op: string, alvo: string) => { aP.registrar({ operacao: op, uid: a.uid, nome: a.nome, papel: a.papel, alvo, motivo }); aT.registrar({ operacao: op, uid: a.uid, nome: quem, papel: 'PLATAFORMA', alvo, motivo }); resumo = op; };
     if (acao === 'VENDAS') {
       tx.update(tRef, { bloqueioVendas: ativar ? null : { ativo: true, motivo, categoria: cat, codigo: codigoBloqueio('V', cat), em: agora(), por: quem } });
-      reg(ativar ? 'Vendas da empresa liberadas pelo Suporte DATACON' : 'Vendas da empresa bloqueadas pelo Suporte DATACON', tid);
-      notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? 'As vendas da sua empresa foram liberadas pelo Suporte DATACON.' : `As vendas da sua empresa foram bloqueadas pelo Suporte DATACON. Motivo: ${motivo}. Fale com o Suporte DATACON.`);
+      reg(ativar ? 'Vendas da empresa liberadas pelo SOLUTION' : 'Vendas da empresa bloqueadas pelo SOLUTION', tid);
+      notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? 'As vendas da sua empresa foram liberadas pelo SOLUTION.' : `As vendas da sua empresa foram bloqueadas pelo SOLUTION. Motivo: ${motivo}. Fale com o SOLUTION.`);
     } else if (acao === 'LOJA') {
       if (!l?.exists) throw erro('not-found', 'Loja não encontrada.');
       if (!ativar) tx.update(lRef!, { situacao: 'INATIVA', suspensaPlataforma: true, situacaoMotivo: motivo, bloqueioCategoria: cat, bloqueioCodigo: codigoBloqueio('L', cat), situacaoEm: agora(), situacaoAntesSuspensao: l.get('situacao') });
-      else { if (!l.get('suspensaPlataforma')) throw erro('failed-precondition', 'Esta loja não foi suspensa pela plataforma.'); tx.update(lRef!, { situacao: l.get('situacaoAntesSuspensao') || 'ATIVA', suspensaPlataforma: false, situacaoMotivo: `Reativada pelo Suporte DATACON`, situacaoEm: agora() }); }
-      reg(ativar ? `Loja ${l.get('nome')} reativada pelo Suporte DATACON` : `Loja ${l.get('nome')} suspensa pelo Suporte DATACON`, l.id);
-      notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? `A loja ${l.get('nome')} foi reativada pelo Suporte DATACON.` : `A loja ${l.get('nome')} foi suspensa pelo Suporte DATACON. Motivo: ${motivo}.`, undefined, l.id);
+      else { if (!l.get('suspensaPlataforma')) throw erro('failed-precondition', 'Esta loja não foi suspensa pela plataforma.'); tx.update(lRef!, { situacao: l.get('situacaoAntesSuspensao') || 'ATIVA', suspensaPlataforma: false, situacaoMotivo: `Reativada pelo SOLUTION`, situacaoEm: agora() }); }
+      reg(ativar ? `Loja ${l.get('nome')} reativada pelo SOLUTION` : `Loja ${l.get('nome')} suspensa pelo SOLUTION`, l.id);
+      notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? `A loja ${l.get('nome')} foi reativada pelo SOLUTION.` : `A loja ${l.get('nome')} foi suspensa pelo SOLUTION. Motivo: ${motivo}.`, undefined, l.id);
     } else if (acao === 'USUARIO') {
       if (!m?.exists) throw erro('not-found', 'Usuário não encontrado.');
       if (!ativar) { tx.update(mRef!, { status: 'BLOQUEADO', suspensoPlataforma: true, bloqueioMotivo: motivo, bloqueioCategoria: cat, bloqueioCodigo: codigoBloqueio('U', cat), bloqueioEm: agora(), bloqueioPor: quem, statusAntesSuspensao: m.get('status') }); revogar = m.id; }
       else { if (!m.get('suspensoPlataforma')) throw erro('failed-precondition', 'Este usuário não foi suspenso pela plataforma.'); tx.update(mRef!, { status: m.get('statusAntesSuspensao') === 'BLOQUEADO' ? 'BLOQUEADO' : 'ATIVO', suspensoPlataforma: false, bloqueioMotivo: null, bloqueioEm: agora(), bloqueioPor: quem }); }
-      reg(ativar ? `Usuário ${m.get('nome')} reativado pelo Suporte DATACON` : `Usuário ${m.get('nome')} (${PAPEL[m.get('papel')] || m.get('papel')}) suspenso pelo Suporte DATACON`, m.id);
-      notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? `${m.get('nome')} foi reativado pelo Suporte DATACON.` : `${m.get('nome')} foi suspenso pelo Suporte DATACON. Motivo: ${motivo}.`);
+      reg(ativar ? `Usuário ${m.get('nome')} reativado pelo SOLUTION` : `Usuário ${m.get('nome')} (${PAPEL[m.get('papel')] || m.get('papel')}) suspenso pelo SOLUTION`, m.id);
+      notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? `${m.get('nome')} foi reativado pelo SOLUTION.` : `${m.get('nome')} foi suspenso pelo SOLUTION. Motivo: ${motivo}.`);
     } else {
       if (!e?.exists) throw erro('not-found', 'Empresa não encontrada.');
       const situacao = ativar ? 'ATIVA' : 'SUSPENSA';
       if (t.get('situacao') === situacao) throw erro('failed-precondition', `A empresa já está ${ativar ? 'ativa' : 'suspensa'}.`);
       tx.update(eRef!, { situacao, situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: false, bloqueioCategoria: ativar ? null : cat, bloqueioCodigo: ativar ? null : codigoBloqueio('E', cat) });
       tx.update(tRef, { situacao, bloqueio: ativar ? null : { categoria: cat, codigo: codigoBloqueio('E', cat), motivo, em: agora() } });
-      reg(ativar ? 'Ambiente da empresa reativado pelo Suporte DATACON' : 'Ambiente da empresa suspenso pelo Suporte DATACON', tid);
-      notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? 'O ambiente da sua empresa foi reativado.' : `O ambiente da sua empresa foi suspenso. Motivo: ${motivo}. Fale com o Suporte DATACON.`);
+      reg(ativar ? 'Ambiente da empresa reativado pelo SOLUTION' : 'Ambiente da empresa suspenso pelo SOLUTION', tid);
+      notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', ativar ? 'O ambiente da sua empresa foi reativado.' : `O ambiente da sua empresa foi suspenso. Motivo: ${motivo}. Fale com o SOLUTION.`);
     }
     aP.fechar(); aT.fechar();
   });
@@ -408,7 +408,7 @@ function senhaProvisoria() {
   return base.join('');
 }
 const textoAcesso = (nome: string, matricula: string, email: string, senha: string, url: string) =>
-  `Olá, ${primeiro(nome)}! Você foi cadastrado(a) na equipe do Suporte DATACON.\n\nMatrícula: ${matricula}\nPortal: ${url}\nLogin: a sua matrícula (só os números: ${String(matricula).replace(/^M/, '')}) ou o e-mail ${email}\nSenha provisória: ${senha}\n\nNo primeiro acesso:\n1. Entre com o login e a senha provisória.\n2. Crie a sua senha nova (a provisória deixa de valer).\n3. Ative a verificação em duas etapas com o Google Authenticator (baixe na loja do celular e leia o QR Code que aparece na tela).\n\nSem o código do Google Authenticator o portal não abre. Não compartilhe a sua senha com ninguém.`;
+  `Olá, ${primeiro(nome)}! Você foi cadastrado(a) na equipe do SOLUTION.\n\nMatrícula: ${matricula}\nPortal: ${url}\nLogin: a sua matrícula (só os números: ${String(matricula).replace(/^M/, '')}) ou o e-mail ${email}\nSenha provisória: ${senha}\n\nNo primeiro acesso:\n1. Entre com o login e a senha provisória.\n2. Crie a sua senha nova (a provisória deixa de valer).\n3. Ative a verificação em duas etapas com o Google Authenticator (baixe na loja do celular e leia o QR Code que aparece na tela).\n\nSem o código do Google Authenticator o portal não abre. Não compartilhe a sua senha com ninguém.`;
 
 /**
  * Admin Master cadastra (ou reenvia o acesso de) um atendente: matrícula SUP-0001…, senha provisória, e-mail com o
@@ -452,7 +452,7 @@ export const cadastrarAtendente = chamada('cadastrarAtendente', async (req) => {
   await auth.revokeRefreshTokens(uid);
   await EQUIPE.doc(uid).update({ trocarSenha: true, acessoEnviadoEm: agora() });
   const url = urlSuporte(), msg = textoAcesso(destino.nome, matricula, destino.email, senha, url);
-  const r = emailLigado() ? await enviarEmail(destino.email, 'Seu acesso ao Suporte DATACON', msg, 'acesso-suporte') : { ok: false, erro: 'E-mail automático desligado (Brevo não configurado).' };
+  const r = emailLigado() ? await enviarEmail(destino.email, 'Seu acesso ao SOLUTION', msg, 'acesso-suporte') : { ok: false, erro: 'E-mail automático desligado (Brevo não configurado).' };
   return { uid, matricula, login: destino.email, senha, url, telefone: destino.telefone, mensagem: msg, emailEnviado: r.ok, emailErro: r.ok ? null : r.erro || null };
 });
 

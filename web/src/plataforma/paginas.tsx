@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Download, ShieldCheck, ScrollText, Users, AlertTriangle, Clock } from 'lucide-react';
 import { collection, doc, query, orderBy, limit, where } from 'firebase/firestore';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
 import { LINKS, EnviarMensagem, Destino } from './links';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCnpj, fmtCpf, fmtTel, brl, useToast, codigoEmpresa } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, SeloStatus, fmtData, fmtCnpj, fmtCpf, fmtTel, brl, useToast, codigoEmpresa, Kpi, Abas } from '../ui';
 
 const R = (c: string) => collection(db, 'plataforma', 'registro', c);
 const Carregando = () => <p className="mut">Carregando…</p>;
@@ -34,11 +35,23 @@ export function Delegacoes() {
 }
 
 export function AuditoriaSaaS() {
-  const { itens } = useLista(query(collection(db, 'plataforma', 'auditoria', 'registros'), orderBy('seq', 'desc'), limit(300)));
+  const [dias, setDias] = useState<number>(7), [de, setDe] = useState(''), [ate, setAte] = useState('');
+  const ini = dias > 0 ? Date.now() - dias * 864e5 : de ? new Date(de + 'T00:00:00').getTime() : 0, fim = dias === 0 && ate ? new Date(ate + 'T23:59:59').getTime() : 0;
+  const q = useMemo(() => query(collection(db, 'plataforma', 'auditoria', 'registros'), ...(ini ? [where('em', '>=', ini)] : []), ...(fim ? [where('em', '<=', fim)] : []), orderBy('em', 'desc'), limit(1000)), [ini, fim]);
+  const { itens } = useLista(q, [q]);
   const [v, setV] = useState<any>(null);
+  const l = itens || [], sens = l.filter((r: any) => /bloque|suspen|cancel|exclu|reprov|desativ/i.test(r.operacao || ''));
+  const csv = () => { const linhas = [['Nº', 'Data', 'Operação', 'Quem', 'Perfil', 'Sobre', 'Motivo'], ...l.map((r: any) => [r.seq, fmtData(r.em), r.operacao, r.nome, r.papel, r.alvo || '', r.motivo || ''])];
+    const b = new Blob(['\ufeff' + linhas.map((x) => x.map((c: any) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n')], { type: 'text/csv' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `auditoria-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); };
   return <div className="col">
-    <Topo titulo="Auditoria da plataforma" sub="Cadastros, aprovações, suspensões, assinaturas, acessos autorizados e eventos da plataforma. Registros imutáveis e encadeados." acoes={<BotaoAcao classe="btn sec" acao={async () => setV(await api('verificarAuditoriaPlataforma'))}>Verificar integridade</BotaoAcao>} />
+    <Topo titulo="Auditoria da plataforma" sub="Cadastros, aprovações, bloqueios, assinaturas, acessos e eventos da plataforma. Registros imutáveis e encadeados." acoes={<><button className="btn sec" onClick={csv} disabled={!l.length}><Download size={15} />Exportar (Excel)</button><BotaoAcao classe="btn sec" acao={async () => setV(await api('verificarAuditoriaPlataforma'))}><ShieldCheck size={15} />Verificar integridade</BotaoAcao></>} />
     {v && <Aviso tipo={v.ok ? 'ok' : 'erro'}>{v.ok ? `Íntegra: ${v.total} registros conferidos, nenhuma alteração ou exclusão.` : `ALTERAÇÃO DETECTADA no registro ${v.quebraEm}: ${v.motivo}.`}</Aviso>}
+    <div className="linha entre"><Abas valor={String(dias) as any} aoMudar={(k: string) => setDias(Number(k))} opcoes={[{ k: '1', t: 'Hoje' }, { k: '7', t: '7 dias' }, { k: '30', t: '30 dias' }, { k: '90', t: '90 dias' }, { k: '0', t: 'Escolher período' }] as any} />
+      {dias === 0 && <div className="linha"><input className="inp" type="date" style={{ width: 160 }} value={de} onChange={(e) => setDe(e.target.value)} /><span className="mut">até</span><input className="inp" type="date" style={{ width: 160 }} value={ate} onChange={(e) => setAte(e.target.value)} /></div>}</div>
+    <div className="kpis"><Kpi rotulo="Registros no período" valor={itens ? l.length : '…'} icone={<ScrollText />} tom="neutro" det={l.length >= 1000 ? 'mostrando os 1.000 mais recentes' : undefined} />
+      <Kpi rotulo="Pessoas" valor={new Set(l.map((r: any) => r.uid)).size} icone={<Users />} tom="neutro" />
+      <Kpi rotulo="Ações sensíveis" valor={sens.length} det="bloqueios, suspensões, cancelamentos" icone={<AlertTriangle />} tom={sens.length ? 'alerta' : 'neutro'} />
+      <Kpi rotulo="Último registro" valor={<span style={{ fontSize: 15 }}>{l[0] ? fmtData(l[0].em).slice(0, 16) : '—'}</span>} icone={<Clock />} tom="neutro" /></div>
     <TabelaAuditoria itens={itens} />
   </div>;
 }
@@ -49,10 +62,12 @@ export function Tecnico() { return <Tecnico2 extra={<IntegridadeBackups />} />; 
 export function ConfigPlataforma() {
   const cfg = useDoc(doc(db, 'plataforma', 'config')); const toast = useToast();
   return <div className="col">
-    <Topo titulo="Configurações da plataforma" />
-    <div className="card col" style={{ maxWidth: 640 }}>
-      <label className="linha" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={Boolean(cfg?.aprovarUsuariosEmpresas)} onChange={async (e) => { try { await api('salvarConfigPlataforma', { aprovarUsuariosEmpresas: e.target.checked }); toast('Configuração salva'); } catch (er: any) { toast(er.message, true); } }} style={{ marginTop: 4 }} />
-        <span><b>Liberação de gerentes e vendedores pela plataforma</b><br /><span className="mut peq">Depois da aprovação da empresa, o novo usuário também precisa ser liberado aqui (a plataforma vê só nome, perfil e empresa).</span></span></label>
+    <Topo titulo="Configurações da plataforma" sub="Aprovações automáticas, matrículas e integração com o Minhas Metas." />
+    <div className="card col" style={{ maxWidth: 720 }}><b>Aprovações</b>
+      <label className="linha" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}><input type="checkbox" checked={cfg?.aprovarEmpresasAuto !== false} onChange={async (e) => { try { await api('salvarConfigPlataforma', { aprovarUsuariosEmpresas: Boolean(cfg?.aprovarUsuariosEmpresas), aprovarEmpresasAuto: e.target.checked }); toast('Configuração salva'); } catch (er: any) { toast(er.message, true); } }} style={{ marginTop: 4 }} />
+        <span><b>Aprovar empresas automaticamente</b><br /><span className="mut peq">A empresa que se cadastra (com e-mail confirmado e CNPJ válido) recebe o ambiente na hora: o sistema cria a matrícula do administrador e manda as boas-vindas por e-mail. Desligado, o pedido espera em Solicitações de empresas.</span></span></label>
+      <label className="linha" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}><input type="checkbox" checked={!cfg?.aprovarUsuariosEmpresas} onChange={async (e) => { try { await api('salvarConfigPlataforma', { aprovarUsuariosEmpresas: !e.target.checked, aprovarEmpresasAuto: cfg?.aprovarEmpresasAuto !== false }); toast('Configuração salva'); } catch (er: any) { toast(er.message, true); } }} style={{ marginTop: 4 }} />
+        <span><b>Liberar gerentes, vendedores e caixa automaticamente</b><br /><span className="mut peq">Depois da aprovação da empresa, o novo usuário recebe na hora a matrícula e o link de acesso por e-mail. Desligado, cada um precisa ser liberado em Liberação de usuários.</span></span></label>
     </div>
     <div className="card col" style={{ maxWidth: 640 }}><b>Matrículas</b><span className="mut peq">Cada pessoa (empresas e equipe do suporte) tem uma matrícula M + 7 números, gerada pelo sistema, para entrar digitando só os números. Gere de uma vez para quem ainda está no formato antigo.</span>
       <BotaoAcao classe="btn sec" acao={async () => { const r = await api('gerarMatriculasTodas'); toast(`${r.geradas} matrícula(s) gerada(s)`); }}>Gerar as matrículas de todos</BotaoAcao></div>

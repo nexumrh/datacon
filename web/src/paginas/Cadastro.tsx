@@ -11,7 +11,7 @@ import { Aviso, Campo, Marca, mascaraCnpj, mascaraCpf, mascaraTel, fmtData, Selo
 /** Item 5: a empresa solicita acesso; o cadastro fica pendente até a análise da plataforma. */
 export default function Cadastro() {
   const s = useSessao();
-  const [email, setEmail] = useState(''); const [senha, setSenha] = useState(''); const [erro, setErro] = useState(''); const [ok, setOk] = useState(''); const [ocupado, setOcupado] = useState(false);
+  const [email, setEmail] = useState(''); const [senha, setSenha] = useState(''); const [erro, setErro] = useState(''); const [ok, setOk] = useState(''); const [ocupado, setOcupado] = useState(false); const [mat, setMat] = useState('');
   const [f, setF] = useState({ razaoSocial: '', nomeFantasia: '', cnpj: '', cidade: '', uf: 'PR', qtdLojas: '1', planoDesejado: new URLSearchParams(location.search).get('plano') || '', ramo: new URLSearchParams(location.search).get('ramo') ? ramoDe(new URLSearchParams(location.search).get('ramo')) : '', responsavelNome: '', responsavelCpf: '', responsavelTelefone: '', aceiteTermos: false });
   const [sol, setSol] = useState<any[] | null>(null);
   const u = s.user;
@@ -40,7 +40,7 @@ export default function Cadastro() {
     if (!cpfValido(f.responsavelCpf)) return setErro('CPF do responsável inválido.');
     if (!f.ramo) return setErro('Escolha o ramo da empresa.');
     setOcupado(true);
-    try { await api('solicitarCadastroEmpresa', { ...f, qtdLojas: Number(f.qtdLojas) }); }
+    try { const r: any = await api('solicitarCadastroEmpresa', { ...f, qtdLojas: Number(f.qtdLojas) }); if (r?.matricula) setMat(r.matricula); await s.recarregar(); }
     catch (er: any) { setErro(er.message); } finally { setOcupado(false); }
   }
   const up = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value });
@@ -68,7 +68,7 @@ export default function Cadastro() {
     {u?.emailVerified && (pend || aprov) && <div className="col">
       {sol!.map((x) => <div key={x.id} className="linha entre"><div><b>{x.nomeFantasia || x.razaoSocial}</b><div className="peq mut">Enviada em {fmtData(x.criadoEm)}</div></div><SeloStatus s={x.status} /></div>)}
       {pend && <Aviso>A sua solicitação está em análise pela plataforma DATACON. Você receberá a liberação neste mesmo acesso.</Aviso>}
-      {aprov && <><Aviso tipo="ok">Empresa aprovada. Código da empresa: {codigoEmpresa(aprov.tenantId, aprov.codigo)}.</Aviso><Link className="btn" to="/empresas">Entrar na empresa</Link></>}
+      {aprov && <><Aviso tipo="ok">Empresa aprovada. Código da empresa: {codigoEmpresa(aprov.tenantId, aprov.codigo)}.{mat ? <> Sua matrícula: <b className="mono">{mat}</b> (para entrar, digite só os números {mat.slice(1)}). Também enviamos por e-mail.</> : ''}</Aviso><Link className="btn" to="/empresas">Entrar na empresa</Link></>}
       <button className="btn sec" onClick={s.sair}>Sair</button>
     </div>}
     {u?.emailVerified && sol && !pend && !aprov && <form className="col" onSubmit={enviar}>

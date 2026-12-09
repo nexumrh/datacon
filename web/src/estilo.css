@@ -171,7 +171,7 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .ia-dig i{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:#A78BFA;animation:dcd 1s infinite}.ia-dig i:nth-child(2){animation-delay:.2s}.ia-dig i:nth-child(3){animation-delay:.4s}
 .ia-entrada{display:flex;gap:8px;background:#fff;padding-top:10px;border-top:1px solid var(--linha);margin-top:auto}.ia-entrada .inp{flex:1}
 
-/* Suporte DATACON */
+/* SOLUTION */
 .sup-hero{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-end;background:linear-gradient(135deg,#0C1B3A,#1D4ED8);color:#fff;border-radius:14px;padding:22px}
 .sup-btn{background:#fff;color:#0C1B3A;border-color:#fff}.sup-btn.sec{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6)}
 .sup-busca{display:flex;flex-direction:column;gap:6px;min-width:260px;flex:0 1 360px}.sup-busca .inp{background:#fff}
@@ -208,7 +208,7 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .am-liga{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--linha);border-radius:10px;padding:12px;cursor:pointer}
 
 .am-membro{flex-direction:column;gap:10px}.am-acoes{display:flex;gap:6px;justify-content:flex-end;border-top:1px solid var(--linha2);padding-top:10px;margin-top:auto}
-/* ===================================================== Portal SUPORTE DATACON (central de atendimento) */
+/* ===================================================== Portal SOLUTION (central de atendimento) */
 .cs{display:grid;grid-template-columns:220px 320px minmax(0,1fr);height:100vh;overflow:hidden;background:#F3F5F9}
 .cs-solo{min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(135deg,#0B1F3A,#13305A)}
 .cs-nav{background:#0B1F3A;color:#C9D4E5;display:flex;flex-direction:column;padding:14px 10px;gap:2px;overflow-y:auto}

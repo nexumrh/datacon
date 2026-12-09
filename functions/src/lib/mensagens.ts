@@ -1,6 +1,6 @@
 /** Mensagens prontas para os clientes do DATACON (usadas pelo site e pelo servidor, que envia por e-mail sozinho). */
 export type Modelo = 'cadastro' | 'recebido' | 'aprovada' | 'reprovada' | 'sistema' | 'caixa';
-export type Destino = { nome?: string; empresa?: string; telefone?: string; email?: string; motivo?: string };
+export type Destino = { nome?: string; empresa?: string; telefone?: string; email?: string; motivo?: string; matricula?: string };
 export type Links = { cadastro: string; sistema: string; caixa: string };
 
 export function linksDe(sistema: string, caixa?: string): Links {
@@ -40,7 +40,7 @@ O cadastro${emp} no DATACON foi aprovado. Seja bem-vindo(a)!
 
 Sistema (administrador, gerentes e vendedores):
 ${L.sistema}
-Entre com o seu e-mail${d.email ? ' (' + d.email + ')' : ''} e a senha que você criou no cadastro.
+${d.matricula ? `Sua matrícula: ${d.matricula}. Para entrar, digite só os números (${d.matricula.slice(1)}) ou o seu e-mail, e a senha que você criou no cadastro.` : `Entre com o seu e-mail${d.email ? ' (' + d.email + ')' : ''} e a senha que você criou no cadastro.`}
 
 Portal do caixa:
 ${L.caixa}

@@ -1,5 +1,5 @@
 /**
- * Suporte DATACON (parte 2) e recursos para as empresas:
+ * SOLUTION (parte 2) e recursos para as empresas:
  *  - Configuração do suporte: prazos (SLA), distribuição automática, motivos de conclusão e régua de cobrança.
  *  - Motor do suporte: distribui os chamados para quem está disponível, redistribui o que passou do prazo e aplica a
  *    régua de cobrança (aviso → bloqueio de vendas → suspensão; libera sozinho quando a mensalidade é paga).
@@ -136,8 +136,8 @@ export async function reservarProtocolo(tx: FirebaseFirestore.Transaction) {
 let modeloSaudacao = '';
 export const saudacao = (nomeUsuario: string, a: { nome: string; matricula: string }, protocolo: string) => modeloSaudacao ? modeloSaudacao.replace(/\{nome\}/g, primeiro(nomeUsuario)).replace(/\{atendente\}/g, primeiro(a.nome) || a.nome).replace(/\{protocolo\}/g, protFmt(protocolo)) : saudacaoPadrao(nomeUsuario, a, protocolo);
 const saudacaoPadrao = (nomeUsuario: string, a: { nome: string; matricula: string }, protocolo: string) =>
-  `Olá, ${primeiro(nomeUsuario)}! Meu nome é ${primeiro(a.nome) || a.nome}, do Suporte DATACON. Já estou com o seu atendimento e o número do seu protocolo é ${protFmt(protocolo)}. Anote para acompanhar. Como posso ajudar?`;
-export const assinatura = (a: { nome: string; matricula?: string }) => `${a.nome} · Suporte DATACON`;
+  `Olá, ${primeiro(nomeUsuario)}! Meu nome é ${primeiro(a.nome) || a.nome}, do SOLUTION. Já estou com o seu atendimento e o número do seu protocolo é ${protFmt(protocolo)}. Anote para acompanhar. Como posso ajudar?`;
+export const assinatura = (a: { nome: string; matricula?: string }) => `${a.nome} · SOLUTION`;
 
 // ================================================================================================= motor do suporte
 const disponivel = (u: FirebaseFirestore.DocumentSnapshot) => u.get('ativo') === true && u.get('presenca') === 'disponivel' && agora() - (Number(u.get('presencaEm')) || 0) < 3 * MIN;
@@ -210,7 +210,7 @@ async function motorFila(cfg: ConfigSuporte) {
       if ((s.get('atendente.uid') || null) !== (at?.uid || null)) return false; // alguém mexeu no meio
       const msgs = [...(s.get('msgs') || [])], nRef = c.ref.collection('interno').doc('notas'), n = await tx.get(nRef);
       const novo = s.get('protocolo') ? null : await reservarProtocolo(tx), prot = s.get('protocolo') || novo!.p; novo?.gravar();
-      if (at?.uid) msgs.push({ de: 'atendente', t: `Para agilizar, o seu atendimento passou para ${primeiro(ag.nome)}, do Suporte DATACON.`, em: agora(), por: 'Suporte DATACON', auto: true });
+      if (at?.uid) msgs.push({ de: 'atendente', t: `Para agilizar, o seu atendimento passou para ${primeiro(ag.nome)}, do SOLUTION.`, em: agora(), por: 'SOLUTION', auto: true });
       msgs.push({ de: 'atendente', t: saudacao(s.get('nome'), ag, prot), em: agora() + 1, por: assinatura(ag), auto: true });
       tx.update(c.ref, { protocolo: prot, atendente: { ...ag, em: agora() }, assumidoEm: s.get('assumidoEm') || agora(), naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), msgs: msgs.slice(-MAX_MSGS), ...(at?.uid ? { redistribuidoEm: agora() } : {}) });
       tx.set(nRef, { itens: [...(n.get('itens') || []), { t: `Atribuído a ${ag.nome} (${ag.matricula}) pelo sistema: ${motivo}.`, em: agora(), por: 'Sistema', acao: true }].slice(-200) });
@@ -252,11 +252,11 @@ async function motorCobranca(cfg: ConfigSuporte) {
       aP.registrar({ operacao: op, uid: 'sistema', nome: 'Cobrança automática', papel: 'PLATAFORMA', alvo: tid, motivo });
       aT.registrar({ operacao: op, uid: 'sistema', nome: 'Cobrança automática DATACON', papel: 'PLATAFORMA', alvo: tid, motivo });
       notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', passo === 'AVISAR' ? `Mensalidade do DATACON em atraso (${brl(total)}). Regularize para evitar o bloqueio das vendas em ${Math.max(0, cfg.cobranca.bloquearVendasDias - dias)} dia(s).`
-        : passo === 'BLOQUEAR' ? `As vendas foram bloqueadas por falta de pagamento (${brl(total)} em atraso). Pague a mensalidade para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl(total)} em atraso). Fale com o Suporte DATACON.`);
+        : passo === 'BLOQUEAR' ? `As vendas foram bloqueadas por falta de pagamento (${brl(total)} em atraso). Pague a mensalidade para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl(total)} em atraso). Fale com o SOLUTION.`);
       aP.fechar(); aT.fechar();
     });
     const email = e.get('responsavelEmail');
-    if (email && emailLigado() && passo !== 'SUSPENDER') await enviarEmail(email, passo === 'AVISAR' ? 'Mensalidade do DATACON em atraso' : 'Vendas bloqueadas no DATACON', `Olá, ${primeiro(e.get('responsavelNome'))}!\n\n${passo === 'AVISAR' ? 'Identificamos mensalidade em atraso' : 'As vendas da sua empresa foram bloqueadas por mensalidade em atraso'}: ${cobs.map((c) => `${c.get('descricao')} — ${brl(c.get('valor'))}, vencida em ${dataBR(c.get('vencimento'))}`).join('; ')}.\n\nAssim que o pagamento for confirmado, ${passo === 'AVISAR' ? 'tudo continua normalmente' : 'as vendas são liberadas na hora'}. Dúvidas: chat do Suporte DATACON, dentro do sistema.`, 'cobranca').catch(() => null);
+    if (email && emailLigado() && passo !== 'SUSPENDER') await enviarEmail(email, passo === 'AVISAR' ? 'Mensalidade do DATACON em atraso' : 'Vendas bloqueadas no DATACON', `Olá, ${primeiro(e.get('responsavelNome'))}!\n\n${passo === 'AVISAR' ? 'Identificamos mensalidade em atraso' : 'As vendas da sua empresa foram bloqueadas por mensalidade em atraso'}: ${cobs.map((c) => `${c.get('descricao')} — ${brl(c.get('valor'))}, vencida em ${dataBR(c.get('vencimento'))}`).join('; ')}.\n\nAssim que o pagamento for confirmado, ${passo === 'AVISAR' ? 'tudo continua normalmente' : 'as vendas são liberadas na hora'}. Dúvidas: chat do SOLUTION, dentro do sistema.`, 'cobranca').catch(() => null);
     n++;
   }
   return n;
@@ -385,8 +385,8 @@ export const iaSuporte = chamada('iaSuporte', async (req) => {
   const base = (await artigosDaBase()).slice(0, 40).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 300)}`).join('\n');
   const contexto = `Sistema: DATACON (vendas de celulares, caixa, estoque com IMEI, clientes, notas fiscais, Minhas Metas). Usuário: ${primeiro(s.get('nome'))} (${s.get('papel')}) da empresa ${s.get('empresaNome')}. Assunto: ${s.get('assunto')}.`;
   const sistema = modo === 'resumo'
-    ? 'Você ajuda a equipe do Suporte DATACON. Resuma o atendimento em português do Brasil, em até 6 linhas: 1) o que a pessoa precisa; 2) o que já foi feito; 3) humor da pessoa (calma, impaciente ou irritada) e se falou em cancelar; 4) próximo passo sugerido. Não invente fatos.'
-    : `Você escreve respostas para o atendente do Suporte DATACON mandar ao usuário. Português do Brasil, educado, direto, no máximo 6 linhas, com passo a passo numerado quando for instrução. Use os artigos da base quando servirem. Não prometa prazos nem devoluções de dinheiro. Não peça senha. Se não souber, sugira encaminhar à equipe técnica. Responda só com o texto da mensagem.\n\nArtigos da base:\n${base || '(nenhum)'}`;
+    ? 'Você ajuda a equipe do SOLUTION. Resuma o atendimento em português do Brasil, em até 6 linhas: 1) o que a pessoa precisa; 2) o que já foi feito; 3) humor da pessoa (calma, impaciente ou irritada) e se falou em cancelar; 4) próximo passo sugerido. Não invente fatos.'
+    : `Você escreve respostas para o atendente do SOLUTION mandar ao usuário. Português do Brasil, educado, direto, no máximo 6 linhas, com passo a passo numerado quando for instrução. Use os artigos da base quando servirem. Não prometa prazos nem devoluções de dinheiro. Não peça senha. Se não souber, sugira encaminhar à equipe técnica. Responda só com o texto da mensagem.\n\nArtigos da base:\n${base || '(nenhum)'}`;
   try { const t = (await chat(m, sistema, `${contexto}\n\nConversa:\n${conversa}`)).trim(); if (t) return { texto: t, modo }; } catch (e: any) {
     return { texto: await iaLocal(s, modo), modo, semIA: true, aviso: `A IA não respondeu (${/401|403/.test(String(e?.message)) ? 'chave recusada pelo provedor' : /429/.test(String(e?.message)) ? 'limite de uso atingido' : e?.name === 'TimeoutError' ? 'demorou demais' : String(e?.message || e).slice(0, 80)}): texto montado pela base de conhecimento.` };
   }
@@ -677,7 +677,7 @@ async function motorIncidentes(cfg: ConfigSuporte) {
     const msg = inc.get('mensagem'); if (!msg) continue;
     const avisados: string[] = inc.get('avisados') || [], desde2 = Number(inc.get('respondidoEm')) || agora();
     const novos = (await CH.where('criadoEm', '>=', desde2 - 5 * MIN).limit(200).get()).docs.filter((c) => !avisados.includes(c.id) && c.get('status') !== 'CONCLUIDO' && temasDoChamado(c.data()).includes(inc.get('tema')) && (c.get('msgs') || []).some((m: any) => m.de === 'user'));
-    for (const c of novos) await c.ref.update({ msgs: [...(c.get('msgs') || []), { de: 'bot', t: `Aviso do Suporte DATACON: ${msg}`, em: agora(), por: 'Suporte DATACON' }].slice(-MAX_MSGS), naoLidoUsuario: true, incidenteId: inc.id, atualizadoEm: agora() }).catch(() => null);
+    for (const c of novos) await c.ref.update({ msgs: [...(c.get('msgs') || []), { de: 'bot', t: `Aviso do SOLUTION: ${msg}`, em: agora(), por: 'SOLUTION' }].slice(-MAX_MSGS), naoLidoUsuario: true, incidenteId: inc.id, atualizadoEm: agora() }).catch(() => null);
     if (novos.length) await inc.ref.update({ avisados: [...avisados, ...novos.map((c) => c.id)].slice(-500), chamados: [...new Set([...(inc.get('chamados') || []), ...novos.map((c) => c.id)])].slice(-300) });
   }
   return n;
@@ -695,7 +695,7 @@ export const responderIncidente = chamada('responderIncidente', async (req) => {
       const s = await tx.get(CH.doc(id)); if (!s.exists || s.get('status') === 'CONCLUIDO') return false;
       tx.update(s.ref, { msgs: [...(s.get('msgs') || []), { de: 'atendente', t, em: agora(), por: assinatura(ag), ...(d.concluir ? {} : { auto: true }) }].slice(-MAX_MSGS), naoLidoUsuario: true, naoLidoEquipe: false, incidenteId: ref.id, atualizadoEm: agora(),
         ...(s.get('primeiraRespostaEm') ? {} : { primeiraRespostaEm: agora() }), ...(d.concluir ? { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: assinatura(ag), concluidoUid: p.uid, motivoConclusao: motivo } : { status: 'HUMANO' }) });
-      notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Chamado ${protFmt(s.get('protocolo'))} respondido pelo Suporte DATACON.`, s.id);
+      notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Chamado ${protFmt(s.get('protocolo'))} respondido pelo SOLUTION.`, s.id);
       return true;
     });
     if (ok) n++;
@@ -734,7 +734,7 @@ export const MODELOS_RESPOSTA: { titulo: string; atalho: string; texto: string; 
   { titulo: 'Aguardando aprovação', atalho: 'aprovacao', texto: 'O seu cadastro está aguardando liberação. Quem aprova é o administrador da sua empresa (em Gerentes e vendedores). Depois de liberado, você recebe o link para criar a senha.', etiquetas: ['Acesso'] },
   { titulo: 'Autenticador (duas etapas)', atalho: '2fa', texto: 'O código de 6 números vem do app Google Authenticator do seu celular e muda a cada 30 segundos. Confira se o horário do celular está automático. Se você trocou ou perdeu o celular, o administrador da empresa pede a redefinição para nós.', etiquetas: ['Acesso'] },
   { titulo: 'Cadastrar vendedor ou gerente', atalho: 'usuario', texto: 'O administrador cadastra em Gerentes e vendedores → "Cadastrar usuário", com nome, CPF, e-mail, perfil e lojas. Depois de liberado, a pessoa recebe o link para criar a senha.', etiquetas: ['Acesso'] },
-  { titulo: 'Usuário suspenso', atalho: 'suspenso', texto: 'O seu acesso está suspenso, {nome}. Para regularizar, o administrador da sua empresa precisa falar com o Suporte DATACON.', etiquetas: ['Acesso'] },
+  { titulo: 'Usuário suspenso', atalho: 'suspenso', texto: 'O seu acesso está suspenso, {nome}. Para regularizar, o administrador da sua empresa precisa falar com o SOLUTION.', etiquetas: ['Acesso'] },
   { titulo: 'Trocar de empresa', atalho: 'empresa', texto: 'Se você trabalha em mais de uma empresa, toque no seu nome no menu e em "Trocar de empresa" para escolher a outra.' },
   // ---- vendas
   { titulo: 'Como fazer uma venda', atalho: 'venda', texto: 'Em Vendas: escolha a loja, leia o código ou o IMEI do aparelho e dos acessórios, escolha o cliente e as formas de pagamento. A venda fica "aguardando pagamento" até o caixa confirmar e o aparelho fica reservado.', etiquetas: ['Vendas'] },
@@ -745,7 +745,7 @@ export const MODELOS_RESPOSTA: { titulo: string; atalho: string; texto: string; 
   { titulo: 'Troca e devolução', atalho: 'troca', texto: 'Abra a venda em Ordens e protocolos e escolha "Troca ou devolução". A troca gera crédito para uma nova venda; devolução com estorno precisa da autorização do administrador e o valor é pago pelo caixa.', etiquetas: ['Vendas'] },
   { titulo: 'Garantia e assistência', atalho: 'garantia', texto: 'Em Garantias e assistência, consulte pelo IMEI ou pelo número da ordem. "Abrir assistência" registra o defeito e gera o termo para o cliente assinar; o sistema avisa quando o prazo de 30 dias está chegando.', etiquetas: ['Vendas'] },
   { titulo: 'Cadastro de cliente', atalho: 'cliente', texto: 'Em Clientes, toque em "Novo cliente" e informe nome, CPF e telefone. Por segurança, não mande dados de clientes aqui no chat.' },
-  { titulo: 'Vendas bloqueadas', atalho: 'vendasbloq', texto: 'As vendas da {empresa} estão bloqueadas no momento. O resto do sistema continua funcionando. Para liberar, o administrador da empresa precisa regularizar com o Suporte DATACON.', etiquetas: ['Financeiro'] },
+  { titulo: 'Vendas bloqueadas', atalho: 'vendasbloq', texto: 'As vendas da {empresa} estão bloqueadas no momento. O resto do sistema continua funcionando. Para liberar, o administrador da empresa precisa regularizar com o SOLUTION.', etiquetas: ['Financeiro'] },
   // ---- caixa e pagamento
   { titulo: 'Senha do caixa', atalho: 'caixa', texto: 'No caixa, entre com o seu CPF e a senha do caixa (a padrão é datacon123, a não ser que o administrador tenha trocado em Configurações). Na primeira vez no computador, informe o código da empresa ({codigoEmpresa}). Deu certo?', etiquetas: ['Caixa'] },
   { titulo: 'Abrir e fechar o caixa', atalho: 'abrircaixa', texto: 'Abra o caixa no início do dia informando o dinheiro da gaveta. No fechamento, conte o dinheiro e informe os valores; se houver diferença, o sistema pede a justificativa e avisa o administrador.', etiquetas: ['Caixa'] },
@@ -772,8 +772,8 @@ export const MODELOS_RESPOSTA: { titulo: string; atalho: string; texto: string; 
   { titulo: 'Instabilidade geral', atalho: 'instabilidade', texto: 'Identificamos uma instabilidade e a nossa equipe já está trabalhando na correção. Avisamos por aqui assim que normalizar. Pedimos desculpas pelo transtorno.', etiquetas: ['Bug'] },
   { titulo: 'Problema corrigido', atalho: 'corrigido', texto: 'O problema foi corrigido, {nome}! Atualize a página (Ctrl + F5) e tente de novo. Deu certo?' },
   { titulo: 'Fora do escopo', atalho: 'escopo', texto: 'Esse assunto não é do sistema DATACON, {nome}, então não consigo resolver por aqui. Posso ajudar em algo do sistema?' },
-  { titulo: 'Pedido do administrador', atalho: 'admin', texto: 'Essa alteração só pode ser pedida pelo administrador da {empresa}, {nome}. Peça para ele entrar em contato com o Suporte DATACON.' },
-  { titulo: 'Resolvido (macro: concluir)', atalho: 'resolvido', texto: 'Que bom que resolvemos, {nome}! Vou concluir o atendimento. Se precisar, é só abrir o chat de novo. Obrigado por falar com o Suporte DATACON.', concluir: true, motivo: 'Dúvida de uso do sistema' },
+  { titulo: 'Pedido do administrador', atalho: 'admin', texto: 'Essa alteração só pode ser pedida pelo administrador da {empresa}, {nome}. Peça para ele entrar em contato com o SOLUTION.' },
+  { titulo: 'Resolvido (macro: concluir)', atalho: 'resolvido', texto: 'Que bom que resolvemos, {nome}! Vou concluir o atendimento. Se precisar, é só abrir o chat de novo. Obrigado por falar com o SOLUTION.', concluir: true, motivo: 'Dúvida de uso do sistema' },
   { titulo: 'Senha resolvida (macro)', atalho: 'senhaok', texto: 'Acesso resolvido, {nome}! Vou concluir o atendimento. Qualquer coisa é só chamar.', concluir: true, motivo: 'Acesso e senha', etiquetas: ['Acesso'] },
   { titulo: 'Caixa resolvido (macro)', atalho: 'caixaok', texto: 'Caixa funcionando, {nome}! Vou concluir o atendimento. Bom trabalho!', concluir: true, motivo: 'Caixa e recebimento', etiquetas: ['Caixa'] },
   { titulo: 'Sem resposta (macro: concluir)', atalho: 'semresposta', texto: 'Como não tivemos retorno, vou concluir este atendimento, {nome}. Se ainda precisar, é só iniciar um novo chat.', concluir: true, motivo: 'Outro' },
@@ -839,7 +839,7 @@ export async function aplicarAtrasoNexumPay(tid: string, dias: number, total: nu
     aP.registrar({ operacao: op, uid: 'sistema', nome: 'Nexum Pay', papel: 'PLATAFORMA', alvo: tid, motivo });
     aT.registrar({ operacao: op, uid: 'sistema', nome: 'Cobrança automática DATACON', papel: 'PLATAFORMA', alvo: tid, motivo });
     notificar(tx, tid, 'ADMIN', 'SITUACAO_EMPRESA', passo === 'AVISAR' ? `Mensalidade do DATACON em atraso (${brl(total)}). Pague pelo app Nexum Pay para evitar o bloqueio das vendas.`
-      : passo === 'BLOQUEAR' ? `As vendas foram bloqueadas por falta de pagamento (${brl(total)} em atraso). Pague pelo app Nexum Pay para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl(total)} em atraso). Pague pelo app Nexum Pay ou fale com o Suporte DATACON.`);
+      : passo === 'BLOQUEAR' ? `As vendas foram bloqueadas por falta de pagamento (${brl(total)} em atraso). Pague pelo app Nexum Pay para liberar na hora.` : `O DATACON foi suspenso por falta de pagamento (${brl(total)} em atraso). Pague pelo app Nexum Pay ou fale com o SOLUTION.`);
     aP.fechar(); aT.fechar();
   });
   return passo;

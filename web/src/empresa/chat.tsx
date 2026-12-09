@@ -1,7 +1,7 @@
 /**
  * Atendimento do DATACON: a "bolinha" de chat no canto da tela, igual à da NexumCell e do NEXUM RH.
  * O assistente responde primeiro (assuntos do menu e base de ajuda); o atendente humano entra só em último caso.
- * Protocolo no formato AAAA + número (ex.: 2026000123). Os chamados são os mesmos do Suporte DATACON.
+ * Protocolo no formato AAAA + número (ex.: 2026000123). Os chamados são os mesmos do SOLUTION.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, doc, query, where, orderBy, limit } from 'firebase/firestore';
@@ -44,13 +44,13 @@ export default function ChatSuporte() {
         const tela = location.pathname.replace(/^.*\/app/, '/app');
         const r = await api<{ id: string }>('abrirChamado', { categoria: 'PROBLEMA', atendente: true, assunto: `Erro no sistema: ${msg}`.slice(0, 120), mensagem: `Apareceu este erro: "${msg}"\nTela: ${document.title} (${tela})\nHorário: ${new Date().toLocaleString('pt-BR')}\nNavegador: ${navigator.userAgent.slice(0, 140)}` });
         if (anexo && anexo.base64.length < 6.5e6) await api('mensagemChamado', { id: r.id, texto: 'Print da tela no momento do erro', anexo }).catch(() => null);
-        setId(r.id); setTela('chat'); toast('Erro enviado ao Suporte DATACON. Um atendente responde por aqui.');
+        setId(r.id); setTela('chat'); toast('Erro enviado ao SOLUTION. Um atendente responde por aqui.');
       } catch (e: any) { toast(e?.message || 'Não foi possível reportar', true); } finally { setOcupado(false); }
     };
     return () => { delete (window as any).__dcReportar; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.pode('suporte.cadastrar')]);
-  // a página do Suporte DATACON abre o chat pelo botão "Conversar agora"
+  // a página do SOLUTION abre o chat pelo botão "Conversar agora"
   useEffect(() => { const f = () => setAberto(true); window.addEventListener('dc-abrir-chat', f); return () => window.removeEventListener('dc-abrir-chat', f); }, []);
   // ao abrir o painel, retoma o atendimento em andamento
   useEffect(() => { if (aberto && !id) { const a: any = lista.find((c: any) => c.status !== 'CONCLUIDO' && c.origemChat) || lista.find((c: any) => c.naoLidoUsuario); if (a) { setId(a.id); setTela('chat'); } } }, [aberto]);
@@ -89,7 +89,7 @@ export default function ChatSuporte() {
         </> : <>
           {msgs.map((m, i) => { const dd = dia(m.em), mostraDia = dd !== d0; d0 = dd; const lado = m.de === 'user' ? 'user' : m.de === 'atendente' || m.de === 'interno' ? 'atendente' : 'bot';
             return <div key={i}>{mostraDia && <div className="dia">{dd}</div>}
-              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">{m.por || 'Suporte DATACON'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}{m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}>📘 Passo a passo com imagens</button>}
+              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">{m.por || 'SOLUTION'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}{m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}>Passo a passo com imagens</button>}
                 {m.formulario && (m.formulario.respondido ? <div className="frm ok">{m.formulario.campos.map((f: any) => <div key={f.k}><span>{f.rot}</span><b>{m.formulario.valores?.[f.k] || '—'}</b></div>)}<small>✓ Enviado</small></div>
                   : <div className="frm">{m.formulario.campos.map((f: any) => <label key={f.k}><span>{f.rot}{f.obrig ? ' *' : ''}</span><input value={form[f.k] ?? f.v ?? ''} readOnly={!!f.fixo} placeholder={f.dica || ''} onChange={(e) => setForm({ ...form, [f.k]: e.target.value })} /></label>)}
                     <button disabled={ocupado || ch.status === 'CONCLUIDO'} onClick={() => fazer(async () => { await api('responderFormularioChamado', { id: ch.id, valores: Object.fromEntries(m.formulario.campos.map((f: any) => [f.k, form[f.k] ?? f.v ?? ''])) }); setForm({}); toast('Dados enviados'); })}>Enviar</button></div>)}</div></div>
@@ -112,8 +112,8 @@ export default function ChatSuporte() {
         <button aria-label="Enviar" onClick={enviar}><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5 21 12 3 3.5 3 10l12 2-12 2z" /></svg></button>
       </div>
       {(() => { if (tela !== 'chat' || !ch || ch.status !== 'HUMANO') return null; const u = [...msgs].reverse().find((m: any) => !m.aviso), pz = Number(ch.prazoRespostaMin) || 0; if (!pz || u?.de !== 'atendente' || u.auto) return null;
-        const r = Math.ceil((Number(u.em) + pz * 60000 - Date.now()) / 60000); return <div className="anx" style={{ color: '#9A3412', background: '#FFF7ED' }}>⏱ Responda {r > 120 ? `em até ${Math.round(r / 60)} h` : r > 0 ? `em até ${r} min` : 'agora'} para manter o atendimento aberto.</div>; })()}
-      {anexo && <div className="anx">📎 {anexo.name} <button onClick={() => setAnexo(null)} aria-label="Tirar o arquivo">✕</button></div>}
+        const r = Math.ceil((Number(u.em) + pz * 60000 - Date.now()) / 60000); return <div className="anx" style={{ color: '#9A3412', background: '#FFF7ED' }}>Responda {r > 120 ? `em até ${Math.round(r / 60)} h` : r > 0 ? `em até ${r} min` : 'agora'} para manter o atendimento aberto.</div>; })()}
+      {anexo && <div className="anx">Anexo: {anexo.name} <button onClick={() => setAnexo(null)} aria-label="Tirar o arquivo">✕</button></div>}
       <div className="pw">Não escreva CPF nem telefone de clientes no chat.</div>
     </div>}
     {verArt && <ArtigoVisor id={verArt} aoFechar={() => setVerArt(null)} />}
