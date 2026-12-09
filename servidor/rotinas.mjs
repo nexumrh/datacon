@@ -2464,12 +2464,12 @@ async function modelo() {
   if (!s.get("ativo") || !s.get("chave")) return null;
   return { url: String(s.get("url")), modelo: String(s.get("modelo")), chave: decifrar(await chaveDaPlataforma(), s.get("chave")) };
 }
-async function chamarModelo(m, modeloNome, sistema, usuario2, json) {
+async function chamarModelo(m, modeloNome, sistema, usuario2, json, maxTokens = 600) {
   const r = await fetch(m.url, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${m.chave}` },
-    signal: AbortSignal.timeout(2e4),
-    body: JSON.stringify({ model: modeloNome, temperature: 0.1, max_tokens: 600, ...json ? { response_format: { type: "json_object" } } : {}, messages: [{ role: "system", content: sistema }, { role: "user", content: usuario2 }] })
+    signal: AbortSignal.timeout(maxTokens > 600 ? 4e4 : 2e4),
+    body: JSON.stringify({ model: modeloNome, temperature: 0.1, max_tokens: maxTokens, .../gpt-oss/.test(modeloNome) ? { reasoning_effort: "low" } : {}, ...json ? { response_format: { type: "json_object" } } : {}, messages: [{ role: "system", content: sistema }, { role: "user", content: usuario2 }] })
   });
   if (!r.ok) {
     const corpo = await r.text().catch(() => "");
@@ -2478,22 +2478,26 @@ async function chamarModelo(m, modeloNome, sistema, usuario2, json) {
     e.corpo = corpo;
     throw e;
   }
-  const j = await r.json();
-  return String(j.choices?.[0]?.message?.content || "");
+  const j = await r.json(), txt = String(j.choices?.[0]?.message?.content || "");
+  if (j.choices?.[0]?.finish_reason === "length" && !json) {
+    const k = Math.max(txt.lastIndexOf(".\n"), txt.lastIndexOf(". "), txt.lastIndexOf("."));
+    return k > txt.length * 0.5 ? txt.slice(0, k + 1) : txt;
+  }
+  return txt;
 }
 async function modeloPlataforma() {
   const s = await CFG.get();
   if (!s.get("chave") || !s.get("url")) return null;
   return { url: String(s.get("url")), modelo: String(s.get("modelo") || "llama-3.3-70b-versatile"), chave: decifrar(await chaveDaPlataforma(), s.get("chave")) };
 }
-async function chat(m, sistema, usuario2, json = false) {
+async function chat(m, sistema, usuario2, json = false, maxTokens = 600) {
   try {
-    return await chamarModelo(m, m.modelo, sistema, usuario2, json);
+    return await chamarModelo(m, m.modelo, sistema, usuario2, json, maxTokens);
   } catch (e) {
     if (!((e?.status === 400 || e?.status === 404) && /model/i.test(String(e?.corpo || "")))) throw e;
     for (const alt of RESERVA.filter((x) => x !== m.modelo)) {
       try {
-        return await chamarModelo(m, alt, sistema, usuario2, json);
+        return await chamarModelo(m, alt, sistema, usuario2, json, maxTokens);
       } catch {
       }
     }
@@ -4800,15 +4804,19 @@ Sem o c\xF3digo do Google Authenticator o portal n\xE3o abre. N\xE3o compartilhe
       "DATACON Gestor: app do celular do administrador e do gerente (vendas do dia, abrir e fechar caixa, chat com o SOLUTION).",
       "Rob\xF4 de diagn\xF3stico (ficha do atendimento e chamado t\xE9cnico): confere conta, empresa, lojas, matr\xEDcula, autenticador, entrada do caixa, caixa esquecido e erros do servidor das \xFAltimas 48 horas, e corrige com um toque (desbloquear caixa/autenticador, gerar matr\xEDcula, religar acesso, reativar conta).",
       "Ferramentas por e-mail da equipe t\xE9cnica: criar senha nova, links de acesso com a matr\xEDcula, pedir prints (evid\xEAncias) e QR Code novo do autenticador, sempre para o e-mail que a pessoa informou no atendimento.",
-      "O caixa N\xC3O tem recebimento de mercadoria: entrada de produtos \xE9 no Estoque (Entrada de aparelhos e Acess\xF3rios). No caixa aparecem as VENDAS da loja aguardando pagamento."
+      '"Receber" no DATACON CAIXA \xE9 receber o PAGAMENTO das vendas (n\xE3o existe recebimento de mercadoria no caixa; entrada de produtos \xE9 no Estoque). Venda que n\xE3o aparece no caixa para receber: 1) o vendedor precisa ter finalizado a venda (fica "Aguardando pagamento"); 2) o caixa precisa estar aberto na MESMA loja da venda; 3) venda sem pagamento em 1 hora \xE9 cancelada sozinha e some; 4) venda com desconto acima do limite fica "Desconto pendente" at\xE9 o gerente autorizar; 5) busque pelo n\xFAmero da ordem (VEN-\u2026) ou nome do cliente e toque em Atualizar.'
     ];
     SIS_TECNICO = `Voc\xEA ajuda o Admin Master (equipe t\xE9cnica do DATACON) a responder um chamado que o atendente do SOLUTION n\xE3o soube resolver.
 Fatos do sistema (use s\xF3 estes; n\xE3o invente fun\xE7\xF5es, telas, c\xF3digos de backup ou prazos):
 - ${FATOS_DATACON.join("\n- ")}
-Formato OBRIGAT\xD3RIO, em portugu\xEAs do Brasil, texto simples (sem tabelas, sem t\xEDtulos com #, sem negrito, sem linhas ---), no m\xE1ximo 120 palavras:
-Resposta: uma ou duas frases dizendo o que fazer.
-Passos: no m\xE1ximo 5 passos numerados, curtos.
-Para o cliente: uma frase que o atendente pode mandar.
+Formato OBRIGAT\xD3RIO, em portugu\xEAs do Brasil, texto simples (sem tabelas, sem t\xEDtulos com #, sem negrito, sem linhas ---), entre 80 e 160 palavras, SEMPRE completo (nunca pare no meio), cada parte em linhas separadas:
+Causa prov\xE1vel: uma frase.
+O que fazer:
+1. passo curto
+2. passo curto
+(de 3 a 5 passos, cada um em uma linha)
+Para o cliente: uma ou duas frases educadas e completas que o atendente pode mandar.
+Entenda primeiro o que a pessoa quis dizer; se for amb\xEDguo, escolha a leitura mais comum no dia a dia de uma loja.
 Se faltar informa\xE7\xE3o, troque os passos por uma \xFAnica pergunta objetiva do que precisa ser verificado.
 Use o resultado do rob\xF4 quando houver: aponte a causa e a corre\xE7\xE3o dele.`;
     iaTecnico = chamada("iaTecnico", async (req) => {
@@ -4826,7 +4834,7 @@ Rob\xF4 de diagn\xF3stico (${new Date(dg.em).toLocaleString("pt-BR", { timeZone:
 ${(dg.itens || []).filter((i) => i.status !== "ok").map((i) => `- ${i.titulo}: ${i.detalhe}`).join("\n") || "- tudo certo"}` : "\n\n(O rob\xF4 de diagn\xF3stico ainda n\xE3o rodou: se for problema de acesso, sugira rodar o rob\xF4 na ficha.)";
         const r = (await chat2(m, SIS_TECNICO, `Assunto: ${t.get("assunto")}${diag}
 
-${conversa}`)).trim();
+${conversa}`, false, 1600)).trim();
         return { texto: textoLimpo(r) };
       } catch (e) {
         return { texto: "", aviso: `A IA n\xE3o respondeu (${String(e?.message || e).slice(0, 80)}).` };

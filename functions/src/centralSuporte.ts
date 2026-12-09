@@ -527,15 +527,19 @@ const FATOS_DATACON = [
   'DATACON Gestor: app do celular do administrador e do gerente (vendas do dia, abrir e fechar caixa, chat com o SOLUTION).',
   'Robô de diagnóstico (ficha do atendimento e chamado técnico): confere conta, empresa, lojas, matrícula, autenticador, entrada do caixa, caixa esquecido e erros do servidor das últimas 48 horas, e corrige com um toque (desbloquear caixa/autenticador, gerar matrícula, religar acesso, reativar conta).',
   'Ferramentas por e-mail da equipe técnica: criar senha nova, links de acesso com a matrícula, pedir prints (evidências) e QR Code novo do autenticador, sempre para o e-mail que a pessoa informou no atendimento.',
-  'O caixa NÃO tem recebimento de mercadoria: entrada de produtos é no Estoque (Entrada de aparelhos e Acessórios). No caixa aparecem as VENDAS da loja aguardando pagamento.',
+  '"Receber" no DATACON CAIXA é receber o PAGAMENTO das vendas (não existe recebimento de mercadoria no caixa; entrada de produtos é no Estoque). Venda que não aparece no caixa para receber: 1) o vendedor precisa ter finalizado a venda (fica "Aguardando pagamento"); 2) o caixa precisa estar aberto na MESMA loja da venda; 3) venda sem pagamento em 1 hora é cancelada sozinha e some; 4) venda com desconto acima do limite fica "Desconto pendente" até o gerente autorizar; 5) busque pelo número da ordem (VEN-…) ou nome do cliente e toque em Atualizar.',
 ];
 const SIS_TECNICO = `Você ajuda o Admin Master (equipe técnica do DATACON) a responder um chamado que o atendente do SOLUTION não soube resolver.
 Fatos do sistema (use só estes; não invente funções, telas, códigos de backup ou prazos):
 - ${FATOS_DATACON.join('\n- ')}
-Formato OBRIGATÓRIO, em português do Brasil, texto simples (sem tabelas, sem títulos com #, sem negrito, sem linhas ---), no máximo 120 palavras:
-Resposta: uma ou duas frases dizendo o que fazer.
-Passos: no máximo 5 passos numerados, curtos.
-Para o cliente: uma frase que o atendente pode mandar.
+Formato OBRIGATÓRIO, em português do Brasil, texto simples (sem tabelas, sem títulos com #, sem negrito, sem linhas ---), entre 80 e 160 palavras, SEMPRE completo (nunca pare no meio), cada parte em linhas separadas:
+Causa provável: uma frase.
+O que fazer:
+1. passo curto
+2. passo curto
+(de 3 a 5 passos, cada um em uma linha)
+Para o cliente: uma ou duas frases educadas e completas que o atendente pode mandar.
+Entenda primeiro o que a pessoa quis dizer; se for ambíguo, escolha a leitura mais comum no dia a dia de uma loja.
 Se faltar informação, troque os passos por uma única pergunta objetiva do que precisa ser verificado.
 Use o resultado do robô quando houver: aponte a causa e a correção dele.`;
 /** Tira markdown pesado da resposta da IA (tabelas, títulos, negrito, separadores) e limita o tamanho. */
@@ -553,7 +557,7 @@ export const iaTecnico = chamada('iaTecnico', async (req) => {
   const conversa = (t.get('msgs') || []).slice(-30).map((x: any) => `${x.de === 'tecnico' ? 'EQUIPE TÉCNICA' : x.de === 'sistema' ? 'SISTEMA' : 'ATENDENTE'}: ${String(x.t || '').slice(0, 1200)}`).join('\n');
   try {
     const dg = t.get('diagnostico'), diag = dg ? `\n\nRobô de diagnóstico (${new Date(dg.em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}): ${dg.resumo}\n${(dg.itens || []).filter((i: any) => i.status !== 'ok').map((i: any) => `- ${i.titulo}: ${i.detalhe}`).join('\n') || '- tudo certo'}` : '\n\n(O robô de diagnóstico ainda não rodou: se for problema de acesso, sugira rodar o robô na ficha.)';
-    const r = (await chat(m, SIS_TECNICO, `Assunto: ${t.get('assunto')}${diag}\n\n${conversa}`)).trim();
+    const r = (await chat(m, SIS_TECNICO, `Assunto: ${t.get('assunto')}${diag}\n\n${conversa}`, false, 1600)).trim();
     return { texto: textoLimpo(r) };
   } catch (e: any) { return { texto: '', aviso: `A IA não respondeu (${String(e?.message || e).slice(0, 80)}).` }; }
 });
