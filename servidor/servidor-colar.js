@@ -871,7 +871,7 @@ function chamada(nome, fn) {
         throw e;
       }
       const ref = db.collection("plataforma").doc("tecnico").collection("erros").doc();
-      await ref.set({ funcao: nome, em: agora(), mensagem: String(e?.message || e).slice(0, 500), uid: req.auth?.uid || null }).catch(() => {
+      await ref.set({ funcao: nome, em: agora(), mensagem: String(e?.message || e).slice(0, 500), uid: req.auth?.uid || null, tid: req.auth?.token?.tid || null }).catch(() => {
       });
       throw new HttpsError("internal", `N\xE3o foi poss\xEDvel concluir a opera\xE7\xE3o. C\xF3digo do erro: ${ref.id}`);
     }
@@ -4165,9 +4165,11 @@ ${conversa}`)).trim();
 var tecnicoFerramentas_exports = {};
 __export(tecnicoFerramentas_exports, {
   acaoTecnicaEmail: () => acaoTecnicaEmail,
+  artigoDaSolucao: () => artigoDaSolucao,
   corrigirDiagnostico: () => corrigirDiagnostico,
   diagnosticarUsuario: () => diagnosticarUsuario,
-  diagnosticoParaIA: () => diagnosticoParaIA
+  diagnosticoParaIA: () => diagnosticoParaIA,
+  salvarModeloTecnico: () => salvarModeloTecnico
 });
 import { createHash as createHash2 } from "node:crypto";
 async function alvo(chamadoId) {
@@ -4243,7 +4245,7 @@ async function diagnosticoParaIA(ch) {
   const d = await diagnosticar(String(ch.get("tid")), String(ch.get("uid")));
   return { em: agora(), por: "Rob\xF4 (autom\xE1tico)", resumo: d.resumo, itens: d.itens };
 }
-var CH2, TEC, T7, HORA, NOME_PAPEL2, PORTAL, RAIZ, sha, protFmt2, quando, diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail;
+var CH2, TEC, T7, HORA, NOME_PAPEL2, PORTAL, RAIZ, sha, protFmt2, quando, diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, MODELOS, salvarModeloTecnico, artigoDaSolucao;
 var init_tecnicoFerramentas = __esm({
   "../functions/src/tecnicoFerramentas.ts"() {
     "use strict";
@@ -4376,6 +4378,64 @@ var init_tecnicoFerramentas = __esm({
         aT.fechar();
       });
       return { ok: true, email: email.replace(/^(.).*(@.*)$/, "$1***$2") };
+    });
+    MODELOS = db.collection("plataforma").doc("tecnico").collection("modelos");
+    salvarModeloTecnico = chamada("salvarModeloTecnico", async (req) => {
+      const a = await atendente(req), d = req.data || {};
+      if (a.papel !== "OWNER") throw erro("permission-denied", "S\xF3 a equipe t\xE9cnica (Admin Master).");
+      if (d.excluir && d.id) {
+        await MODELOS.doc(String(d.id)).delete();
+        return { ok: true };
+      }
+      const titulo = texto(d.titulo, 80), corpo = String(d.texto || "").slice(0, 3e3).trim();
+      if (titulo.length < 3 || corpo.length < 10) throw erro("invalid-argument", "Escreva o t\xEDtulo e o texto do modelo.");
+      const ref = d.id ? MODELOS.doc(String(d.id)) : MODELOS.doc();
+      await ref.set({ titulo, texto: corpo, atualizadoEm: agora(), por: a.nome, usos: FieldValue.increment(0) }, { merge: true });
+      return { id: ref.id };
+    });
+    artigoDaSolucao = chamada("artigoDaSolucao", async (req) => {
+      const a = await atendente(req);
+      if (a.papel !== "OWNER") throw erro("permission-denied", "S\xF3 a equipe t\xE9cnica (Admin Master).");
+      const t = await TEC.doc(String(req.data?.id || "")).get();
+      if (!t.exists) throw erro("not-found", "Chamado t\xE9cnico n\xE3o encontrado.");
+      const resp = [...t.get("msgs") || []].reverse().find((x) => x.de === "tecnico");
+      if (!resp) throw erro("failed-precondition", "Responda o chamado antes de criar o artigo.");
+      let titulo = String(req.data?.titulo || t.get("assunto") || "Solu\xE7\xE3o da equipe t\xE9cnica").slice(0, 100), passos = [], palavras = [];
+      try {
+        const { modeloPlataforma: modeloPlataforma2, chat: chat2 } = await Promise.resolve().then(() => (init_ia(), ia_exports));
+        const m = await modeloPlataforma2();
+        if (m) {
+          const conv = (t.get("msgs") || []).slice(-20).map((x) => `${x.de === "tecnico" ? "EQUIPE T\xC9CNICA" : "ATENDENTE"}: ${String(x.t || "").slice(0, 900)}`).join("\n");
+          const j = JSON.parse(String(await chat2(m, 'Transforme a solu\xE7\xE3o deste chamado t\xE9cnico do sistema DATACON (lojas de celular) em um artigo curto de base de conhecimento para lojistas. Responda s\xF3 JSON: {"titulo":"pergunta ou problema como o lojista falaria (at\xE9 80 caracteres)","passos":["passo curto",...],"palavras":["palavra-chave",...]}. De 3 a 7 passos, portugu\xEAs do Brasil, sem nomes de pessoas, empresas, CPF ou n\xFAmeros de ordem; 5 a 12 palavras-chave em min\xFAsculas.', `Assunto: ${t.get("assunto")}
+
+${conv}`, true, 1200)).replace(/^```json|```$/g, "").trim());
+          if (j?.titulo) titulo = texto(j.titulo, 100);
+          if (Array.isArray(j?.passos)) passos = j.passos.map((x) => texto(x, 500)).filter(Boolean).slice(0, 10);
+          if (Array.isArray(j?.palavras)) palavras = j.palavras.map((x) => texto(x, 40).toLowerCase()).filter(Boolean).slice(0, 20);
+        }
+      } catch {
+      }
+      if (!passos.length) passos = String(resp.t).split("\n").map((x) => x.replace(/^\s*(\d+[.)]|[-*])\s*/, "").replace(/\*\*/g, "").trim()).filter((x) => x.length > 3).slice(0, 10);
+      const ref = await db.collection("baseConhecimento").add({
+        titulo,
+        resumo: "",
+        passos: passos.map((x) => ({ texto: x, imagem: null })),
+        texto: passos.map((x, i) => `${i + 1}. ${x}`).join("\n"),
+        categoria: "FUNCIONALIDADE",
+        ativo: true,
+        publico: true,
+        palavras,
+        origem: `tec:${t.id}`,
+        criadoEm: agora(),
+        criadoPor: `${a.nome} (equipe t\xE9cnica)`,
+        atualizadoEm: agora(),
+        atualizadoPor: a.nome,
+        usos: 0,
+        util: 0,
+        naoUtil: 0
+      });
+      await t.ref.update({ artigoId: ref.id, msgs: FieldValue.arrayUnion({ de: "sistema", t: `Solu\xE7\xE3o publicada na base de conhecimento: "${titulo}". O assistente do chat j\xE1 pode usar.`, em: agora(), por: "Sistema" }) });
+      return { id: ref.id, titulo };
     });
   }
 });
@@ -5228,6 +5288,7 @@ __export(src_exports, {
   aprovarPedidoCompra: () => aprovarPedidoCompra,
   aprovarTransferencia: () => aprovarTransferencia,
   aprovarUsuarioPlataforma: () => aprovarUsuarioPlataforma,
+  artigoDaSolucao: () => artigoDaSolucao,
   assumirChamado: () => assumirChamado,
   ativarAtendente: () => ativarAtendente,
   ativarConta: () => ativarConta,
@@ -5447,6 +5508,7 @@ __export(src_exports, {
   salvarMesas: () => salvarMesas,
   salvarMeta: () => salvarMeta,
   salvarMetasPlataforma: () => salvarMetasPlataforma,
+  salvarModeloTecnico: () => salvarModeloTecnico,
   salvarPagamentoIntegrado: () => salvarPagamentoIntegrado,
   salvarPlano: () => salvarPlano,
   salvarPreferenciasAvisos: () => salvarPreferenciasAvisos,

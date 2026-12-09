@@ -194,3 +194,40 @@ export async function diagnosticoParaIA(ch: FirebaseFirestore.DocumentSnapshot) 
   const d = await diagnosticar(String(ch.get('tid')), String(ch.get('uid')));
   return { em: agora(), por: 'Robô (automático)', resumo: d.resumo, itens: d.itens };
 }
+
+// ------------------------------------------------------------------------------------------------ modelos de resposta do técnico
+const MODELOS = db.collection('plataforma').doc('tecnico').collection('modelos');
+export const salvarModeloTecnico = chamada('salvarModeloTecnico', async (req) => {
+  const a = await atendente(req), d = req.data || {};
+  if (a.papel !== 'OWNER') throw erro('permission-denied', 'Só a equipe técnica (Admin Master).');
+  if (d.excluir && d.id) { await MODELOS.doc(String(d.id)).delete(); return { ok: true }; }
+  const titulo = texto(d.titulo, 80), corpo = String(d.texto || '').slice(0, 3000).trim();
+  if (titulo.length < 3 || corpo.length < 10) throw erro('invalid-argument', 'Escreva o título e o texto do modelo.');
+  const ref = d.id ? MODELOS.doc(String(d.id)) : MODELOS.doc();
+  await ref.set({ titulo, texto: corpo, atualizadoEm: agora(), por: a.nome, usos: FieldValue.increment(0) }, { merge: true });
+  return { id: ref.id };
+});
+
+// ------------------------------------------------------------------------------------------------ solução vira artigo da base
+/** Ao resolver, a equipe técnica transforma a solução em artigo da base de conhecimento (a IA organiza; o assistente passa a usar). */
+export const artigoDaSolucao = chamada('artigoDaSolucao', async (req) => {
+  const a = await atendente(req); if (a.papel !== 'OWNER') throw erro('permission-denied', 'Só a equipe técnica (Admin Master).');
+  const t = await TEC.doc(String(req.data?.id || '')).get(); if (!t.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
+  const resp = [...(t.get('msgs') || [])].reverse().find((x: any) => x.de === 'tecnico');
+  if (!resp) throw erro('failed-precondition', 'Responda o chamado antes de criar o artigo.');
+  let titulo = String(req.data?.titulo || t.get('assunto') || 'Solução da equipe técnica').slice(0, 100), passos: string[] = [], palavras: string[] = [];
+  try {
+    const { modeloPlataforma, chat } = await import('./ia');
+    const m = await modeloPlataforma();
+    if (m) {
+      const conv = (t.get('msgs') || []).slice(-20).map((x: any) => `${x.de === 'tecnico' ? 'EQUIPE TÉCNICA' : 'ATENDENTE'}: ${String(x.t || '').slice(0, 900)}`).join('\n');
+      const j = JSON.parse(String(await chat(m, 'Transforme a solução deste chamado técnico do sistema DATACON (lojas de celular) em um artigo curto de base de conhecimento para lojistas. Responda só JSON: {"titulo":"pergunta ou problema como o lojista falaria (até 80 caracteres)","passos":["passo curto",...],"palavras":["palavra-chave",...]}. De 3 a 7 passos, português do Brasil, sem nomes de pessoas, empresas, CPF ou números de ordem; 5 a 12 palavras-chave em minúsculas.', `Assunto: ${t.get('assunto')}\n\n${conv}`, true, 1200)).replace(/^```json|```$/g, '').trim());
+      if (j?.titulo) titulo = texto(j.titulo, 100); if (Array.isArray(j?.passos)) passos = j.passos.map((x: any) => texto(x, 500)).filter(Boolean).slice(0, 10); if (Array.isArray(j?.palavras)) palavras = j.palavras.map((x: any) => texto(x, 40).toLowerCase()).filter(Boolean).slice(0, 20);
+    }
+  } catch { /* sem IA: usa a resposta como está */ }
+  if (!passos.length) passos = String(resp.t).split('\n').map((x) => x.replace(/^\s*(\d+[.)]|[-*])\s*/, '').replace(/\*\*/g, '').trim()).filter((x) => x.length > 3).slice(0, 10);
+  const ref = await db.collection('baseConhecimento').add({ titulo, resumo: '', passos: passos.map((x) => ({ texto: x, imagem: null })), texto: passos.map((x, i) => `${i + 1}. ${x}`).join('\n'), categoria: 'FUNCIONALIDADE', ativo: true, publico: true,
+    palavras, origem: `tec:${t.id}`, criadoEm: agora(), criadoPor: `${a.nome} (equipe técnica)`, atualizadoEm: agora(), atualizadoPor: a.nome, usos: 0, util: 0, naoUtil: 0 });
+  await t.ref.update({ artigoId: ref.id, msgs: FieldValue.arrayUnion({ de: 'sistema', t: `Solução publicada na base de conhecimento: "${titulo}". O assistente do chat já pode usar.`, em: agora(), por: 'Sistema' }) });
+  return { id: ref.id, titulo };
+});

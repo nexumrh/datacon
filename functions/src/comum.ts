@@ -40,7 +40,7 @@ export function chamada<T>(nome: string, fn: (req: CallableRequest<any>) => Prom
     catch (e: any) {
       if (e instanceof HttpsError) { if (observadores[nome]) await observadores[nome](req, e).catch(() => null); throw e; }
       const ref = db.collection('plataforma').doc('tecnico').collection('erros').doc();
-      await ref.set({ funcao: nome, em: agora(), mensagem: String(e?.message || e).slice(0, 500), uid: req.auth?.uid || null }).catch(() => {});
+      await ref.set({ funcao: nome, em: agora(), mensagem: String(e?.message || e).slice(0, 500), uid: req.auth?.uid || null, tid: req.auth?.token?.tid || null }).catch(() => {});
       throw new HttpsError('internal', `Não foi possível concluir a operação. Código do erro: ${ref.id}`);
     }
   });
