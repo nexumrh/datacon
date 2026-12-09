@@ -34,8 +34,16 @@ async function comIdempotencia<T>(nome: string, req: CallableRequest<any>, fn: (
   catch (e) { await ref.delete().catch(() => null); throw e; }
 }
 
+// manutenção geral (ligada pelo Admin Master ou pelo Nexum Pay): o servidor também recusa as chamadas das empresas
+let manut: { em: number; ativo: boolean; msg: string } = { em: 0, ativo: false, msg: '' };
+async function emManutencao() {
+  if (Date.now() - manut.em > 20000) { const d = await db.collection('statusSistema').doc('manutencao').get().catch(() => null); manut = { em: Date.now(), ativo: !!d?.get('ativo'), msg: String(d?.get('mensagem') || '') }; }
+  return manut;
+}
+export const esquecerManutencao = () => { manut.em = 0; };
 export function chamada<T>(nome: string, fn: (req: CallableRequest<any>) => Promise<T>) {
   return onCall({ region: REGIAO, cors: true }, async (req) => {
+    if (!req.auth?.token?.plat) { const m = await emManutencao(); if (m.ativo) throw new HttpsError('unavailable', `DATACON em manutenção. ${m.msg || 'Volte em instantes.'}`); }
     try { return await comIdempotencia(nome, req, fn); }
     catch (e: any) {
       if (e instanceof HttpsError) { if (observadores[nome]) await observadores[nome](req, e).catch(() => null); throw e; }

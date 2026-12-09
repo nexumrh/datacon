@@ -867,8 +867,19 @@ async function comIdempotencia(nome, req, fn) {
     throw e;
   }
 }
+async function emManutencao() {
+  if (Date.now() - manut.em > 2e4) {
+    const d = await db.collection("statusSistema").doc("manutencao").get().catch(() => null);
+    manut = { em: Date.now(), ativo: !!d?.get("ativo"), msg: String(d?.get("mensagem") || "") };
+  }
+  return manut;
+}
 function chamada(nome, fn) {
   return onCall({ region: REGIAO, cors: true }, async (req) => {
+    if (!req.auth?.token?.plat) {
+      const m = await emManutencao();
+      if (m.ativo) throw new HttpsError("unavailable", `DATACON em manuten\xE7\xE3o. ${m.msg || "Volte em instantes."}`);
+    }
     try {
       return await comIdempotencia(nome, req, fn);
     } catch (e) {
@@ -890,7 +901,7 @@ function novoToken() {
 function notificar(tx, tid, para, tipo, texto2, ref, lojaId) {
   tx.create(db.collection("tenants").doc(tid).collection("notificacoes").doc(), { para, tipo, texto: texto2, ref: ref || null, lojaId: lojaId || null, lida: false, em: agora() });
 }
-var APP_URL, observadores, IDEMPOTENTES, senhaForte;
+var APP_URL, observadores, IDEMPOTENTES, manut, esquecerManutencao, senhaForte;
 var init_comum = __esm({
   "../functions/src/comum.ts"() {
     "use strict";
@@ -901,6 +912,10 @@ var init_comum = __esm({
     APP_URL = defineString("APP_URL", { default: "https://datacon-homolog.web.app" });
     observadores = {};
     IDEMPOTENTES = /* @__PURE__ */ new Set(["criarVenda", "registrarContagem", "abrirChamado", "confirmarPagamento", "movimentarAcessorio"]);
+    manut = { em: 0, ativo: false, msg: "" };
+    esquecerManutencao = () => {
+      manut.em = 0;
+    };
     senhaForte = (s) => typeof s === "string" && /^\d{6}$/.test(s);
   }
 });
@@ -4583,6 +4598,7 @@ __export(tecnicoFerramentas_exports, {
   acaoTecnicaEmail: () => acaoTecnicaEmail,
   artigoDaSolucao: () => artigoDaSolucao,
   corrigirDiagnostico: () => corrigirDiagnostico,
+  definirManutencao: () => definirManutencao,
   diagnosticarUsuario: () => diagnosticarUsuario,
   diagnosticoParaIA: () => diagnosticoParaIA,
   salvarModeloTecnico: () => salvarModeloTecnico
@@ -4677,7 +4693,7 @@ function explicarErro(m) {
   if (/quota|RESOURCE_EXHAUSTED|429/i.test(m)) return "limite de uso atingido no momento.";
   return m.slice(0, 160);
 }
-var CH3, TEC2, T8, HORA, NOME_PAPEL2, PORTAL, RAIZ, sha, protFmt3, quando, diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, MODELOS, salvarModeloTecnico, artigoDaSolucao;
+var CH3, TEC2, T8, HORA, NOME_PAPEL2, PORTAL, RAIZ, sha, protFmt3, quando, diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, MODELOS, salvarModeloTecnico, artigoDaSolucao, definirManutencao;
 var init_tecnicoFerramentas = __esm({
   "../functions/src/tecnicoFerramentas.ts"() {
     "use strict";
@@ -4879,6 +4895,21 @@ ${conv}`, true, 1200)).replace(/^```json|```$/g, "").trim());
       });
       await t.ref.update({ artigoId: ref.id, msgs: FieldValue.arrayUnion({ de: "sistema", t: `Solu\xE7\xE3o publicada na base de conhecimento: "${titulo}". O assistente do chat j\xE1 pode usar.`, em: agora(), por: "Sistema" }) });
       return { id: ref.id, titulo };
+    });
+    definirManutencao = chamada("definirManutencao", async (req) => {
+      const p = await exigirPlataforma(req, ["OWNER"]), d = req.data || {}, ativo = !!d.ativo, ref = db.collection("statusSistema").doc("manutencao");
+      const ant = await ref.get(), hist = (ant.get("historico") || []).slice(-19);
+      const reg = {
+        ativo,
+        mensagem: ativo ? String(d.mensagem || "").slice(0, 400) : "",
+        previsao: ativo ? String(d.previsao || "").slice(0, 40) : "",
+        em: agora(),
+        por: p.nome || "Admin Master",
+        ...ativo ? { inicio: agora() } : { inicio: ant.get("inicio") || null, fim: agora() }
+      };
+      await ref.set({ ...reg, historico: [...hist, { ativo, em: agora(), por: reg.por, mensagem: reg.mensagem }] });
+      esquecerManutencao();
+      return { ok: true, ativo };
     });
   }
 });
@@ -5820,6 +5851,7 @@ __export(src_exports, {
   criarVenda: () => criarVenda,
   definirAssinatura: () => definirAssinatura,
   definirContagem: () => definirContagem,
+  definirManutencao: () => definirManutencao,
   desativar2fa: () => desativar2fa,
   destinatariosFechamento: () => destinatariosFechamento,
   diagnosticarUsuario: () => diagnosticarUsuario,

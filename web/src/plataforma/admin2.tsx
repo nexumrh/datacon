@@ -321,3 +321,31 @@ export function ProvedorIA() {
     </div>
   </div>;
 }
+
+// ------------------------------------------------------------------------------------------------ manutenção geral
+/** Botão Manutenção (topo do Admin Master): coloca todos os sistemas das empresas em manutenção e tira depois. */
+export function BotaoManutencao() {
+  const s = useSessao(), toast = useToast(), ref = useMemo(() => doc(db, 'statusSistema', 'manutencao'), []), m: any = useDoc(ref, [ref]);
+  const [ab, setAb] = useState(false), [msg, setMsg] = useState(''), [prev, setPrev] = useState('');
+  if (s.plat !== 'OWNER') return null;
+  const ativo = !!m?.ativo;
+  const hora = (min: number) => new Date(Date.now() + min * 60e3).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return <>
+    {ativo
+      ? <BotaoAcao classe="btn sm manut-on" confirmar="Tirar todos os sistemas da manutenção? As empresas voltam a usar na hora." acao={async () => { await api('definirManutencao', { ativo: false }); toast('Manutenção desativada: sistemas liberados'); }}><Wrench size={15} />Em manutenção · Desativar</BotaoAcao>
+      : <button className="btn sec sm manut-bt" onClick={() => { setMsg('Estamos fazendo uma melhoria no sistema. Volte em instantes.'); setPrev(''); setAb(true); }}><Wrench size={15} />Manutenção</button>}
+    {ab && <Modal titulo="Colocar os sistemas em manutenção" sub="Portais do administrador, gerente e vendedor, DATACON Gestor e DATACON CAIXA" icone={<Wrench />} tom="erro" aoFechar={() => setAb(false)}
+      rodape={<BotaoAcao classe="btn perigo" acao={async () => { await api('definirManutencao', { ativo: true, mensagem: msg, previsao: prev }); toast('Sistemas em manutenção'); setAb(false); }}><Wrench size={15} />Ativar manutenção</BotaoAcao>}>
+      <div className="col"><Aviso tipo="alerta">Na hora, todas as empresas veem a tela de manutenção e não conseguem usar o sistema (nem o caixa). O Admin Master e o SOLUTION continuam funcionando. Quando terminar, toque em <b>Em manutenção · Desativar</b> no topo.</Aviso>
+        <Campo rotulo="Mensagem para as empresas"><textarea className="inp" rows={3} maxLength={400} value={msg} onChange={(e) => setMsg(e.target.value)} /></Campo>
+        <Campo rotulo="Previsão de volta (opcional)"><div className="col" style={{ gap: 6 }}><div className="linha" style={{ gap: 6 }}>{[[15, '15 min'], [30, '30 min'], [60, '1 hora'], [120, '2 horas']].map(([n, t]) => <button key={n} type="button" className="btn sec sm" onClick={() => setPrev(`às ${hora(Number(n))}`)}>{t}</button>)}</div>
+          <input className="inp" maxLength={40} value={prev} placeholder="Ex.: às 23h30" onChange={(e) => setPrev(e.target.value)} /></div></Campo></div></Modal>}
+  </>;
+}
+/** Faixa no Admin Master e no SOLUTION enquanto os sistemas estão em manutenção. */
+export function FaixaManutencao() {
+  const s = useSessao(), toast = useToast(), ref = useMemo(() => doc(db, 'statusSistema', 'manutencao'), []), m: any = useDoc(ref, [ref]);
+  if (!m?.ativo) return null;
+  return <div className="manut-faixa"><Wrench size={18} /><div style={{ flex: 1 }}><b>Sistemas das empresas em manutenção</b><span>Desde {fmtData(m.inicio || m.em).slice(11, 16)} por {m.por || 'Admin Master'}{m.previsao ? ` · previsão de volta ${m.previsao}` : ''}. As empresas veem a tela de manutenção.</span></div>
+    {s.plat === 'OWNER' && <BotaoAcao classe="btn sm" confirmar="Tirar todos os sistemas da manutenção?" acao={async () => { await api('definirManutencao', { ativo: false }); toast('Manutenção desativada'); }}>Desativar manutenção</BotaoAcao>}</div>;
+}
