@@ -92,7 +92,7 @@ function Mesa({ embutido = false }: { embutido?: boolean }) {
   };
   const n = (k: string) => todos.filter(filtros[k]).length, novosMeus = todos.filter((c) => filtros.meus(c) && c.naoLidoEquipe).length;
   const tecNovos = tecs.filter((t) => t.naoLidoSuporte && t.criadoPor?.uid === uid).length;
-  const lista = vista in filtros ? todos.filter(soIds ? (c) => soIds.includes(c.id) : filtros[vista]).filter((c) => !q || `${c.protocolo} ${c.empresaNome} ${c.empresaCodigo || ''} ${c.nome} ${c.assunto} ${c.lojaNome || ''}`.toLowerCase().includes(q.toLowerCase()))
+  const lista = vista in filtros ? todos.filter(soIds ? (c) => soIds.includes(c.id) : filtros[vista]).filter((c) => !q || `${c.protocolo} ${c.empresaNome} ${c.empresaCodigo || ''} ${c.empresaId || ''} ${c.nome} ${c.assunto} ${c.lojaNome || ''}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => (vista === 'entrada' ? (PESO[b.prioridade] || 1) - (PESO[a.prioridade] || 1) || (a.encaminhadoEm || a.atualizadoEm) - (b.encaminhadoEm || b.atualizadoEm) : b.atualizadoEm - a.atualizadoEm)) : [];
   const fora = useDoc(sel && !todos.some((c) => c.id === sel) ? doc(db, 'suporteChamados', sel) : null, [sel, todos.some((c) => c.id === sel)]);
   const atual = todos.find((c) => c.id === sel) || (fora ? { ...fora, id: sel } : null);
@@ -246,7 +246,7 @@ function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string
   return <section className="cs-conv">
     <header className="cs-conv-h">
       <Av nome={c.nome} t={42} />
-      <div style={{ flex: 1, minWidth: 0 }}><b>{c.nome}</b><span className="peq mut" style={{ display: 'block' }}>{PAPEL[c.papel] || c.papel} · {c.empresaNome} (cód. {c.empresaCodigo || '—'}){c.lojaNome ? ` · ${c.lojaNome}` : ''} · {c.protocolo ? `Protocolo ${protFmt(c.protocolo)}` : 'Sem protocolo: é gerado quando você assume ou responde'}{c.ordemProtocolo ? ` · Ordem ${c.ordemProtocolo}` : ''}{c.tecnicoNumero ? ` · ${c.tecnicoNumero}${c.tecnicoPrazoEm ? ` (equipe técnica até ${fmtData(c.tecnicoPrazoEm).slice(0, 16)})` : ''}` : ''}</span></div>
+      <div style={{ flex: 1, minWidth: 0 }}><b>{c.nome}</b><span className="peq mut" style={{ display: 'block' }}>{PAPEL[c.papel] || c.papel} · {c.empresaNome} (cód. {c.empresaCodigo || '—'}{c.empresaId ? ` · ID ${c.empresaId}` : ''}){c.lojaNome ? ` · ${c.lojaNome}` : ''} · {c.protocolo ? `Protocolo ${protFmt(c.protocolo)}` : 'Sem protocolo: é gerado quando você assume ou responde'}{c.ordemProtocolo ? ` · Ordem ${c.ordemProtocolo}` : ''}{c.tecnicoNumero ? ` · ${c.tecnicoNumero}${c.tecnicoPrazoEm ? ` (equipe técnica até ${fmtData(c.tecnicoPrazoEm).slice(0, 16)})` : ''}` : ''}</span></div>
       <span className="cs-st" style={{ color: ST[c.status]?.[1], background: (ST[c.status]?.[1] || '#64748B') + '18' }}>{ST[c.status]?.[0] || c.status}</span>
       {c.status !== 'CONCLUIDO' && !meu && <BotaoAcao classe="btn sm" confirmar={!livre ? `Este chamado está com ${c.atendente.nome}. Assumir mesmo assim?` : undefined} acao={() => api('assumirChamado', { id: c.id, forcar: !livre })}>{livre ? 'Assumir' : 'Assumir mesmo assim'}</BotaoAcao>}
       <button className="btn sec sm" title="Transferir" onClick={() => setModal('transferir')}><ArrowRightLeft size={15} /></button>
@@ -475,7 +475,7 @@ export function EmpresaAcoes({ emp, usuario, chamado, lojaChamado, aoMudar }: { 
   const suspensa = emp.situacao !== 'ATIVA', vendasBloq = !!emp.bloqueioVendas;
   return <>
     <div className="cs-sec"><h4>Empresa</h4>
-      <Kv k="Nome" v={emp.nome} /><Kv k="Código" v={emp.codigo} />{emp.cnpj && <Kv k="CNPJ" v={fmtCnpj(emp.cnpj)} />}{emp.razaoSocial && <Kv k="Razão social" v={emp.razaoSocial} />}
+      <Kv k="Nome" v={emp.nome} /><Kv k="ID da empresa" v={<span className="mono">{emp.idEmpresa || '—'}</span>} /><Kv k="Código" v={emp.codigo} />{emp.cnpj && <Kv k="CNPJ" v={fmtCnpj(emp.cnpj)} />}{emp.razaoSocial && <Kv k="Razão social" v={emp.razaoSocial} />}
       {emp.cidade && <Kv k="Cidade" v={emp.cidade} />}<Kv k="Plano" v={`${emp.plano || 'Sem plano'}${emp.assinatura ? ` · ${String(emp.assinatura).replace(/_/g, ' ').toLowerCase()}` : ''}`} />
       <Kv k="Situação" v={suspensa ? <span className="selo erro">Suspensa</span> : <span className="selo ok">Ativa</span>} />
       <Kv k="Vendas" v={vendasBloq ? <span className="selo erro">Bloqueadas</span> : <span className="selo ok">Liberadas</span>} />

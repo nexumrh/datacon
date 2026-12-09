@@ -82,7 +82,7 @@ export function Empresas() {
   const [q, setQ] = useState(''), [f, setF] = useState(''), [ficha, setFicha] = useState<string | null>(null), [ass, setAss] = useState<any>(null), [sit, setSit] = useState<any>(null), [motivo, setMotivo] = useState(''), toast = useToast();
   const todos = itens || [], k = q.trim().toLowerCase();
   const FIL: Record<string, (e: any) => boolean> = { '': () => true, ATIVA: (e) => e.situacao === 'ATIVA', SUSPENSA: (e) => e.situacao !== 'ATIVA', ATRASADA: (e) => ['ATRASADA', 'PENDENTE'].includes(e.assinatura?.situacao), SEM: (e) => !e.plano };
-  const l = todos.filter(FIL[f]).filter((e: any) => !k || `${e.nomeFantasia} ${e.razaoSocial} ${e.cnpj} ${e.cidade} ${codigoEmpresa(e.tenantId, e.codigo)} ${e.responsavelNome}`.toLowerCase().includes(k));
+  const l = todos.filter(FIL[f]).filter((e: any) => !k || `${e.nomeFantasia} ${e.razaoSocial} ${e.cnpj} ${e.cidade} ${codigoEmpresa(e.tenantId, e.codigo)} ${e.idEmpresa || ''} ${e.responsavelNome}`.toLowerCase().includes(k));
   const mrr = todos.filter((e: any) => e.situacao === 'ATIVA' && ['EM_DIA', 'PENDENTE', 'ATRASADA'].includes(e.assinatura?.situacao)).reduce((s: number, e: any) => s + (Number(e.assinatura?.valor) || 0), 0);
   return <div className="col">
     <Topo titulo="Empresas e assinaturas" sub="Todas as empresas, o plano, a assinatura e a equipe de cada uma. Abra a ficha para ver os logins, a matrícula de cada pessoa e reenviar o acesso." />
@@ -92,7 +92,7 @@ export function Empresas() {
       <label className="m2-busca"><Search size={16} /><input placeholder="Código, nome, CNPJ, cidade ou responsável" value={q} onChange={(e) => setQ(e.target.value)} /></label></div>
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
     <div className="card" style={{ padding: 0 }}>{!itens ? <Carregando /> : !l.length ? <div className="vazio">Nenhuma empresa.</div> : <div className="rolagem"><table className="tab"><thead><tr><th>Código</th><th>Empresa</th><th>Responsável</th><th>Plano e assinatura</th><th>Uso</th><th>Situação</th><th></th></tr></thead><tbody>
-      {l.map((e: any) => <tr key={e.id} className="clic" onClick={() => setFicha(e.tenantId)}><td className="mono"><b>{codigoEmpresa(e.tenantId, e.codigo)}</b></td>
+      {l.map((e: any) => <tr key={e.id} className="clic" onClick={() => setFicha(e.tenantId)}><td className="mono"><b>{codigoEmpresa(e.tenantId, e.codigo)}</b>{e.idEmpresa && <div className="peq mut">{e.idEmpresa}</div>}</td>
         <td><div className="linha" style={{ gap: 10, flexWrap: 'nowrap' }}><Av nome={e.nomeFantasia || e.razaoSocial} t={34} /><div><b>{e.nomeFantasia || e.razaoSocial}</b>{e.demo && <span className="selo azul" style={{ marginLeft: 6 }}>Teste</span>}<div className="peq mut">{fmtCnpj(e.cnpj)} · {e.cidade}/{e.uf}</div></div></div></td>
         <td className="peq">{e.responsavelNome || '—'}<div className="mut">{e.responsavelTelefone ? fmtTel(e.responsavelTelefone) : e.responsavelEmail}</div></td>
         <td>{e.plano || <span className="mut">Sem plano</span>}<div><SeloStatus s={e.assinatura?.situacao || 'SEM_PLANO'} /> {e.assinatura?.valor ? <span className="peq">{brl(e.assinatura.valor)}/mês · dia {e.assinatura.diaVencimento || '—'}</span> : null}</div></td>

@@ -7,6 +7,7 @@
  * cliente, venda ou financeiro é anexado. A plataforma lê os chamados, nunca os dados da empresa.
  * Os chamados ficam em suporteChamados/{id} (fora das empresas) com o tid: a empresa vê os dela, a plataforma vê todos.
  */
+import { garantirIdEmpresa } from './idEmpresa';
 import { db, erro, exigirEmpresa, exigirPermissao, agora, CtxEmpresa } from './contexto';
 import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
@@ -82,7 +83,7 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
     const p = null;
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     if (inicio) msgs.push({ de: 'bot', t: `Olá, ${c.nome.split(' ')[0]}! Seja bem-vindo(a) ao atendimento do DATACON.\n\nComo posso ajudar? Escolha um assunto abaixo ou escreva a sua dúvida. Se for sobre uma venda, informe o número da ordem (ex.: VEN-000123).`, em: agora(), por: ASSISTENTE, botoes: MENU_CHAT });
-    tx.create(ref, { protocolo: p, tid: c.tid, empresaCodigo: codigoEmpresa(c.tid), empresaNome: c.empresaNome, origemChat: inicio, lojaId, lojaNome, uid: c.uid, nome: c.nome, papel: c.papel, categoria, assunto,
+    tx.create(ref, { protocolo: p, tid: c.tid, empresaCodigo: codigoEmpresa(c.tid), empresaId: c.empresaId || (await garantirIdEmpresa(c.tid).catch(() => '')), empresaNome: c.empresaNome, origemChat: inicio, lojaId, lojaNome, uid: c.uid, nome: c.nome, papel: c.papel, categoria, assunto,
       referencia: texto(d.referencia, 40) || null, ordemProtocolo: ordemNoTexto(`${d.referencia || ''} ${assunto} ${msg}`) || null, status: humano ? 'HUMANO' : 'BOT', msgs, artigos: auto?.artigos || [], criadoEm: agora(), atualizadoEm: agora(),
       ...(humano ? { encaminhadoEm: agora(), naoLidoEquipe: true } : {}), naoLidoUsuario: false });
     if (categoria === 'CANCELAMENTO') notificar(tx, c.tid, 'ADMIN', 'CANCELAMENTO_SOLICITADO', `${c.nome} abriu uma solicitação de cancelamento no SOLUTION${d.referencia ? ` (ref. ${texto(d.referencia, 40)})` : ''}.`, ref.id);

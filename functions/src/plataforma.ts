@@ -1,5 +1,6 @@
 import { RAMOS, ramoDe } from './lib/ramos';
 import { garantirMatriculaMembro } from './matriculas';
+import { garantirIdEmpresa } from './idEmpresa';
 import { normMatricula } from './matriculas';
 import { publicarPlanosSite } from './masterExtra';
 /**
@@ -111,6 +112,7 @@ async function aprovarSolicitacao(id: string, p: { uid: string; nome: string; pa
   });
   // matrícula do administrador já na aprovação; boas-vindas com a matrícula por e-mail (se o Brevo estiver configurado)
   const matricula = await garantirMatriculaMembro(r.tid, r.adminUid).catch(() => '');
+  await garantirIdEmpresa(r.tid).catch(() => null);
   const em = await enviarModelo('aprovada', { nome: r.resp?.nome, empresa: r.nome, email: r.resp?.email, matricula }, 'aprovacao:' + r.tid);
   return { tid: r.tid, matricula, emailEnviado: em.ok };
 }

@@ -41,7 +41,7 @@ export async function exigirPlataforma(req: CallableRequest, papeis: PapelPlataf
 
 export interface CtxEmpresa {
   uid: string; tid: string; papel: PapelEmpresa; nome: string; lojas: string[]; escopo: 'todas' | 'lojas' | 'proprio';
-  overrides: Overrides; tenantRef: FirebaseFirestore.DocumentReference; empresaNome: string;
+  overrides: Overrides; tenantRef: FirebaseFirestore.DocumentReference; empresaNome: string; empresaId: string;
 }
 
 /** Carrega a empresa ativa da identidade e confere: empresa ATIVA e usuário ATIVO nela. */
@@ -64,7 +64,7 @@ export async function exigirEmpresa(req: CallableRequest): Promise<CtxEmpresa> {
   return {
     uid, tid, papel, nome: String(m.get('nome') || ''), lojas: (m.get('lojas') as string[]) || [],
     escopo: ESCOPO[papel] || 'proprio', overrides: (t.get('permissoes') as Overrides) || {}, tenantRef,
-    empresaNome: String(t.get('nome') || ''),
+    empresaNome: String(t.get('nome') || ''), empresaId: String(t.get('idEmpresa') || ''),
   };
 }
 
