@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
 import { api } from '../fb';
 import { useSessao } from '../sessao';
-import { Topo, Aviso, BotaoAcao, brl, fmtData, useToast } from '../ui';
+import { Topo, Aviso, BotaoAcao, brl, fmtData, useToast, Modal } from '../ui';
+import { ScanLine } from 'lucide-react';
 import { SeloAparelho, NOME_TIPO, Historico, imprimir, etiquetaAparelho, etiquetaAcessorio } from './estoque';
 import { useLojas } from './paginas';
 
@@ -10,7 +11,7 @@ import { useLojas } from './paginas';
  * Leitor de código de barras e QR Code (item 19): câmera do celular ou tablet, ou leitor físico (USB/Bluetooth, que digita
  * no campo e tecla Enter). Localiza por código APA/CAP/PEL/ACE, IMEI, serial ou código de barras do fabricante.
  */
-export function Leitor() {
+export function Leitor({ embutido }: { embutido?: boolean } = {}) {
   const s = useSessao(), toast = useToast(), lojas = useLojas() || [];
   const video = useRef<HTMLVideoElement>(null), ctrl = useRef<IScannerControls | null>(null), campo = useRef<HTMLInputElement>(null);
   const [camera, setCamera] = useState(false); const [termo, setTermo] = useState(''); const [res, setRes] = useState<any[] | null>(null); const [lido, setLido] = useState(''); const [erroCam, setErroCam] = useState('');
@@ -35,7 +36,7 @@ export function Leitor() {
   useEffect(() => () => ctrl.current?.stop(), []);
 
   return <div className="col">
-    <Topo titulo="Leitor QR Code e código de barras" sub="Aponte a câmera ou use o leitor físico. Funciona com o código da etiqueta, o IMEI, o serial ou o código de barras do fabricante." />
+    {!embutido && <Topo titulo="Leitor QR Code e código de barras" sub="Aponte a câmera ou use o leitor físico. Funciona com o código da etiqueta, o IMEI, o serial ou o código de barras do fabricante." />}
     <div className="grade g2">
       <div className="card col">
         <div style={{ background: '#0B1F3A', borderRadius: 10, overflow: 'hidden', aspectRatio: '4/3', display: 'grid', placeItems: 'center' }}>
@@ -71,4 +72,11 @@ export function Leitor() {
       </div>
     </div>
   </div>;
+}
+
+/** Botão "Ler código" das telas de estoque: abre o leitor (câmera ou leitor físico) numa janela. */
+export function BotaoLeitor() {
+  const [a, setA] = useState(false);
+  return <><button className="btn sec" onClick={() => setA(true)}><ScanLine size={16} />Ler código</button>
+    {a && <Modal xl titulo="Ler código" sub="Câmera ou leitor físico: etiqueta, IMEI, serial ou código de barras" icone={<ScanLine />} aoFechar={() => setA(false)}><Leitor embutido /></Modal>}</>;
 }

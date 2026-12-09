@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, query, orderBy, limit, where } from 'firebase/firestore';
-import { Sparkles, ShieldAlert } from 'lucide-react';
+import { Sparkles, RefreshCw, ShieldAlert, ShieldCheck, AlertTriangle, Activity } from 'lucide-react';
 import { db, api } from '../fb';
 import { useSessao } from '../sessao';
 import { useLista } from '../dados';
-import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, useToast } from '../ui';
+import { Topo, Aviso, Modal, Campo, BotaoAcao, fmtData, useToast, Kpi, Abas, Vazio } from '../ui';
 import { pdfRelatorio, entregarPdf } from '../documentos';
 
 type Troca = { pergunta: string; r?: any; erro?: string; em: number };
@@ -33,10 +33,11 @@ export function Intelligence() {
   const pdf = (h: Troca, modo: 'imprimir' | 'baixar') => entregarPdf(pdfRelatorio({ empresa: s.empresa!.nome, titulo: `DATACON Intelligence · ${h.r.titulo || 'Consulta'}`, emitidoPor: s.membro?.nome, sub: `Pergunta: ${h.pergunta}\n${String(h.r.texto || '').slice(0, 300)}`,
     colunas: (h.r.tabela?.colunas || ['Resposta']).map((t: string, k: number) => ({ t, w: k === 0 ? 40 : 20, dir: k > 0 })), linhas: h.r.tabela?.linhas?.map((l: any[]) => l.map(String)) || [[String(h.r.texto)]] }), `intelligence-${(h.r.titulo || 'consulta').toLowerCase()}`, modo);
   return <div className="col">
-    <Topo titulo="DATACON Intelligence" sub={`Pergunte sobre a ${s.empresa?.nome || 'empresa'} como você falaria com uma pessoa. As respostas usam só o que o seu perfil já pode ver. A IA consulta: não cancela, não exclui, não bloqueia e não mexe no financeiro.`}
-      acoes={<button className="btn sec" onClick={() => setN(n + 1)}>Atualizar painel</button>} />
+    <Topo titulo="DATACON Intelligence" sub="Inteligência da empresa: indicadores do dia, alertas e respostas em linguagem natural."
+      acoes={<button className="btn sec" onClick={() => setN(n + 1)}><RefreshCw size={15} />Atualizar painel</button>} />
+    <div className="ia-hero"><span className="ia-hero-ic"><Sparkles size={22} /></span><div className="col" style={{ gap: 2 }}><b>Pergunte sobre a {s.empresa?.nome || 'empresa'} como falaria com uma pessoa</b><span className="peq">As respostas usam só o que o seu perfil pode ver. A IA consulta: não cancela, não exclui e não mexe no financeiro.</span></div></div>
     {st && s.pode('configuracoes.alterar') && <ConfigIA st={st} aoMudar={(x) => setSt({ ...st, externaAutorizada: x })} />}
-    {painel === null ? <p className="mut">Montando o painel…</p> : painel && <>
+    {painel === null ? <div className="ia-cards">{[0, 1, 2, 3].map((k) => <div key={k} className="ia-card esqueleto" />)}</div> : painel && <>
       <div className="ia-cards">{painel.cards.map((c: any) => <button key={c.rotulo} className="ia-card" onClick={() => c.pergunta && perguntar(c.pergunta)} title={c.pergunta ? `Perguntar: ${c.pergunta}` : undefined}>
         <span className="peq mut">{c.rotulo}</span><b>{c.valor}</b><span className="peq">{c.extra}</span></button>)}</div>
       <div className="card col ia-avisos"><div className="linha" style={{ gap: 6 }}><Sparkles size={16} color="#7C3AED" /><b>O que merece atenção agora</b><span className="peq mut" style={{ marginLeft: 'auto' }}>atualizado às {hora(painel.em)}</span></div>
@@ -95,11 +96,18 @@ export function Fraudes() {
   const q = useMemo(() => (st === 'abertos' ? query(collection(db, 'tenants', s.tid!, 'alertasFraude'), where('status', 'in', ['ABERTO', 'EM_ANALISE']), orderBy('criadoEm', 'desc'), limit(300)) : query(collection(db, 'tenants', s.tid!, 'alertasFraude'), orderBy('criadoEm', 'desc'), limit(300))), [s.tid, st]);
   const { itens } = useLista(q, [q]);
   const l = (itens || []).filter((a: any) => !tipo || a.tipo === tipo);
+  // análise automática: ao abrir a tela (no máximo a cada 15 min) e no servidor a cada 30 minutos
+  const [ultima, setUltima] = useState<number>(() => Number(localStorage.getItem(`dc-fraude-${s.tid}`) || 0));
+  useEffect(() => { if (Date.now() - ultima < 15 * 60e3) return; api('analisarFraudesAgora').then(() => { const t = Date.now(); setUltima(t); try { localStorage.setItem(`dc-fraude-${s.tid}`, String(t)); } catch { /* sem armazenamento */ } }).catch(() => null); }, []);
+  const todos = itens || [], altas = todos.filter((a: any) => a.gravidade === 'ALTA' && ['ABERTO', 'EM_ANALISE'].includes(a.status)).length;
   return <div className="col">
     <Topo titulo="Prevenção de fraudes" sub="Alertas para análise: IMEI duplicado, venda dupla, pagamentos divergentes, alterações incomuns, cancelamentos frequentes, acessos suspeitos, divergências e movimentações atípicas. Nada é bloqueado automaticamente." acoes={<BotaoAcao classe="btn sec" acao={async () => { const r = await api('analisarFraudesAgora'); toast(r.novos ? `${r.novos} alerta(s) novo(s)` : 'Nenhum alerta novo nas últimas 24 horas'); }}>Analisar agora</BotaoAcao>} />
-    <div className="linha"><div className="abas" style={{ maxWidth: 300 }}>{[['abertos', 'Para analisar'], ['todos', 'Todos']].map(([k, t]) => <button key={k} className={st === k ? 'on' : ''} onClick={() => setSt(k)}>{t}</button>)}</div>
+    <div className="kpis"><Kpi rotulo="Para analisar" valor={todos.filter((a: any) => ['ABERTO', 'EM_ANALISE'].includes(a.status)).length} icone={<ShieldAlert />} tom={todos.some((a: any) => a.status === 'ABERTO') ? 'alerta' : 'ok'} />
+      <Kpi rotulo="Gravidade alta" valor={altas} icone={<AlertTriangle />} tom={altas ? 'erro' : 'neutro'} />
+      <Kpi rotulo="Análise automática" valor={<span style={{ fontSize: 15 }}>{ultima ? new Date(ultima).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : 'agora'}</span>} det="roda sozinha a cada 30 minutos" icone={<Activity />} tom="ok" /></div>
+    <div className="linha"><Abas valor={st as any} aoMudar={(k: string) => setSt(k)} opcoes={[{ k: 'abertos', t: 'Para analisar' }, { k: 'todos', t: 'Todos' }] as any} />
       <select className="inp" style={{ width: 'auto' }} value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">Todos os tipos</option>{Object.entries(TIPOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
-    <div className="card rolagem">{!itens ? <p className="mut">Carregando…</p> : !l.length ? <div className="vazio">Nenhum alerta.</div> : <table className="tab"><thead><tr><th></th><th>Alerta</th><th>Tipo</th><th>Quando</th><th>Situação</th></tr></thead><tbody>
+    <div className="card rolagem">{!itens ? <p className="mut">Carregando…</p> : !l.length ? <Vazio icone={<ShieldCheck />} titulo="Nenhum alerta">O sistema confere sozinho IMEI duplicado, venda dupla, pagamentos divergentes, cancelamentos e acessos fora do padrão.</Vazio> : <table className="tab"><thead><tr><th></th><th>Alerta</th><th>Tipo</th><th>Quando</th><th>Situação</th></tr></thead><tbody>
       {l.map((a: any) => <tr key={a.id} style={{ cursor: 'pointer' }} onClick={() => setSel(a)}><td><ShieldAlert size={16} color={a.gravidade === 'ALTA' ? 'var(--erro)' : 'var(--alerta)'} aria-label={a.gravidade === 'ALTA' ? 'gravidade alta' : 'gravidade média'} /></td><td>{a.titulo}<div className="peq mut">{a.detalhe}</div></td><td className="peq">{TIPOS[a.tipo]}<div className="mut">{a.gravidade === 'ALTA' ? 'alta' : 'média'}</div></td><td className="peq">{fmtData(a.criadoEm)}</td><td><span className={'selo ' + ST[a.status][1]}>{ST[a.status][0]}</span></td></tr>)}
     </tbody></table>}</div>
     {sel && <AnaliseAlerta a={sel} aoFechar={() => setSel(null)} />}

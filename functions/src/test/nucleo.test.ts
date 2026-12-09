@@ -46,8 +46,8 @@ test('overrides recebidos do navegador são saneados', () => {
   assert.deepEqual(o, { VENDEDOR: { 'estoque.alterar': true } });
 });
 
-test('gerente só cadastra vendedor', () => {
-  assert.equal(podeCadastrarPapel('GERENTE', 'VENDEDOR'), true);
+test('só o administrador cadastra gerentes e vendedores', () => {
+  assert.equal(podeCadastrarPapel('GERENTE', 'VENDEDOR'), false);
   assert.equal(podeCadastrarPapel('GERENTE', 'GERENTE'), false);
   assert.equal(podeCadastrarPapel('GERENTE', 'ADMIN'), false);
   assert.equal(podeCadastrarPapel('VENDEDOR', 'VENDEDOR'), false);

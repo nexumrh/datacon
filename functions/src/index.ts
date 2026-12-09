@@ -1,5 +1,5 @@
 export { solicitarCadastroEmpresa, aprovarEmpresa, reprovarEmpresa, alterarSituacaoEmpresa, salvarPlano, definirAssinatura, salvarMembroPlataforma, bloquearAcessoPlataforma, salvarConfigPlataforma } from './plataforma';
-export { salvarConfiguracoes, salvarLoja, alterarSituacaoLoja, lojasDaEmpresa } from './empresa';
+export { salvarConfiguracoes, salvarLoja, alterarSituacaoLoja, lojasDaEmpresa, salvarGuiaGarantia } from './empresa';
 export { cadastrarUsuario, aprovarConvite, aprovarUsuarioPlataforma, novoLinkAtivacao, verAtivacao, ativarConta, alterarUsuario, bloquearUsuario, minhasEmpresas, minhasLojas, selecionarEmpresa, linkNovaSenha, listarEquipeLoja } from './usuarios';
 export { concederAcessoSuporte, revogarAcessoSuporte, consultaDelegada, expirarAcessosDelegados } from './delegado';
 export { verificarAuditoria, verificarAuditoriaPlataforma, antesDoLogin } from './seguranca';

@@ -1,3 +1,4 @@
+import { Receipt, Users, Smartphone, Package, FileSpreadsheet, Download } from 'lucide-react';
 /**
  * Recursos de apoio nos portais das empresas: avisos gerais da plataforma, status do sistema, guia rápido na
  * primeira visita de cada tela, pesquisa de satisfação mensal (NPS) e exportação dos dados (administrador).
@@ -97,10 +98,11 @@ export function ExportarDados() {
     a.href = url; a.download = `datacon-${tipo}-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
     toast(`${r.linhas.length} linha(s) exportada(s)`);
   };
-  return <div className="col" style={{ maxWidth: 900 }}>
-    <Topo titulo="Exportar dados" sub="Baixe os dados da sua empresa em planilha (abre no Excel e no Google Planilhas). Cada exportação fica registrada na auditoria." />
+  const ICONE: Record<string, any> = { vendas: <Receipt size={20} />, clientes: <Users size={20} />, aparelhos: <Smartphone size={20} />, acessorios: <Package size={20} /> };
+  return <div className="col" style={{ maxWidth: 960 }}>
+    <Topo titulo="Exportar dados" sub="Planilhas que abrem no Excel e no Google Planilhas. Cada exportação fica registrada na auditoria." />
     <div className="card linha"><Campo rotulo="Vendas de"><input className="inp" type="date" value={de} onChange={(e) => setDe(e.target.value)} /></Campo><Campo rotulo="até"><input className="inp" type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></Campo><span className="peq mut" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}>O período vale só para as vendas.</span></div>
-    <div className="grade g2">{TIPOS.map(([k, n, d]) => <div key={k} className="card col" style={{ gap: 6 }}><b>{n}</b><span className="peq mut">{d}</span><div><BotaoAcao classe="btn sec" acao={() => baixar(k)}>Baixar planilha</BotaoAcao></div></div>)}</div>
+    <div className="grade g2">{TIPOS.map(([k, n, d]) => <div key={k} className="card linha loja-card" style={{ gap: 14, alignItems: 'flex-start' }}><span className="kpi-ic">{ICONE[k] || <FileSpreadsheet size={20} />}</span><div className="col" style={{ gap: 6, flex: 1 }}><b>{n}</b><span className="peq mut">{d}</span><div><BotaoAcao classe="btn sec sm" acao={() => baixar(k)}><Download size={15} />Baixar planilha</BotaoAcao></div></div></div>)}</div>
     <Aviso>A planilha com clientes tem dados pessoais (LGPD): não envie por WhatsApp nem deixe em computador compartilhado.</Aviso>
   </div>;
 }

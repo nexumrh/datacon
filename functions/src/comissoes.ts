@@ -319,6 +319,8 @@ export const salvarCampanha = chamada('salvarCampanha', async (req) => {
     metaMinima: r2(Math.max(0, Number(d.metaMinima) || 0)),
     premios: (Array.isArray(d.premios) ? d.premios : []).slice(0, 10).map((p: any) => ({ posicao: Math.max(1, Math.floor(Number(p?.posicao) || 1)), descricao: texto(p?.descricao, 120), valor: r2(Math.max(0, Number(p?.valor) || 0)) })).filter((p: any) => p.descricao || p.valor),
     comissaoExtra: cx,
+    // arte da campanha (aparece para os gerentes e vendedores das lojas participantes)
+    imagem: typeof d.imagem === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(d.imagem) && d.imagem.length <= 450000 ? d.imagem : null,
   };
   if (!camp.nome) throw erro('invalid-argument', 'Dê um nome à campanha.');
   if (!camp.premios.length && !cx) throw erro('invalid-argument', 'Defina a premiação ou a comissão extra da campanha.');

@@ -98,3 +98,22 @@ export const lojasDaEmpresa = chamada('lojasDaEmpresa', async (req) => {
   const s = await c.tenantRef.collection('lojas').orderBy('codigo').get();
   return { lojas: s.docs.map((d) => ({ id: d.id, codigo: d.get('codigo'), nome: d.get('nome'), situacao: d.get('situacao'), minha: c.escopo === 'todas' || c.lojas.includes(d.id) })) };
 });
+
+/** Guia (certificado) de garantia: logo da loja, texto e prazos da loja e do fabricante. Só o administrador altera. */
+export const salvarGuiaGarantia = chamada('salvarGuiaGarantia', async (req) => {
+  const c = await exigirEmpresa(req); exigirPermissao(c, 'configuracoes.alterar');
+  const d = req.data || {}, n = (v: unknown, max: number) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+  const logo = typeof d.logo === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(d.logo) && d.logo.length <= 200000 ? d.logo : d.logo === null ? null : undefined;
+  if (typeof d.logo === 'string' && logo === undefined) throw erro('invalid-argument', 'Logo inválida ou grande demais (até 150 KB).');
+  const g = { titulo: texto(d.titulo, 80) || 'Certificado de garantia', texto: String(d.texto || '').slice(0, 2500).trim(), rodape: texto(d.rodape, 300),
+    diasLojaAparelho: n(d.diasLojaAparelho, 1095), diasFabricanteAparelho: n(d.diasFabricanteAparelho, 1095), diasLojaAcessorio: n(d.diasLojaAcessorio, 1095), diasFabricanteAcessorio: n(d.diasFabricanteAcessorio, 1095),
+    ...(logo !== undefined ? { logo } : {}), atualizadoEm: agora() };
+  if (g.texto.length < 20) throw erro('invalid-argument', 'Escreva o texto da garantia.');
+  await db.runTransaction(async (tx) => {
+    const t = await tx.get(c.tenantRef), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.update(c.tenantRef, { guiaGarantia: { ...(t.get('guiaGarantia') || {}), ...g } });
+    a.registrar({ operacao: 'Guia de garantia alterada', uid: c.uid, nome: c.nome, papel: c.papel, depois: { ...g, logo: logo ? '(imagem)' : logo } });
+    a.fechar();
+  });
+  return { ok: true };
+});

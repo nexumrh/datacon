@@ -9,6 +9,9 @@ import { pdfRelatorio, entregarPdf } from '../documentos';
 import { useLojas } from './paginas';
 import { imeiValido, MOV_APARELHO, MOV_ACESSORIO, TipoAcessorio } from '@nucleo/estoque';
 import { UFS } from '@nucleo/valida';
+import { Abas, Kpi, Vazio } from '../ui';
+import { Package, Activity, ArrowDownToLine, ArrowUpFromLine, AlertTriangle, Tag, Printer } from 'lucide-react';
+import { BotaoLeitor } from './leitor';
 import { perfilRamo, UNIDADES, GRADES_PADRAO, fracionada } from '@nucleo/ramos';
 import { pdfEtiquetas, FORMATOS, Etiqueta } from '../etiquetas';
 
@@ -76,7 +79,7 @@ export function Aparelhos() {
     entregarPdf(pdf, `estoque-aparelhos-${new Date().toISOString().slice(0, 10)}`, modo);
   };
   return <div className="col">
-    <Topo titulo="Estoque de aparelhos" sub="Cada aparelho tem código APA, IMEI e serial, e histórico desde a entrada." acoes={<div className="linha"><BotoesRelatorio gerar={relatorio} desabilitado={!itens} />{s.pode('estoque.cadastrar') && <button className="btn" onClick={() => setEntrada(true)}>Entrada de aparelhos</button>}</div>} />
+    <Topo titulo="Estoque de aparelhos" sub="Cada aparelho tem código APA, IMEI e serial, e histórico desde a entrada." acoes={<div className="linha"><BotaoLeitor /><BotoesRelatorio gerar={relatorio} desabilitado={!itens} />{s.pode('estoque.cadastrar') && <button className="btn" onClick={() => setEntrada(true)}>Entrada de aparelhos</button>}</div>} />
     <div className="linha">{L.seletor}
       <select className="inp" style={{ width: 'auto' }} value={status} onChange={(e) => setStatus(e.target.value)}>{Object.entries(NOME_STATUS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
       <input className="inp" style={{ flex: 1, minWidth: 220 }} placeholder="Pesquisar por nome, modelo, código, IMEI ou serial" value={busca} onChange={(e) => setBusca(e.target.value)} />
@@ -177,16 +180,18 @@ function DetalheAparelho({ a, aoFechar, nomeLoja, toast }: { a: any; aoFechar: (
 export const NOME_TIPO: Record<TipoAcessorio, string> = { CAPA: 'Capa', PELICULA: 'Película', OUTRO: 'Acessório' };
 const TITULO_TIPO: Record<TipoAcessorio, string> = { CAPA: 'Estoque de capas', PELICULA: 'Estoque de películas', OUTRO: 'Outros acessórios' };
 
-export function Acessorios({ tipo }: { tipo: TipoAcessorio }) {
+export function Acessorios({ tipo: tipoPag }: { tipo: TipoAcessorio | 'TODOS' }) {
+  const todosTipos = tipoPag === 'TODOS', [filTipo, setFilTipo] = useState<string>(''), tipo = (todosTipos ? (filTipo || 'OUTRO') : tipoPag) as TipoAcessorio;
   const s = useSessao(), L = useLojaSel(), toast = useToast();
-  const { itens: cat, erro } = useLista(query(T(s.tid!, 'acessorios'), where('tipo', '==', tipo)), [s.tid, tipo]);
-  const qs = useMemo(() => (L.loja ? query(T(s.tid!, 'saldos'), where('lojaId', '==', L.loja), where('tipo', '==', tipo)) : s.escopo === 'todas' ? query(T(s.tid!, 'saldos'), where('tipo', '==', tipo)) : null), [s.tid, L.loja, tipo]);
+  const { itens: cat0, erro } = useLista(todosTipos ? query(T(s.tid!, 'acessorios')) : query(T(s.tid!, 'acessorios'), where('tipo', '==', tipoPag)), [s.tid, tipoPag]);
+  const cat = cat0 ? cat0.filter((a: any) => !todosTipos || !filTipo || a.tipo === filTipo) : null;
+  const qs = useMemo(() => (todosTipos ? (L.loja ? query(T(s.tid!, 'saldos'), where('lojaId', '==', L.loja)) : s.escopo === 'todas' ? query(T(s.tid!, 'saldos')) : null) : L.loja ? query(T(s.tid!, 'saldos'), where('lojaId', '==', L.loja), where('tipo', '==', tipoPag)) : s.escopo === 'todas' ? query(T(s.tid!, 'saldos'), where('tipo', '==', tipoPag)) : null), [s.tid, L.loja, tipoPag]);
   const { itens: saldos } = useLista(qs, [qs]);
   const saldo = useMemo(() => { const m: Record<string, number> = {}; for (const x of saldos || []) m[x.acessorioId] = (m[x.acessorioId] || 0) + x.qtd; return m; }, [saldos]);
   const [busca, setBusca] = useState(''); const [soBaixo, setSoBaixo] = useState(false); const [f, setF] = useState<any>(null); const [movi, setMovi] = useState<any>(null); const [det, setDet] = useState<any>(null);
   const b = busca.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const ramo = perfilRamo(s.empresa?.config?.ramo), generico = tipo === 'OUTRO' && !ramo.capasPeliculas;
-  const titulo = generico ? ramo.produtos : TITULO_TIPO[tipo];
+  const titulo = todosTipos ? 'Acessórios' : generico ? ramo.produtos : TITULO_TIPO[tipo];
   const [grade, setGrade] = useState<any>(null);
   const lista = (cat || []).filter((a: any) => !a.interno && (!b || a.busca?.includes(b)) && (!soBaixo || (saldo[a.id] || 0) <= (a.estoqueMinimo || 0))).sort((x: any, y: any) => x.codigo.localeCompare(y.codigo));
   const relatorio = (modo: 'imprimir' | 'baixar') => {
@@ -199,19 +204,20 @@ export function Acessorios({ tipo }: { tipo: TipoAcessorio }) {
   };
   const vazio = { tipo, unidade: 'UN', semEstoque: ramo.restaurante, controlado: false, usaLote: false, principioAtivo: '', registroMs: '', setorCozinha: ramo.restaurante ? 'Cozinha' : '', tempoPreparoMin: '', marca: '', modeloCompativel: '', cor: '', tipoProduto: '', tamanho: '', categoria: '', descricao: '', preco: '', custo: '', codigoBarras: '', estoqueMinimo: '', fornecedorId: '', qtdInicial: '', lojaId: L.loja || L.lojas[0]?.id || '', documento: '' };
   return <div className="col">
-    <Topo titulo={titulo} sub={ramo.restaurante && generico ? 'Itens do cardápio com preço e setor de preparo. Pratos não controlam estoque; bebidas e itens de revenda podem controlar.' : `Códigos ${tipo === 'CAPA' ? 'CAP' : tipo === 'PELICULA' ? 'PEL' : 'ACE'} gerados automaticamente. Quantidade por loja, com histórico de cada entrada e saída.`} acoes={<div className="linha"><BotoesRelatorio gerar={relatorio} desabilitado={!cat} />{s.pode('estoque.cadastrar') && generico && ramo.grade && <button className="btn sec" onClick={() => setGrade({ descricao: '', categoria: '', marca: '', tamanhos: [], cores: '', preco: '', custo: '', qtdCada: '', lojaId: L.loja || L.lojas[0]?.id || '', estoqueMinimo: '' })}>Nova grade (tamanhos e cores)</button>}{s.pode('estoque.cadastrar') && <button className="btn" onClick={() => setF(vazio)}>{ramo.restaurante && generico ? 'Novo item do cardápio' : 'Novo produto'}</button>}</div>} />
-    <div className="linha">{L.seletor}<input className="inp" style={{ flex: 1, minWidth: 220 }} placeholder="Pesquisar por nome, modelo compatível, código ou código de barras" value={busca} onChange={(e) => setBusca(e.target.value)} />
+    <Topo titulo={titulo} sub={ramo.restaurante && generico ? 'Itens do cardápio com preço e setor de preparo. Pratos não controlam estoque; bebidas e itens de revenda podem controlar.' : `Códigos ${tipo === 'CAPA' ? 'CAP' : tipo === 'PELICULA' ? 'PEL' : 'ACE'} gerados automaticamente. Quantidade por loja, com histórico de cada entrada e saída.`} acoes={<div className="linha">{!generico && <BotaoLeitor />}<BotoesRelatorio gerar={relatorio} desabilitado={!cat} />{s.pode('estoque.cadastrar') && generico && ramo.grade && <button className="btn sec" onClick={() => setGrade({ descricao: '', categoria: '', marca: '', tamanhos: [], cores: '', preco: '', custo: '', qtdCada: '', lojaId: L.loja || L.lojas[0]?.id || '', estoqueMinimo: '' })}>Nova grade (tamanhos e cores)</button>}{s.pode('estoque.cadastrar') && <button className="btn" onClick={() => setF({ ...vazio, tipo: todosTipos ? (filTipo || 'CAPA') : tipo })}>{ramo.restaurante && generico ? 'Novo item do cardápio' : todosTipos ? 'Novo acessório' : 'Novo produto'}</button>}</div>} />
+    {todosTipos && <Abas valor={filTipo as any} aoMudar={(k: string) => setFilTipo(k)} opcoes={[{ k: '', t: 'Todos', n: (cat0 || []).filter((a: any) => !a.interno).length }, { k: 'CAPA', t: 'Capas', n: (cat0 || []).filter((a: any) => a.tipo === 'CAPA').length }, { k: 'PELICULA', t: 'Películas', n: (cat0 || []).filter((a: any) => a.tipo === 'PELICULA').length }, { k: 'OUTRO', t: 'Fones, caixas de som e outros', n: (cat0 || []).filter((a: any) => a.tipo === 'OUTRO' && !a.interno).length }] as any} />}
+    <div className="linha">{L.seletor}<input className="inp" style={{ flex: 1, minWidth: 220 }} placeholder="Pesquisar por nome, marca, modelo compatível ou código" value={busca} onChange={(e) => setBusca(e.target.value)} />
       <label className="linha peq"><input type="checkbox" checked={soBaixo} onChange={(e) => setSoBaixo(e.target.checked)} /> Só estoque baixo ou esgotado</label></div>
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
     <div className="card rolagem">{!cat ? <Carregando /> : !lista.length ? <div className="vazio">Nenhum produto.</div> :
-      <table className="tab"><thead><tr><th>Código</th><th>{ramo.restaurante && generico ? 'Item' : 'Produto'}</th>{!generico && <th>Compatível com</th>}<th>Preço</th><th>{L.loja ? 'Saldo na loja' : 'Saldo total'}</th><th></th></tr></thead><tbody>
+      <table className="tab"><thead><tr><th>Código</th><th>{ramo.restaurante && generico ? 'Item' : 'Produto'}</th>{todosTipos && <th>Tipo</th>}{!generico && <th>Compatível com</th>}<th>Preço</th><th>{L.loja ? 'Saldo na loja' : 'Saldo total'}</th><th></th></tr></thead><tbody>
         {lista.map((a: any) => { const q = saldo[a.id] || 0, baixo = q <= (a.estoqueMinimo || 0); return <tr key={a.id}><td className="mono">{a.codigo}</td>
           <td style={{ cursor: 'pointer' }} onClick={() => setDet(a)}><b>{a.descricao || [a.tipoProduto, a.marca].filter(Boolean).join(' ') || NOME_TIPO[tipo]}</b><div className="peq mut">{[a.categoria, a.marca, a.cor, a.tamanho, a.principioAtivo].filter(Boolean).join(' · ')}</div>{a.controlado && <span className="selo alerta">Controlado</span>} {a.usaLote && <span className="selo">Lote e validade</span>}</td>
-          {!generico && <td>{a.modeloCompativel || '—'}</td>}<td>{brl(a.preco)}{a.unidade && a.unidade !== 'UN' && <span className="peq mut"> / {a.unidade}</span>}</td><td>{a.semEstoque ? <span className="mut peq">Sem estoque</span> : <><b>{q}</b> {q === 0 ? <span className="selo erro">Esgotado</span> : baixo ? <span className="selo alerta">Baixo</span> : null}</>}</td>
+          {todosTipos && <td><span className="selo">{NOME_TIPO[a.tipo as TipoAcessorio] || a.tipo}</span></td>}{!generico && <td>{a.modeloCompativel || '—'}</td>}<td>{brl(a.preco)}{a.unidade && a.unidade !== 'UN' && <span className="peq mut"> / {a.unidade}</span>}</td><td>{a.semEstoque ? <span className="mut peq">Sem estoque</span> : <><b>{q}</b> {q === 0 ? <span className="selo erro">Esgotado</span> : baixo ? <span className="selo alerta">Baixo</span> : null}</>}</td>
           <td><div className="linha fim">{s.pode('movimentacoes.cadastrar') && !a.semEstoque && <button className="btn sec sm" onClick={() => setMovi({ a, lojaId: L.loja || L.lojas[0]?.id, tipo: 'COMPRA', qtd: '', motivo: '', documento: '', lote: '', validade: '' })}>Movimentar</button>}
             {s.pode('estoque.alterar') && <button className="btn sec sm" onClick={() => setF({ ...a, custo: '', codigoBarras: a.codigoBarras || '', fornecedorId: a.fornecedorId || '' })}>Alterar</button>}</div></td></tr>; })}
       </tbody></table>}</div>
-    {f && <ProdutoAcessorio f={f} setF={setF} lojas={L.lojas} />}
+    {f && (generico ? <ProdutoAcessorio f={f} setF={setF} lojas={L.lojas} /> : <NovoAcessorioCelular f={f} setF={setF} lojas={L.lojas} />)}
     {grade && <NovaGrade g={grade} setG={setGrade} lojas={L.lojas} />}
     {movi && <Modal titulo={`Movimentar ${movi.a.codigo}`} aoFechar={() => setMovi(null)} rodape={<BotaoAcao acao={async () => { const r = await api('movimentarAcessorio', { acessorioId: movi.a.id, lojaId: movi.lojaId, tipo: movi.tipo, qtd: Number(String(movi.qtd).replace(',', '.')), motivo: movi.motivo, documento: movi.documento, lote: movi.lote, validade: movi.validade }); toast(`Registrado. Saldo da loja: ${r.saldo}`); setMovi(null); }}>Confirmar</BotaoAcao>}>
       <div className="grade g2">
@@ -229,6 +235,45 @@ export function Acessorios({ tipo }: { tipo: TipoAcessorio }) {
         <Historico itemId={det.id} /></div>
     </Modal>}
   </div>;
+}
+
+const CATEGORIAS_ACESSORIO = ['Fone de ouvido', 'Caixa de som', 'Carregador', 'Cabo', 'Fonte', 'Suporte', 'Smartwatch', 'Power bank', 'Cartão de memória', 'Pen drive', 'Outro'];
+/** Celulares: um só cadastro para capas, películas e acessórios (fone, caixa de som...), sem campos que ninguém usa. */
+function NovoAcessorioCelular({ f, setF, lojas }: { f: any; setF: (x: any) => void; lojas: any[] }) {
+  const s = useSessao(), toast = useToast(), up = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
+  const tipo = f.tipo as TipoAcessorio, margem = Number(f.preco) > 0 && Number(f.custo) > 0 ? Math.round((1 - Number(f.custo) / Number(f.preco)) * 100) : null;
+  const nome = tipo === 'OUTRO' ? [f.categoria, f.tipoProduto, f.marca].filter(Boolean).join(' ') : [NOME_TIPO[tipo], f.tipoProduto, f.modeloCompativel].filter(Boolean).join(' ');
+  const pronto = Number(f.preco) > 0 && (tipo === 'OUTRO' ? f.categoria && f.tipoProduto : f.modeloCompativel);
+  return <Modal larga titulo={f.id ? `Alterar ${f.codigo}` : 'Novo acessório'} sub={f.id ? nome : 'Capa, película, fone, caixa de som e outros acessórios'} icone={<Package />} aoFechar={() => setF(null)} rodape={<><button className="btn sec" onClick={() => setF(null)}>Cancelar</button><BotaoAcao desabilitado={!pronto} acao={async () => {
+    const d: any = { ...f, descricao: tipo === 'OUTRO' ? [f.tipoProduto, f.marca].filter(Boolean).join(' ') : f.descricao || '', preco: Number(f.preco), estoqueMinimo: Number(f.estoqueMinimo) || 0, qtdInicial: Number(f.qtdInicial) || 0, fornecedorId: '', codigoBarras: f.id ? f.codigoBarras || '' : '', ncm: f.id ? f.ncm || '' : '' };
+    if (f.custo === '') delete d.custo; else d.custo = Number(f.custo);
+    const r = await api('salvarAcessorio', d); toast(`Acessório ${r.codigo} salvo`); setF(null); }}>{f.id ? 'Salvar alterações' : 'Cadastrar acessório'}</BotaoAcao></>}>
+    <div className="col">
+      {!f.id && <div className="motivos" style={{ gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}>{([['CAPA', 'Capa', 'Capinhas e cases'], ['PELICULA', 'Película', 'Vidro, hidrogel, privacidade'], ['OUTRO', 'Acessório', 'Fone, caixa de som, carregador…']] as [TipoAcessorio, string, string][]).map(([k, t, d]) =>
+        <button type="button" key={k} className={tipo === k ? 'on' : ''} style={tipo === k ? { borderColor: 'var(--pri)', background: '#EEF3FF' } : undefined} onClick={() => setF({ ...f, tipo: k })}><b>{t}</b><span>{d}</span></button>)}</div>}
+      <div className="secao"><h2>Produto</h2></div>
+      <div className="grade g3">
+        {tipo === 'OUTRO' ? <><Campo rotulo="Categoria"><select className="inp" value={f.categoria} onChange={up('categoria')}><option value="">Escolha</option>{CATEGORIAS_ACESSORIO.map((c) => <option key={c}>{c}</option>)}</select></Campo>
+          <Campo rotulo="Modelo ou nome"><input className="inp" value={f.tipoProduto} onChange={up('tipoProduto')} placeholder="Ex.: JBL Go 3, AirPods Pro" /></Campo>
+          <Campo rotulo="Marca"><input className="inp" value={f.marca} onChange={up('marca')} /></Campo>
+          <Campo rotulo="Cor (opcional)"><input className="inp" value={f.cor} onChange={up('cor')} /></Campo>
+          <Campo rotulo="Compatível com (opcional)"><input className="inp" value={f.modeloCompativel} onChange={up('modeloCompativel')} placeholder="Ex.: iPhone, USB-C" /></Campo></>
+        : <><Campo rotulo="Modelo compatível"><input className="inp" value={f.modeloCompativel} onChange={up('modeloCompativel')} placeholder="iPhone 15, Galaxy A15…" /></Campo>
+          <Campo rotulo="Tipo"><input className="inp" value={f.tipoProduto} onChange={up('tipoProduto')} placeholder={tipo === 'CAPA' ? 'Silicone, carteira, anti-impacto…' : 'Vidro 3D, privacidade, hidrogel…'} /></Campo>
+          <Campo rotulo="Marca (opcional)"><input className="inp" value={f.marca} onChange={up('marca')} /></Campo>
+          {tipo === 'CAPA' && <Campo rotulo="Cor (opcional)"><input className="inp" value={f.cor} onChange={up('cor')} /></Campo>}</>}
+      </div>
+      <div className="secao"><h2>Preço e estoque</h2>{margem !== null && <span className={'selo ' + (margem >= 30 ? 'ok' : margem > 0 ? 'alerta' : 'erro')}>Margem {margem}%</span>}</div>
+      <div className="grade g3">
+        {(!f.id || s.pode('custos.alterar')) && <Campo rotulo={f.id ? 'Novo custo (vazio = manter)' : 'Custo (R$)'}><input className="inp" type="number" step="0.01" value={f.custo} onChange={up('custo')} /></Campo>}
+        <Campo rotulo="Preço de venda (R$)"><input className="inp" type="number" step="0.01" value={f.preco} onChange={up('preco')} /></Campo>
+        <Campo rotulo="Estoque mínimo (alerta)"><input className="inp" type="number" value={f.estoqueMinimo} onChange={up('estoqueMinimo')} /></Campo>
+        {!f.id && s.pode('movimentacoes.cadastrar') && <><Campo rotulo="Quantidade inicial"><input className="inp" type="number" value={f.qtdInicial} onChange={up('qtdInicial')} /></Campo>
+          <Campo rotulo="Na loja"><select className="inp" value={f.lojaId} onChange={up('lojaId')}>{lojas.filter((l) => l.situacao === 'ATIVA').map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}</select></Campo></>}
+      </div>
+      {nome && <div className="linha-item"><span className="ava" style={{ borderRadius: 10 }}><Package size={16} /></span><div><b>{nome}</b><div className="peq mut">Como aparece na venda e na etiqueta · código gerado sozinho</div></div></div>}
+    </div>
+  </Modal>;
 }
 
 function ProdutoAcessorio({ f, setF, lojas }: { f: any; setF: (x: any) => void; lojas: any[] }) {
@@ -333,10 +378,15 @@ export function Movimentacoes() {
   const l = (itens || []).filter((m: any) => (!tipo || m.tipo === tipo) && (!b || m.codigo?.includes(b) || m.imei?.includes(b) || m.descricao?.toUpperCase().includes(b)));
   return <div className="col">
     <Topo titulo="Movimentações de estoque" sub="Compras, entradas, saídas, devoluções, danificados, perdidos, extraviados e ajustes. Toda movimentação fica registrada." />
+    {itens && (() => { const hoje = new Date(); hoje.setHours(0, 0, 0, 0); const ent = l.filter((m: any) => m.qtd > 0).reduce((a: number, m: any) => a + m.qtd, 0), sai = l.filter((m: any) => m.qtd < 0).reduce((a: number, m: any) => a - m.qtd, 0), perdas = l.filter((m: any) => ['DANIFICADO', 'PERDIDO', 'EXTRAVIADO'].includes(m.tipo)).length;
+      return <div className="kpis"><Kpi rotulo="Movimentações" valor={l.length} det={`${l.filter((m: any) => m.em >= hoje.getTime()).length} hoje`} icone={<Activity />} />
+        <Kpi rotulo="Entradas" valor={`+${ent}`} det="unidades" icone={<ArrowDownToLine />} tom="ok" />
+        <Kpi rotulo="Saídas" valor={`-${sai}`} det="unidades" icone={<ArrowUpFromLine />} />
+        <Kpi rotulo="Perdas e danos" valor={perdas} det="registros" icone={<AlertTriangle />} tom={perdas ? 'alerta' : 'neutro'} /></div>; })()}
     <div className="linha">{L.seletor}<select className="inp" style={{ width: 'auto' }} value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">Todos os tipos</option>{Object.entries(NOME_MOV).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
       <input className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="Código, IMEI ou produto" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
-    <div className="card rolagem">{!itens ? <Carregando /> : !l.length ? <div className="vazio">Nenhuma movimentação.</div> :
+    <div className="card rolagem">{!itens ? <Carregando /> : !l.length ? <Vazio icone={<Activity />} titulo="Nenhuma movimentação">Ajuste o filtro ou a loja.</Vazio> :
       <table className="tab"><thead><tr><th>Data</th><th>Movimentação</th><th>Item</th>{!L.loja && <th>Loja</th>}<th>Quantidade</th><th>Responsável</th></tr></thead><tbody>
         {l.map((m: any) => <tr key={m.id}><td className="peq">{fmtData(m.em)}</td><td><b>{NOME_MOV[m.tipo] || m.tipo}</b>{m.motivo && <div className="peq mut">{m.motivo}</div>}{m.documento && <div className="peq mut">Doc. {m.documento}</div>}</td>
           <td><span className="mono">{m.codigo}</span><div className="peq mut">{m.descricao}{m.imei ? ` · ${m.imei}` : ''}</div></td>{!L.loja && <td>{L.nomeLoja(m.lojaId)}</td>}
@@ -358,11 +408,12 @@ export function Etiquetas() {
     setLista((x) => x.some((y) => y.codigo === e.codigo) ? x.map((y) => y.codigo === e.codigo ? { ...y, qtd: y.qtd + 1 } : y) : [...x, e]); setCod('');
   }
   return <div className="col">
-    <Topo titulo="Etiquetas" sub="Nome, código, código de barras, QR Code, modelo e loja. Impressão individual ou em lote, em PDF." />
+    <Topo titulo="Etiquetas" sub="Leia o código ou o IMEI, monte o lote e gere o PDF no formato da sua impressora." />
+    <div className="kpis"><Kpi rotulo="Produtos no lote" valor={lista.length} icone={<Tag />} /><Kpi rotulo="Etiquetas a imprimir" valor={lista.reduce((a, e) => a + e.qtd, 0)} icone={<Printer />} tom={lista.length ? 'ok' : 'neutro'} /><Kpi rotulo="Formato" valor={<span style={{ fontSize: 15 }}>{FORMATOS[formato]?.rotulo || formato}</span>} icone={<Package />} /></div>
     <div className="card col">
       <div className="linha">{L.seletor}<input className="inp" style={{ flex: 1, minWidth: 220 }} placeholder="Código (APA, CAP, PEL, ACE), IMEI ou código de barras: leia ou digite e tecle Enter" value={cod} onChange={(e) => setCod(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && cod.trim()) adicionar(cod.trim()).catch((er) => toast(er.message, true)); }} />
         <BotaoAcao classe="btn sec" desabilitado={!cod.trim()} acao={() => adicionar(cod.trim())}>Adicionar</BotaoAcao></div>
-      {!lista.length ? <div className="vazio">Adicione os produtos que vão receber etiqueta.</div> : <table className="tab"><thead><tr><th>Código</th><th>Produto</th><th>Quantidade</th><th></th></tr></thead><tbody>
+      {!lista.length ? <Vazio icone={<Tag />} titulo="Lote vazio">Leia o código de barras, o IMEI ou digite o código do produto.</Vazio> : <table className="tab"><thead><tr><th>Código</th><th>Produto</th><th>Quantidade</th><th></th></tr></thead><tbody>
         {lista.map((e, n) => <tr key={e.codigo}><td className="mono">{e.codigo}</td><td>{e.nome}<div className="peq mut">{e.modelo}</div></td><td><input className="inp" type="number" min={1} max={500} style={{ width: 90, height: 32 }} value={e.qtd} onChange={(ev) => setLista(lista.map((x, k) => k === n ? { ...x, qtd: Math.max(1, Number(ev.target.value) || 1) } : x))} /></td><td><button className="btn sec sm" onClick={() => setLista(lista.filter((_, k) => k !== n))}>Tirar</button></td></tr>)}
       </tbody></table>}
       <div className="linha entre"><div className="linha"><select className="inp" style={{ width: 'auto' }} value={formato} onChange={(e) => setFormato(e.target.value)}>{Object.entries(FORMATOS).map(([k, v]) => <option key={k} value={k}>{v.rotulo}</option>)}</select>

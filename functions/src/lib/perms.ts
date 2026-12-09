@@ -83,6 +83,8 @@ export const ESCOPO: Record<PapelEmpresa, Escopo> = {
  * (override explícito "protocolos.cancelar"/"protocolos.excluir" gravado pelo administrador).
  */
 export const NUNCA: Partial<Record<PapelEmpresa, Chave[]>> = {
+  // só o administrador da empresa cadastra lojas, gerentes e vendedores
+  GERENTE: ['usuarios.cadastrar', 'usuarios.alterar', 'lojas.cadastrar', 'lojas.alterar'],
   VENDEDOR: ['custos.ver', 'protocolos.cancelar', 'protocolos.excluir', 'vendas.excluir', 'auditoria.ver', 'financeiro.ver', 'administracao.ver', 'acessoSuporte.ver', 'configuracoes.ver', 'ranking.ver'],
 };
 

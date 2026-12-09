@@ -243,6 +243,7 @@ export const salvarAcessorio = chamada('salvarAcessorio', async (req) => {
   if (f.semEstoque && f.usaLote) throw erro('invalid-argument', 'Item sem controle de estoque não usa lote.');
   if (f.ncm && f.ncm.length !== 8) throw erro('invalid-argument', 'NCM precisa ter 8 dígitos.');
   if (!(f.preco > 0)) throw erro('invalid-argument', 'Informe o preço de venda.');
+  if (tipo === 'OUTRO' && !f.descricao && f.tipoProduto) f.descricao = [f.tipoProduto, f.marca].filter(Boolean).join(' ');
   if (tipo === 'OUTRO' ? !f.categoria || !f.descricao : !f.modeloCompativel) throw erro('invalid-argument', tipo === 'OUTRO' ? 'Informe a categoria e a descrição.' : 'Informe o modelo compatível.');
   if (f.codigoBarras && (f.codigoBarras.length < 8 || f.codigoBarras.length > 14)) throw erro('invalid-argument', 'Código de barras do fabricante inválido (8 a 14 números).');
   const forn = await fornecedorDe(c, d.fornecedorId);
