@@ -46,3 +46,4 @@ export { meuBloqueio, pedirDesbloqueio, listarPedidosDesbloqueio, concluirPedido
 export { aprendizadoSuporte, aprenderAgora, statusAprendizado } from './suporteMais';
 export { agendarRetorno, retornosSuporte, consultarImeiSuporte, salvarEscala, saudeEmpresas, enviarTutorial } from './solutionMais';
 export { enviarNovoAutenticador, lerNovoAutenticador } from './doisfatores';
+export { resetarSistemaUsuario } from './centralSuporte';

@@ -13,6 +13,7 @@ import { Clock, Inbox, UserRound, Layers, Bot, CheckCircle2, Wrench, Building2, 
 import { db, api, auth } from '../fb';
 import { pdfConversa, entregarPdf } from '../documentos';
 import { TOURS } from '../tours';
+import { RefreshCw } from 'lucide-react';
 import { FileDown, AlarmClock, HeartPulse, Smartphone, Lightbulb, MousePointerClick, CalendarClock, Megaphone as MegaphoneI, ShieldAlert } from 'lucide-react';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
@@ -510,11 +511,25 @@ function Ficha({ c }: { c: any }) {
         {f.usuario.ultimoAcesso && <Kv k="Último acesso" v={fmtData(f.usuario.ultimoAcesso)} />}
         {f.loja && <Kv k="Loja do chamado" v={`${f.loja.codigo} · ${f.loja.nome}`} />}
         <p className="peq mut" style={{ margin: '8px 0 0' }}>A consulta a estes dados fica registrada na auditoria (LGPD). Use só para o atendimento.</p>
-        <NovoAutenticador chamadoId={c.id} nome={f.usuario.nome} temEmail={!!f.usuario.email} /></div>
+        <div className="linha" style={{ gap: 6, flexWrap: 'wrap' }}><NovoAutenticador chamadoId={c.id} nome={f.usuario.nome} temEmail={!!f.usuario.email} />{['GERENTE', 'VENDEDOR', 'CAIXA'].includes(c.papel) && !f.usuario.removido && <ResetarSistema c={c} nome={f.usuario.nome} />}</div></div>
       <div className="cs-sec"><h4><History size={13} /> Outros chamados</h4>{!f.historico.length ? <span className="peq mut">Primeiro chamado desta pessoa.</span> : f.historico.map((h: any) => <div key={h.id} className="cs-hist"><span>{protFmt(h.protocolo)} · {h.assunto}</span><small>{fmtData(h.criadoEm).slice(0, 10)} · {ST[h.status]?.[0] || h.status}{h.nota ? ` · ${'★'.repeat(h.nota)}` : ''}</small></div>)}</div>
     </> : <EmpresaAcoes emp={f.empresa} usuario={f.usuario} chamado={c.id} lojaChamado={f.loja} aoMudar={() => setN(n + 1)} />}
   </aside>;
 }
+/** Resetar o sistema de gerente, vendedor ou caixa (SOLUTION e Admin Master): desconecta os aparelhos, limpa o que ficou guardado e destrava tentativas. */
+function ResetarSistema({ c, nome }: { c: any; nome: string }) {
+  const toast = useToast(), [ab, setAb] = useState(false), [motivo, setMotivo] = useState('');
+  return <>
+    <button className="btn sec sm" style={{ marginTop: 10 }} onClick={() => { setMotivo(''); setAb(true); }}><RefreshCw size={14} />Resetar o sistema</button>
+    {ab && <Modal titulo="Resetar o sistema" sub={`${nome} · ${PAPEL[c.papel] || ''}`} icone={<RefreshCw />} aoFechar={() => setAb(false)}
+      rodape={<BotaoAcao classe="btn perigo" desabilitado={motivo.trim().length < 5} acao={async () => { await api('resetarSistemaUsuario', { chamadoId: c.id, motivo }); toast('Sistema resetado. A pessoa entra de novo com o login e a senha.'); setAb(false); }}>Resetar agora</BotaoAcao>}>
+      <div className="col"><span>O que o reset faz:</span>
+        <ul className="peq" style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}><li>Desconecta a pessoa de todos os aparelhos (portal, Gestor e caixa).</li><li>Limpa os dados guardados no navegador e no app dela (cache, telas antigas, versão velha do sistema).</li><li>Destrava as tentativas erradas de senha do caixa e do código do autenticador.</li><li>Não apaga vendas, caixa, cadastro nem senha: ela entra de novo com o mesmo login e senha.</li></ul>
+        <Campo rotulo="Motivo"><input className="inp" value={motivo} maxLength={200} placeholder="Ex.: tela travada no carregando; caixa não abre" onChange={(e) => setMotivo(e.target.value)} /></Campo>
+        <span className="peq mut">Fica registrado no atendimento e na auditoria da empresa, e o administrador é avisado.</span></div></Modal>}
+  </>;
+}
+
 /** Admin Master: manda por e-mail um QR Code novo do Google Autenticador (perdeu o celular ou o aplicativo). */
 export function NovoAutenticador({ chamadoId, uid, nome, temEmail = true }: { chamadoId?: string; uid?: string; nome: string; temEmail?: boolean }) {
   const s = useSessao(), toast = useToast(), [ab, setAb] = useState(false), [motivo, setMotivo] = useState('');

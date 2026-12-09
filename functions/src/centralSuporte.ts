@@ -1,3 +1,4 @@
+import { FieldValue } from 'firebase-admin/firestore';
 /**
  * CENTRAL DO SOLUTION (portal suporte-datacon): o CRM da equipe de suporte da plataforma.
  *
@@ -511,6 +512,29 @@ export const enviarFormularioChamado = chamada('enviarFormularioChamado', async 
 });
 
 // ================================================================================================= equipe técnica: IA e retorno por e-mail
+/** O que o DATACON realmente faz (a IA só pode orientar com base nisto). */
+const FATOS_DATACON = [
+  'Login: CPF ou matrícula (M + 7 números) e senha; administrador pode entrar com e-mail. Senha esquecida: o administrador da empresa manda um link de nova senha.',
+  'Google Autenticador: se a pessoa perdeu o celular ou o aplicativo, o Admin Master usa "Enviar QR Code novo do autenticador" na ficha do atendimento (ou na Equipe SOLUTION). Vai um link por e-mail, válido por 24 horas; o código antigo vale até o novo ser usado. Não existem códigos de backup.',
+  'Resetar o sistema da pessoa (SOLUTION e Admin Master, na ficha do atendimento): desconecta todos os aparelhos, limpa os dados guardados no navegador/app, destrava tentativas erradas de senha do caixa e do autenticador. A pessoa entra de novo com login e senha.',
+  'Cancelamento de venda: só o SOLUTION faz, a pedido do gerente ou do administrador da loja; estorno sempre em dinheiro, descontado do caixa da loja. Ordem sem pagamento em 1 hora é cancelada sozinha.',
+  'Cadastro de lojas, gerentes e vendedores: só o administrador da empresa.',
+  'DATACON CAIXA: entrada rápida com matrícula e senha do caixa da loja, ou login completo. Fechamento em 4 passos; diferença exige justificativa.',
+  'DATACON Gestor: app do celular do administrador e do gerente (vendas do dia, abrir e fechar caixa, chat com o SOLUTION).',
+];
+const SIS_TECNICO = `Você ajuda o Admin Master (equipe técnica do DATACON) a responder um chamado que o atendente do SOLUTION não soube resolver.
+Fatos do sistema (use só estes; não invente funções, telas, códigos de backup ou prazos):
+- ${FATOS_DATACON.join('\n- ')}
+Formato OBRIGATÓRIO, em português do Brasil, texto simples (sem tabelas, sem títulos com #, sem negrito, sem linhas ---), no máximo 120 palavras:
+Resposta: uma ou duas frases dizendo o que fazer.
+Passos: no máximo 5 passos numerados, curtos.
+Para o cliente: uma frase que o atendente pode mandar.
+Se faltar informação, troque os passos por uma única pergunta objetiva do que precisa ser verificado.`;
+/** Tira markdown pesado da resposta da IA (tabelas, títulos, negrito, separadores) e limita o tamanho. */
+function textoLimpo(t: string) {
+  return String(t || '').replace(/^\s*\|?\s*-{3,}.*$/gm, '').replace(/^\s*\|(.+)\|\s*$/gm, (_m, l) => l.split('|').map((x: string) => x.trim()).filter(Boolean).join(' · '))
+    .replace(/^#{1,6}\s*/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^\s*[-*_]{3,}\s*$/gm, '').replace(/^>\s?/gm, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1800);
+}
 /** Sugestão de resposta da IA para o Admin Master no chamado técnico (sem IA: aviso). */
 export const iaTecnico = chamada('iaTecnico', async (req) => {
   await exigirPlataforma(req, ['OWNER']);
@@ -520,8 +544,8 @@ export const iaTecnico = chamada('iaTecnico', async (req) => {
   if (!m) return { texto: '', aviso: 'Provedor de IA não configurado (Admin Master → Provedor de IA).' };
   const conversa = (t.get('msgs') || []).slice(-30).map((x: any) => `${x.de === 'tecnico' ? 'EQUIPE TÉCNICA' : x.de === 'sistema' ? 'SISTEMA' : 'ATENDENTE'}: ${String(x.t || '').slice(0, 1200)}`).join('\n');
   try {
-    const r = (await chat(m, 'Você ajuda a equipe técnica do DATACON (sistema de lojas de celular: vendas, caixa, estoque com IMEI, nota fiscal, Minhas Metas) a responder dúvidas que o atendente do suporte não soube responder. Escreva em português do Brasil, de forma clara e objetiva, com passo a passo numerado quando for instrução e indicando o que o atendente deve dizer ao cliente. Não invente funções que não existem; se faltar informação, diga o que precisa ser verificado.', `Assunto: ${t.get('assunto')}\n\n${conversa}`)).trim();
-    return { texto: r };
+    const r = (await chat(m, SIS_TECNICO, `Assunto: ${t.get('assunto')}\n\n${conversa}`)).trim();
+    return { texto: textoLimpo(r) };
   } catch (e: any) { return { texto: '', aviso: `A IA não respondeu (${String(e?.message || e).slice(0, 80)}).` }; }
 });
 /** Admin Master manda a resposta do chamado técnico por e-mail para o atendente que abriu (e, se pedir, para a empresa). */
@@ -586,4 +610,39 @@ export const enviarChatEquipe = chamada('enviarChatEquipe', async (req) => {
   if (!t) throw erro('invalid-argument', 'Escreva a mensagem.');
   await db.collection('plataforma').doc('equipe').collection('chat').add({ uid: a.uid, nome: a.nome, matricula: a.matricula, papel: a.papel, t, em: agora(), tipo: req.data?.tipo === 'turno' ? 'turno' : 'msg' });
   return { ok: true };
+});
+
+// ======================= resetar o sistema de uma pessoa (gerente, vendedor ou caixa) =======================
+/**
+ * "Voltar a funcionar": desconecta todos os aparelhos da pessoa, manda o sistema dela limpar os dados guardados
+ * (navegador, app e caixa) e destrava as tentativas erradas do caixa e do autenticador. Só SOLUTION e Admin Master,
+ * sempre a partir de um atendimento (fica no chamado e na auditoria da empresa).
+ */
+export const resetarSistemaUsuario = chamada('resetarSistemaUsuario', async (req) => {
+  const a = await atendente(req), d = req.data || {}, motivo = texto(d.motivo, 200);
+  if (motivo.length < 5) throw erro('invalid-argument', 'Informe o motivo do reset.');
+  const ref = CH.doc(String(d.chamadoId || '')), ch = await ref.get(); if (!ch.exists) throw erro('not-found', 'Chamado não encontrado.');
+  const tid = String(ch.get('tid')), uid = String(ch.get('uid')), mRef = T(tid).collection('membros').doc(uid), m = await mRef.get();
+  if (!m.exists) throw erro('not-found', 'A pessoa não está mais nesta empresa.');
+  const papel = String(m.get('papel'));
+  if (!['GERENTE', 'VENDEDOR', 'CAIXA'].includes(papel)) throw erro('failed-precondition', 'O reset é para gerente, vendedor e caixa. O administrador da empresa resolve pelo próprio acesso.');
+  await auth.revokeRefreshTokens(uid).catch(() => null);
+  const u = await auth.getUser(uid).catch(() => null), cl = (u?.customClaims || {}) as any;
+  if (cl.mfa) { const { mfa, ...resto } = cl; await auth.setCustomUserClaims(uid, resto).catch(() => null); }
+  const cpf = String(m.get('cpf') || '').replace(/\D/g, '');
+  const { createHash } = await import('node:crypto');
+  await Promise.all([
+    cpf ? T(tid).collection('tentativasCaixa').doc(createHash('sha256').update(cpf).digest('hex')).delete().catch(() => null) : null,
+    db.collection('segredos2fa').doc(uid).update({ falhas: 0, bloqueadoAte: 0 }).catch(() => null),
+    mRef.update({ resetSistemaEm: agora(), resetSistemaPor: `${a.nome} (SOLUTION)` }),
+  ]);
+  await db.runTransaction(async (tx) => {
+    const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    aP.registrar({ operacao: 'Reset do sistema de um usuário', uid: a.uid, nome: a.nome, papel: a.papel, alvo: `${m.get('nome')} (${ch.get('empresaNome')})`, motivo });
+    aT.registrar({ operacao: 'SOLUTION resetou o sistema do usuário', uid: a.uid, nome: `${a.nome} (SOLUTION, ${a.matricula})`, papel: 'PLATAFORMA', alvo: String(m.get('nome')), motivo: `${motivo} · atendimento ${ch.get('protocolo') || ch.id}` });
+    notificar(tx, tid, 'ADMIN', 'SEGURANCA', `O SOLUTION resetou o sistema de ${m.get('nome')} (${motivo}). A pessoa entra de novo com o login e a senha.`, uid);
+    tx.update(ref, { msgs: FieldValue.arrayUnion({ de: 'atendente', auto: true, t: 'Fiz o reset do seu sistema: os aparelhos foram desconectados e os dados guardados foram limpos. Entre de novo com o seu login e a sua senha.', em: agora(), por: a.nome }), atualizadoEm: agora(), naoLidoUsuario: true });
+    aP.fechar(); aT.fechar();
+  });
+  return { ok: true, nome: m.get('nome') };
 });

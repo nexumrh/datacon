@@ -4192,6 +4192,7 @@ __export(centralSuporte_exports, {
   montarFormulario: () => montarFormulario,
   notaInternaChamado: () => notaInternaChamado,
   presencaSuporte: () => presencaSuporte,
+  resetarSistemaUsuario: () => resetarSistemaUsuario,
   responderChamadoPlataforma: () => responderChamadoPlataforma,
   responderChamadoTecnico: () => responderChamadoTecnico,
   salvarAnexo: () => salvarAnexo,
@@ -4286,10 +4287,14 @@ async function montarFormulario(s) {
     { k: "ordem", rot: "N\xFAmero da ordem", v: String(s.get("ordemProtocolo") || ""), obrig: false, dica: "VEN-000123 (se for sobre uma venda)" }
   ] };
 }
-var CH2, TEC, P5, EQUIPE4, EMPRESAS7, CONTADORES3, T7, MAX_MSGS2, MAX_ARQ, PRAZO_TECNICO, PAPEL2, protFmt2, primeiro3, fmtCpf, urlSuporte, achaArquivo, baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, pessoa, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, MOTIVOS, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, textoAcesso, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte, enviarFormularioChamado, iaTecnico, emailRetornoTecnico, conversaChamado, enviarConversaEmail, enviarChatEquipe;
+function textoLimpo(t) {
+  return String(t || "").replace(/^\s*\|?\s*-{3,}.*$/gm, "").replace(/^\s*\|(.+)\|\s*$/gm, (_m, l) => l.split("|").map((x) => x.trim()).filter(Boolean).join(" \xB7 ")).replace(/^#{1,6}\s*/gm, "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^\s*[-*_]{3,}\s*$/gm, "").replace(/^>\s?/gm, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1800);
+}
+var CH2, TEC, P5, EQUIPE4, EMPRESAS7, CONTADORES3, T7, MAX_MSGS2, MAX_ARQ, PRAZO_TECNICO, PAPEL2, protFmt2, primeiro3, fmtCpf, urlSuporte, achaArquivo, baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, pessoa, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, MOTIVOS, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, textoAcesso, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte, enviarFormularioChamado, FATOS_DATACON, SIS_TECNICO, iaTecnico, emailRetornoTecnico, conversaChamado, enviarConversaEmail, enviarChatEquipe, resetarSistemaUsuario;
 var init_centralSuporte = __esm({
   "../functions/src/centralSuporte.ts"() {
     "use strict";
+    init_firestore();
     init_idEmpresa2();
     init_idEmpresa();
     init_bloqueio();
@@ -4769,6 +4774,23 @@ Sem o c\xF3digo do Google Authenticator o portal n\xE3o abre. N\xE3o compartilhe
       });
       return { ok: true };
     });
+    FATOS_DATACON = [
+      "Login: CPF ou matr\xEDcula (M + 7 n\xFAmeros) e senha; administrador pode entrar com e-mail. Senha esquecida: o administrador da empresa manda um link de nova senha.",
+      'Google Autenticador: se a pessoa perdeu o celular ou o aplicativo, o Admin Master usa "Enviar QR Code novo do autenticador" na ficha do atendimento (ou na Equipe SOLUTION). Vai um link por e-mail, v\xE1lido por 24 horas; o c\xF3digo antigo vale at\xE9 o novo ser usado. N\xE3o existem c\xF3digos de backup.',
+      "Resetar o sistema da pessoa (SOLUTION e Admin Master, na ficha do atendimento): desconecta todos os aparelhos, limpa os dados guardados no navegador/app, destrava tentativas erradas de senha do caixa e do autenticador. A pessoa entra de novo com login e senha.",
+      "Cancelamento de venda: s\xF3 o SOLUTION faz, a pedido do gerente ou do administrador da loja; estorno sempre em dinheiro, descontado do caixa da loja. Ordem sem pagamento em 1 hora \xE9 cancelada sozinha.",
+      "Cadastro de lojas, gerentes e vendedores: s\xF3 o administrador da empresa.",
+      "DATACON CAIXA: entrada r\xE1pida com matr\xEDcula e senha do caixa da loja, ou login completo. Fechamento em 4 passos; diferen\xE7a exige justificativa.",
+      "DATACON Gestor: app do celular do administrador e do gerente (vendas do dia, abrir e fechar caixa, chat com o SOLUTION)."
+    ];
+    SIS_TECNICO = `Voc\xEA ajuda o Admin Master (equipe t\xE9cnica do DATACON) a responder um chamado que o atendente do SOLUTION n\xE3o soube resolver.
+Fatos do sistema (use s\xF3 estes; n\xE3o invente fun\xE7\xF5es, telas, c\xF3digos de backup ou prazos):
+- ${FATOS_DATACON.join("\n- ")}
+Formato OBRIGAT\xD3RIO, em portugu\xEAs do Brasil, texto simples (sem tabelas, sem t\xEDtulos com #, sem negrito, sem linhas ---), no m\xE1ximo 120 palavras:
+Resposta: uma ou duas frases dizendo o que fazer.
+Passos: no m\xE1ximo 5 passos numerados, curtos.
+Para o cliente: uma frase que o atendente pode mandar.
+Se faltar informa\xE7\xE3o, troque os passos por uma \xFAnica pergunta objetiva do que precisa ser verificado.`;
     iaTecnico = chamada("iaTecnico", async (req) => {
       await exigirPlataforma(req, ["OWNER"]);
       const t = await TEC.doc(String(req.data?.id || "")).get();
@@ -4778,10 +4800,10 @@ Sem o c\xF3digo do Google Authenticator o portal n\xE3o abre. N\xE3o compartilhe
       if (!m) return { texto: "", aviso: "Provedor de IA n\xE3o configurado (Admin Master \u2192 Provedor de IA)." };
       const conversa = (t.get("msgs") || []).slice(-30).map((x) => `${x.de === "tecnico" ? "EQUIPE T\xC9CNICA" : x.de === "sistema" ? "SISTEMA" : "ATENDENTE"}: ${String(x.t || "").slice(0, 1200)}`).join("\n");
       try {
-        const r = (await chat2(m, "Voc\xEA ajuda a equipe t\xE9cnica do DATACON (sistema de lojas de celular: vendas, caixa, estoque com IMEI, nota fiscal, Minhas Metas) a responder d\xFAvidas que o atendente do suporte n\xE3o soube responder. Escreva em portugu\xEAs do Brasil, de forma clara e objetiva, com passo a passo numerado quando for instru\xE7\xE3o e indicando o que o atendente deve dizer ao cliente. N\xE3o invente fun\xE7\xF5es que n\xE3o existem; se faltar informa\xE7\xE3o, diga o que precisa ser verificado.", `Assunto: ${t.get("assunto")}
+        const r = (await chat2(m, SIS_TECNICO, `Assunto: ${t.get("assunto")}
 
 ${conversa}`)).trim();
-        return { texto: r };
+        return { texto: textoLimpo(r) };
       } catch (e) {
         return { texto: "", aviso: `A IA n\xE3o respondeu (${String(e?.message || e).slice(0, 80)}).` };
       }
@@ -4867,6 +4889,39 @@ ${primeiro3(p.nome)} \xB7 Equipe t\xE9cnica DATACON`, "retorno-tecnico");
       if (!t) throw erro("invalid-argument", "Escreva a mensagem.");
       await db.collection("plataforma").doc("equipe").collection("chat").add({ uid: a2.uid, nome: a2.nome, matricula: a2.matricula, papel: a2.papel, t, em: agora(), tipo: req.data?.tipo === "turno" ? "turno" : "msg" });
       return { ok: true };
+    });
+    resetarSistemaUsuario = chamada("resetarSistemaUsuario", async (req) => {
+      const a2 = await atendente(req), d = req.data || {}, motivo = texto(d.motivo, 200);
+      if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo do reset.");
+      const ref = CH2.doc(String(d.chamadoId || "")), ch = await ref.get();
+      if (!ch.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
+      const tid = String(ch.get("tid")), uid = String(ch.get("uid")), mRef = T7(tid).collection("membros").doc(uid), m = await mRef.get();
+      if (!m.exists) throw erro("not-found", "A pessoa n\xE3o est\xE1 mais nesta empresa.");
+      const papel = String(m.get("papel"));
+      if (!["GERENTE", "VENDEDOR", "CAIXA"].includes(papel)) throw erro("failed-precondition", "O reset \xE9 para gerente, vendedor e caixa. O administrador da empresa resolve pelo pr\xF3prio acesso.");
+      await auth2.revokeRefreshTokens(uid).catch(() => null);
+      const u = await auth2.getUser(uid).catch(() => null), cl = u?.customClaims || {};
+      if (cl.mfa) {
+        const { mfa, ...resto } = cl;
+        await auth2.setCustomUserClaims(uid, resto).catch(() => null);
+      }
+      const cpf = String(m.get("cpf") || "").replace(/\D/g, "");
+      const { createHash: createHash6 } = await import("node:crypto");
+      await Promise.all([
+        cpf ? T7(tid).collection("tentativasCaixa").doc(createHash6("sha256").update(cpf).digest("hex")).delete().catch(() => null) : null,
+        db.collection("segredos2fa").doc(uid).update({ falhas: 0, bloqueadoAte: 0 }).catch(() => null),
+        mRef.update({ resetSistemaEm: agora(), resetSistemaPor: `${a2.nome} (SOLUTION)` })
+      ]);
+      await db.runTransaction(async (tx) => {
+        const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
+        aP.registrar({ operacao: "Reset do sistema de um usu\xE1rio", uid: a2.uid, nome: a2.nome, papel: a2.papel, alvo: `${m.get("nome")} (${ch.get("empresaNome")})`, motivo });
+        aT.registrar({ operacao: "SOLUTION resetou o sistema do usu\xE1rio", uid: a2.uid, nome: `${a2.nome} (SOLUTION, ${a2.matricula})`, papel: "PLATAFORMA", alvo: String(m.get("nome")), motivo: `${motivo} \xB7 atendimento ${ch.get("protocolo") || ch.id}` });
+        notificar(tx, tid, "ADMIN", "SEGURANCA", `O SOLUTION resetou o sistema de ${m.get("nome")} (${motivo}). A pessoa entra de novo com o login e a senha.`, uid);
+        tx.update(ref, { msgs: FieldValue.arrayUnion({ de: "atendente", auto: true, t: "Fiz o reset do seu sistema: os aparelhos foram desconectados e os dados guardados foram limpos. Entre de novo com o seu login e a sua senha.", em: agora(), por: a2.nome }), atualizadoEm: agora(), naoLidoUsuario: true });
+        aP.fechar();
+        aT.fechar();
+      });
+      return { ok: true, nome: m.get("nome") };
     });
   }
 });
@@ -5092,6 +5147,7 @@ __export(src_exports, {
   relatorioEstoque: () => relatorioEstoque,
   relatorioRecebimentos: () => relatorioRecebimentos,
   reprovarEmpresa: () => reprovarEmpresa,
+  resetarSistemaUsuario: () => resetarSistemaUsuario,
   responderChamadoPlataforma: () => responderChamadoPlataforma,
   responderChamadoTecnico: () => responderChamadoTecnico,
   responderFormularioChamado: () => responderFormularioChamado,
@@ -12506,6 +12562,9 @@ var enviarTutorial = chamada("enviarTutorial", async (req) => {
   });
   return { ok: true };
 });
+
+// ../functions/src/index.ts
+init_centralSuporte();
 
 // nucleo.js
 init_env();
