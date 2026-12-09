@@ -387,7 +387,7 @@ export const responderChamadoTecnico = chamada('responderChamadoTecnico', async 
   if (!t && !d.anexo && !d.concluir) throw erro('invalid-argument', 'Escreva a resposta.');
   { const s0 = await ref.get(); if (s0.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este chamado técnico foi concluído. Para outra dúvida, abra um novo chamado técnico.'); }
   const arquivo = d.anexo ? await salvarAnexo(`tecnico/${ref.id}`, d.anexo, a.uid) : null;
-  const tecnico = a.papel === 'OWNER';
+  const tecnico = a.papel === 'OWNER' && !d.comoSuporte; // no portal SOLUTION o Admin Master fala como suporte, não como equipe técnica
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
     if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este chamado técnico foi concluído. Para outra dúvida, abra um novo chamado técnico.');
