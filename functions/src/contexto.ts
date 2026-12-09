@@ -47,13 +47,17 @@ export interface CtxEmpresa {
 /** Carrega a empresa ativa da identidade e confere: empresa ATIVA e usuário ATIVO nela. */
 export async function exigirEmpresa(req: CallableRequest): Promise<CtxEmpresa> {
   const uid = exigirLogin(req);
-  if (req.auth!.token.plat) throw erro('permission-denied', 'Contas da plataforma não acessam dados de empresas.');
-  exigirCodigoSeAtivo(req);
   const tid = req.auth!.token.tid as string | undefined;
+  // conta da plataforma: só a própria empresa de teste (DEMO-…, demoDe = uid); empresas clientes nunca
+  const plat = Boolean(req.auth!.token.plat);
+  if (plat && !(tid && tid.startsWith('DEMO-'))) throw erro('permission-denied', 'Contas da plataforma não acessam dados de empresas.');
+  if (plat && !loginComDoisFatores(req)) throw erro('failed-precondition', 'Use a verificação em duas etapas para entrar na empresa de teste.');
+  exigirCodigoSeAtivo(req);
   if (!tid) throw erro('failed-precondition', 'Selecione a empresa para continuar.');
   const tenantRef = db.collection('tenants').doc(tid);
   const [t, m] = await Promise.all([tenantRef.get(), tenantRef.collection('membros').doc(uid).get()]);
   if (!t.exists) throw erro('permission-denied', 'Empresa não encontrada.');
+  if (plat && t.get('demoDe') !== uid) throw erro('permission-denied', 'Contas da plataforma não acessam dados de empresas.');
   if (t.get('situacao') !== 'ATIVA') throw erro('permission-denied', 'O ambiente desta empresa está suspenso. Fale com o administrador da empresa.');
   if (!m.exists || m.get('status') !== 'ATIVO') throw erro('permission-denied', 'Seu acesso a esta empresa está bloqueado ou pendente.');
   const papel = m.get('papel') as PapelEmpresa;

@@ -746,13 +746,16 @@ async function exigirPlataforma(req, papeis = ["OWNER"]) {
 }
 async function exigirEmpresa(req) {
   const uid = exigirLogin(req);
-  if (req.auth.token.plat) throw erro("permission-denied", "Contas da plataforma n\xE3o acessam dados de empresas.");
-  exigirCodigoSeAtivo(req);
   const tid = req.auth.token.tid;
+  const plat = Boolean(req.auth.token.plat);
+  if (plat && !(tid && tid.startsWith("DEMO-"))) throw erro("permission-denied", "Contas da plataforma n\xE3o acessam dados de empresas.");
+  if (plat && !loginComDoisFatores(req)) throw erro("failed-precondition", "Use a verifica\xE7\xE3o em duas etapas para entrar na empresa de teste.");
+  exigirCodigoSeAtivo(req);
   if (!tid) throw erro("failed-precondition", "Selecione a empresa para continuar.");
   const tenantRef = db.collection("tenants").doc(tid);
   const [t, m] = await Promise.all([tenantRef.get(), tenantRef.collection("membros").doc(uid).get()]);
   if (!t.exists) throw erro("permission-denied", "Empresa n\xE3o encontrada.");
+  if (plat && t.get("demoDe") !== uid) throw erro("permission-denied", "Contas da plataforma n\xE3o acessam dados de empresas.");
   if (t.get("situacao") !== "ATIVA") throw erro("permission-denied", "O ambiente desta empresa est\xE1 suspenso. Fale com o administrador da empresa.");
   if (!m.exists || m.get("status") !== "ATIVO") throw erro("permission-denied", "Seu acesso a esta empresa est\xE1 bloqueado ou pendente.");
   const papel = m.get("papel");
@@ -4630,6 +4633,7 @@ __export(src_exports, {
   entradaAparelhos: () => entradaAparelhos,
   entrarCaixa: () => entrarCaixa,
   entrarComMatricula: () => entrarComMatricula,
+  entrarEmpresaTeste: () => entrarEmpresaTeste,
   enviarCobrancaPessoa: () => enviarCobrancaPessoa,
   enviarDocumento: () => enviarDocumento,
   enviarEmailCliente: () => enviarEmailCliente,
@@ -4744,6 +4748,7 @@ __export(src_exports, {
   resumoDiario: () => resumoDiario,
   revogarAcessoSuporte: () => revogarAcessoSuporte,
   rodarMotorSuporte: () => rodarMotorSuporte,
+  sairEmpresaTeste: () => sairEmpresaTeste,
   salvarAcessorio: () => salvarAcessorio,
   salvarArtigoBase: () => salvarArtigoBase,
   salvarAsaas: () => salvarAsaas,
@@ -11380,6 +11385,83 @@ var cancelarComanda = chamada("cancelarComanda", async (req) => {
   });
 });
 
+// ../functions/src/demo.ts
+init_contexto();
+init_comum();
+init_auditoria();
+init_valida();
+var EMPRESAS6 = db.collection("plataforma").doc("registro").collection("empresas");
+var PAPEIS = ["ADMIN", "GERENTE", "VENDEDOR", "CAIXA"];
+var tidDemo = (uid) => `DEMO-${uid.replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`;
+var entrarEmpresaTeste = chamada("entrarEmpresaTeste", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
+  const papel = String(req.data?.papel || "ADMIN");
+  if (!PAPEIS.includes(papel)) throw erro("invalid-argument", "Perfil inv\xE1lido.");
+  const ramo = req.data?.ramo ? ramoDe(req.data.ramo) : null;
+  const tid = tidDemo(p.uid), T12 = db.collection("tenants").doc(tid);
+  const email = (await auth2.getUser(p.uid)).email || "";
+  await db.runTransaction(async (tx) => {
+    const [t, m, lj] = await Promise.all([tx.get(T12), tx.get(T12.collection("membros").doc(p.uid)), tx.get(T12.collection("lojas"))]);
+    const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    let lojas = lj.docs.filter((d) => d.get("situacao") === "ATIVA").map((d) => d.id);
+    if (!t.exists) {
+      const r = ramo || "CELULARES";
+      tx.create(T12, {
+        nome: "Empresa de teste",
+        codigo: "DEMO",
+        situacao: "ATIVA",
+        demo: true,
+        demoDe: p.uid,
+        criadoEm: agora(),
+        permissoes: {},
+        config: { vendedorExigeAprovacaoAdmin: false, descontoMaxVendedorPct: 10, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60, garantiaDias: 90, ramo: r, taxaServicoPct: r === "RESTAURANTE" ? 10 : 0, taxaEntrega: 0, alertaValidadeDias: 60 }
+      });
+      const loja = T12.collection("lojas").doc();
+      tx.create(loja, { nome: "Loja de teste", cnpj: null, endereco: { logradouro: "Rua de Teste", numero: "1", bairro: "Centro", cidade: "Foz do Igua\xE7u", uf: "PR", cep: "85851000" }, telefone: "", responsavel: p.nome, codigo: codigo("LOJ", 1, 3), situacao: "ATIVA", criadoEm: agora(), criadoPor: p.uid, atualizadoEm: agora() });
+      tx.set(T12.collection("meta").doc("contadores"), { loja: 1 }, { merge: true });
+      tx.create(EMPRESAS6.doc(tid), {
+        tenantId: tid,
+        codigo: "DEMO",
+        razaoSocial: "Empresa de teste (Admin Master)",
+        nomeFantasia: "Empresa de teste",
+        cnpj: "",
+        situacao: "ATIVA",
+        demo: true,
+        plano: null,
+        assinatura: { situacao: "CORTESIA" },
+        limiteLojas: 5,
+        limiteUsuarios: 20,
+        qtdLojas: 1,
+        qtdUsuarios: 1,
+        adminUid: p.uid,
+        responsavelNome: p.nome,
+        responsavelEmail: email,
+        criadoEm: agora()
+      });
+      lojas = [loja.id];
+      a.registrar({ operacao: "Empresa de teste criada", uid: p.uid, nome: p.nome, papel: "PLATAFORMA", alvo: tid, depois: { ramo: RAMOS[r].nome } });
+    } else {
+      if (t.get("demoDe") !== p.uid) throw erro("permission-denied", "Empresa de teste de outra conta.");
+      if (ramo && ramoDe(t.get("config")?.ramo) !== ramo) {
+        tx.update(T12, { "config.ramo": ramo, ...ramo === "RESTAURANTE" && !t.get("config")?.taxaServicoPct ? { "config.taxaServicoPct": 10 } : {} });
+        a.registrar({ operacao: "Ramo da empresa de teste alterado", uid: p.uid, nome: p.nome, papel: "PLATAFORMA", alvo: tid, depois: { ramo: RAMOS[ramo].nome } });
+      }
+    }
+    tx.set(T12.collection("membros").doc(p.uid), { nome: `${p.nome || "Admin Master"} (teste)`, email, papel, lojas, status: "ATIVO", origem: "ADMIN_MASTER_TESTE", ...m.exists ? {} : { criadoEm: agora() }, atualizadoEm: agora() }, { merge: true });
+    a.registrar({ operacao: "Admin Master entrou na empresa de teste", uid: p.uid, nome: p.nome, papel: "PLATAFORMA", alvo: tid, depois: { perfil: papel } });
+    a.fechar();
+  });
+  const cl = (await auth2.getUser(p.uid)).customClaims || {};
+  await auth2.setCustomUserClaims(p.uid, { ...cl, tid });
+  return { tid, papel };
+});
+var sairEmpresaTeste = chamada("sairEmpresaTeste", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
+  const { tid, ...resto } = (await auth2.getUser(p.uid)).customClaims || {};
+  if (tid) await auth2.setCustomUserClaims(p.uid, resto);
+  return { ok: true };
+});
+
 // nucleo.js
 init_env();
 init_firestore();
@@ -11430,7 +11512,7 @@ init_contexto();
 init_suporteMais();
 import { createHmac as createHmac5, timingSafeEqual } from "node:crypto";
 var P6 = db.collection("plataforma");
-var EMPRESAS6 = P6.doc("registro").collection("empresas");
+var EMPRESAS7 = P6.doc("registro").collection("empresas");
 var COB3 = db.collection("cobrancas");
 var falha = (m, s = 400) => Object.assign(new Error(m), { status: s });
 function conferirNexumPay(ts, ass, corpo) {
@@ -11444,8 +11526,8 @@ async function integracaoNexumPay(b) {
   const acao = String(b?.acao || "");
   if (acao === "teste") return { ok: true, sistema: "DATACON", mensagem: "Servidor do DATACON conectado.", cobrancaPeloNexumPay: (await P6.doc("nexumPay").get()).get("ligado") === true };
   if (acao === "clientes") {
-    const s = await EMPRESAS6.get();
-    return { itens: s.docs.map((d) => {
+    const s = await EMPRESAS7.get();
+    return { itens: s.docs.filter((d) => d.get("demo") !== true).map((d) => {
       const e = d.data(), a = e.assinatura || {};
       return {
         id: d.id,
@@ -11465,7 +11547,7 @@ async function integracaoNexumPay(b) {
     }) };
   }
   if (acao === "vincular") {
-    for (const it2 of (Array.isArray(b.itens) ? b.itens : []).slice(0, 500)) if (/^[\w-]{3,60}$/.test(String(it2.id)) && /^M\d{7}$/.test(String(it2.matricula))) await EMPRESAS6.doc(String(it2.id)).set({ nexumPayMatricula: it2.matricula }, { merge: true }).catch(() => null);
+    for (const it2 of (Array.isArray(b.itens) ? b.itens : []).slice(0, 500)) if (/^[\w-]{3,60}$/.test(String(it2.id)) && /^M\d{7}$/.test(String(it2.matricula))) await EMPRESAS7.doc(String(it2.id)).set({ nexumPayMatricula: it2.matricula }, { merge: true }).catch(() => null);
     return { ok: true };
   }
   if (acao === "manutencao") {
@@ -11481,7 +11563,7 @@ async function integracaoNexumPay(b) {
   if (acao === "pagamento") {
     const abertas = (await COB3.where("tid", "==", tid).get()).docs.filter((c) => c.get("situacao") === "ABERTA" && (!b.vencimento || Number(c.get("vencimento")) <= Date.parse(b.vencimento + "T23:59:59-03:00")));
     for (const c of abertas) await c.ref.update({ situacao: "PAGA", pagoEm: agora(), forma: "Nexum Pay", obs: `Fatura ${b.faturaId || ""} paga no Nexum Pay` }).catch(() => null);
-    await EMPRESAS6.doc(tid).set({ nexumPayUltimoPagamento: { em: agora(), valor: Number(b.valor) || 0, competencia: String(b.competencia || "") } }, { merge: true });
+    await EMPRESAS7.doc(tid).set({ nexumPayUltimoPagamento: { em: agora(), valor: Number(b.valor) || 0, competencia: String(b.competencia || "") } }, { merge: true });
     const liberou = b.emDia === false ? false : await liberarAposPagamento(tid, { uid: "sistema", nome: "Nexum Pay", papel: "PLATAFORMA" });
     return { ok: true, liberou };
   }

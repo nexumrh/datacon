@@ -25,7 +25,7 @@ export async function integracaoNexumPay(b: any) {
   if (acao === 'teste') return { ok: true, sistema: 'DATACON', mensagem: 'Servidor do DATACON conectado.', cobrancaPeloNexumPay: (await P.doc('nexumPay').get()).get('ligado') === true };
   if (acao === 'clientes') {
     const s = await EMPRESAS.get();
-    return { itens: s.docs.map((d) => { const e = d.data() as any, a = e.assinatura || {};
+    return { itens: s.docs.filter((d) => d.get('demo') !== true).map((d) => { const e = d.data() as any, a = e.assinatura || {};
       return { id: d.id, nome: e.nomeFantasia || e.nome || e.razaoSocial || d.id, razao: e.razaoSocial || e.nome || '', doc: String(e.cnpj || '').replace(/\D/g, ''), email: e.responsavelEmail || '', telefone: e.responsavelTelefone || '', responsavel: e.responsavelNome || '',
         plano: e.plano || '', valor: a.situacao === 'CORTESIA' ? 0 : Number(a.valor) || 0, diaVencimento: Number(a.diaVencimento) || 10, situacao: e.situacao || '', ativo: e.situacao !== 'CANCELADA' && a.situacao !== 'CANCELADA' && a.situacao !== 'CORTESIA', matricula: e.nexumPayMatricula || '' }; }) };
   }
