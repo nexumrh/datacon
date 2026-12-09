@@ -969,6 +969,24 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "lancamentosCaixa",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "caixaId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "lojaId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "em",
+          "order": "DESCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [
