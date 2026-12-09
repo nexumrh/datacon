@@ -14,7 +14,7 @@ import { db, api, auth } from '../fb';
 import { pdfConversa, entregarPdf } from '../documentos';
 import { TOURS } from '../tours';
 import { RefreshCw, Cpu, CircleCheck, CircleAlert, CircleX, Wand2, Mail as MailI, Link2, ImagePlus, LockKeyhole } from 'lucide-react';
-import { FileDown, AlarmClock, HeartPulse, Smartphone, Lightbulb, MousePointerClick, CalendarClock, Megaphone as MegaphoneI, ShieldAlert } from 'lucide-react';
+import { Settings2, FileDown, AlarmClock, HeartPulse, Smartphone, Lightbulb, MousePointerClick, CalendarClock, Megaphone as MegaphoneI, ShieldAlert } from 'lucide-react';
 import { useSessao } from '../sessao';
 import { useLista, useDoc } from '../dados';
 import { Modal, Campo, Aviso, BotaoAcao, fmtData, fmtTel, fmtCnpj, useToast, Marca, brl } from '../ui';
@@ -551,6 +551,83 @@ export function FerramentasTecnicas({ c, emailCadastro = '', compacto = false }:
     </div>
   </div>;
 }
+/** Engrenagem do chamado técnico: todas as ferramentas da equipe técnica, em grupos. */
+function MenuFerramentas({ t, chPapel, abrir }: { t: any; chPapel: string; abrir: (k: string) => void }) {
+  const toast = useToast(), [ab, setAb] = useState(false), ref = useRef<HTMLDivElement>(null), liga = !!t.chamadoId;
+  useEffect(() => { if (!ab) return; const f = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setAb(false); }; const k = (e: KeyboardEvent) => e.key === 'Escape' && setAb(false); document.addEventListener('mousedown', f); document.addEventListener('keydown', k); return () => { document.removeEventListener('mousedown', f); document.removeEventListener('keydown', k); }; }, [ab]);
+  const erroRobo = t.diagnostico && (t.diagnostico.itens || []).some((i: any) => i.status === 'erro');
+  const G: [string, [string, ReactNode, string, string, boolean, string?][]][] = [
+    ['Diagnóstico', [['robo', <Cpu key="i" />, 'Robô de diagnóstico', erroRobo ? 'Encontrou problema: veja e corrija' : 'Confere e corrige conta, acesso, caixa e erros', liga, erroRobo ? 'r' : ''],
+      ['reset', <RefreshCw key="i" />, 'Resetar o sistema da pessoa', 'Desconecta, limpa e destrava', liga && ['GERENTE', 'VENDEDOR', 'CAIXA'].includes(chPapel), 'v'],
+      ['erros', <Activity key="i" />, 'Erros do sistema ao vivo', 'Última hora, desta pessoa, da empresa ou de todos', true]]],
+    ['Pessoa e empresa', [['ordem', <FileText key="i" />, 'Ordem da venda', 'Consultar, cancelar e ver o histórico', liga], ['empresa', <Building2 key="i" />, 'Empresa', 'Bloqueios, lojas, mensalidade e acesso', liga]]],
+    ['Enviar por e-mail', [['senha', <LockKeyhole key="i" />, 'Senha nova', 'Link para criar a senha', liga], ['qr', <KeyRound key="i" />, 'QR Code do autenticador', 'Link de 24 horas', liga], ['links', <Link2 key="i" />, 'Links de acesso', 'Portal, Gestor, caixa e matrícula', liga], ['evidencias', <ImagePlus key="i" />, 'Pedir prints do problema', 'Como tirar e anexar', liga]]],
+    ['Resposta e conhecimento', [['modelos', <MessageSquareText key="i" />, 'Modelos de resposta', 'Respostas prontas da equipe técnica', true, 'x'], ['artigo', <BookOpen key="i" />, 'Criar artigo com a solução', 'Vira passo a passo na base de conhecimento', (t.msgs || []).some((m: any) => m.de === 'tecnico'), 'x'],
+      ['comunicado', <MegaphoneI key="i" />, 'Avisar todas as empresas', 'Comunicado nos portais quando o problema é do sistema', true, 'a'], ['retorno', <Mail key="i" />, 'Retorno por e-mail ao atendente', 'Manda a resposta para quem abriu', (t.msgs || []).some((m: any) => m.de === 'tecnico'), 'g'], ['copiar', <FileText key="i" />, 'Copiar resumo do caso', 'Número, protocolo, empresa, pessoa e robô', true]]],
+  ];
+  return <div className="mf" ref={ref}>
+    <button className={'btn sm sec mf-bt' + (ab ? ' on' : '')} title="Ferramentas técnicas" aria-label="Ferramentas técnicas" aria-expanded={ab} onClick={() => setAb(!ab)}><Settings2 size={17} />{erroRobo && <i className="mf-dot" />}</button>
+    {ab && <div className="mf-menu" role="menu">{G.map(([g, its]) => <div key={g}><h6>{g}</h6>{its.map(([k, ic, tt, d, ok, cor]) => <button key={k} role="menuitem" disabled={!ok} className={'mf-op ' + (cor || '')} onClick={async () => { setAb(false); if (k === 'retorno') { try { const r: any = await api('emailRetornoTecnico', { id: t.id }); toast(`Retorno enviado para ${r.email}`); } catch (e: any) { toast(e.message, true); } } else abrir(k); }}><i>{ic}</i><span><b>{tt}</b><small>{ok ? d : !liga && k !== 'retorno' && k !== 'artigo' ? 'Precisa de um atendimento ligado' : k === 'reset' ? 'Só para gerente, vendedor e caixa' : 'Responda o chamado antes'}</small></span></button>)}</div>)}</div>}
+  </div>;
+}
+
+/** Erros do servidor ao vivo (última hora): desta pessoa, da empresa ou de todos, agrupados e explicados. */
+function ErrosAoVivo({ t, aoUsar, aoFechar }: { t: any; aoUsar: (x: string) => void; aoFechar: () => void }) {
+  const q = useMemo(() => query(collection(db, 'plataforma', 'tecnico', 'erros'), orderBy('em', 'desc'), limit(300)), []);
+  const er: any[] = useLista(q, [q]).itens || [], ch = useDoc(t.chamadoId ? doc(db, 'suporteChamados', t.chamadoId) : null, [t.chamadoId]);
+  const [f, setF] = useState<'pessoa' | 'empresa' | 'todos'>(t.chamadoId ? 'pessoa' : 'todos'), [janela, setJanela] = useState(60);
+  const l = er.filter((e) => e.em >= Date.now() - janela * 60e3 && (f === 'todos' || (f === 'pessoa' ? e.uid === ch?.uid : e.tid === ch?.tid)));
+  const g = Object.values(l.reduce((m: any, e: any) => { const x = (m[e.funcao] ??= { funcao: e.funcao, n: 0, ult: 0, msg: e.mensagem, id: e.id }); x.n++; if (e.em > x.ult) { x.ult = e.em; x.msg = e.mensagem; x.id = e.id; } return m; }, {})).sort((a: any, b: any) => b.n - a.n) as any[];
+  const explica = (m: string) => /permission|PERMISSION/.test(m) ? 'Falta de permissão no banco de dados (regra do Firestore).' : /index/i.test(m) ? 'Falta um índice no banco de dados.' : /timeout|deadline|ETIMEDOUT/i.test(m) ? 'Demora na resposta de um serviço externo.' : /quota|RESOURCE_EXHAUSTED/i.test(m) ? 'Limite de uso do banco atingido.' : 'Erro inesperado no servidor.';
+  return <Modal xl titulo="Erros do sistema ao vivo" sub="Atualiza sozinho · erros inesperados do servidor (os avisos normais, como senha errada, não entram)" icone={<Activity />} aoFechar={aoFechar}>
+    <div className="col"><div className="linha entre"><Abas valor={f} aoMudar={setF} opcoes={[...(t.chamadoId ? [{ k: 'pessoa' as const, t: 'Desta pessoa' }, { k: 'empresa' as const, t: 'Desta empresa' }] : []), { k: 'todos', t: 'Todas as empresas', n: er.filter((e) => e.em >= Date.now() - janela * 60e3).length }]} />
+      <select className="inp" style={{ width: 'auto' }} value={janela} onChange={(e) => setJanela(Number(e.target.value))}><option value={60}>Última hora</option><option value={360}>Últimas 6 horas</option><option value={1440}>Últimas 24 horas</option><option value={10080}>Últimos 7 dias</option></select></div>
+      {!g.length ? <div className="card"><Vazio icone={<CircleCheck />} titulo="Nenhum erro neste período">O servidor não registrou erro inesperado.</Vazio></div> : g.map((x) => <div key={x.funcao} className="ft-it erro" style={{ alignItems: 'center' }}><CircleX size={16} color="#B91C1C" /><div style={{ flex: 1, minWidth: 0 }}><b>{x.funcao} · {x.n} vez(es)</b><span>{explica(x.msg)} Último às {fmtData(x.ult).slice(11, 16)} (código {x.id}).</span><span className="mono" style={{ fontSize: 11.5 }}>{String(x.msg).slice(0, 200)}</span></div>
+        <button className="btn sec sm" onClick={() => aoUsar(`Encontramos um erro no servidor ao usar "${x.funcao}" (${x.n} vez(es), código ${x.id}). ${explica(x.msg)} A equipe técnica já está corrigindo.`)}>Usar na resposta</button></div>)}</div></Modal>;
+}
+
+/** Modelos de resposta da equipe técnica (com variáveis), mais os prontos de fábrica. */
+const MODELOS_TEC: { titulo: string; texto: string }[] = [
+  { titulo: 'Caixa aberto em outra loja', texto: 'Causa provável: o caixa está aberto em outra loja.\nO que fazer:\n1. Confira a loja do caixa no topo da tela.\n2. Feche e abra o caixa na mesma loja da venda.\n3. Busque pelo número da ordem e toque em Atualizar.\nPara o cliente: {nome}, a venda aparece assim que o caixa estiver na loja certa.' },
+  { titulo: 'Venda cancelada por 1 hora sem pagamento', texto: 'Causa provável: a venda ficou mais de 1 hora sem pagamento e foi cancelada sozinha.\nO que fazer:\n1. Confira a situação da ordem em Ordens e protocolos.\n2. Faça a venda de novo e receba no caixa logo em seguida.\nPara o cliente: {nome}, por segurança o sistema cancela vendas sem pagamento depois de 1 hora; é só lançar de novo.' },
+  { titulo: 'Acesso: reset resolveu', texto: 'Causa provável: dados antigos guardados no aparelho.\nO que fazer:\n1. Já fizemos o reset do sistema da pessoa.\n2. Ela entra de novo com o login e a senha.\nPara o cliente: {nome}, limpamos o seu acesso; entre de novo com o seu login e a sua senha.' },
+  { titulo: 'Autenticador: QR Code enviado', texto: 'Causa provável: perda do acesso ao Google Autenticador.\nO que fazer:\n1. Enviamos o QR Code novo para o e-mail informado.\n2. A pessoa escaneia e entra com a senha e o código novo.\nPara o cliente: {nome}, mandamos o QR Code novo para o seu e-mail; o link vale 24 horas.' },
+  { titulo: 'Problema do sistema em correção', texto: 'Causa provável: instabilidade no sistema, já identificada pela equipe técnica.\nO que fazer:\n1. Aguarde a correção; avisamos pelo comunicado no topo do sistema.\n2. Se for urgente, use o caminho alternativo combinado com o atendente.\nPara o cliente: {nome}, já estamos corrigindo e avisamos assim que normalizar.' },
+  { titulo: 'Preciso de prints', texto: 'Para encontrar a causa, precisamos ver a tela do erro.\nO que fazer:\n1. Peça os prints pelo e-mail (Ferramentas > Pedir prints).\n2. Quando chegarem, a equipe técnica responde neste chamado.\nPara o cliente: {nome}, mandamos no seu e-mail como tirar e enviar os prints.' },
+];
+function ModelosTecnico({ t, c, aoUsar, aoFechar }: { t: any; c: any; aoUsar: (x: string) => void; aoFechar: () => void }) {
+  const toast = useToast(), q = useMemo(() => query(collection(db, 'plataforma', 'tecnico', 'modelos'), orderBy('titulo'), limit(100)), []);
+  const meus: any[] = useLista(q, [q]).itens || [], [ed, setEd] = useState<any>(null), [busca, setBusca] = useState('');
+  const v = (x: string) => x.replace(/\{nome\}/g, String(c?.nome || '').split(' ')[0] || 'tudo bem').replace(/\{protocolo\}/g, protFmt(t.protocolo)).replace(/\{empresa\}/g, t.empresaNome || '').replace(/\{numero\}/g, t.numero || '').replace(/\{atendente\}/g, String(t.criadoPor?.nome || '').split(' ')[0]);
+  const todos = [...meus.map((m) => ({ ...m, meu: true })), ...MODELOS_TEC.filter((p) => !meus.some((m) => m.titulo === p.titulo))].filter((m) => !busca || `${m.titulo} ${m.texto}`.toLowerCase().includes(busca.toLowerCase()));
+  if (ed) return <Modal titulo={ed.id ? 'Editar modelo' : 'Novo modelo'} icone={<MessageSquareText />} aoFechar={() => setEd(null)} rodape={<BotaoAcao acao={async () => { await api('salvarModeloTecnico', ed); toast('Modelo salvo'); setEd(null); }}>Salvar</BotaoAcao>}>
+    <div className="col"><Campo rotulo="Título"><input className="inp" value={ed.titulo || ''} onChange={(e) => setEd({ ...ed, titulo: e.target.value })} /></Campo>
+      <Campo rotulo="Texto" dica="Variáveis: {nome} da pessoa, {atendente}, {protocolo}, {empresa}, {numero} do chamado técnico."><textarea className="inp" rows={9} value={ed.texto || ''} onChange={(e) => setEd({ ...ed, texto: e.target.value })} /></Campo></div></Modal>;
+  return <Modal larga titulo="Modelos de resposta" sub="Respostas prontas da equipe técnica, já com os dados deste chamado" icone={<MessageSquareText />} aoFechar={aoFechar} rodape={<button className="btn sec" onClick={() => setEd({ titulo: '', texto: '' })}>Novo modelo</button>}>
+    <div className="col"><input className="inp" placeholder="Procurar modelo" value={busca} onChange={(e) => setBusca(e.target.value)} />
+      {todos.map((m, i) => <div key={m.id || i} className="cs-pronta"><div className="linha entre"><b>{m.titulo}</b><div className="linha" style={{ gap: 6 }}>{m.meu ? <><button className="btn sec sm" onClick={() => setEd(m)}>Editar</button><BotaoAcao classe="btn sec sm" confirmar="Excluir este modelo?" acao={() => api('salvarModeloTecnico', { id: m.id, excluir: true })}>Excluir</BotaoAcao></> : <button className="btn sec sm" onClick={() => setEd({ titulo: m.titulo, texto: m.texto })}>Personalizar</button>}<button className="btn sm" onClick={() => aoUsar(v(m.texto))}>Usar</button></div></div><span className="peq mut" style={{ whiteSpace: 'pre-wrap' }}>{v(m.texto).slice(0, 220)}{m.texto.length > 220 ? '…' : ''}</span></div>)}</div></Modal>;
+}
+
+/** Comunicado para todas as empresas a partir do chamado técnico (problema do sistema). */
+function ComunicadoTecnico({ t, aoFechar }: { t: any; aoFechar: () => void }) {
+  const toast = useToast(), [f, setF] = useState({ titulo: `Instabilidade: ${t.assunto}`.slice(0, 80), texto: 'Identificamos uma instabilidade e a nossa equipe técnica já está trabalhando na correção. Avisamos assim que normalizar.', horas: 4, portais: ['admin', 'gerente', 'vendedor', 'caixa'] as string[] });
+  const P: [string, string][] = [['admin', 'Administradores'], ['gerente', 'Gerentes'], ['vendedor', 'Vendedores'], ['caixa', 'Caixa']];
+  return <Modal titulo="Avisar todas as empresas" sub="Faixa de alerta no topo dos portais escolhidos" icone={<MegaphoneI />} aoFechar={aoFechar}
+    rodape={<BotaoAcao desabilitado={f.titulo.trim().length < 3 || !f.portais.length} acao={async () => { await api('salvarAvisoPlataforma', { titulo: f.titulo, texto: f.texto, tipo: 'ALERTA', inicio: Date.now(), fim: Date.now() + f.horas * 3600e3, portais: f.portais, ativo: true }); toast('Comunicado publicado'); aoFechar(); }}><MegaphoneI size={15} />Publicar</BotaoAcao>}>
+    <div className="col"><Campo rotulo="Título"><input className="inp" value={f.titulo} maxLength={80} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Campo>
+      <Campo rotulo="Texto"><textarea className="inp" rows={3} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} /></Campo>
+      <div className="linha" style={{ gap: 6 }}>{P.map(([k, n]) => <label key={k} className="linha peq" style={{ gap: 4 }}><input type="checkbox" checked={f.portais.includes(k)} onChange={(e) => setF({ ...f, portais: e.target.checked ? [...f.portais, k] : f.portais.filter((x) => x !== k) })} />{n}</label>)}</div>
+      <Campo rotulo="Fica no ar por"><select className="inp" value={f.horas} onChange={(e) => setF({ ...f, horas: Number(e.target.value) })}><option value={1}>1 hora</option><option value={4}>4 horas</option><option value={12}>12 horas</option><option value={24}>24 horas</option></select></Campo></div></Modal>;
+}
+
+/** Ferramentas da empresa (bloqueios, lojas, mensalidade, acesso) a partir do chamado técnico. */
+function EmpresaTecnico({ t, aoFechar }: { t: any; aoFechar: () => void }) {
+  const [f, setF] = useState<any>(null), [erro, setErro] = useState(''), [n, setN] = useState(0);
+  useEffect(() => { api('fichaChamado', { id: t.chamadoId }).then(setF).catch((e: any) => setErro(e.message)); }, [n]);
+  return <Modal xl titulo={`Empresa · ${t.empresaNome}`} sub={`cód. ${t.empresaCodigo} · ações registradas na auditoria`} icone={<Building2 />} aoFechar={aoFechar}>
+    {erro ? <Aviso tipo="erro">{erro}</Aviso> : !f ? <p className="mut">Carregando…</p> : <EmpresaAcoes emp={f.empresa} usuario={f.usuario} chamado={t.chamadoId} lojaChamado={f.loja} aoMudar={() => setN(n + 1)} />}</Modal>;
+}
+
 /** Ação por e-mail da equipe técnica (senha nova, QR Code, links, prints), para o e-mail que a pessoa informou. */
 function ModalEmailTecnico({ t, tipo, aoFechar }: { t: any; tipo: string; aoFechar: () => void }) {
   const toast = useToast(), c = useDoc(doc(db, 'suporteChamados', t.chamadoId), [t.chamadoId]);
@@ -945,29 +1022,27 @@ function ConversaTecnica({ t, tecnico }: { t: any; tecnico: boolean }) {
   useEffect(() => { if (corpo.current) corpo.current.scrollTop = corpo.current.scrollHeight; }, [t.msgs?.length, t.id]);
   const enviar = async (extra: any = {}) => { setOc(true); try { await api('responderChamadoTecnico', { id: t.id, texto: txt, ...extra, ...(anexo ? { anexo: await lerArquivo(anexo) } : {}) }); setTxt(''); setAnexo(null); } catch (e: any) { toast(e.message, true); } finally { setOc(false); } };
   const [ferr, setFerr] = useState(''), chDoc = useDoc(t.chamadoId ? doc(db, 'suporteChamados', t.chamadoId) : null, [t.chamadoId]), chPapel = chDoc?.papel || '';
+  useEffect(() => { if (ferr !== 'copiar') return; navigator.clipboard?.writeText(`${t.numero} · ${t.assunto}\nProtocolo ${protFmt(t.protocolo)} · ${t.empresaNome} (cód. ${t.empresaCodigo})\nAtendente: ${t.criadoPor?.nome} (${t.criadoPor?.matricula})${chDoc ? `\nPessoa: ${chDoc.nome} (${PAPEL[chDoc.papel] || chDoc.papel})` : ''}${t.diagnostico ? `\nRobô: ${t.diagnostico.resumo}` : ''}`); toast('Resumo do caso copiado'); setFerr(''); }, [ferr]);
   return <div className="card cs-tec-c tec2">
-    <div className="linha entre tec2-cab"><div><b>{t.numero} · {t.assunto}</b><div className="peq mut">{t.criadoPor?.nome} · matrícula {t.criadoPor?.matricula} · {fmtData(t.criadoEm)}{t.protocolo ? ` · protocolo ${protFmt(t.protocolo)} (${t.empresaNome}, cód. ${t.empresaCodigo})` : ''}</div></div>
-      <div className="linha">{t.status !== 'CONCLUIDO' ? <BotaoAcao classe="btn sm cs-ok" confirmar="Concluir o chamado técnico? Depois de concluído, ninguém manda mais mensagens nele (uma dúvida nova vira um chamado novo)." acao={() => api('responderChamadoTecnico', { id: t.id, concluir: true })}><Check size={14} />Concluir</BotaoAcao> : <span className="selo ok">Concluído{t.concluidoPor ? ` por ${t.concluidoPor}` : ''}</span>}</div></div>
-    <div className="tec2-barra">
-      {tecnico && t.chamadoId && <>
-        <button onClick={() => setFerr('robo')}><Cpu size={15} />Robô de diagnóstico{t.diagnostico && (t.diagnostico.itens || []).some((i: any) => i.status === 'erro') ? <em className="r">!</em> : null}</button>
-        {['GERENTE', 'VENDEDOR', 'CAIXA'].includes(t.papelPessoa || chPapel) && <BotaoAcao classe="tb" confirmar="Resetar o sistema da pessoa? Desconecta os aparelhos, limpa os dados guardados e destrava tentativas. Não apaga vendas nem senha." acao={async () => { await api('resetarSistemaUsuario', { chamadoId: t.chamadoId, motivo: `Reset pela equipe técnica (${t.numero})` }); toast('Sistema resetado'); }}><RefreshCw size={15} />Resetar sistema</BotaoAcao>}
-        <button onClick={() => setFerr('senha')}><LockKeyhole size={15} />Senha nova</button>
-        <button onClick={() => setFerr('qr')}><KeyRound size={15} />QR Code</button>
-        <button onClick={() => setFerr('links')}><Link2 size={15} />Links de acesso</button>
-        <button onClick={() => setFerr('evidencias')}><ImagePlus size={15} />Pedir prints</button>
-        <i className="sep" /></>}
-      {tecnico && t.status !== 'CONCLUIDO' && <BotaoAcao classe="tb ia" acao={async () => { const r: any = await api('iaTecnico', { id: t.id }); if (r.aviso) toast(r.aviso, !r.texto); if (r.texto) setTxt(r.texto); }}><Sparkles size={15} />Sugerir resposta (IA)</BotaoAcao>}
-      {podeEncaminhar && respTec && <button className={!t.encaminhado ? 'dest' : ''} onClick={() => setEnc(t.encaminhado?.texto || respTec.t)}><Send size={15} />{t.encaminhado ? 'Encaminhar de novo à pessoa' : 'Encaminhar à pessoa'}</button>}
-      {tecnico && (t.msgs || []).some((m: any) => m.de === 'tecnico') && <BotaoAcao classe="tb" acao={async () => { const r: any = await api('emailRetornoTecnico', { id: t.id }); toast(`Retorno enviado para ${r.email}`); }}><Mail size={15} />Retorno ao atendente</BotaoAcao>}
-    </div>
+    <div className="linha entre tec2-cab"><div><b>{t.numero} · {t.assunto}</b><div className="peq mut">{t.criadoPor?.nome} · matrícula {t.criadoPor?.matricula} · {fmtData(t.criadoEm)}{t.protocolo ? ` · protocolo ${protFmt(t.protocolo)} (${t.empresaNome}, cód. ${t.empresaCodigo})` : ''}</div><div className="tec2-chips">{pz && <span style={{ color: pz[1] }}><Clock size={13} />{pz[0]}{t.prazoEm ? ` · até ${fmtData(t.prazoEm).slice(0, 16)}` : ''}</span>}
+      {t.encaminhado ? <span style={{ color: '#15803D' }}><Check size={13} />Encaminhada à pessoa por {t.encaminhado.por}{t.encaminhado.email ? ` (${t.encaminhado.email})` : ''}</span> : podeEncaminhar && respTec ? <span style={{ color: '#B45309' }}><Send size={13} />Resposta pronta: falta encaminhar à pessoa</span> : null}
+      {t.diagnostico && <span style={{ color: (t.diagnostico.itens || []).some((i: any) => i.status === 'erro') ? '#B91C1C' : '#15803D' }}><Cpu size={13} />Robô: {t.diagnostico.resumo}</span>}</div></div>
+      <div className="linha" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>{podeEncaminhar && respTec && <button className={'btn sm ' + (t.encaminhado ? 'sec' : '')} onClick={() => setEnc(t.encaminhado?.texto || respTec.t)}><Send size={14} />{t.encaminhado ? 'Encaminhar de novo' : 'Encaminhar'}</button>}
+        {tecnico && <MenuFerramentas t={t} chPapel={chPapel} abrir={setFerr} />}
+        {t.status !== 'CONCLUIDO' ? <BotaoAcao classe="btn sm cs-ok" confirmar="Concluir o chamado técnico? Depois de concluído, ninguém manda mais mensagens nele (uma dúvida nova vira um chamado novo)." acao={async () => { await api('responderChamadoTecnico', { id: t.id, concluir: true }); if (tecnico && respTec && !t.artigoId) setFerr('artigo'); }}><Check size={14} />Concluir</BotaoAcao> : <span className="selo ok">Concluído{t.concluidoPor ? ` por ${t.concluidoPor}` : ''}</span>}</div></div>
     {ferr === 'robo' && <Modal larga titulo="Robô de diagnóstico" sub={`${t.numero} · pessoa do atendimento ${protFmt(t.protocolo)}`} icone={<Cpu />} aoFechar={() => setFerr('')}><FerramentasDoTecnico t={t} /></Modal>}
     {['senha', 'qr', 'links', 'evidencias'].includes(ferr) && <ModalEmailTecnico t={t} tipo={ferr} aoFechar={() => setFerr('')} />}
+    {ferr === 'reset' && <Modal titulo="Resetar o sistema da pessoa" sub={chDoc ? `${chDoc.nome} · ${PAPEL[chDoc.papel] || chDoc.papel}` : t.numero} icone={<RefreshCw />} tom="erro" aoFechar={() => setFerr('')} rodape={<BotaoAcao classe="btn perigo" acao={async () => { await api('resetarSistemaUsuario', { chamadoId: t.chamadoId, motivo: `Reset pela equipe técnica (${t.numero})` }); toast('Sistema resetado'); setFerr(''); }}>Resetar agora</BotaoAcao>}>
+      <span>Desconecta a pessoa de todos os aparelhos, limpa os dados guardados no navegador e no app e destrava as tentativas erradas. Não apaga vendas, caixa, cadastro nem senha.</span></Modal>}
+    {ferr === 'erros' && <ErrosAoVivo t={t} aoUsar={(x) => { setTxt((v) => (v ? v + '\n\n' : '') + x); setFerr(''); }} aoFechar={() => setFerr('')} />}
+    {ferr === 'modelos' && <ModelosTecnico t={t} c={chDoc} aoUsar={(x) => { setTxt(x); setFerr(''); }} aoFechar={() => setFerr('')} />}
+    {ferr === 'artigo' && <Modal titulo="Criar artigo com a solução" sub="Base de conhecimento do SOLUTION" icone={<BookOpen />} aoFechar={() => setFerr('')} rodape={<BotaoAcao acao={async () => { const r: any = await api('artigoDaSolucao', { id: t.id }); toast(`Artigo criado: ${r.titulo}`); setFerr(''); }}><Sparkles size={15} />Criar artigo</BotaoAcao>}>
+      <div className="col"><span>A IA transforma a resposta da equipe técnica em um passo a passo curto, sem nomes nem dados de clientes, e publica na base de conhecimento.</span><span className="peq mut">O assistente do chat passa a usar o artigo nas próximas dúvidas iguais. Dá para editar ou colocar prints depois, em Base de conhecimento.</span>{t.artigoId && <Aviso>Este chamado já gerou um artigo. Criar de novo faz outro.</Aviso>}</div></Modal>}
+    {ferr === 'comunicado' && <ComunicadoTecnico t={t} aoFechar={() => setFerr('')} />}
+    {ferr === 'ordem' && chDoc && <Modal xl titulo="Ordem da venda" sub={`${chDoc.empresaNome} · consulta registrada na auditoria da empresa`} icone={<FileText />} aoFechar={() => setFerr('')}><OrdemPainel c={{ ...chDoc, id: t.chamadoId }} /></Modal>}
+    {ferr === 'empresa' && <EmpresaTecnico t={t} aoFechar={() => setFerr('')} />}
     {t.pedidoQr && <div className="cs-risco ret" style={{ margin: 0 }}><KeyRound size={18} /><div><b>Pedido de QR Code novo do Google Autenticador</b><span>Enviar para <b>{t.pedidoQr.email}</b> (e-mail que a pessoa informou ao SOLUTION{t.pedidoQr.pedidoPor ? `, pedido por ${t.pedidoQr.pedidoPor}` : ''}).{t.pedidoQr.enviadoEm ? ` Enviado em ${fmtData(t.pedidoQr.enviadoEm).slice(0, 16)}.` : ''}</span></div>
       {tecnico && <BotaoAcao classe="btn sm" confirmar={`Enviar o QR Code novo do autenticador para ${t.pedidoQr.email}? O link vale 24 horas e o código antigo continua até o novo ser usado.`} acao={async () => { const r: any = await api('enviarNovoAutenticador', { tecnicoId: t.id, motivo: `Pedido do SOLUTION no ${t.numero}; e-mail informado pela pessoa no atendimento ${protFmt(t.protocolo)}` }); toast(`QR Code enviado para ${r.email}`); }}><Send size={14} />{t.pedidoQr.enviadoEm ? 'Enviar de novo' : 'Enviar QR Code'}</BotaoAcao>}</div>}
-    <div className="tec2-chips">{pz && <span style={{ color: pz[1] }}><Clock size={13} />{pz[0]}{t.prazoEm ? ` · até ${fmtData(t.prazoEm).slice(0, 16)}` : ''}</span>}
-      {t.encaminhado ? <span style={{ color: '#15803D' }}><Check size={13} />Encaminhada à pessoa por {t.encaminhado.por}{t.encaminhado.email ? ` (${t.encaminhado.email})` : ''}</span> : podeEncaminhar && respTec ? <span style={{ color: '#B45309' }}><Send size={13} />Resposta pronta: falta encaminhar à pessoa</span> : null}
-      {t.diagnostico && <span style={{ color: (t.diagnostico.itens || []).some((i: any) => i.status === 'erro') ? '#B91C1C' : '#15803D' }}><Cpu size={13} />Robô: {t.diagnostico.resumo}</span>}</div>
     {enc !== null && <Modal titulo="Encaminhar a resposta para a pessoa" aoFechar={() => setEnc(null)} rodape={<BotaoAcao desabilitado={enc.trim().length < 3} acao={async () => { const r: any = await api('encaminharRespostaTecnico', { id: t.id, texto: enc }); toast(r.emailEnviado ? `Resposta enviada para ${r.email}` : 'Resposta enviada pelo sistema'); if (r.emailErro) toast(r.emailErro, true); setEnc(null); }}><Send size={15} />Enviar para a pessoa</BotaoAcao>}>
       <div className="col"><span className="mut">Revise o texto (escreva de um jeito simples para a pessoa). Ela recebe por e-mail (Brevo), recebe o aviso no sistema e, se o chat ainda estiver aberto, a mensagem aparece lá também.</span>
         <textarea className="inp" rows={8} value={enc} onChange={(e) => setEnc(e.target.value)} /></div></Modal>}
@@ -976,7 +1051,8 @@ function ConversaTecnica({ t, tecnico }: { t: any; tecnico: boolean }) {
         {m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ tecnico: t.id, arquivo: m.arquivo.id })} />}<small className="cs-h">{fmtData(m.em).slice(0, 16)}</small></div>; })}</div>
     {t.status === 'CONCLUIDO' ? <div className="cs-aviso" style={{ margin: 0 }}>Chamado técnico concluído{t.concluidoEm ? ` em ${fmtData(t.concluidoEm).slice(0, 16)}` : ''}: não recebe mais mensagens. Para outra dúvida, abra um novo chamado técnico.{!tecnico && <button className="btn sm" style={{ marginLeft: 8 }} onClick={() => setNovoT(true)}><Wrench size={14} />Novo chamado técnico</button>}</div> : <>
     {anexo && <div className="cs-anexo"><Paperclip size={14} />{anexo.name}<button onClick={() => setAnexo(null)}><X size={14} /></button></div>}
-    <div className="cs-comp-l" style={{ border: '1px solid var(--linha)', borderRadius: 12, padding: 6 }}>
+    <div className="cs-comp-l" style={{ border: '1px solid var(--linha)', borderRadius: 12, padding: 6, flexWrap: 'wrap' }}>
+      {tecnico && <div className="tec2-comp-bt"><BotaoAcao classe="tb ia" acao={async () => { const r: any = await api('iaTecnico', { id: t.id }); if (r.aviso) toast(r.aviso, !r.texto); if (r.texto) setTxt(r.texto); }}><Sparkles size={14} />Sugerir com IA</BotaoAcao><button className="tb" onClick={() => setFerr('modelos')}><MessageSquareText size={14} />Modelos</button></div>}
       <textarea rows={2} value={txt} onChange={(e) => setTxt(e.target.value)} placeholder={tecnico ? 'Resposta da equipe técnica para o atendente…' : 'Complemente a dúvida…'} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (txt.trim() || anexo) enviar(); } }} />
       <label className="cs-ic" title="Anexar arquivo"><Paperclip size={18} /><input type="file" hidden accept={ACEITA} onChange={(e) => { setAnexo(e.target.files?.[0] || null); e.target.value = ''; }} /></label>
       <button className="cs-env" disabled={oc || (!txt.trim() && !anexo)} onClick={() => enviar()}>{oc ? '…' : <Send size={17} />}</button></div></>}
