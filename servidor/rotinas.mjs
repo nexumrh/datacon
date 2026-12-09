@@ -790,7 +790,8 @@ async function exigirEmpresa(req) {
     escopo: ESCOPO[papel] || "proprio",
     overrides: t.get("permissoes") || {},
     tenantRef,
-    empresaNome: String(t.get("nome") || "")
+    empresaNome: String(t.get("nome") || ""),
+    empresaId: String(t.get("idEmpresa") || "")
   };
 }
 function exigirPermissao(c, chave) {
@@ -918,11 +919,60 @@ var init_comum = __esm({
   }
 });
 
-// ../functions/src/matriculas.ts
+// ../functions/src/lib/idEmpresa.ts
+var ehIdEmpresa, normIdEmpresa;
+var init_idEmpresa = __esm({
+  "../functions/src/lib/idEmpresa.ts"() {
+    "use strict";
+    ehIdEmpresa = (x) => /^DC\d{8}$/.test(String(x || ""));
+    normIdEmpresa = (x) => {
+      const d = String(x || "").toUpperCase().replace(/[^0-9]/g, "");
+      return d.length === 8 ? `DC${d}` : "";
+    };
+  }
+});
+
+// ../functions/src/idEmpresa.ts
 import { randomInt } from "node:crypto";
+async function garantirIdEmpresa(tid) {
+  const t = await db.collection("tenants").doc(tid).get();
+  if (!t.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
+  if (ehIdEmpresa(t.get("idEmpresa"))) return t.get("idEmpresa");
+  for (let i = 0; i < 12; i++) {
+    const id2 = `DC${randomInt(1e7, 1e8)}`;
+    const ok = await db.runTransaction(async (tx) => {
+      const [s, tt] = await Promise.all([tx.get(IDS.doc(id2)), tx.get(db.collection("tenants").doc(tid))]);
+      if (s.exists) return false;
+      if (ehIdEmpresa(tt.get("idEmpresa"))) return true;
+      tx.create(IDS.doc(id2), { tid, criadoEm: agora() });
+      tx.update(tt.ref, { idEmpresa: id2 });
+      tx.set(EMPRESAS.doc(tid), { idEmpresa: id2 }, { merge: true });
+      return true;
+    }).catch(() => false);
+    if (ok) return (await db.collection("tenants").doc(tid).get()).get("idEmpresa");
+  }
+  throw erro("resource-exhausted", "N\xE3o foi poss\xEDvel gerar o ID da empresa.");
+}
+async function tidPorIdEmpresa(id2) {
+  const s = await IDS.doc(id2).get();
+  return s.exists ? String(s.get("tid")) : null;
+}
+var IDS, EMPRESAS;
+var init_idEmpresa2 = __esm({
+  "../functions/src/idEmpresa.ts"() {
+    "use strict";
+    init_contexto();
+    init_idEmpresa();
+    IDS = db.collection("idsEmpresa");
+    EMPRESAS = db.collection("plataforma").doc("registro").collection("empresas");
+  }
+});
+
+// ../functions/src/matriculas.ts
+import { randomInt as randomInt2 } from "node:crypto";
 async function novaMatricula(dados) {
   for (let i = 0; i < 12; i++) {
-    const m = `M${randomInt(1e6, 1e7)}`;
+    const m = `M${randomInt2(1e6, 1e7)}`;
     const ok = await db.runTransaction(async (tx) => {
       const s = await tx.get(MAT.doc(m));
       if (s.exists) return false;
@@ -968,6 +1018,7 @@ var init_matriculas = __esm({
     "use strict";
     init_contexto();
     init_comum();
+    init_idEmpresa2();
     MAT = db.collection("matriculas");
     T = (tid) => db.collection("tenants").doc(tid);
     EQUIPE = db.collection("plataforma").doc("equipe").collection("usuarios");
@@ -991,6 +1042,7 @@ var init_matriculas = __esm({
         await garantirMatriculaSuporte(u.id).catch(() => null);
         n++;
       }
+      for (const t of (await db.collection("tenants").limit(500).get()).docs) await garantirIdEmpresa(t.id).catch(() => null);
       for (const t of (await db.collection("tenants").limit(500).get()).docs)
         for (const m of (await t.ref.collection("membros").get()).docs) if (!ehMatricula(m.get("matricula")) && !m.get("removido")) {
           await garantirMatriculaMembro(t.id, m.id).catch(() => null);
@@ -2708,13 +2760,13 @@ async function asaas(c, caminho2, metodo = "GET", corpo) {
   return j;
 }
 async function clienteAsaas(c, tid) {
-  const e = await EMPRESAS3.doc(tid).get(), campo = c.ambiente === "SANDBOX" ? "asaasClienteSandbox" : "asaasCliente";
+  const e = await EMPRESAS4.doc(tid).get(), campo = c.ambiente === "SANDBOX" ? "asaasClienteSandbox" : "asaasCliente";
   if (e.get(campo)) return String(e.get(campo));
   const cnpj = soDigitos(e.get("cnpj") || "");
   if (cnpj.length !== 14) throw erro("failed-precondition", "A empresa est\xE1 sem CNPJ v\xE1lido no cadastro.");
   const achado = await asaas(c, `/customers?cpfCnpj=${cnpj}&limit=1`).catch(() => null);
   const id2 = achado?.data?.[0]?.id || (await asaas(c, "/customers", "POST", { name: e.get("razaoSocial") || e.get("nomeFantasia") || (await T5(tid).get()).get("nome"), cpfCnpj: cnpj, email: e.get("responsavelEmail") || void 0, mobilePhone: soDigitos(e.get("responsavelTelefone") || "") || void 0, externalReference: tid, notificationDisabled: false })).id;
-  await EMPRESAS3.doc(tid).update({ [campo]: id2 });
+  await EMPRESAS4.doc(tid).update({ [campo]: id2 });
   return String(id2);
 }
 async function gerarBoleto(cobId, quem2 = "Sistema") {
@@ -2777,7 +2829,7 @@ async function statusAsaasInterno() {
   await asaas(c, "/finance/balance");
   return true;
 }
-var CFG2, COB, EMPRESAS3, T5, PAGO, ST, statusAsaas, salvarAsaas, dataAsaas, gerarBoletoAsaas, conferirPagamentosAsaas, cancelarBoletoAsaas;
+var CFG2, COB, EMPRESAS4, T5, PAGO, ST, statusAsaas, salvarAsaas, dataAsaas, gerarBoletoAsaas, conferirPagamentosAsaas, cancelarBoletoAsaas;
 var init_asaas = __esm({
   "../functions/src/asaas.ts"() {
     "use strict";
@@ -2790,7 +2842,7 @@ var init_asaas = __esm({
     init_suporteMais();
     CFG2 = db.collection("plataforma").doc("asaas");
     COB = db.collection("cobrancas");
-    EMPRESAS3 = db.collection("plataforma").doc("registro").collection("empresas");
+    EMPRESAS4 = db.collection("plataforma").doc("registro").collection("empresas");
     T5 = (tid) => db.collection("tenants").doc(tid);
     PAGO = ["RECEIVED", "CONFIRMED", "RECEIVED_IN_CASH", "DUNNING_RECEIVED"];
     ST = { PENDING: "Aguardando pagamento", RECEIVED: "Recebido", CONFIRMED: "Confirmado", OVERDUE: "Vencido", REFUNDED: "Estornado", RECEIVED_IN_CASH: "Recebido em dinheiro", REFUND_REQUESTED: "Estorno pedido", CHARGEBACK_REQUESTED: "Contesta\xE7\xE3o", AWAITING_RISK_ANALYSIS: "Em an\xE1lise", DELETED: "Exclu\xEDdo" };
@@ -3078,7 +3130,7 @@ async function motorCobranca(cfg) {
   let n = 0;
   for (const [tid, cobs] of porEmpresa) {
     const dias = Math.max(...cobs.map((c) => Math.floor((agora() - Number(c.get("vencimento"))) / DIA6))), total2 = cobs.reduce((s, c) => s + (Number(c.get("valor")) || 0), 0);
-    const [t, e] = await Promise.all([T6(tid).get(), EMPRESAS4.doc(tid).get()]);
+    const [t, e] = await Promise.all([T6(tid).get(), EMPRESAS5.doc(tid).get()]);
     if (!t.exists) continue;
     const motivo = `Falta de pagamento: ${cobs.length} mensalidade(s) em atraso (${brl2(total2)}), h\xE1 ${dias} dia(s)`;
     const passo = dias >= cfg.cobranca.suspenderDias ? "SUSPENDER" : dias >= cfg.cobranca.bloquearVendasDias ? "BLOQUEAR" : dias >= cfg.cobranca.avisarDias ? "AVISAR" : null;
@@ -3092,9 +3144,9 @@ async function motorCobranca(cfg) {
       if (passo === "BLOQUEAR" || passo === "SUSPENDER") tx.update(T6(tid), { bloqueioVendas: { ativo: true, motivo, categoria: "FALTA_PAGAMENTO", em: agora(), por: "Cobran\xE7a autom\xE1tica", auto: true } });
       if (passo === "SUSPENDER") {
         tx.update(T6(tid), { situacao: "SUSPENSA" });
-        tx.update(EMPRESAS4.doc(tid), { situacao: "SUSPENSA", situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: true });
+        tx.update(EMPRESAS5.doc(tid), { situacao: "SUSPENSA", situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: true });
       }
-      if (e.exists) tx.update(EMPRESAS4.doc(tid), { "assinatura.situacao": "ATRASADA" });
+      if (e.exists) tx.update(EMPRESAS5.doc(tid), { "assinatura.situacao": "ATRASADA" });
       for (const c of cobs) tx.update(c.ref, { avisadoEm: agora(), ultimoPasso: passo });
       const op = passo === "SUSPENDER" ? "Empresa suspensa pela cobran\xE7a autom\xE1tica" : passo === "BLOQUEAR" ? "Vendas bloqueadas pela cobran\xE7a autom\xE1tica" : "Aviso de mensalidade em atraso";
       aP.registrar({ operacao: op, uid: "sistema", nome: "Cobran\xE7a autom\xE1tica", papel: "PLATAFORMA", alvo: tid, motivo });
@@ -3178,7 +3230,7 @@ async function gerarMensalidadesDoMes(cfg, competencia = competenciaDe(agora()),
   const hoje2 = new Date(agora() - 3 * 36e5);
   if (!forcar && hoje2.getUTCDate() < cfg.cobranca.diaGerar) return 0;
   const [ano, mes] = competencia.split("-").map(Number);
-  const es = await EMPRESAS4.limit(1e3).get();
+  const es = await EMPRESAS5.limit(1e3).get();
   let n = 0;
   for (const e of es.docs) {
     const a2 = e.get("assinatura") || {}, valor = Number(a2.valor) || 0;
@@ -3200,15 +3252,15 @@ async function liberarAposPagamento(tid, p) {
   let liberou = false;
   if (!resto.length) {
     liberou = await db.runTransaction(async (tx) => {
-      const [t, e] = await Promise.all([tx.get(T6(tid)), tx.get(EMPRESAS4.doc(tid))]);
+      const [t, e] = await Promise.all([tx.get(T6(tid)), tx.get(EMPRESAS5.doc(tid))]);
       const vendasAuto = !!t.get("bloqueioVendas")?.auto, suspAuto = t.get("situacao") === "SUSPENSA" && !!e.get("situacaoAuto");
       const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
       if (vendasAuto) tx.update(T6(tid), { bloqueioVendas: null });
       if (suspAuto) {
         tx.update(T6(tid), { situacao: "ATIVA" });
-        tx.update(EMPRESAS4.doc(tid), { situacao: "ATIVA", situacaoAuto: false, situacaoMotivo: "Pagamento confirmado", situacaoEm: agora() });
+        tx.update(EMPRESAS5.doc(tid), { situacao: "ATIVA", situacaoAuto: false, situacaoMotivo: "Pagamento confirmado", situacaoEm: agora() });
       }
-      if (e.exists && ["ATRASADA", "PENDENTE"].includes(e.get("assinatura")?.situacao)) tx.update(EMPRESAS4.doc(tid), { "assinatura.situacao": "EM_DIA" });
+      if (e.exists && ["ATRASADA", "PENDENTE"].includes(e.get("assinatura")?.situacao)) tx.update(EMPRESAS5.doc(tid), { "assinatura.situacao": "EM_DIA" });
       if (vendasAuto || suspAuto) {
         const op = suspAuto ? "Empresa reativada: pagamento confirmado" : "Vendas liberadas: pagamento confirmado";
         aP.registrar({ operacao: op, uid: p.uid, nome: p.nome, papel: p.papel, alvo: tid });
@@ -3341,7 +3393,7 @@ async function motorIncidentes(cfg) {
 }
 async function aplicarAtrasoNexumPay(tid, dias, total2, qtd) {
   const cfg = await configSuporte();
-  const [t, e] = await Promise.all([T6(tid).get(), EMPRESAS4.doc(tid).get()]);
+  const [t, e] = await Promise.all([T6(tid).get(), EMPRESAS5.doc(tid).get()]);
   if (!t.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
   const motivo = `Falta de pagamento: ${qtd} mensalidade(s) em atraso no Nexum Pay (${brl2(total2)}), h\xE1 ${dias} dia(s)`;
   const passo = dias >= cfg.cobranca.suspenderDias ? "SUSPENDER" : dias >= cfg.cobranca.bloquearVendasDias ? "BLOQUEAR" : dias >= cfg.cobranca.avisarDias ? "AVISAR" : null;
@@ -3354,9 +3406,9 @@ async function aplicarAtrasoNexumPay(tid, dias, total2, qtd) {
     if (passo === "BLOQUEAR" || passo === "SUSPENDER") tx.update(T6(tid), { bloqueioVendas: { ativo: true, motivo, categoria: "FALTA_PAGAMENTO", em: agora(), por: "Cobran\xE7a autom\xE1tica (Nexum Pay)", auto: true } });
     if (passo === "SUSPENDER") {
       tx.update(T6(tid), { situacao: "SUSPENSA" });
-      tx.update(EMPRESAS4.doc(tid), { situacao: "SUSPENSA", situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: true });
+      tx.update(EMPRESAS5.doc(tid), { situacao: "SUSPENSA", situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: true });
     }
-    if (e.exists) tx.update(EMPRESAS4.doc(tid), { "assinatura.situacao": "ATRASADA", nexumPayAvisoEm: agora() });
+    if (e.exists) tx.update(EMPRESAS5.doc(tid), { "assinatura.situacao": "ATRASADA", nexumPayAvisoEm: agora() });
     const op = passo === "SUSPENDER" ? "Empresa suspensa pela cobran\xE7a autom\xE1tica" : passo === "BLOQUEAR" ? "Vendas bloqueadas pela cobran\xE7a autom\xE1tica" : "Aviso de mensalidade em atraso";
     aP.registrar({ operacao: op, uid: "sistema", nome: "Nexum Pay", papel: "PLATAFORMA", alvo: tid, motivo });
     aT.registrar({ operacao: op, uid: "sistema", nome: "Cobran\xE7a autom\xE1tica DATACON", papel: "PLATAFORMA", alvo: tid, motivo });
@@ -3366,7 +3418,7 @@ async function aplicarAtrasoNexumPay(tid, dias, total2, qtd) {
   });
   return passo;
 }
-var CH, P4, EQUIPE3, EMPRESAS4, CFG3, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T6, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte;
+var CH, P4, EQUIPE3, EMPRESAS5, CFG3, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T6, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte;
 var init_suporteMais = __esm({
   "../functions/src/suporteMais.ts"() {
     "use strict";
@@ -3386,7 +3438,7 @@ var init_suporteMais = __esm({
     CH = db.collection("suporteChamados");
     P4 = db.collection("plataforma");
     EQUIPE3 = P4.doc("equipe").collection("usuarios");
-    EMPRESAS4 = P4.doc("registro").collection("empresas");
+    EMPRESAS5 = P4.doc("registro").collection("empresas");
     CFG3 = P4.doc("suporteConfig");
     MOTOR = P4.doc("suporteMotor");
     BASE = db.collection("baseConhecimento");
@@ -3638,7 +3690,7 @@ ${conversa}`)).trim();
       const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]), d = req.data || {}, tid = String(d.tid || "");
       const valor = Math.round((Number(d.valor) || 0) * 100) / 100, venc = Number(d.vencimento), descricao = texto(d.descricao, 120);
       if (valor <= 0 || !venc || descricao.length < 3) throw erro("invalid-argument", "Informe descri\xE7\xE3o, valor e vencimento.");
-      const e = await EMPRESAS4.doc(tid).get();
+      const e = await EMPRESAS5.doc(tid).get();
       if (!e.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
       const ref = d.id ? COB2.doc(String(d.id)) : COB2.doc();
       await db.runTransaction(async (tx) => {
@@ -3997,7 +4049,7 @@ __export(centralSuporte_exports, {
   senhaTrocadaSuporte: () => senhaTrocadaSuporte,
   transferirChamado: () => transferirChamado
 });
-import { randomBytes as randomBytes6, randomInt as randomInt2 } from "node:crypto";
+import { randomBytes as randomBytes6, randomInt as randomInt3 } from "node:crypto";
 function tipoArquivo(b, nome) {
   const ext = (nome.split(".").pop() || "").toLowerCase();
   if (b.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
@@ -4037,11 +4089,12 @@ async function garantirMatriculas(tid, uids) {
   for (const u of uids) await garantirMatriculaMembro(tid, u).catch(() => null);
 }
 async function dadosEmpresa(tid) {
-  const [t, e, l, fin] = await Promise.all([T7(tid).get(), EMPRESAS5.doc(tid).get(), T7(tid).collection("lojas").get(), financeiroEmpresa(tid).catch(() => null)]);
+  const [t, e, l, fin] = await Promise.all([T7(tid).get(), EMPRESAS6.doc(tid).get(), T7(tid).collection("lojas").get(), financeiroEmpresa(tid).catch(() => null)]);
   return {
     tid,
     nome: String(t.get("nome") || e.get("nomeFantasia") || ""),
     codigo: t.get("codigo") || codigoEmpresa(tid),
+    idEmpresa: t.get("idEmpresa") || await garantirIdEmpresa(tid).catch(() => ""),
     razaoSocial: e.get("razaoSocial") || "",
     cnpj: e.get("cnpj") || "",
     cidade: [e.get("cidade"), e.get("uf")].filter(Boolean).join("/"),
@@ -4062,17 +4115,17 @@ async function dadosEmpresa(tid) {
 }
 function senhaProvisoria() {
   const L = "ABCDEFGHJKLMNPQRSTUVWXYZ", l = "abcdefghijkmnopqrstuvwxyz", N = "23456789", S = "@#$%&*!";
-  const todos = L + l + N + S, base = [L, l, N, S].map((g) => g[randomInt2(g.length)]);
-  while (base.length < 12) base.push(todos[randomInt2(todos.length)]);
+  const todos = L + l + N + S, base = [L, l, N, S].map((g) => g[randomInt3(g.length)]);
+  while (base.length < 12) base.push(todos[randomInt3(todos.length)]);
   for (let i = base.length - 1; i > 0; i--) {
-    const j = randomInt2(i + 1);
+    const j = randomInt3(i + 1);
     [base[i], base[j]] = [base[j], base[i]];
   }
   return base.join("");
 }
 async function montarFormulario(s) {
   const tid = String(s.get("tid")), uid = String(s.get("uid"));
-  const [e, mat] = await Promise.all([EMPRESAS5.doc(tid).get(), garantirMatriculaMembro(tid, uid).catch(() => "")]);
+  const [e, mat] = await Promise.all([EMPRESAS6.doc(tid).get(), garantirMatriculaMembro(tid, uid).catch(() => "")]);
   const hoje2 = new Date(agora() - 3 * 36e5).toISOString().slice(0, 10).split("-").reverse().join("/");
   return { respondido: false, campos: [
     { k: "empresa", rot: "Nome da empresa", v: String(s.get("empresaNome") || ""), obrig: true },
@@ -4084,10 +4137,12 @@ async function montarFormulario(s) {
     { k: "ordem", rot: "N\xFAmero da ordem", v: String(s.get("ordemProtocolo") || ""), obrig: false, dica: "VEN-000123 (se for sobre uma venda)" }
   ] };
 }
-var CH2, TEC, P5, EQUIPE4, EMPRESAS5, CONTADORES3, T7, MAX_MSGS2, MAX_ARQ, PRAZO_TECNICO, PAPEL2, protFmt2, primeiro3, fmtCpf, urlSuporte, achaArquivo, baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, pessoa, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, MOTIVOS, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, textoAcesso, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte, enviarFormularioChamado, iaTecnico, emailRetornoTecnico;
+var CH2, TEC, P5, EQUIPE4, EMPRESAS6, CONTADORES3, T7, MAX_MSGS2, MAX_ARQ, PRAZO_TECNICO, PAPEL2, protFmt2, primeiro3, fmtCpf, urlSuporte, achaArquivo, baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, pessoa, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, MOTIVOS, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, textoAcesso, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte, enviarFormularioChamado, iaTecnico, emailRetornoTecnico;
 var init_centralSuporte = __esm({
   "../functions/src/centralSuporte.ts"() {
     "use strict";
+    init_idEmpresa2();
+    init_idEmpresa();
     init_bloqueio();
     init_storage();
     init_contexto();
@@ -4102,7 +4157,7 @@ var init_centralSuporte = __esm({
     TEC = db.collection("chamadosTecnicos");
     P5 = db.collection("plataforma");
     EQUIPE4 = P5.doc("equipe").collection("usuarios");
-    EMPRESAS5 = P5.doc("registro").collection("empresas");
+    EMPRESAS6 = P5.doc("registro").collection("empresas");
     CONTADORES3 = P5.doc("contadores");
     T7 = (tid) => db.collection("tenants").doc(tid);
     MAX_MSGS2 = 300;
@@ -4317,10 +4372,13 @@ var init_centralSuporte = __esm({
       const q = texto(req.data?.q, 80), dig = soDigitos(q);
       let tids = [];
       if (req.data?.tid) tids = [String(req.data.tid).slice(0, 60)];
-      else if (/^\d{4,5}$/.test(dig) && dig.length === q.replace(/\s/g, "").length) tids = [`TENANT-${String(Number(dig) - 1e3).padStart(4, "0")}`];
-      else if (dig.length === 14) tids = (await EMPRESAS5.where("cnpj", "==", dig).limit(3).get()).docs.map((d) => d.id);
+      else if (normIdEmpresa(q)) {
+        const x = await tidPorIdEmpresa(normIdEmpresa(q));
+        tids = x ? [x] : [];
+      } else if (/^\d{4,5}$/.test(dig) && dig.length === q.replace(/\s/g, "").length) tids = [`TENANT-${String(Number(dig) - 1e3).padStart(4, "0")}`];
+      else if (dig.length === 14) tids = (await EMPRESAS6.where("cnpj", "==", dig).limit(3).get()).docs.map((d) => d.id);
       else if (q.length >= 2) {
-        const all = await EMPRESAS5.limit(500).get();
+        const all = await EMPRESAS6.limit(500).get();
         const k = q.toLowerCase();
         tids = all.docs.filter((d) => `${d.get("nomeFantasia")} ${d.get("razaoSocial")}`.toLowerCase().includes(k)).slice(0, 10).map((d) => d.id);
       }
@@ -4343,7 +4401,7 @@ var init_centralSuporte = __esm({
         const t = await tx.get(tRef);
         if (!t.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
         const lRef = acao === "LOJA" ? tRef.collection("lojas").doc(String(d.lojaId || "")) : null, mRef = acao === "USUARIO" ? tRef.collection("membros").doc(String(d.uid || "")) : null;
-        const eRef = acao === "EMPRESA" ? EMPRESAS5.doc(tid) : null;
+        const eRef = acao === "EMPRESA" ? EMPRESAS6.doc(tid) : null;
         const [l, m, e] = await Promise.all([lRef ? tx.get(lRef) : null, mRef ? tx.get(mRef) : null, eRef ? tx.get(eRef) : null]);
         const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
         const reg = (op, alvo) => {
@@ -4936,6 +4994,7 @@ function receitaValida(r) {
 
 // ../functions/src/plataforma.ts
 init_matriculas();
+init_idEmpresa2();
 init_matriculas();
 
 // ../functions/src/masterExtra.ts
@@ -4948,7 +5007,7 @@ init_matriculas();
 init_chaves();
 init_cifra();
 var P2 = db.collection("plataforma");
-var EMPRESAS = P2.doc("registro").collection("empresas");
+var EMPRESAS2 = P2.doc("registro").collection("empresas");
 var PLANOS = P2.doc("registro").collection("planos");
 var T2 = (tid) => db.collection("tenants").doc(tid);
 var PAPEL = { ADMIN: "Administrador", GERENTE: "Gerente", VENDEDOR: "Vendedor", CAIXA: "Caixa", FINANCEIRO: "Financeiro", SUPORTE_INT: "Suporte interno" };
@@ -4959,7 +5018,7 @@ var mascCpf = (c) => {
 var primeiro = (n) => String(n || "").trim().split(/\s+/)[0] || "";
 var fichaEmpresaPlataforma = chamada("fichaEmpresaPlataforma", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]), tid = String(req.data?.tid || "");
-  const [e, t, ls, ms2] = await Promise.all([EMPRESAS.doc(tid).get(), T2(tid).get(), T2(tid).collection("lojas").get(), T2(tid).collection("membros").get()]);
+  const [e, t, ls, ms2] = await Promise.all([EMPRESAS2.doc(tid).get(), T2(tid).get(), T2(tid).collection("lojas").get(), T2(tid).collection("membros").get()]);
   if (!t.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
   const contas = await Promise.all(ms2.docs.map((m) => auth2.getUser(m.id).catch(() => null)));
   const equipe = [];
@@ -5089,7 +5148,7 @@ init_comum();
 init_auditoria();
 init_valida();
 var P3 = db.collection("plataforma");
-var EMPRESAS2 = P3.doc("registro").collection("empresas");
+var EMPRESAS3 = P3.doc("registro").collection("empresas");
 var SOLIC = P3.doc("registro").collection("solicitacoes");
 var CNPJS = P3.doc("registro").collection("cnpjs");
 var PLANOS2 = P3.doc("registro").collection("planos");
@@ -5180,7 +5239,7 @@ async function aprovarSolicitacao(id2, p) {
     });
     tx.create(T13.collection("membros").doc(adminUid), { nome: resp.nome, cpf: resp.cpf, email: resp.email, papel: "ADMIN", lojas: [], status: "ATIVO", criadoEm: agora(), origem: "CADASTRO_EMPRESA" });
     tx.create(T13.collection("cpfs").doc(resp.cpf), { uid: adminUid });
-    tx.create(EMPRESAS2.doc(tid), {
+    tx.create(EMPRESAS3.doc(tid), {
       tenantId: tid,
       codigo: codigoEmpresa(tid),
       razaoSocial: sol.razaoSocial,
@@ -5213,6 +5272,7 @@ async function aprovarSolicitacao(id2, p) {
     return { tid, resp, nome, adminUid };
   });
   const matricula = await garantirMatriculaMembro(r.tid, r.adminUid).catch(() => "");
+  await garantirIdEmpresa(r.tid).catch(() => null);
   const em = await enviarModelo("aprovada", { nome: r.resp?.nome, empresa: r.nome, email: r.resp?.email, matricula }, "aprovacao:" + r.tid);
   return { tid: r.tid, matricula, emailEnviado: em.ok };
 }
@@ -5241,11 +5301,11 @@ var alterarSituacaoEmpresa = chamada("alterarSituacaoEmpresa", async (req) => {
   if (!["ATIVA", "SUSPENSA"].includes(situacao2)) throw erro("invalid-argument", "Situa\xE7\xE3o inv\xE1lida.");
   if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
   await db.runTransaction(async (tx) => {
-    const e = await tx.get(EMPRESAS2.doc(tid));
+    const e = await tx.get(EMPRESAS3.doc(tid));
     if (!e.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
     if (e.get("situacao") === situacao2) throw erro("failed-precondition", `A empresa j\xE1 est\xE1 ${situacao2 === "ATIVA" ? "ativa" : "suspensa"}.`);
     const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-    tx.update(EMPRESAS2.doc(tid), { situacao: situacao2, situacaoMotivo: motivo, situacaoEm: agora() });
+    tx.update(EMPRESAS3.doc(tid), { situacao: situacao2, situacaoMotivo: motivo, situacaoEm: agora() });
     tx.update(db.collection("tenants").doc(tid), { situacao: situacao2 });
     const op = situacao2 === "ATIVA" ? "Ambiente da empresa reativado" : "Ambiente da empresa suspenso";
     aP.registrar({ operacao: op, uid: p.uid, nome: p.nome, papel: "OWNER", alvo: tid, motivo, antes: { situacao: e.get("situacao") }, depois: { situacao: situacao2 } });
@@ -5291,12 +5351,12 @@ var definirAssinatura = chamada("definirAssinatura", async (req) => {
   const situacao2 = String(d.situacao || "");
   if (!["EM_DIA", "PENDENTE", "ATRASADA", "CANCELADA", "CORTESIA"].includes(situacao2)) throw erro("invalid-argument", "Situa\xE7\xE3o da assinatura inv\xE1lida.");
   await db.runTransaction(async (tx) => {
-    const [e, pl] = await Promise.all([tx.get(EMPRESAS2.doc(tid)), d.planoId ? tx.get(PLANOS2.doc(String(d.planoId))) : Promise.resolve(null)]);
+    const [e, pl] = await Promise.all([tx.get(EMPRESAS3.doc(tid)), d.planoId ? tx.get(PLANOS2.doc(String(d.planoId))) : Promise.resolve(null)]);
     if (!e.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
     if (d.planoId && !pl?.exists) throw erro("not-found", "Plano n\xE3o encontrado.");
     const a2 = await prepararAuditoria(db, tx, "plataforma");
     const assinatura2 = { situacao: situacao2, planoId: d.planoId || null, valor: Math.max(0, Number(d.valor) || Number(pl?.get("valorMensal")) || 0), diaVencimento: Math.min(28, Math.max(1, Number(d.diaVencimento) || 10)), atualizadaEm: agora() };
-    tx.update(EMPRESAS2.doc(tid), { assinatura: assinatura2, plano: pl?.get("nome") || e.get("plano") || null, limiteLojas: pl?.get("limiteLojas") ?? null, limiteUsuarios: pl?.get("limiteUsuarios") ?? null });
+    tx.update(EMPRESAS3.doc(tid), { assinatura: assinatura2, plano: pl?.get("nome") || e.get("plano") || null, limiteLojas: pl?.get("limiteLojas") ?? null, limiteUsuarios: pl?.get("limiteUsuarios") ?? null });
     a2.registrar({ operacao: "Assinatura alterada", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: tid, antes: e.get("assinatura") || null, depois: assinatura2 });
     a2.fechar();
   });
@@ -5417,7 +5477,7 @@ var salvarConfigPlataforma = chamada("salvarConfigPlataforma", async (req) => {
   });
   return { ok: true };
 });
-var REFS = { EMPRESAS: EMPRESAS2, SOLIC, CNPJS, PLANOS: PLANOS2, EQUIPE: EQUIPE2, CONFIG, CONTADORES };
+var REFS = { EMPRESAS: EMPRESAS3, SOLIC, CNPJS, PLANOS: PLANOS2, EQUIPE: EQUIPE2, CONFIG, CONTADORES };
 
 // ../functions/src/empresa.ts
 init_contexto();
@@ -9513,6 +9573,7 @@ var salvarMetasPlataforma = chamada("salvarMetasPlataforma", async (req) => {
 });
 
 // ../functions/src/suporte.ts
+init_idEmpresa2();
 init_contexto();
 init_comum();
 init_auditoria();
@@ -9524,6 +9585,7 @@ init_centralSuporte();
 init_suporteMais();
 
 // ../functions/src/suporteExtra.ts
+init_idEmpresa2();
 init_contexto();
 init_comum();
 init_auditoria();
@@ -9886,6 +9948,7 @@ var listarEmpresasSuporte = chamada("listarEmpresasSuporte", async (req) => {
     const at = atraso.get(e.id);
     return {
       tid: e.id,
+      idEmpresa: t.get("idEmpresa") || e.get("idEmpresa") || "",
       codigo: t.get("codigo") || codigoEmpresa(e.id),
       nome: String(t.get("nome") || e.get("nomeFantasia") || ""),
       razaoSocial: e.get("razaoSocial") || "",
@@ -9915,7 +9978,8 @@ var listarEmpresasSuporte = chamada("listarEmpresasSuporte", async (req) => {
       diaVencimento: Number(e.get("assinatura")?.diaVencimento) || null
     };
   }).filter(Boolean);
-  return { itens: itens.sort((a2, b) => String(a2.codigo).localeCompare(String(b.codigo))) };
+  for (const x of itens) if (x && !x.idEmpresa) x.idEmpresa = await garantirIdEmpresa(x.tid).catch(() => "");
+  return { itens: itens.filter(Boolean).sort((a2, b) => String(a2.codigo).localeCompare(String(b.codigo))) };
 });
 
 // ../functions/src/suporte.ts
@@ -10004,6 +10068,7 @@ Como posso ajudar? Escolha um assunto abaixo ou escreva a sua d\xFAvida. Se for 
       protocolo: p,
       tid: c.tid,
       empresaCodigo: codigoEmpresa(c.tid),
+      empresaId: c.empresaId || await garantirIdEmpresa(c.tid).catch(() => ""),
       empresaNome: c.empresaNome,
       origemChat: inicio,
       lojaId,
@@ -11505,9 +11570,10 @@ var cancelarComanda = chamada("cancelarComanda", async (req) => {
 // ../functions/src/demo.ts
 init_contexto();
 init_comum();
+init_idEmpresa2();
 init_auditoria();
 init_valida();
-var EMPRESAS6 = db.collection("plataforma").doc("registro").collection("empresas");
+var EMPRESAS7 = db.collection("plataforma").doc("registro").collection("empresas");
 var PAPEIS = ["ADMIN", "GERENTE", "VENDEDOR", "CAIXA"];
 var tidDemo = (uid) => `DEMO-${uid.replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`;
 var entrarEmpresaTeste = chamada("entrarEmpresaTeste", async (req) => {
@@ -11536,7 +11602,7 @@ var entrarEmpresaTeste = chamada("entrarEmpresaTeste", async (req) => {
       const loja = T13.collection("lojas").doc();
       tx.create(loja, { nome: "Loja de teste", cnpj: null, endereco: { logradouro: "Rua de Teste", numero: "1", bairro: "Centro", cidade: "Foz do Igua\xE7u", uf: "PR", cep: "85851000" }, telefone: "", responsavel: p.nome, codigo: codigo("LOJ", 1, 3), situacao: "ATIVA", criadoEm: agora(), criadoPor: p.uid, atualizadoEm: agora() });
       tx.set(T13.collection("meta").doc("contadores"), { loja: 1 }, { merge: true });
-      tx.create(EMPRESAS6.doc(tid), {
+      tx.create(EMPRESAS7.doc(tid), {
         tenantId: tid,
         codigo: "DEMO",
         razaoSocial: "Empresa de teste (Admin Master)",
@@ -11568,6 +11634,7 @@ var entrarEmpresaTeste = chamada("entrarEmpresaTeste", async (req) => {
     a2.registrar({ operacao: "Admin Master entrou na empresa de teste", uid: p.uid, nome: p.nome, papel: "PLATAFORMA", alvo: tid, depois: { perfil: papel } });
     a2.fechar();
   });
+  await garantirIdEmpresa(tid).catch(() => null);
   const cl = (await auth2.getUser(p.uid)).customClaims || {};
   await auth2.setCustomUserClaims(p.uid, { ...cl, tid });
   return { tid, papel };
@@ -11587,7 +11654,7 @@ init_valida();
 init_bloqueio();
 init_suporteMais();
 var T12 = (tid) => db.collection("tenants").doc(tid);
-var EMPRESAS7 = db.collection("plataforma").doc("registro").collection("empresas");
+var EMPRESAS8 = db.collection("plataforma").doc("registro").collection("empresas");
 var PEDIDOS = db.collection("pedidosDesbloqueio");
 var ESCOPO_TODAS = ["ADMIN", "FINANCEIRO", "SUPORTE_INT"];
 var info = (cat, codigo3, alvo) => {
@@ -11597,7 +11664,7 @@ var info = (cat, codigo3, alvo) => {
 var meuBloqueio = chamada("meuBloqueio", async (req) => {
   const uid = exigirLogin(req), tid = String(req.auth.token.tid || "");
   if (!tid) return { tipo: null };
-  const [t, m, e, cfg] = await Promise.all([T12(tid).get(), T12(tid).collection("membros").doc(uid).get(), EMPRESAS7.doc(tid).get(), configSuporte().catch(() => null)]);
+  const [t, m, e, cfg] = await Promise.all([T12(tid).get(), T12(tid).collection("membros").doc(uid).get(), EMPRESAS8.doc(tid).get(), configSuporte().catch(() => null)]);
   if (!t.exists || !m.exists) return { tipo: null };
   const papel = String(m.get("papel") || ""), admin = papel === "ADMIN";
   const contato = { whatsapp: soDigitos(cfg?.contatoWhatsapp || ""), email: cfg?.contatoEmail || "", mensagem: cfg?.mensagemBloqueio || "" };

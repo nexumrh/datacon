@@ -17,6 +17,8 @@
  * Arquivos: até 5 MB (PDF, imagens, planilhas e documentos do Office, TXT/CSV, XML), guardados no armazenamento do
  * servidor em suporte/{chamado}/… e baixados só por quem pode ver o chamado.
  */
+import { garantirIdEmpresa, tidPorIdEmpresa } from './idEmpresa';
+import { normIdEmpresa } from './lib/idEmpresa';
 import { MOTIVOS_BLOQUEIO, codigoBloqueio } from './lib/bloqueio';
 import { randomBytes, randomInt } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
@@ -228,7 +230,7 @@ const pessoa = (m: FirebaseFirestore.DocumentSnapshot, ultimoAcesso: number | nu
 async function dadosEmpresa(tid: string) {
   const [t, e, l, fin] = await Promise.all([T(tid).get(), EMPRESAS.doc(tid).get(), T(tid).collection('lojas').get(), financeiroEmpresa(tid).catch(() => null)]);
   return {
-    tid, nome: String(t.get('nome') || e.get('nomeFantasia') || ''), codigo: t.get('codigo') || codigoEmpresa(tid), razaoSocial: e.get('razaoSocial') || '', cnpj: e.get('cnpj') || '',
+    tid, nome: String(t.get('nome') || e.get('nomeFantasia') || ''), codigo: t.get('codigo') || codigoEmpresa(tid), idEmpresa: t.get('idEmpresa') || (await garantirIdEmpresa(tid).catch(() => '')), razaoSocial: e.get('razaoSocial') || '', cnpj: e.get('cnpj') || '',
     cidade: [e.get('cidade'), e.get('uf')].filter(Boolean).join('/'), situacao: t.get('situacao') || 'ATIVA', situacaoMotivo: e.get('situacaoMotivo') || '', bloqueioCodigo: e.get('bloqueioCodigo') || '', demo: e.get('demo') === true, criadoEm: e.get('criadoEm') || null,
     plano: e.get('plano') || null, assinatura: e.get('assinatura')?.situacao || null, responsavel: { nome: e.get('responsavelNome') || '', email: e.get('responsavelEmail') || '', telefone: soDigitos(e.get('responsavelTelefone') || '') },
     bloqueioVendas: t.get('bloqueioVendas')?.ativo ? t.get('bloqueioVendas') : null, financeiro: fin, valorMensal: Number(e.get('assinatura')?.valor) || 0, diaVencimento: e.get('assinatura')?.diaVencimento || null,
@@ -278,6 +280,7 @@ export const buscarEmpresaSuporte = chamada('buscarEmpresaSuporte', async (req) 
   const q = texto(req.data?.q, 80), dig = soDigitos(q);
   let tids: string[] = [];
   if (req.data?.tid) tids = [String(req.data.tid).slice(0, 60)];
+  else if (normIdEmpresa(q)) { const x = await tidPorIdEmpresa(normIdEmpresa(q)); tids = x ? [x] : []; }
   else if (/^\d{4,5}$/.test(dig) && dig.length === q.replace(/\s/g, '').length) tids = [`TENANT-${String(Number(dig) - 1000).padStart(4, '0')}`];
   else if (dig.length === 14) tids = (await EMPRESAS.where('cnpj', '==', dig).limit(3).get()).docs.map((d) => d.id);
   else if (q.length >= 2) { const all = await EMPRESAS.limit(500).get(); const k = q.toLowerCase(); tids = all.docs.filter((d) => `${d.get('nomeFantasia')} ${d.get('razaoSocial')}`.toLowerCase().includes(k)).slice(0, 10).map((d) => d.id); }

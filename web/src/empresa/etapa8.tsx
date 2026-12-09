@@ -1,3 +1,4 @@
+import { visivelNaEmpresa } from './chat';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, query, orderBy, limit, where, doc, updateDoc, writeBatch } from 'firebase/firestore';
 import { Paperclip, Star } from 'lucide-react';
@@ -195,11 +196,11 @@ const abrirChat = () => window.dispatchEvent(new Event('dc-abrir-chat'));
 
 export function Suporte() {
   const s = useSessao(), toast = useToast(), interno = s.pode('suporte.alterar'), [ver, setVer] = useState<'meus' | 'empresa'>('meus'), [novo, setNovo] = useState<any>(null), [sel, setSel] = useState<string | null>(null);
-  const [aba, setAba] = useState('ABERTOS'), [busca, setBusca] = useState(''), [ajuda, setAjuda] = useState(''), [art, setArt] = useState<string | null>(null);
+  const [aba, setAba] = useState('TODOS'), [busca, setBusca] = useState(''), [ajuda, setAjuda] = useState(''), [art, setArt] = useState<string | null>(null);
   const q = useMemo(() => (ver === 'empresa' && interno ? query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), orderBy('atualizadoEm', 'desc'), limit(200)) : query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(100))), [s.tid, ver]);
   const { itens } = useLista(q, [q]);
   const L = useLojas() || [];
-  const todos = itens || [], abertos = todos.filter((c: any) => c.status !== 'CONCLUIDO'), notas = todos.filter((c: any) => c.avaliacao).map((c: any) => c.avaliacao.nota);
+  const todos = (itens || []).filter(visivelNaEmpresa), abertos = todos.filter((c: any) => c.status !== 'CONCLUIDO'), notas = (itens || []).filter((c: any) => c.avaliacao).map((c: any) => c.avaliacao.nota);
   const inicioMes = (() => { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return d.getTime(); })();
   const b = busca.trim().toLowerCase(), lista = todos.filter((c: any) => (aba === 'TODOS' || (aba === 'ABERTOS' ? c.status !== 'CONCLUIDO' : c.status === 'CONCLUIDO')) && (!b || `${c.protocolo} ${c.assunto} ${c.nome}`.toLowerCase().includes(b)));
   const nb = ajuda.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -228,7 +229,7 @@ export function Suporte() {
         <div className="grade g2">
           <div className="card col" style={{ gap: 2 }}><span className="peq mut">Em aberto</span><b style={{ fontSize: 22 }}>{abertos.length}</b></div>
           <div className="card col" style={{ gap: 2 }}><span className="peq mut">Com atendente</span><b style={{ fontSize: 22 }}>{todos.filter((c: any) => c.status === 'HUMANO').length}</b></div>
-          <div className="card col" style={{ gap: 2 }}><span className="peq mut">Concluídos no mês</span><b style={{ fontSize: 22 }}>{todos.filter((c: any) => c.status === 'CONCLUIDO' && c.atualizadoEm >= inicioMes).length}</b></div>
+          <div className="card col" style={{ gap: 2 }}><span className="peq mut">Concluídos no mês</span><b style={{ fontSize: 22 }}>{(itens || []).filter((c: any) => c.status === 'CONCLUIDO' && c.atualizadoEm >= inicioMes).length}</b></div>
           <div className="card col" style={{ gap: 2 }}><span className="peq mut">Avaliação média</span><b style={{ fontSize: 22 }}>{notas.length ? (notas.reduce((a: number, x: number) => a + x, 0) / notas.length).toFixed(1).replace('.', ',') : '—'}<span className="peq mut"> / 5</span></b></div>
         </div>
         <div className="card col peq" style={{ gap: 4 }}><b>Como funciona</b><span className="mut">O assistente atende a qualquer hora. Quando passa para um atendente, ele informa o número do protocolo e o chat mostra um aviso.</span><span className="mut">Nunca escreva CPF, telefone ou dados de clientes: o suporte não precisa deles.</span></div>
@@ -238,7 +239,7 @@ export function Suporte() {
       <div className="linha entre" style={{ flexWrap: 'wrap' }}>
         <div className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
           {interno && <div className="abas sup-abas">{[['meus', 'Meus'], ['empresa', 'Da empresa']].map(([k, t]) => <button key={k} className={ver === k ? 'on' : ''} onClick={() => setVer(k as any)}>{t}</button>)}</div>}
-          <div className="abas sup-abas">{[['ABERTOS', `Em aberto (${abertos.length})`], ['CONCLUIDOS', 'Concluídos'], ['TODOS', 'Todos']].map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{t}</button>)}</div>
+          <span className="peq mut">Atendimentos concluídos ficam registrados no SOLUTION. Para um assunto novo, abra um novo atendimento informando o protocolo anterior, se tiver.</span>
         </div>
         <input className="inp" style={{ maxWidth: 280 }} placeholder="Protocolo, assunto ou pessoa" value={busca} onChange={(e) => setBusca(e.target.value)} />
       </div>

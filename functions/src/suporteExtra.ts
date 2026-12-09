@@ -6,6 +6,7 @@
  *   o sistema gera o protocolo e envia para a pessoa (aviso no sistema + e-mail pela Brevo).
  * - Prioridade do chamado, cópia da conversa por e-mail e encaminhamento da resposta da equipe técnica por e-mail.
  */
+import { garantirIdEmpresa } from './idEmpresa';
 import { db, erro, agora } from './contexto';
 import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
@@ -245,12 +246,14 @@ export const listarEmpresasSuporte = chamada('listarEmpresasSuporte', async (req
   }
   const ts = await Promise.all(es.docs.map((e) => T(e.id).get()));
   const itens = es.docs.map((e, i) => { const t = ts[i]; if (!t.exists) return null; const at = atraso.get(e.id);
-    return { tid: e.id, codigo: t.get('codigo') || codigoEmpresa(e.id), nome: String(t.get('nome') || e.get('nomeFantasia') || ''), razaoSocial: e.get('razaoSocial') || '', cnpj: e.get('cnpj') || '', cidade: [e.get('cidade'), e.get('uf')].filter(Boolean).join('/'),
+    return { tid: e.id, idEmpresa: t.get('idEmpresa') || e.get('idEmpresa') || '', codigo: t.get('codigo') || codigoEmpresa(e.id), nome: String(t.get('nome') || e.get('nomeFantasia') || ''), razaoSocial: e.get('razaoSocial') || '', cnpj: e.get('cnpj') || '', cidade: [e.get('cidade'), e.get('uf')].filter(Boolean).join('/'),
       situacao: t.get('situacao') || 'ATIVA', situacaoMotivo: e.get('situacaoMotivo') || '', vendasBloqueadas: !!t.get('bloqueioVendas')?.ativo, bloqueioMotivo: t.get('bloqueioVendas')?.motivo || '',
       plano: e.get('plano') || null, assinatura: e.get('assinatura')?.situacao || null, valorMensal: Number(e.get('assinatura')?.valor) || 0, responsavel: e.get('responsavelNome') || '', telefone: soDigitos(e.get('responsavelTelefone') || ''),
       emAtraso: at ? Math.round(at.valor * 100) / 100 : 0, diasAtraso: at?.dias || 0, qtdAtraso: at?.qtd || 0, criadoEm: e.get('criadoEm') || null,
       email: e.get('responsavelEmail') || '', qtdLojas: Number(e.get('qtdLojas')) || 0, qtdUsuarios: Number(e.get('qtdUsuarios')) || 0, demo: e.get('demo') === true, bloqueioCodigo: e.get('bloqueioCodigo') || '',
       nexumPay: !!e.get('nexumPayMatricula'), nexumPayMatricula: e.get('nexumPayMatricula') || '', nexumPayUltimoPagamento: e.get('nexumPayUltimoPagamento') || null, diaVencimento: Number(e.get('assinatura')?.diaVencimento) || null };
   }).filter(Boolean);
-  return { itens: (itens as any[]).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo))) };
+  // empresas antigas sem ID de identificação: gera agora (uma vez)
+  for (const x of itens as any[]) if (x && !x.idEmpresa) x.idEmpresa = await garantirIdEmpresa(x.tid).catch(() => '');
+  return { itens: (itens as any[]).filter(Boolean).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo))) };
 });

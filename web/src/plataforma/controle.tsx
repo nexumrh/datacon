@@ -86,7 +86,7 @@ export function ControleEmpresa({ tid, chamado, aoMudar }: { tid: string; chamad
 
 /** Ficha de controle (modal) a partir da lista de empresas. */
 export function FichaControle({ emp, aoFechar, aoMudar }: { emp: any; aoFechar: () => void; aoMudar?: () => void }) {
-  return <Modal xl titulo={emp.nome} sub={<>Código {emp.codigo}{emp.cnpj ? ` · ${fmtCnpj(emp.cnpj)}` : ''}{emp.cidade ? ` · ${emp.cidade}` : ''}</>} icone={<ShieldAlert />} aoFechar={aoFechar}>
+  return <Modal xl titulo={emp.nome} sub={<>ID {emp.idEmpresa || '—'} · código {emp.codigo}{emp.cnpj ? ` · ${fmtCnpj(emp.cnpj)}` : ''}{emp.cidade ? ` · ${emp.cidade}` : ''}</>} icone={<ShieldAlert />} aoFechar={aoFechar}>
     <ControleEmpresa tid={emp.tid} aoMudar={aoMudar} />
   </Modal>;
 }
@@ -117,13 +117,13 @@ export function ListaEmpresasControle() {
   const toast = useToast(), [l, setL] = useState<any[] | null>(null), [q, setQ] = useState(''), [f, setF] = useState<'todas' | 'ativas' | 'bloq' | 'atraso'>('todas'), [sel, setSel] = useState<any>(null), [n, setN] = useState(0);
   useEffect(() => { api('listarEmpresasSuporte', {}).then((r: any) => setL(r.itens.filter((x: any) => !x.demo))).catch((e) => { toast(e.message, true); setL([]); }); }, [n]);
   const todos = l || [], bloq = (e: any) => e.situacao !== 'ATIVA' || e.vendasBloqueadas;
-  const vis = todos.filter((e) => (f === 'todas' || (f === 'ativas' && !bloq(e)) || (f === 'bloq' && bloq(e)) || (f === 'atraso' && e.emAtraso > 0)) && (!q || `${e.nome} ${e.razaoSocial} ${e.codigo} ${e.cnpj} ${e.responsavel}`.toLowerCase().includes(q.toLowerCase())));
+  const vis = todos.filter((e) => (f === 'todas' || (f === 'ativas' && !bloq(e)) || (f === 'bloq' && bloq(e)) || (f === 'atraso' && e.emAtraso > 0)) && (!q || `${e.nome} ${e.razaoSocial} ${e.codigo} ${e.idEmpresa} ${e.cnpj} ${e.responsavel}`.toLowerCase().includes(q.toLowerCase())));
   return <div className="col">
     <div className="linha entre"><Abas valor={f} aoMudar={setF} opcoes={[{ k: 'todas', t: 'Todas', n: todos.length }, { k: 'ativas', t: 'Sem bloqueio', n: todos.filter((e) => !bloq(e)).length }, { k: 'bloq', t: 'Com bloqueio', n: todos.filter(bloq).length }, { k: 'atraso', t: 'Inadimplentes', n: todos.filter((e) => e.emAtraso > 0).length }]} />
-      <label className="m2-busca"><Search size={16} /><input placeholder="Código, empresa, CNPJ ou responsável" value={q} onChange={(e) => setQ(e.target.value)} /></label></div>
+      <label className="m2-busca"><Search size={16} /><input placeholder="ID, código, empresa, CNPJ ou responsável" value={q} onChange={(e) => setQ(e.target.value)} /></label></div>
     <div className="card" style={{ padding: 0 }}>{!l ? <p className="mut" style={{ padding: 16 }}>Carregando…</p> : !vis.length ? <Vazio icone={<Building2 />} titulo="Nenhuma empresa" /> :
-      <div className="rolagem"><table className="tab"><thead><tr><th>Código</th><th>Empresa</th><th>Responsável</th><th>Mensalidade</th><th>Situação</th><th></th></tr></thead><tbody>
-        {vis.map((e) => <tr key={e.tid} className="clic" onClick={() => setSel(e)}><td className="mono"><b>{e.codigo}</b></td>
+      <div className="rolagem"><table className="tab"><thead><tr><th>Código / ID</th><th>Empresa</th><th>Responsável</th><th>Mensalidade</th><th>Situação</th><th></th></tr></thead><tbody>
+        {vis.map((e) => <tr key={e.tid} className="clic" onClick={() => setSel(e)}><td className="mono"><b>{e.codigo}</b><div className="peq mut">{e.idEmpresa}</div></td>
           <td><b>{e.nome}</b><div className="peq mut">{fmtCnpj(e.cnpj)}{e.cidade ? ` · ${e.cidade}` : ''}</div></td><td className="peq">{e.responsavel || '—'}<div className="mut">{e.telefone ? fmtTel(e.telefone) : e.email}</div></td>
           <td className="peq">{e.valorMensal ? brl(e.valorMensal) : '—'}{e.emAtraso > 0 ? <div style={{ color: 'var(--erro)' }}>{brl(e.emAtraso)} em atraso · {e.diasAtraso} dia(s)</div> : <div className="mut">em dia</div>}</td>
           <td>{e.situacao !== 'ATIVA' ? <span className="selo erro">Suspensa{e.bloqueioCodigo ? ` · ${e.bloqueioCodigo}` : ''}</span> : e.vendasBloqueadas ? <span className="selo alerta">Vendas bloqueadas</span> : <span className="selo ok">Ativa</span>}</td>

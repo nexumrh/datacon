@@ -12,6 +12,7 @@ import { useToast } from '../ui';
 import { lerArquivo, baixarArquivo, ChipArquivo, ACEITA } from '../anexos';
 import { ArtigoVisor } from '../artigoVisor';
 
+export const visivelNaEmpresa = (c: any) => c.status !== 'CONCLUIDO' || (!c.avaliacao && Date.now() - Number(c.concluidoEm || c.atualizadoEm || 0) < 30 * 60e3);
 const ST: Record<string, string> = { BOT: 'Com o assistente', HUMANO: 'Com o atendente', CONCLUIDO: 'Concluído' };
 const hora = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const dia = (t: number) => new Date(t).toLocaleDateString('pt-BR');
@@ -23,7 +24,8 @@ export default function ChatSuporte() {
   const [verArt, setVerArt] = useState<string | null>(null), [busca, setBusca] = useState(''), [ordem, setOrdem] = useState(''), [form, setForm] = useState<Record<string, string>>({});
   const [t, setT] = useState(''), [ocupado, setOcupado] = useState(false), [anexo, setAnexo] = useState<File | null>(null), arq = useRef<HTMLInputElement>(null);
   const q = useMemo(() => query(collection(db, 'suporteChamados'), where('tid', '==', s.tid), where('uid', '==', s.user!.uid), orderBy('atualizadoEm', 'desc'), limit(30)), [s.tid, s.user?.uid]);
-  const lista = useLista(q, [q]).itens || [];
+  // chamado concluído não fica guardado no chat da empresa: o registro fica no SOLUTION e no Admin Master (só dá tempo de avaliar)
+  const lista = (useLista(q, [q]).itens || []).filter(visivelNaEmpresa);
   const ch = useDoc(id ? doc(db, 'suporteChamados', id) : null, [id]);
   const hor = useDoc(doc(db, 'statusSistema', 'horario'), []);
   const [, setTique] = useState(0); useEffect(() => { const i = setInterval(() => setTique((x) => x + 1), 20000); return () => clearInterval(i); }, []);

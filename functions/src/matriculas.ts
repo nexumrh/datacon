@@ -6,6 +6,7 @@
 import { randomInt } from 'node:crypto';
 import { db, auth, erro, exigirPlataforma, agora } from './contexto';
 import { chamada } from './comum';
+import { garantirIdEmpresa } from './idEmpresa';
 
 const MAT = db.collection('matriculas');
 const T = (tid: string) => db.collection('tenants').doc(tid);
@@ -68,6 +69,7 @@ export const gerarMatriculasTodas = chamada('gerarMatriculasTodas', async (req) 
   await exigirPlataforma(req, ['OWNER']);
   let n = 0;
   for (const u of (await EQUIPE.get()).docs) if (!ehMatricula(u.get('matricula'))) { await garantirMatriculaSuporte(u.id).catch(() => null); n++; }
+  for (const t of (await db.collection('tenants').limit(500).get()).docs) await garantirIdEmpresa(t.id).catch(() => null);
   for (const t of (await db.collection('tenants').limit(500).get()).docs)
     for (const m of (await t.ref.collection('membros').get()).docs) if (!ehMatricula(m.get('matricula')) && !m.get('removido')) { await garantirMatriculaMembro(t.id, m.id).catch(() => null); n++; }
   return { geradas: n };

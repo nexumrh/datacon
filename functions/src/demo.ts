@@ -6,6 +6,7 @@
  */
 import { db, auth, erro, exigirPlataforma, agora } from './contexto';
 import { chamada } from './comum';
+import { garantirIdEmpresa } from './idEmpresa';
 import { prepararAuditoria } from './lib/auditoria';
 import { ramoDe, RAMOS } from './lib/ramos';
 import { codigo } from './lib/valida';
@@ -49,6 +50,7 @@ export const entrarEmpresaTeste = chamada('entrarEmpresaTeste', async (req) => {
     a.registrar({ operacao: 'Admin Master entrou na empresa de teste', uid: p.uid, nome: p.nome, papel: 'PLATAFORMA', alvo: tid, depois: { perfil: papel } });
     a.fechar();
   });
+  await garantirIdEmpresa(tid).catch(() => null);
   const cl = (await auth.getUser(p.uid)).customClaims || {};
   await auth.setCustomUserClaims(p.uid, { ...cl, tid });
   return { tid, papel };
