@@ -56,19 +56,15 @@ export function useLojas() {
 export function Inicio() {
   const s = useSessao(), lojas = useLojas();
   const pend = useLista(s.pode('usuarios.aprovar') ? query(T(s.tid!, 'convites'), where('status', '==', 'PENDENTE_ADMIN'), limit(50)) : null, [s.tid]).itens;
-  const noti = useNotificacoes(8);
   return <div className="col">
     <Topo titulo={`Olá, ${s.membro!.nome.split(' ')[0]}`} sub={`${NOME_PAPEL[s.membro!.papel]} · ${s.empresa!.nome}`} />
     <Atalhos />
     <CampanhasDaLoja />
-    <div className="grade g3">
-      {s.pode('lojas.ver') && <div className="card kpi"><b>{lojas?.length ?? '…'}</b><span>{s.escopo === 'todas' ? 'Lojas da empresa' : 'Suas lojas'}</span></div>}
-      {pend && <div className="card kpi"><b>{pend.length}</b><span>Cadastros aguardando a sua aprovação</span></div>}
-      <div className="card kpi"><b>{noti?.filter((n: any) => !n.lida).length ?? '…'}</b><span>Notificações não lidas</span></div>
+    <div className="kpis">
+      {s.pode('lojas.ver') && <Kpi rotulo={s.escopo === 'todas' ? 'Lojas da empresa' : 'Suas lojas'} valor={lojas?.length ?? '…'} icone={<Store />} />}
+      {pend && <Kpi rotulo="Cadastros aguardando aprovação" valor={pend.length} icone={<UserPlus />} tom={pend.length ? 'alerta' : 'neutro'} />}
     </div>
     {s.membro!.papel === 'ADMIN' && lojas && !lojas.length && <Aviso>Próximo passo: cadastre as lojas da empresa em <b>Lojas</b>. Depois cadastre os gerentes em <b>Gerentes e vendedores</b>.</Aviso>}
-    <div className="card col"><h2>Notificações recentes</h2>{!noti ? <Carregando /> : !noti.length ? <div className="vazio">Nada por aqui.</div> : noti.map((n: any) => <div key={n.id} className="linha entre" style={{ borderBottom: '1px solid var(--linha2)', paddingBottom: 8 }}><span style={{ fontWeight: n.lida ? 400 : 600 }}>{n.texto}</span><span className="peq mut">{fmtData(n.em)}</span></div>)}</div>
-    <Aviso>Já disponíveis: vendas, orçamentos, ordens e protocolos, clientes, acesso, lojas, usuários, permissões, auditoria , estoque (aparelhos, capas, películas, acessórios, etiquetas, leitor e movimentações), inventário, transferências e relatórios de estoque. Caixa e os demais módulos entram nas próximas etapas e aparecem no menu quando estiverem prontos.</Aviso>
   </div>;
 }
 
