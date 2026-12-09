@@ -24,6 +24,8 @@ const RAIZ = () => { try { return new URL(APP_URL.value()).origin + '/'; } catch
 const sha = (x: string) => createHash('sha256').update(x).digest('hex');
 const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p || '');
 
+/** Data do login (o Admin SDK manda texto; o servidor compatível manda milissegundos). */
+const quando = (v: unknown) => { if (!v) return 'nunca entrou'; const n = Number(v), d = new Date(Number.isFinite(n) && n > 1e11 ? n : String(v)); return isNaN(d.getTime()) ? 'não informado' : d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 type Item = { id: string; status: 'ok' | 'alerta' | 'erro'; titulo: string; detalhe: string; correcao?: string; rotuloCorrecao?: string };
 
 async function alvo(chamadoId: string) {
@@ -43,7 +45,7 @@ async function diagnosticar(tid: string, uid: string): Promise<{ itens: Item[]; 
   if (!u) add({ id: 'conta', status: 'erro', titulo: 'Conta de acesso', detalhe: 'A conta de login não existe. O administrador precisa cadastrar a pessoa de novo.' });
   else {
     add(u.disabled ? { id: 'conta', status: 'erro', titulo: 'Conta de acesso', detalhe: 'A conta está desativada: a pessoa não consegue entrar.', correcao: 'reativarConta', rotuloCorrecao: 'Reativar a conta' }
-      : { id: 'conta', status: 'ok', titulo: 'Conta de acesso', detalhe: `Ativa. Último acesso: ${u.metadata.lastSignInTime ? new Date(u.metadata.lastSignInTime).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : 'nunca entrou'}.` });
+      : { id: 'conta', status: 'ok', titulo: 'Conta de acesso', detalhe: `Ativa. Último acesso: ${quando(u.metadata.lastSignInTime || u.metadata.lastRefreshTime)}.` });
     const cl = (u.customClaims || {}) as any;
     if (cl.plat) add({ id: 'claims', status: 'ok', titulo: 'Empresa no acesso', detalhe: 'Conta da plataforma (Admin Master ou SOLUTION).' });
     else if (cl.tid && cl.tid !== tid) add({ id: 'claims', status: 'alerta', titulo: 'Empresa no acesso', detalhe: 'O login está ligado a outra empresa. Na próxima entrada ela escolhe a empresa, ou corrija agora.', correcao: 'revalidarAcesso', rotuloCorrecao: 'Ligar o acesso a esta empresa' });
