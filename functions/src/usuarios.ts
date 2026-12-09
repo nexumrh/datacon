@@ -1,3 +1,4 @@
+import { tidDemo } from './demo';
 import { garantirMatriculaMembro, reservarMatriculaConvite, vincularMatriculaReservada } from './matriculas';
 /**
  * PARTE 2 — Usuários das empresas. Fluxo (item 5, passos 8-11): empresa cadastra gerentes; gerentes cadastram vendedores;
@@ -363,8 +364,8 @@ export const minhasEmpresas = chamada('minhasEmpresas', async (req) => {
  */
 export const minhasLojas = chamada('minhasLojas', async (req) => {
   const uid = exigirLogin(req); exigirCodigoSeAtivo(req);
-  if (req.auth!.token.plat) return { lojas: [] };
-  const tids: string[] = (await db.collection('contas').doc(uid).get()).get('tenants') || [];
+  // Admin Master: só a empresa de teste dele (o caixa de teste abre nela)
+  const tids: string[] = req.auth!.token.plat ? (req.auth!.token.tid === tidDemo(uid) ? [tidDemo(uid)] : []) : (await db.collection('contas').doc(uid).get()).get('tenants') || [];
   const lojas: { tenantId: string; empresa: string; lojaId: string; nome: string; codigo: string; todas: boolean }[] = [];
   for (const tid of tids.slice(0, 10)) {
     const T = db.collection('tenants').doc(tid);
@@ -381,8 +382,8 @@ export const minhasLojas = chamada('minhasLojas', async (req) => {
 
 export const selecionarEmpresa = chamada('selecionarEmpresa', async (req) => {
   const uid = exigirLogin(req); exigirCodigoSeAtivo(req);
-  if (req.auth!.token.plat) throw erro('permission-denied', 'Contas da plataforma não acessam empresas.');
   const tid = String(req.data?.tenantId || '');
+  if (req.auth!.token.plat) { if (tid === tidDemo(uid) && req.auth!.token.tid === tid) return { ok: true }; throw erro('permission-denied', 'Contas da plataforma não acessam empresas.'); }
   const T = db.collection('tenants').doc(tid);
   const [t, m] = await Promise.all([T.get(), T.collection('membros').doc(uid).get()]);
   if (!t.exists || !m.exists) throw erro('permission-denied', 'Você não tem acesso a esta empresa.');
