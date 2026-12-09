@@ -22,7 +22,7 @@ export function EmpresaTeste() {
     try {
       await api('entrarEmpresaTeste', { papel: p.papel, ramo });
       await s.recarregar();
-      const url = PORTAIS[p.portal].url + 'app';
+      const url = p.portal === 'caixa' ? PORTAIS.caixa.url + '?teste' : PORTAIS[p.portal].url + 'app';
       if (aba) aba.location.href = url; else location.assign(url);
       toast(`Entrando como ${p.nome}`);
     } catch (e) { aba?.close(); throw e; }
