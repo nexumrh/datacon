@@ -23,7 +23,8 @@ const num = (v: string) => Number(String(v || '').replace(/\./g, '').replace(','
 
 export default function Gestor() {
   const s = useSessao(), lojas = useLojas(), [lojaId, setLojaId] = useState<string>(() => { try { return localStorage.getItem(CHAVE) || ''; } catch { return ''; } });
-  const [aba, setAba] = useState<'hoje' | 'caixa' | 'solution'>('hoje');
+  // link direto para o chat: .../gestor/solution (ou /gestor/caixa) já abre na aba certa
+  const [aba, setAba] = useState<'hoje' | 'caixa' | 'solution'>(() => (location.pathname.endsWith('/solution') ? 'solution' : location.pathname.endsWith('/caixa') ? 'caixa' : 'hoje'));
   useEffect(() => { document.title = 'DATACON Gestor'; }, []);
   const papel = s.membro?.papel || '';
   if (!['ADMIN', 'GERENTE'].includes(papel)) return <div className="gs-tela gs-centro"><Marca /><Aviso tipo="alerta">O DATACON Gestor é do administrador e do gerente da loja.</Aviso><button className="btn sec" onClick={() => s.sair()}>Sair</button></div>;

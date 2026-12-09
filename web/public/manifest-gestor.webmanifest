@@ -9,6 +9,8 @@
     { "src": "./icone-mascara-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Vendas do dia", "url": "./gestor", "icons": [{ "src": "./icone-192.png", "sizes": "192x192" }] }
+    { "name": "Vendas do dia", "url": "./gestor", "icons": [{ "src": "./icone-192.png", "sizes": "192x192" }] },
+    { "name": "Chat com o SOLUTION", "url": "./gestor/solution", "icons": [{ "src": "./icone-192.png", "sizes": "192x192" }] },
+    { "name": "Caixa da loja", "url": "./gestor/caixa", "icons": [{ "src": "./icone-192.png", "sizes": "192x192" }] }
   ]
 }
