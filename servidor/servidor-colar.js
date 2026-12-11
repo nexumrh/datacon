@@ -5935,6 +5935,8 @@ __export(src_exports, {
   marcarPremioPago: () => marcarPremioPago,
   membrosEmpresaSuporte: () => membrosEmpresaSuporte,
   mensagemChamado: () => mensagemChamado,
+  metasPendentesAgendada: () => metasPendentesAgendada,
+  metasPorVenda: () => metasPorVenda,
   meuBloqueio: () => meuBloqueio,
   minhaMatricula: () => minhaMatricula,
   minhasAtividades: () => minhasAtividades,
@@ -10906,9 +10908,10 @@ async function enviarMinhasMetas(tid, mes) {
   const ms2 = membros.docs.filter((m) => ["VENDEDOR", "GERENTE"].includes(m.get("papel")) && m.get("cpf"));
   const pessoas = ms2.map((m) => {
     const i = por.VENDEDOR[m.id] || zerados();
-    return { cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), lojas: m.get("lojas") || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento };
+    return { uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), lojas: m.get("lojas") || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento };
   });
-  const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, empresaCodigo: emp.get("codigo") || codigoEmpresa(tid), empresaNome: emp.get("nome") || "", mes, enviadoEm: agora(), lojas, pessoas }), ts = String(agora());
+  const donos = membros.docs.filter((m) => m.get("papel") === "ADMIN").map((m) => ({ uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf") || "", nome: m.get("nome") || "" }));
+  const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, empresaCodigo: emp.get("codigo") || codigoEmpresa(tid), empresaNome: emp.get("nome") || "", mes, enviadoEm: agora(), completo: true, lojas, pessoas, donos }), ts = String(agora());
   const assinatura2 = createHmac2("sha256", dest.segredo).update(`${ts}.${corpo}`).digest("hex");
   let ok = false, msg = "";
   try {
@@ -10942,6 +10945,20 @@ var integracaoMetasAgendada = onSchedule({ schedule: "every 60 minutes", region:
     if (e.get("situacao") !== "ATIVA") continue;
     if (hoje2.getUTCDate() <= 5 && ant !== mes) await enviarMinhasMetas(t.id, ant).catch(() => null);
     await enviarMinhasMetas(t.id, mes).catch(() => null);
+  }
+});
+var PENDENTES = db.collection("metasPendentes");
+var metasPorVenda = onDocumentWritten({ document: "tenants/{tid}/vendas/{vid}", region: REGIAO }, async (ev2) => {
+  await PENDENTES.doc(String(ev2.params.tid)).set({ em: agora() }, { merge: true });
+});
+var metasPendentesAgendada = onSchedule({ schedule: "every 5 minutes", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
+  const mes = mesAtual();
+  for (const p of (await PENDENTES.limit(100).get()).docs) {
+    const marcada = Number(p.get("em")) || 0;
+    const e = await T4(p.id).get();
+    if (e.exists && e.get("situacao") === "ATIVA") await enviarMinhasMetas(p.id, mes).catch(() => null);
+    const agoraP = await p.ref.get();
+    if (!agoraP.exists || Number(agoraP.get("em")) <= marcada) await p.ref.delete().catch(() => null);
   }
 });
 var statusMetasPlataforma = chamada("statusMetasPlataforma", async (req) => {

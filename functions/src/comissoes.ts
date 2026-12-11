@@ -447,8 +447,11 @@ export async function enviarMinhasMetas(tid: string, mes: string) {
   const [emp, lojasSnap, membros] = await Promise.all([T(tid).get(), T(tid).collection('lojas').get(), T(tid).collection('membros').where('status', '==', 'ATIVO').get()]);
   const lojas = lojasSnap.docs.filter((l) => l.get('ativa') !== false && l.get('situacao') !== 'INATIVA').map((l) => ({ id: l.id, codigo: String(l.get('codigo') || l.id), nome: String(l.get('nome') || l.get('codigo') || 'Loja') }));
   const ms = membros.docs.filter((m) => ['VENDEDOR', 'GERENTE'].includes(m.get('papel')) && m.get('cpf'));
-  const pessoas = ms.map((m) => { const i = (por.VENDEDOR[m.id] as Indicadores) || zerados(); return { cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), lojas: (m.get('lojas') as string[]) || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento }; });
-  const corpo = JSON.stringify({ origem: 'DATACON', acao: 'datacon', empresa: tid, empresaCodigo: emp.get('codigo') || codigoEmpresa(tid), empresaNome: emp.get('nome') || '', mes, enviadoEm: agora(), lojas, pessoas }), ts = String(agora());
+  // uid e matrícula: a pessoa entra no Minhas Metas com o mesmo login do DATACON
+  const pessoas = ms.map((m) => { const i = (por.VENDEDOR[m.id] as Indicadores) || zerados(); return { uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), lojas: (m.get('lojas') as string[]) || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento }; });
+  // administradores da empresa: entram como dono no Minhas Metas e configuram as metas de todas as lojas (não entram na equipe medida)
+  const donos = membros.docs.filter((m) => m.get('papel') === 'ADMIN').map((m) => ({ uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf') || '', nome: m.get('nome') || '' }));
+  const corpo = JSON.stringify({ origem: 'DATACON', acao: 'datacon', empresa: tid, empresaCodigo: emp.get('codigo') || codigoEmpresa(tid), empresaNome: emp.get('nome') || '', mes, enviadoEm: agora(), completo: true, lojas, pessoas, donos }), ts = String(agora());
   const assinatura = createHmac('sha256', dest.segredo).update(`${ts}.${corpo}`).digest('hex');
   let ok = false, msg = '';
   try {
@@ -481,6 +484,25 @@ export const integracaoMetasAgendada = onSchedule({ schedule: 'every 60 minutes'
     // nos primeiros dias do mês reenvia também o anterior (devoluções e recebimentos atrasados)
     if (hoje.getUTCDate() <= 5 && ant !== mes) await enviarMinhasMetas(t.id, ant).catch(() => null);
     await enviarMinhasMetas(t.id, mes).catch(() => null);
+  }
+});
+
+// Vendas no Minhas Metas logo depois da venda: cada mudança numa venda marca a empresa como pendente (uma gravação)
+// e a rotina de 5 em 5 minutos envia as pendentes. Assim a venda aparece nas metas em poucos minutos, sem esperar a hora cheia,
+// e sem refazer a conta do mês a cada gravação da venda (o Firestore grátis tem limite diário de leituras).
+const PENDENTES = db.collection('metasPendentes');
+export const metasPorVenda = onDocumentWritten({ document: 'tenants/{tid}/vendas/{vid}', region: REGIAO }, async (ev) => {
+  await PENDENTES.doc(String(ev.params.tid)).set({ em: agora() }, { merge: true });
+});
+export const metasPendentesAgendada = onSchedule({ schedule: 'every 5 minutes', region: REGIAO, timeZone: 'America/Sao_Paulo' }, async () => {
+  const mes = mesAtual();
+  for (const p of (await PENDENTES.limit(100).get()).docs) {
+    const marcada = Number(p.get('em')) || 0;
+    const e = await T(p.id).get();
+    if (e.exists && e.get('situacao') === 'ATIVA') await enviarMinhasMetas(p.id, mes).catch(() => null);
+    // só tira da fila se não chegou outra venda enquanto enviava
+    const agoraP = await p.ref.get();
+    if (!agoraP.exists || Number(agoraP.get('em')) <= marcada) await p.ref.delete().catch(() => null);
   }
 });
 
