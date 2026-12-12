@@ -282,6 +282,13 @@ export function Configuracoes() {
         <Campo rotulo={RAMOS[ramoDe(c.ramo)].imei ? 'Garantia dos aparelhos (dias)' : 'Garantia dos produtos (dias)'} dica="Mínimo legal de 90 dias (CDC)"><input className="inp" type="number" disabled={!podeAlterar} value={c.garantiaDias ?? 90} onChange={(e) => setC({ ...c, garantiaDias: e.target.value })} /></Campo>
         <Campo rotulo="Reserva de produto (minutos)"><input className="inp" type="number" disabled={!podeAlterar} value={c.reservaMinutos} onChange={(e) => setC({ ...c, reservaMinutos: e.target.value })} /></Campo>
       </div>
+      <h2 style={{ marginTop: 8 }}>Cashback da loja</h2>
+      <p className="mut peq" style={{ margin: 0 }}>O cliente cadastrado ganha uma parte do que paga e usa o saldo como forma de pagamento no caixa. Conta só o que entrou em dinheiro, PIX, cartão ou financeira (crédito de troca e o próprio cashback não geram cashback). Sem compra no prazo, o saldo vence. Desligar não apaga o saldo de quem já tem: ele continua podendo usar até vencer.</p>
+      <label className="linha"><input type="checkbox" disabled={!podeAlterar} checked={c.fidelidadeAtivo === true} onChange={(e) => setC({ ...c, fidelidadeAtivo: e.target.checked })} /> Dar cashback nas vendas pagas</label>
+      {c.fidelidadeAtivo === true && <div className="grade g4">
+        <Campo rotulo="Cashback (% do valor pago)" dica="De 0 a 10%"><input className="inp" type="number" step="0.5" min={0} max={10} disabled={!podeAlterar} value={c.fidelidadePct ?? 2} onChange={(e) => setC({ ...c, fidelidadePct: e.target.value })} /></Campo>
+        <Campo rotulo="Saldo vence sem compra em (dias)" dica="De 30 a 730 dias"><input className="inp" type="number" min={30} max={730} disabled={!podeAlterar} value={c.fidelidadeValidadeDias ?? 180} onChange={(e) => setC({ ...c, fidelidadeValidadeDias: e.target.value })} /></Campo>
+      </div>}
     </div>}
     {sec === 'financeiro' && <>{s.pode('financeiro.aprovar') && <TaxasCartao />}
     {s.membro?.papel === 'ADMIN' && <ConfigFiscal />}</>}

@@ -25,6 +25,10 @@ export const salvarConfiguracoes = chamada('salvarConfiguracoes', async (req) =>
     taxaServicoPct: Math.max(0, Math.min(20, Number(d.taxaServicoPct) || 0)),
     taxaEntrega: Math.max(0, Math.min(500, Math.round((Number(d.taxaEntrega) || 0) * 100) / 100)),
     alertaValidadeDias: Math.max(7, Math.min(180, Math.floor(Number(d.alertaValidadeDias) || 60))),
+    // cashback da loja (novidade 19): desligado por padrão
+    fidelidadeAtivo: d.fidelidadeAtivo === true,
+    fidelidadePct: Math.max(0, Math.min(10, Math.round((Number(d.fidelidadePct) || 0) * 100) / 100)),
+    fidelidadeValidadeDias: Math.max(30, Math.min(730, Math.floor(Number(d.fidelidadeValidadeDias) || 180))),
   };
   const permissoes = limparOverrides(d.permissoes);
   // senha do caixa (padrão datacon123): guardada só como resumo (hash), nunca em texto

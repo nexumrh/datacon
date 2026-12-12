@@ -1,5 +1,5 @@
 /** Senha do Minhas Metas: começa como 123456 (troca obrigatória no primeiro acesso) e fica guardada só como hash. */
-import { pbkdf2Sync, randomBytes, timingSafeEqual } from 'node:crypto';
+import { pbkdf2Sync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 
 export const SENHA_PADRAO = '123456';
 // senha guardada só como hash (PBKDF2-SHA256 com sal próprio)
@@ -18,3 +18,13 @@ export function senhaNovaOk(s: string): string | null {
   return null;
 }
 
+
+/** Link do primeiro acesso (no lugar da senha 123456): token aleatório, guardado só como hash, vale 7 dias e uma vez. */
+export const PRIMEIRO_DIAS = 7;
+export const hashTokenMetas = (t: string) => createHash('sha256').update(String(t)).digest('hex');
+export function novoTokenPrimeiro() { const token = randomBytes(24).toString('base64url'); return { token, hash: hashTokenMetas(token), expira: Date.now() + PRIMEIRO_DIAS * 864e5 }; }
+export function tokenMetasConfere(token: string, hash: string) {
+  if (!token || !hash) return false;
+  const a = Buffer.from(hashTokenMetas(token)), b = Buffer.from(String(hash));
+  return a.length === b.length && timingSafeEqual(a, b);
+}

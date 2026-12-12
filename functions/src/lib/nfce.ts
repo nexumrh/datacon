@@ -8,7 +8,7 @@ export interface ConfigFiscal {
   regime: 'SIMPLES' | 'NORMAL'; cfopPadrao: string; csosnPadrao?: string; cstIcmsPadrao?: string; aliquotaIcms?: number;
   pisCst?: string; cofinsCst?: string; ncm: { APARELHO: string; CAPA: string; PELICULA: string; OUTRO: string }; origem?: string;
 }
-const FORMA: Record<string, string> = { DINHEIRO: '01', CREDITO: '03', DEBITO: '04', PIX: '17', FINANCIAMENTO: '99', CREDITO_TROCA: '99' };
+const FORMA: Record<string, string> = { DINHEIRO: '01', CREDITO: '03', DEBITO: '04', PIX: '17', FINANCIAMENTO: '99', CREDITO_TROCA: '99', CASHBACK: '05' };
 
 export function montarNfce(v: any, cnpjEmitente: string, cfg: ConfigFiscal, fiscalItens: Record<string, { ncm?: string; cfop?: string; cest?: string; tipo?: string }>, cpfDestinatario?: string | null) {
   const itens = v.itens.map((i: any, n: number) => {

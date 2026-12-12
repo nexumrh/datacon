@@ -176,8 +176,8 @@ export function MinhasMetas() {
         <b>Como entrar</b>
         <ol style={{ margin: 0, paddingLeft: 20, lineHeight: 1.8 }}>
           <li>Abra o <a href={URL_MINHAS_METAS} target="_blank" rel="noopener">Minhas Metas</a> (dá para instalar no celular).</li>
-          <li>Digite o seu <b>CPF</b>{s.membro?.cpf ? <> ({String(s.membro.cpf).replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')})</> : null}.</li>
-          <li>No primeiro acesso a senha é <b>123456</b>; o app pede para você criar a sua.</li>
+          <li>No primeiro acesso, abra o link que chega no seu e-mail e crie a sua senha (não existe senha padrão).</li>
+          <li>Depois entre com a sua <b>matrícula</b> ou o seu <b>CPF</b>{s.membro?.cpf ? <> ({String(s.membro.cpf).replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')})</> : null}.</li>
         </ol>
         <span className="peq mut">O seu cadastro lá é feito sozinho pelo DATACON, com o mesmo CPF e a mesma loja.</span>
       </div>

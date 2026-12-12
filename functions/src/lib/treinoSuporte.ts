@@ -59,7 +59,7 @@ export const MODULOS_SUPORTE: ModuloTreino[] = [
       { t: 'Caixa', texto: 'O caixa abre com o CPF da pessoa e a senha do caixa (padrão datacon123, ou a definida pelo administrador). No primeiro acesso do computador pede o código da empresa (ex.: 1001). O caixa só recebe vendas: quem lança a venda é o vendedor. Comprovante ou NFC-e saem sozinhos depois do recebimento.' },
       { t: 'Venda', texto: '"Loja inválida": a pessoa não está ligada à loja ou a loja está inativa/suspensa. Desconto acima do limite pede autorização do gerente. Venda bloqueada: confira se as vendas da empresa estão bloqueadas (falta de pagamento).' },
       { t: 'Impressora e nota fiscal', texto: 'Etiqueta cortada: ajuste o tamanho do papel e a margem 0 nas preferências da impressora. NFC-e rejeitada: a mensagem da SEFAZ diz o motivo (normalmente cadastro do produto ou do cliente). Lentidão geral da SEFAZ: atualize o Status do sistema.' },
-      { t: 'Minhas Metas', texto: 'As metas ficam no app Minhas Metas da NexumCell. Entram com o CPF (senha inicial 123456). As vendas pagas do DATACON vão para lá de hora em hora.' },
+      { t: 'Minhas Metas', texto: 'As metas ficam no app Minhas Metas da NexumCell. No primeiro acesso a pessoa cria a senha pelo link que chega no e-mail (não existe senha padrão). As vendas pagas do DATACON vão para lá de hora em hora.' },
     ],
     quiz: [
       { p: 'Qual a senha padrão do caixa?', op: ['123456', 'datacon123', 'A senha do vendedor'], c: 1 },

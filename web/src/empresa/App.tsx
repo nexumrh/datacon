@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { Download, LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert, History, UtensilsCrossed, ChefHat, Bike, CalendarClock } from 'lucide-react';
+import { Download, LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert, History, UtensilsCrossed, ChefHat, Bike, CalendarClock, Handshake, FileBarChart } from 'lucide-react';
 import { perfilRamo } from '@nucleo/ramos';
 import { Restaurante, Cozinha, Delivery } from './restaurante';
 import Casca, { ItemMenu } from '../Casca';
@@ -11,6 +11,8 @@ import { Aparelhos, Acessorios, Movimentacoes, Etiquetas, Fornecedores, LotesVal
 import { Leitor } from './leitor';
 import { Inventario, Transferencias, RelatoriosEstoque } from './etapa3';
 import { Vendas, Protocolos, Clientes } from './vendas';
+import { Relacionamento } from './relacionamento';
+import { Indicadores } from './indicadores';
 import { Caixa } from './caixa';
 import { Recebimentos } from './recebimentos';
 import { Compras } from './compras';
@@ -39,6 +41,7 @@ export default function AppEmpresa() {
     ...(p('vendas.cadastrar') ? [{ para: '/app/vendas', rotulo: ramo.restaurante ? 'Venda no balcão' : 'Vendas', icone: <ShoppingCart />, grupo: 'Vendas' }, { para: '/app/minhas-vendas', rotulo: 'Minhas vendas', icone: <Receipt /> }] : []),
     ...(p('protocolos.ver') ? [{ para: '/app/protocolos', rotulo: 'Ordens e protocolos', icone: <FileText />, grupo: p('vendas.cadastrar') ? undefined : 'Vendas' }] : []),
     ...(p('clientes.ver') && !ven ? [{ para: '/app/clientes', rotulo: 'Clientes', icone: <Contact /> }] : []),
+    ...(p('clientes.ver') ? [{ para: '/app/relacionamento', rotulo: 'Relacionamento', icone: <Handshake /> }] : []),
     ...(p('caixa.ver') && !ger && !ven ? [{ para: '/app/caixa', rotulo: 'DATACON CAIXA', icone: <Wallet />, grupo: 'Caixa e financeiro' }] : []),
     ...(p('caixa.relatorios') ? [{ para: '/app/recebimentos', rotulo: 'Recebimentos', icone: <Landmark />, grupo: p('caixa.ver') && !ger && !ven ? undefined : 'Caixa e financeiro' }] : []),
     ...(ramo.restaurante && p('restaurante.ver') ? [
@@ -65,6 +68,7 @@ export default function AppEmpresa() {
     ...(p('campanhas.ver') && !ger ? [{ para: '/app/campanhas', rotulo: 'Campanhas', icone: <Medal /> }] : []),
     ...(p('ranking.ver') ? [{ para: '/app/ranking', rotulo: 'Ranking', icone: <Trophy /> }] : []),
     ...(p('intelligence.ver') ? [{ para: '/app/intelligence', rotulo: 'DATACON Intelligence', icone: <Sparkles /> }] : []),
+    ...(p('administracao.ver') || p('financeiro.ver') || p('vendas.relatorios') || (p('estoque.ver') && (p('relatorios.ver') || p('estoque.alterar'))) ? [{ para: '/app/indicadores', rotulo: 'Indicadores da empresa', icone: <FileBarChart /> }] : []),
     ...(p('auditoria.ver') ? [{ para: '/app/fraudes', rotulo: 'Prevenção de fraudes', icone: <ShieldAlert /> }] : []),
     ...(p('administracao.ver') ? [{ para: '/app/administracao', rotulo: 'Administração empresarial', icone: <Building />, grupo: 'Administração' }] : []),
     ...(p('auditoria.ver') ? [{ para: '/app/auditoria', rotulo: 'Auditoria', icone: <ScrollText />, grupo: 'Segurança' }] : []),
@@ -86,6 +90,7 @@ export default function AppEmpresa() {
       {p('caixa.ver') && !ger && !ven && <Route path="caixa" element={<Caixa />} />}
       {p('caixa.relatorios') && <Route path="recebimentos" element={<Recebimentos />} />}
       {p('clientes.ver') && !ven && <Route path="clientes" element={<Clientes />} />}
+      {p('clientes.ver') && <Route path="relacionamento" element={<Relacionamento />} />}
       {p('estoque.ver') && <><Route path="aparelhos" element={<Aparelhos />} /><Route path="capas" element={<Navigate to="/app/acessorios" replace />} /><Route path="peliculas" element={<Navigate to="/app/acessorios" replace />} /><Route path="acessorios" element={<Acessorios key="o" tipo={ramo.imei ? 'TODOS' : 'OUTRO'} />} /><Route path="leitor" element={<Navigate to="/app/aparelhos" replace />} />{ramo.lotes && <Route path="validades" element={<LotesValidades />} />}</>}
       {ramo.restaurante && p('restaurante.ver') && <><Route path="mesas" element={<Restaurante />} /><Route path="cozinha" element={<Cozinha />} /><Route path="delivery" element={<Delivery />} /></>}
       {(p('etiquetas.ver') || p('etiquetas.cadastrar')) && <Route path="etiquetas" element={<Etiquetas />} />}
@@ -99,6 +104,7 @@ export default function AppEmpresa() {
       {p('campanhas.ver') && <Route path="campanhas" element={<Campanhas />} />}
       {p('ranking.ver') && <Route path="ranking" element={<RankingPag />} />}
       {p('intelligence.ver') && <Route path="intelligence" element={<Intelligence />} />}
+      {(p('administracao.ver') || p('financeiro.ver') || p('vendas.relatorios') || (p('estoque.ver') && (p('relatorios.ver') || p('estoque.alterar')))) && <Route path="indicadores" element={<Indicadores />} />}
       {p('auditoria.ver') && <Route path="fraudes" element={<Fraudes />} />}
       {p('administracao.ver') && <Route path="administracao" element={<Administracao />} />}
       {p('lojas.ver') && !ven && <Route path="lojas" element={<Lojas />} />}

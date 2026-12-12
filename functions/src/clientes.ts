@@ -7,6 +7,7 @@ import { chamada } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { cifrar, decifrar, hashBusca } from './lib/cifra';
 import { cpfMascarado } from './lib/vendas';
+import { saldoValido } from './lib/fidelidade';
 import { cpfValido, emailValido, soDigitos, texto, UFS } from './lib/valida';
 import { termosBusca } from './lib/estoque';
 import { chaveDaEmpresa } from './chaves';
@@ -68,7 +69,7 @@ export const buscarClientePorCpf = chamada('buscarClientePorCpf', async (req) =>
   const ix = await col(c, 'indices').doc('cli_' + hashBusca(await chaveDaEmpresa(c.tid), cpf)).get();
   if (!ix.exists) return { cliente: null };
   const cl = await col(c, 'clientes').doc(String(ix.get('id'))).get();
-  return { cliente: cl.exists && !cl.get('anonimizado') ? { id: cl.id, nome: cl.get('nome'), cpfMasc: cl.get('cpfMasc'), compras: cl.get('compras') || 0 } : null };
+  return { cliente: cl.exists && !cl.get('anonimizado') ? { id: cl.id, nome: cl.get('nome'), cpfMasc: cl.get('cpfMasc'), compras: cl.get('compras') || 0, cashback: saldoValido(cl.data(), agora()) } : null };
 });
 
 /** Dados completos do cliente, com registro de quem consultou e para quê (LGPD: controle de acesso e finalidade). */
@@ -80,7 +81,7 @@ export const verCliente = chamada('verCliente', async (req) => {
   const finalidade = ['ATENDIMENTO', 'VENDA', 'GARANTIA', 'COBRANCA', 'CADASTRO'].includes(req.data?.finalidade) ? req.data.finalidade : 'ATENDIMENTO';
   const dados = decifrar(await chaveDaEmpresa(c.tid), cl.get('dados'));
   await col(c, 'acessosClientes').add({ clienteId: cl.id, uid: c.uid, nome: c.nome, papel: c.papel, finalidade, em: agora() });
-  return { id: cl.id, nome: cl.get('nome'), ...dados, preferencias: cl.get('preferencias') || '', consentimento: cl.get('consentimento'), compras: cl.get('compras') || 0, ultimaCompraEm: cl.get('ultimaCompraEm'), criadoEm: cl.get('criadoEm') };
+  return { id: cl.id, nome: cl.get('nome'), ...dados, preferencias: cl.get('preferencias') || '', consentimento: cl.get('consentimento'), compras: cl.get('compras') || 0, ultimaCompraEm: cl.get('ultimaCompraEm'), criadoEm: cl.get('criadoEm'), cashback: saldoValido(cl.data(), agora()), cashbackVenceEm: saldoValido(cl.data(), agora()) > 0 ? cl.get('fidelidadeExpiraEm') : null };
 });
 
 /** Anonimização a pedido do titular ou por fim do prazo de guarda: os dados pessoais são apagados; as vendas permanecem. */

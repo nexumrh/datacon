@@ -141,7 +141,7 @@ function Comanda({ id, comanda: c, mesasLivres, aoFechar }: { id: string; comand
       {c.taxaEntrega > 0 && <div className="linha entre"><span>Taxa de entrega</span><b>{brl(c.taxaEntrega)}</b></div>}
       <div className="linha entre" style={{ fontSize: 18 }}><b>Total</b><b>{brl(totalConta)}</b></div>
       {porPessoa > 0 && <div className="peq mut">Dividido por {c.pessoas}: {brl(porPessoa)} por pessoa (no caixa dá para receber em várias formas).</div>}
-      <Campo rotulo="Forma de pagamento prevista"><select className="inp" value={forma} onChange={(e) => setForma(e.target.value)}>{Object.entries(FORMAS).filter(([k]) => !['CREDITO_TROCA', 'FINANCIAMENTO'].includes(k)).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Campo>
+      <Campo rotulo="Forma de pagamento prevista"><select className="inp" value={forma} onChange={(e) => setForma(e.target.value)}>{Object.entries(FORMAS).filter(([k]) => !['CREDITO_TROCA', 'FINANCIAMENTO', 'CASHBACK'].includes(k)).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Campo>
       {cfg.taxaServicoPct === undefined && c.tipo === 'MESA' && <p className="peq mut" style={{ margin: 0 }}>A taxa de serviço é definida em Configurações.</p>}
       <div className="linha fim"><BotaoAcao acao={async () => { const r = await api('fecharComanda', { comandaId: id, forma, semServico }); setFechada(r); }}>Fechar e enviar ao caixa</BotaoAcao></div>
     </div>}
