@@ -291,7 +291,7 @@ function AbrirChamado({ aoFechar, abrir }: { aoFechar: () => void; abrir: (id: s
       {emp && <>
         <Campo rotulo="Número da ordem (opcional)" dica="Com a ordem, o atendimento já fica ligado a ela e a pessoa sugerida é o vendedor da ordem.">
           <div className="linha"><input className="inp mono" style={{ maxWidth: 200 }} placeholder="VEN-000123" value={f.ordem} onChange={(e) => { setF({ ...f, ordem: e.target.value }); setOrdem(null); }} onKeyDown={(e) => e.key === 'Enter' && f.ordem && buscarOrdem()} /><BotaoAcao classe="btn sec sm" desabilitado={!f.ordem.trim()} acao={buscarOrdem}>Conferir a ordem</BotaoAcao>
-            {ordem && <span className="peq">{ordem.statusNome} · {brl(ordem.total)} · {ordem.lojaNome} · vendedor {ordem.vendedorNome}</span>}</div></Campo>
+            {ordem && <span className="peq">{ordem.statusNome}{ordem.total != null ? ` · ${brl(ordem.total)}` : ''} · {ordem.lojaNome} · vendedor {ordem.vendedorNome}</span>}</div></Campo>
         <Campo rotulo="Pessoa">{!pes ? <p className="mut">Carregando…</p> : <>
           <input className="inp" placeholder="Filtrar por nome, CPF, matrícula ou perfil" value={qp} onChange={(e) => setQp(e.target.value)} />
           <div className="cs-pessoas" style={{ maxHeight: 190, overflow: 'auto', border: '1px solid var(--linha)', borderRadius: 10, marginTop: 6 }}>{lista.map((u) => <label key={u.uid} className="cs-pessoa" style={{ cursor: 'pointer', background: f.uid === u.uid ? '#EFF6FF' : undefined }}><input type="radio" checked={f.uid === u.uid} onChange={() => setF({ ...f, uid: u.uid })} /><div style={{ flex: 1 }}><b>{u.nome}</b><small>{u.papelNome} · {u.matricula}{u.email ? ` · ${u.email}` : ' · sem e-mail'}</small></div></label>)}</div></>}</Campo>
@@ -542,12 +542,12 @@ export function FerramentasTecnicas({ c, emailCadastro = '', compacto = false, t
     {diag && !rodando && <div className="ft-lista">{[...ruins, ...itens.filter((i) => i.status === 'ok')].slice(0, compacto ? 6 : 20).map((i) => <div key={i.id} className={'ft-it ' + i.status}>{IC[i.status]}<div style={{ flex: 1, minWidth: 0 }}><b>{i.titulo}</b><span>{i.detalhe}</span></div>{i.correcao && <button className="btn sec sm" onClick={() => corrigir([i.correcao])}><Wand2 size={13} />{i.rotuloCorrecao || 'Corrigir'}</button>}</div>)}</div>}
     {diag && !rodando && (corrigiveis.length > 1 || (podeReset && ruins.length > 0)) && <div className="linha" style={{ gap: 6 }}>{corrigiveis.length > 1 && <button className="btn sm" onClick={() => corrigir(corrigiveis.map((i) => i.correcao))}><Wand2 size={14} />Corrigir tudo ({corrigiveis.length})</button>}
       {podeReset && <BotaoAcao classe="btn sec sm" confirmar={`Resetar o sistema de ${c.nome}? Desconecta os aparelhos e limpa os dados guardados; depois o robô roda de novo.`} acao={resetar}><RefreshCw size={14} />Resetar e rodar de novo</BotaoAcao>}</div>}
-    <div className="ft-cab" style={{ marginTop: 6 }}><span className="ft-ic az"><MailI size={18} /></span><div style={{ flex: 1 }}><b>Ações por e-mail</b><small>{owner ? 'Para o e-mail que a pessoa informou no atendimento.' : 'Pedir prints. Senha nova, QR Code e links de acesso só a equipe técnica envia: abra um chamado técnico.'}</small></div></div>
+    <div className="ft-cab" style={{ marginTop: 6 }}><span className="ft-ic az"><MailI size={18} /></span><div style={{ flex: 1 }}><b>Ações por e-mail</b><small>{owner ? 'Senha nova e QR Code vão só para o e-mail do cadastro. Links e pedido de prints vão para o e-mail que a pessoa informou.' : 'Pedir prints. Senha nova, QR Code e links de acesso só a equipe técnica envia: abra um chamado técnico.'}</small></div></div>
     <input className="inp" type="email" placeholder="e-mail que a pessoa informou" value={email} onChange={(e) => setEmail(e.target.value)} />
     {doChat && <span className="peq mut">E-mail escrito pela pessoa no chat.</span>}
     <div className="ft-acoes">
-      {owner && <BotaoAcao classe="btn sec sm" desabilitado={!emailOk} confirmar={`Enviar para ${email} o link para criar uma senha nova?`} acao={() => acao('senha')}><LockKeyhole size={14} />Senha nova</BotaoAcao>}
-      {owner && <BotaoAcao classe="btn sec sm" desabilitado={!emailOk} confirmar={`Enviar para ${email} o QR Code novo do Google Autenticador?`} acao={() => api('enviarNovoAutenticador', { tecnicoId, email: email.trim(), motivo: 'Equipe técnica, pelo chamado técnico; e-mail informado pela pessoa' }).then((r: any) => toast(`QR Code enviado para ${r.email}`))}><KeyRound size={14} />QR Code do autenticador</BotaoAcao>}
+      {owner && <BotaoAcao classe="btn sec sm" desabilitado={!emailOk} confirmar={'Enviar o link para criar uma senha nova para o e-mail do cadastro da pessoa?'} acao={() => acao('senha')}><LockKeyhole size={14} />Senha nova</BotaoAcao>}
+      {owner && <BotaoAcao classe="btn sec sm" desabilitado={!emailOk} confirmar={'Enviar o QR Code novo do Google Autenticador para o e-mail do cadastro da pessoa?'} acao={() => api('enviarNovoAutenticador', { tecnicoId, email: email.trim(), motivo: 'Equipe técnica, pelo chamado técnico; e-mail informado pela pessoa' }).then((r: any) => toast(`QR Code enviado para ${r.email}`))}><KeyRound size={14} />QR Code do autenticador</BotaoAcao>}
       {owner && <BotaoAcao classe="btn sec sm" desabilitado={!emailOk} acao={() => acao('links')}><Link2 size={14} />Links de acesso</BotaoAcao>}
       <BotaoAcao classe="btn sec sm" desabilitado={!emailOk} acao={() => acao('evidencias')}><ImagePlus size={14} />Pedir prints</BotaoAcao>
     </div>
@@ -671,7 +671,7 @@ function PedirQrAutenticador({ c, emailCadastro }: { c: any; emailCadastro: stri
   const s = useSessao(), toast = useToast(), [ab, setAb] = useState(false);
   const doChat = [...(c.msgs || [])].reverse().filter((m: any) => m.de === 'user').map((m: any) => (String(m.t || '').match(/[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i) || [])[0]).find(Boolean) || '';
   const [email, setEmail] = useState('');
-  useEffect(() => { if (ab && !email && doChat) setEmail(doChat); }, [doChat, ab]);
+  useEffect(() => { if (ab && !email) { const cad = String(emailCadastro).endsWith('@cpf.datacon.app') ? '' : emailCadastro; if (cad || doChat) setEmail(cad || doChat); } }, [doChat, ab, emailCadastro]); // fase 3: o QR Code vai para o e-mail do cadastro
   const ok = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
   const tecAberto = c.tecnicoId && c.tecnicoNumero;
   return <>
@@ -683,12 +683,12 @@ function PedirQrAutenticador({ c, emailCadastro }: { c: any; emailCadastro: stri
           <BotaoAcao desabilitado={!ok} acao={async () => {
             const r: any = await api('abrirChamadoTecnico', { chamado: c.id, tipo: 'Autenticador', assunto: 'QR Code novo do Google Autenticador', prioridade: 'ALTA', pedido: 'QR_AUTENTICADOR', emailQr: email.trim(), avisarPessoa: false,
               texto: `${c.nome} (${PAPEL[c.papel] || c.papel}, ${c.empresaNome}) não consegue entrar: perdeu o acesso ao Google Autenticador. E-mail informado no atendimento para receber o QR Code: ${email.trim()}.` });
-            await api('responderChamadoPlataforma', { id: c.id, texto: `Obrigado, ${String(c.nome || '').split(' ')[0]}! Já pedi o QR Code novo para a equipe técnica. Você vai receber no e-mail ${email.trim()} um link: abra, escaneie o QR Code no Google Autenticador e entre com a sua senha e o código novo.` }).catch(() => null);
+            await api('responderChamadoPlataforma', { id: c.id, texto: `Obrigado, ${String(c.nome || '').split(' ')[0]}! Já pedi o QR Code novo para a equipe técnica. Você vai receber no e-mail do seu cadastro um link: abra, escaneie o QR Code no Google Autenticador e entre com a sua senha e o código novo.` }).catch(() => null);
             toast(`Pedido ${r.numero || ''} enviado à equipe técnica`); setAb(false);
           }}><Send size={15} />Encaminhar à equipe técnica</BotaoAcao></div></div>}>
       <div className="col">
         <ol className="peq" style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}><li>Confirme que é a pessoa (nome completo, matrícula, loja).</li><li>Toque em <b>Perguntar o e-mail no chat</b>: vai a mensagem pronta pedindo o e-mail.</li><li>Quando ela responder, o e-mail aparece abaixo sozinho. Toque em <b>Encaminhar à equipe técnica</b>.</li></ol>
-        <Campo rotulo="E-mail para receber o QR Code" dica={doChat ? 'Pegamos o e-mail que a pessoa escreveu no chat.' : emailCadastro ? `No cadastro: ${emailCadastro} (use só se a pessoa confirmar).` : 'A pessoa ainda não informou o e-mail no chat.'}><input className="inp" type="email" value={email} placeholder="e-mail que a pessoa informou" onChange={(e) => setEmail(e.target.value)} /></Campo>
+        <Campo rotulo="E-mail para receber o QR Code" dica={`O QR Code vai só para o e-mail do cadastro${emailCadastro ? ` (${emailCadastro})` : ''}. Se a pessoa informar outro e-mail, a empresa precisa atualizar o cadastro antes.`}><input className="inp" type="email" value={email} placeholder="e-mail que a pessoa informou" onChange={(e) => setEmail(e.target.value)} /></Campo>
         {tecAberto && <span className="peq mut">Este atendimento já tem o chamado técnico {c.tecnicoNumero}. Um novo pedido abre outro chamado técnico.</span>}</div></Modal>}
   </>;
 }
@@ -742,7 +742,8 @@ function OrdemPainel({ c }: { c: any }) {
       {o.historico.length > 0 && <><b className="peq" style={{ display: 'block', marginTop: 8 }}>Histórico</b>{o.historico.slice().reverse().map((h: any, k: number) => <div key={k} className="cs-hist"><span>{h.evento}{h.obs ? `: ${h.obs}` : ''}</span><small>{fmtData(h.em).slice(0, 16)} · {h.por}</small></div>)}</>}
       {c.ordemProtocolo !== o.protocolo && <BotaoAcao classe="btn sm" acao={() => ver(true, o.protocolo)}>Ligar esta ordem ao atendimento</BotaoAcao>}
       {['PAGA', 'ORCAMENTO', 'DESCONTO_PENDENTE', 'AGUARDANDO_PAGAMENTO', 'RESERVA_VENCIDA'].includes(o.status) && !['ADMIN', 'GERENTE'].includes(c.papel) && <p className="peq" style={{ marginTop: 8, color: '#B45309' }}>Atendimento aberto por {PAPEL[c.papel] || 'outro perfil'}: o cancelamento só pode ser pedido pelo gerente ou pelo administrador da loja.</p>}
-      {['PAGA', 'ORCAMENTO', 'DESCONTO_PENDENTE', 'AGUARDANDO_PAGAMENTO', 'RESERVA_VENCIDA'].includes(o.status) && ['ADMIN', 'GERENTE'].includes(c.papel) && <button className="btn sm perigo" style={{ marginTop: 8, width: '100%' }} onClick={() => setCanc(true)}><Ban size={15} />{o.status === 'PAGA' ? 'Cancelar venda e estornar' : 'Cancelar ordem'}</button>}
+      {['ORCAMENTO', 'DESCONTO_PENDENTE', 'AGUARDANDO_PAGAMENTO', 'RESERVA_VENCIDA'].includes(o.status) && ['ADMIN', 'GERENTE'].includes(c.papel) && <button className="btn sm perigo" style={{ marginTop: 8, width: '100%' }} onClick={() => setCanc(true)}><Ban size={15} />Cancelar ordem</button>}
+      {o.status === 'PAGA' && <p className="peq mut" style={{ margin: '8px 0 0' }}>Venda paga: o cancelamento e o estorno são feitos pela própria loja, na devolução do caixa.</p>}
       {canc && <CancelarVendaPaga chamadoId={c.id} protocolo={o.protocolo} aoFechar={(ok) => { setCanc(false); if (ok) ver(false, o.protocolo); }} />}
       {r.chamados.length > 0 && <><b className="peq" style={{ display: 'block', marginTop: 8 }}>Outros chamados desta ordem</b>{r.chamados.map((h: any) => <div key={h.id} className="cs-hist"><span>{protFmt(h.protocolo)} · {h.assunto}</span><small>{h.nome} · {ST[h.status]?.[0] || h.status}</small></div>)}</>}
       <p className="peq mut" style={{ margin: '8px 0 0' }}>A consulta fica na auditoria da empresa. O cliente aparece só com o primeiro nome e o CPF mascarado.</p></>}

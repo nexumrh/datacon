@@ -51,21 +51,28 @@ export const reenviarAcessoMembro = chamada('reenviarAcessoMembro', async (req) 
   if (m.get('status') === 'BLOQUEADO' || m.get('removido')) throw erro('failed-precondition', 'A pessoa está bloqueada ou foi removida: a empresa precisa liberar antes.');
   const u = await auth.getUser(uid);
   const mat = await garantirMatriculaMembro(tid, uid).catch(() => m.get('matricula') || '');
-  const link = await auth.generatePasswordResetLink(u.email!, { url: `${APP_URL.value()}/entrar` });
   const cpf = soDigitos(m.get('cpf') || '');
-  const msg = `Olá, ${primeiro(m.get('nome'))}! Aqui é do DATACON.\n\nSeu acesso à ${t.get('nome') || 'empresa'} (código ${codigoEmpresa(tid)}):\n\nMatrícula: ${mat}\nLogin: ${cpf.length === 11 ? 'seu CPF ou a sua matrícula' : `${u.email} ou a sua matrícula`}\nPerfil: ${PAPEL[m.get('papel')] || m.get('papel')}\n\nCrie a sua senha nova (6 números) por este link, válido por 1 hora:\n${link}\n\nDepois entre em ${APP_URL.value()} com a matrícula ou o CPF e a senha nova.`;
-  const email = String(m.get('email') || '');
+  // Fase 3 (regra do SaaS): o link de senha nova vai só para o e-mail do cadastro e nunca volta para a plataforma.
+  const topo = `Olá, ${primeiro(m.get('nome'))}! Aqui é do DATACON.\n\nSeu acesso à ${t.get('nome') || 'empresa'} (código ${codigoEmpresa(tid)}):\n\nMatrícula: ${mat}\nLogin: ${cpf.length === 11 ? 'seu CPF ou a sua matrícula' : `${u.email} ou a sua matrícula`}\nPerfil: ${PAPEL[m.get('papel')] || m.get('papel')}`;
+  const fim = `Depois entre em ${APP_URL.value()} com a matrícula ou o CPF e a senha nova.`;
+  const email = String(m.get('email') || '').trim();
+  const emailMascarado = email.replace(/^(.).*(@.*)$/, '$1***$2');
   let emailEnviado = false, emailErro: string | null = null;
-  if (!email) emailErro = 'A pessoa não tem e-mail cadastrado: mande pelo WhatsApp.';
-  else if (!emailLigado()) emailErro = 'E-mail automático desligado (Brevo não configurado): mande pelo WhatsApp.';
-  else { const r = await enviarEmail(email, 'Seu acesso ao DATACON', msg, 'reenvio-acesso'); emailEnviado = r.ok; emailErro = r.ok ? null : r.erro || 'Falha no envio'; }
+  if (!email) emailErro = 'A pessoa não tem e-mail cadastrado. O administrador da empresa gera o link de ativação na tela de usuários.';
+  else if (!emailLigado()) emailErro = 'E-mail automático desligado (Brevo não configurado). O administrador da empresa gera o link de ativação na tela de usuários.';
+  else {
+    const link = await auth.generatePasswordResetLink(u.email!, { url: `${APP_URL.value()}/entrar` });
+    const corpo = `${topo}\n\nCrie a sua senha nova (6 números) por este link, válido por 1 hora:\n${link}\n\n${fim}`;
+    const r = await enviarEmail(email, 'Seu acesso ao DATACON', corpo, 'reenvio-acesso'); emailEnviado = r.ok; emailErro = r.ok ? null : r.erro || 'Falha no envio';
+  }
+  const msg = `${topo}\n\n${emailEnviado ? `Mandamos para o seu e-mail cadastrado (${emailMascarado}) o link para criar a senha nova, válido por 1 hora.` : 'Peça ao administrador da sua empresa um link de ativação novo.'}\n\n${fim}`;
   await db.runTransaction(async (tx) => {
     const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
     aP.registrar({ operacao: 'Acesso reenviado para usuário de empresa', uid: p.uid, nome: p.nome, papel: p.papel, alvo: `${tid}/${uid}` });
     aT.registrar({ operacao: 'DATACON reenviou o acesso do usuário', uid: p.uid, nome: `${p.nome} (DATACON)`, papel: 'PLATAFORMA', alvo: uid });
     aP.fechar(); aT.fechar();
   });
-  return { ok: true, emailEnviado, emailErro, email: email || null, telefone: soDigitos(m.get('telefone') || ''), mensagem: msg, link, matricula: mat };
+  return { ok: true, emailEnviado, emailErro, email: email || null, telefone: soDigitos(m.get('telefone') || ''), mensagem: msg, matricula: mat };
 });
 
 /** Planos que aparecem no site de vendas (statusSistema/planosSite é público). */

@@ -4346,6 +4346,7 @@ var init_suporteExtra = __esm({
       const a = await atendente(req), d = req.data || {};
       const ch = d.id ? await CH2.doc(String(d.id)).get() : null;
       if (ch && !ch.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
+      if (ch && ch.get("status") === "CONCLUIDO") throw erro("failed-precondition", "Este atendimento j\xE1 foi conclu\xEDdo. Para consultar a ordem, abra um atendimento novo.");
       const tid = ch ? String(ch.get("tid")) : tidDoCodigo(String(d.codigo || ""));
       const protocolo = normOrdem(d.protocolo || ch?.get("ordemProtocolo"));
       if (!tid) throw erro("invalid-argument", "Informe o c\xF3digo da empresa.");
@@ -4358,7 +4359,8 @@ var init_suporteExtra = __esm({
         if (ch && d.vincular) tx.update(ch.ref, { ordemProtocolo: protocolo, ordemId: v.id });
         aT.fechar();
       });
-      return { ordem: dadosOrdem(v), empresaCodigo: codigoEmpresa(tid), chamados: outros.docs.filter((x) => x.get("tid") === tid && x.id !== ch?.id).map(resumo) };
+      const ordem = ch ? dadosOrdem(v) : { id: v.id, protocolo: v.get("protocolo"), status: v.get("status"), statusNome: ST_VENDA[v.get("status")] || v.get("status"), lojaNome: v.get("lojaNome") || "", vendedorUid: v.get("vendedorUid") || null, vendedorNome: v.get("vendedorNome") || "" };
+      return { ordem, empresaCodigo: codigoEmpresa(tid), chamados: ch ? outros.docs.filter((x) => x.get("tid") === tid && x.id !== ch.id).map(resumo) : [] };
     });
     textoEmailProtocolo = (nome, protocolo, assunto, ordem, msg, atendenteNome) => `Ol\xE1, ${primeiro3(nome)}!
 
@@ -4627,7 +4629,7 @@ async function diagnosticar(tid, uid) {
     if (cl.plat) add({ id: "claims", status: "ok", titulo: "Empresa no acesso", detalhe: "Conta da plataforma (Admin Master ou SOLUTION)." });
     else if (cl.tid && cl.tid !== tid) add({ id: "claims", status: "alerta", titulo: "Empresa no acesso", detalhe: "O login est\xE1 ligado a outra empresa. Na pr\xF3xima entrada ela escolhe a empresa, ou corrija agora.", correcao: "revalidarAcesso", rotuloCorrecao: "Ligar o acesso a esta empresa" });
     else add({ id: "claims", status: "ok", titulo: "Empresa no acesso", detalhe: cl.tid ? "Login ligado a esta empresa." : "A empresa \xE9 escolhida na entrada." });
-    if (!u.email || String(u.email).endsWith("@cpf.datacon.app")) add({ id: "email", status: "alerta", titulo: "E-mail", detalhe: "Sem e-mail pr\xF3prio no cadastro: links de senha e QR Code v\xE3o para o e-mail que a pessoa informar no atendimento." });
+    if (!u.email || String(u.email).endsWith("@cpf.datacon.app")) add({ id: "email", status: "alerta", titulo: "E-mail", detalhe: "Login pelo CPF: o link de senha nova e o QR Code v\xE3o para o e-mail do cadastro na empresa. Sem e-mail no cadastro, o administrador da empresa cadastra antes." });
   }
   if (!m.exists) add({ id: "membro", status: "erro", titulo: "Cadastro na empresa", detalhe: "A pessoa n\xE3o est\xE1 mais na equipe desta empresa. S\xF3 o administrador cadastra de novo." });
   else {
@@ -4785,7 +4787,13 @@ var init_tecnicoFerramentas = __esm({
       const [u, m] = await Promise.all([auth2.getUser(uid).catch(() => null), T8(tid).collection("membros").doc(uid).get()]);
       if (!u || !m.exists) throw erro("failed-precondition", "A pessoa n\xE3o tem mais acesso a esta empresa.");
       const cad = String(u.email || "").endsWith("@cpf.datacon.app") ? "" : String(u.email || "");
-      const email = String(d.email || "").trim().toLowerCase() || cad;
+      const cadastrado = String(m.get("email") || "").trim().toLowerCase() || cad.toLowerCase();
+      const informado = String(d.email || "").trim().toLowerCase();
+      if (tipo === "senha") {
+        if (!cadastrado) throw erro("failed-precondition", "A pessoa n\xE3o tem e-mail cadastrado. O administrador da empresa gera o link de ativa\xE7\xE3o na tela de usu\xE1rios.");
+        if (informado && informado !== cadastrado) throw erro("permission-denied", `O link de senha nova s\xF3 vai para o e-mail do cadastro (${cadastrado.replace(/^(.).*(@.*)$/, "$1***$2")}). Se o e-mail mudou, o administrador da empresa atualiza o cadastro primeiro.`);
+      }
+      const email = tipo === "senha" ? cadastrado : informado || cad;
       if (!emailValido(email)) throw erro("invalid-argument", "Informe o e-mail que a pessoa passou no atendimento.");
       const nome = String(m.get("nome") || u.displayName || ""), primeiro5 = nome.split(" ")[0], papel = String(m.get("papel")), prot = protFmt3(ch.get("protocolo"));
       const portal = `${RAIZ()}${PORTAL[papel] || "administrador"}/`, mat = String(m.get("matricula") || "");
@@ -6196,29 +6204,28 @@ var reenviarAcessoMembro = chamada("reenviarAcessoMembro", async (req) => {
   if (m.get("status") === "BLOQUEADO" || m.get("removido")) throw erro("failed-precondition", "A pessoa est\xE1 bloqueada ou foi removida: a empresa precisa liberar antes.");
   const u = await auth2.getUser(uid);
   const mat = await garantirMatriculaMembro(tid, uid).catch(() => m.get("matricula") || "");
-  const link = await auth2.generatePasswordResetLink(u.email, { url: `${APP_URL.value()}/entrar` });
   const cpf = soDigitos(m.get("cpf") || "");
-  const msg = `Ol\xE1, ${primeiro(m.get("nome"))}! Aqui \xE9 do DATACON.
+  const topo = `Ol\xE1, ${primeiro(m.get("nome"))}! Aqui \xE9 do DATACON.
 
 Seu acesso \xE0 ${t.get("nome") || "empresa"} (c\xF3digo ${codigoEmpresa(tid)}):
 
 Matr\xEDcula: ${mat}
 Login: ${cpf.length === 11 ? "seu CPF ou a sua matr\xEDcula" : `${u.email} ou a sua matr\xEDcula`}
-Perfil: ${PAPEL[m.get("papel")] || m.get("papel")}
-
-Crie a sua senha nova (6 n\xFAmeros) por este link, v\xE1lido por 1 hora:
-${link}
-
-Depois entre em ${APP_URL.value()} com a matr\xEDcula ou o CPF e a senha nova.`;
-  const email = String(m.get("email") || "");
+Perfil: ${PAPEL[m.get("papel")] || m.get("papel")}`;
+  const fim = `Depois entre em ${APP_URL.value()} com a matr\xEDcula ou o CPF e a senha nova.`;
+  const email = String(m.get("email") || "").trim();
+  const emailMascarado = email.replace(/^(.).*(@.*)$/, "$1***$2");
   let emailEnviado = false, emailErro = null;
-  if (!email) emailErro = "A pessoa n\xE3o tem e-mail cadastrado: mande pelo WhatsApp.";
-  else if (!emailLigado()) emailErro = "E-mail autom\xE1tico desligado (Brevo n\xE3o configurado): mande pelo WhatsApp.";
+  if (!email) emailErro = "A pessoa n\xE3o tem e-mail cadastrado. O administrador da empresa gera o link de ativa\xE7\xE3o na tela de usu\xE1rios.";
+  else if (!emailLigado()) emailErro = "E-mail autom\xE1tico desligado (Brevo n\xE3o configurado). O administrador da empresa gera o link de ativa\xE7\xE3o na tela de usu\xE1rios.";
   else {
-    const r = await enviarEmail(email, "Seu acesso ao DATACON", msg, "reenvio-acesso");
+    const link = await auth2.generatePasswordResetLink(u.email, { url: `${APP_URL.value()}/entrar` });
+    const corpo = `${topo}\n\nCrie a sua senha nova (6 n\xFAmeros) por este link, v\xE1lido por 1 hora:\n${link}\n\n${fim}`;
+    const r = await enviarEmail(email, "Seu acesso ao DATACON", corpo, "reenvio-acesso");
     emailEnviado = r.ok;
     emailErro = r.ok ? null : r.erro || "Falha no envio";
   }
+  const msg = `${topo}\n\n${emailEnviado ? `Mandamos para o seu e-mail cadastrado (${emailMascarado}) o link para criar a senha nova, v\xE1lido por 1 hora.` : "Pe\xE7a ao administrador da sua empresa um link de ativa\xE7\xE3o novo."}\n\n${fim}`;
   await db.runTransaction(async (tx) => {
     const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
     aP.registrar({ operacao: "Acesso reenviado para usu\xE1rio de empresa", uid: p.uid, nome: p.nome, papel: p.papel, alvo: `${tid}/${uid}` });
@@ -6226,7 +6233,7 @@ Depois entre em ${APP_URL.value()} com a matr\xEDcula ou o CPF e a senha nova.`;
     aP.fechar();
     aT.fechar();
   });
-  return { ok: true, emailEnviado, emailErro, email: email || null, telefone: soDigitos(m.get("telefone") || ""), mensagem: msg, link, matricula: mat };
+  return { ok: true, emailEnviado, emailErro, email: email || null, telefone: soDigitos(m.get("telefone") || ""), mensagem: msg, matricula: mat };
 });
 async function publicarPlanosSite() {
   const s = await PLANOS.get();
@@ -9653,12 +9660,20 @@ var cancelamentoAdministrativo = chamada("cancelamentoAdministrativo", async (re
     return { ...minimo({ ...v, status: "CANCELADA" }) };
   });
 });
+var VENDA_PAGA_E_DA_LOJA = "Venda j\xE1 paga: o cancelamento e o estorno ao cliente s\xE3o feitos pela pr\xF3pria loja, na devolu\xE7\xE3o do caixa. O SOLUTION cancela s\xF3 ordem em aberto.";
 var consultarVendaSolution = chamada("consultarVendaSolution", async (req) => {
-  await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
+  const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
   const ch = await db.collection("suporteChamados").doc(String(req.data?.chamadoId || "")).get();
   if (!ch.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
-  const { ref } = await ordemPorProtocolo(String(ch.get("tid")), String(req.data?.protocolo || ""));
+  if (ch.get("status") === "CONCLUIDO") throw erro("failed-precondition", "Este atendimento j\xE1 foi conclu\xEDdo. Para consultar a venda, abra um atendimento novo.");
+  const tidC = String(ch.get("tid"));
+  const { ref } = await ordemPorProtocolo(tidC, String(req.data?.protocolo || ""));
   const v = (await ref.get()).data();
+  await db.runTransaction(async (tx) => {
+    const aT = await prepararAuditoria(db, tx, `tenants/${tidC}`);
+    aT.registrar({ operacao: "SOLUTION consultou uma venda para cancelamento", uid: p.uid, nome: `${p.nome} (SOLUTION)`, papel: "PLATAFORMA", alvo: v.protocolo, protocolo: v.protocolo, motivo: `Atendimento ${ch.get("protocolo") || ch.id}` });
+    aT.fechar();
+  });
   const credito = r2((v.pagamentos || []).filter((p) => p.forma === "CREDITO_TROCA").reduce((s, p) => s + p.valor, 0));
   const pagoDin = r2((v.pagamentos || []).filter((p) => p.forma !== "CREDITO_TROCA").reduce((s, p) => s + p.valor, 0));
   return {
@@ -9667,7 +9682,7 @@ var consultarVendaSolution = chamada("consultarVendaSolution", async (req) => {
     status: v.status,
     loja: v.lojaNome,
     vendedor: v.vendedorNome || null,
-    cliente: v.cliente?.nome || null,
+    cliente: v.cliente?.nome ? String(v.cliente.nome).trim().split(/\s+/)[0] : null,
     total: v.total,
     pagamentos: (v.pagamentos || []).map((p) => ({ forma: p.forma, valor: p.valor })),
     estornoDinheiro: STATUS_VENDA[v.status]?.aberta ? pagoDin : r2(v.total - credito),
@@ -9675,7 +9690,7 @@ var consultarVendaSolution = chamada("consultarVendaSolution", async (req) => {
     itens: (v.itens || []).map((i) => ({ codigo: i.codigo, descricao: i.descricao, qtd: i.qtd, total: i.total })),
     pagaEm: v.pagaEm || null,
     aberta: STATUS_VENDA[v.status]?.aberta === true,
-    motivoInelegivel: v.status === "PAGA" || STATUS_VENDA[v.status]?.aberta ? null : `A ordem est\xE1 "${STATUS_VENDA[v.status]?.rotulo || v.status}": n\xE3o h\xE1 o que cancelar.`
+    motivoInelegivel: STATUS_VENDA[v.status]?.aberta ? null : v.status === "PAGA" ? VENDA_PAGA_E_DA_LOJA : `A ordem est\xE1 "${STATUS_VENDA[v.status]?.rotulo || v.status}": n\xE3o h\xE1 o que cancelar.`
   };
 });
 var cancelarVendaSolution = chamada("cancelarVendaSolution", async (req) => {
@@ -9684,16 +9699,19 @@ var cancelarVendaSolution = chamada("cancelarVendaSolution", async (req) => {
   if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
   const chRef = db.collection("suporteChamados").doc(String(req.data?.chamadoId || "")), ch = await chRef.get();
   if (!ch.exists) throw erro("not-found", "Chamado n\xE3o encontrado.");
+  if (ch.get("status") === "CONCLUIDO") throw erro("failed-precondition", "Este atendimento j\xE1 foi conclu\xEDdo. Para cancelar a ordem, abra um atendimento novo.");
   const tid = String(ch.get("tid")), referencia = String(ch.get("protocolo") || ch.id);
   if (!["ADMIN", "GERENTE"].includes(String(ch.get("papel")))) throw erro("failed-precondition", "Este atendimento foi aberto por um vendedor ou caixa. O cancelamento s\xF3 pode ser pedido pelo gerente ou pelo administrador da loja: pe\xE7a para o gerente chamar o SOLUTION.");
   const { T: T15, ref } = await ordemPorProtocolo(tid, String(req.data?.protocolo || ""));
   const pre = (await ref.get()).data();
+  if (pre?.status === "PAGA") throw erro("failed-precondition", VENDA_PAGA_E_DA_LOJA);
   const abertos = (await T15.collection("caixas").where("lojaId", "==", pre.lojaId).where("status", "==", "ABERTO").get()).docs.sort((a, b) => (b.get("abertoEm") || 0) - (a.get("abertoEm") || 0));
   const quem2 = { uid: p.uid, nome: `SOLUTION (${p.nome})`, papel: "PLATAFORMA" };
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref), v = s.data();
     const aberta = STATUS_VENDA[v.status]?.aberta === true;
-    if (v.status !== "PAGA" && !aberta) throw erro("failed-precondition", "S\xF3 ordem aberta ou venda paga (sem devolu\xE7\xE3o anterior) \xE9 cancelada pelo SOLUTION.");
+    if (v.status === "PAGA") throw erro("failed-precondition", VENDA_PAGA_E_DA_LOJA);
+    if (!aberta) throw erro("failed-precondition", "S\xF3 ordem em aberto \xE9 cancelada pelo SOLUTION.");
     const cx = abertos.length ? await tx.get(abertos[0].ref) : null, caixaOk = cx?.exists && cx.get("status") === "ABERTO";
     if (aberta) {
       const pagos = (v.pagamentos || []).filter((x) => x.forma !== "CREDITO_TROCA"), cred = (v.pagamentos || []).filter((x) => x.forma === "CREDITO_TROCA");
@@ -11073,6 +11091,7 @@ var salvarIntegracaoMetas = chamada("salvarIntegracaoMetas", async (req) => {
   exigirPermissao(c, "configuracoes.alterar");
   exigirPermissao(c, "metas.cadastrar");
   const ativo = d.ativo === true, url = String(d.url || "").trim(), segredo = String(d.segredo || "");
+  const escolheu = typeof d.usarPlataforma === "boolean", usarPlataforma = d.usarPlataforma === true;
   if (ativo && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro("invalid-argument", "Informe o endere\xE7o https do servidor do Minhas Metas.");
   if (segredo && segredo.length < 32) throw erro("invalid-argument", "O segredo compartilhado precisa ter pelo menos 32 caracteres.");
   const ant = await metaInt(c.tid).get();
@@ -11081,9 +11100,10 @@ var salvarIntegracaoMetas = chamada("salvarIntegracaoMetas", async (req) => {
   await db.runTransaction(async (tx) => {
     await tx.get(metaInt(c.tid));
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    tx.set(metaInt(c.tid), { ativo, url, ...k ? { segredo: cifrar(k, segredo) } : {}, atualizadoEm: agora(), atualizadoPor: c.nome }, { merge: true });
-    tx.set(db.collection("integracoesAtivas").doc(c.tid), { metas: ativo, em: agora() }, { merge: true });
-    a.registrar({ operacao: ativo ? "Integra\xE7\xE3o Minhas Metas ligada" : "Integra\xE7\xE3o Minhas Metas desligada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: url || null, depois: { ativo, url, segredoTrocado: !!segredo } });
+    const usa = escolheu ? usarPlataforma : ant.get("usarPlataforma") === true;
+    tx.set(metaInt(c.tid), { ativo, url, ...k ? { segredo: cifrar(k, segredo) } : {}, ...escolheu ? { usarPlataforma, desligadoPelaEmpresa: !usarPlataforma, consentimento: { usarPlataforma, em: agora(), uid: c.uid, nome: c.nome } } : {}, atualizadoEm: agora(), atualizadoPor: c.nome }, { merge: true });
+    tx.set(db.collection("integracoesAtivas").doc(c.tid), { metas: ativo || usa, em: agora() }, { merge: true });
+    a.registrar({ operacao: escolheu && !ativo ? usarPlataforma ? "Empresa autorizou o envio ao Minhas Metas" : "Empresa desligou o envio ao Minhas Metas" : ativo ? "Integra\xE7\xE3o Minhas Metas ligada" : "Integra\xE7\xE3o Minhas Metas desligada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: url || null, depois: { ativo, url, segredoTrocado: !!segredo, usarPlataforma: usa } });
     a.fechar();
   });
   return { ok: true };
@@ -11091,13 +11111,13 @@ var salvarIntegracaoMetas = chamada("salvarIntegracaoMetas", async (req) => {
 async function destinoMetas(tid) {
   const cfg = await metaInt(tid).get();
   if (cfg.get("ativo") && cfg.get("url") && cfg.get("segredo")) return { url: String(cfg.get("url")), segredo: decifrar(await chaveDaEmpresa(tid), cfg.get("segredo")), origem: "EMPRESA" };
-  const p = cfg.get("desligadoPelaEmpresa") === true ? null : await metasPlataforma();
+  const p = cfg.get("usarPlataforma") === true ? await metasPlataforma() : null;
   if (p) return { ...p, origem: "PLATAFORMA" };
   return null;
 }
 async function enviarMinhasMetas(tid, mes) {
   const dest = await destinoMetas(tid);
-  if (!dest) return { ok: false, mensagem: "Integra\xE7\xE3o com o Minhas Metas n\xE3o configurada no servidor.", pessoas: 0 };
+  if (!dest) return { ok: false, mensagem: "O envio ao Minhas Metas est\xE1 desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.", pessoas: 0 };
   const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
   const [emp, lojasSnap, membros] = await Promise.all([T4(tid).get(), T4(tid).collection("lojas").get(), T4(tid).collection("membros").where("status", "==", "ATIVO").get()]);
   const lojas = lojasSnap.docs.filter((l) => l.get("ativa") !== false && l.get("situacao") !== "INATIVA").map((l) => ({ id: l.id, codigo: String(l.get("codigo") || l.id), nome: String(l.get("nome") || l.get("codigo") || "Loja") }));
@@ -11127,7 +11147,7 @@ var statusIntegracaoMetas = chamada("statusIntegracaoMetas", async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, "configuracoes.alterar");
   const m = await metaInt(c.tid).get();
-  return { plataforma: await metasNaPlataforma(), ativo: !!m.get("ativo"), url: m.get("url") || "", temSegredo: !!m.get("segredo"), ultimoEnvio: m.get("ultimoEnvio") || null, atualizadoPor: m.get("atualizadoPor") || null };
+  return { plataforma: await metasNaPlataforma(), usarPlataforma: m.get("usarPlataforma") === true, consentimento: m.get("consentimento") || null, ativo: !!m.get("ativo"), url: m.get("url") || "", temSegredo: !!m.get("segredo"), ultimoEnvio: m.get("ultimoEnvio") || null, atualizadoPor: m.get("atualizadoPor") || null };
 });
 var enviarMinhasMetasAgora = chamada("enviarMinhasMetasAgora", async (req) => {
   const c = await exigirEmpresa(req);
@@ -11135,8 +11155,7 @@ var enviarMinhasMetasAgora = chamada("enviarMinhasMetasAgora", async (req) => {
   return enviarMinhasMetas(c.tid, mesAtual());
 });
 var integracaoMetasAgendada = onSchedule({ schedule: "every 60 minutes", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
-  const plataforma = await metasNaPlataforma();
-  const ids = plataforma ? (await db.collection("tenants").where("situacao", "==", "ATIVA").get()).docs.map((d) => d.id) : (await db.collection("integracoesAtivas").where("metas", "==", true).get()).docs.map((d) => d.id);
+  const ids = (await db.collection("integracoesAtivas").where("metas", "==", true).get()).docs.map((d) => d.id);
   const hoje2 = new Date(agora() - BR2), mes = mesAtual(), ant = mesDe(agora() - 6 * 864e5);
   for (const id2 of ids) {
     const t = { id: id2 }, e = await T4(t.id).get();
@@ -12438,8 +12457,11 @@ var enviarNovoAutenticador = chamada("enviarNovoAutenticador", async (req) => {
   }
   const u = await auth2.getUser(uid).catch(() => null);
   if (!u) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
-  const email = emailDestino || (String(u.email || "").endsWith("@cpf.datacon.app") ? "" : String(u.email || ""));
-  if (!email) throw erro("failed-precondition", "Informe o e-mail para onde mandar o QR Code (pe\xE7a \xE0 pessoa pelo SOLUTION).");
+  const doLogin = String(u.email || "").endsWith("@cpf.datacon.app") ? "" : String(u.email || "").toLowerCase();
+  const doMembro = tid ? String((await db.collection("tenants").doc(tid).collection("membros").doc(uid).get()).get("email") || "").trim().toLowerCase() : "";
+  const email = doMembro || doLogin;
+  if (!email) throw erro("failed-precondition", "A pessoa n\xE3o tem e-mail cadastrado. O administrador da empresa cadastra o e-mail antes de pedir o QR Code novo.");
+  if (emailDestino && emailDestino !== email) throw erro("permission-denied", `O QR Code novo s\xF3 vai para o e-mail do cadastro (${email.replace(/^(.).*(@.*)$/, "$1***$2")}). Se o e-mail mudou, o administrador da empresa atualiza o cadastro primeiro.`);
   const s = await SEG(uid).get();
   if (!s.get("ativo")) throw erro("failed-precondition", "Esta pessoa n\xE3o usa o autenticador.");
   const token = randomBytes9(24).toString("base64url"), expira = agora() + 24 * 36e5, sg = novoSegredo();
@@ -12465,7 +12487,7 @@ var enviarNovoAutenticador = chamada("enviarNovoAutenticador", async (req) => {
     aP.fechar();
   });
   const m = email.replace(/^(.).*(@.*)$/, "$1***$2");
-  if (tecRef) await tecRef.update({ msgs: FieldValue.arrayUnion({ de: "tecnico", t: `QR Code novo do autenticador enviado para ${email} (link v\xE1lido por 24 horas).`, em: agora(), por: p.nome }), status: "RESPONDIDO", respondidoTecnicoEm: agora(), atualizadoEm: agora(), naoLidoSuporte: true, naoLidoTecnico: false, "pedidoQr.enviadoEm": agora() }).catch(() => null);
+  if (tecRef) await tecRef.update({ msgs: FieldValue.arrayUnion({ de: "tecnico", t: `QR Code novo do autenticador enviado para o e-mail do cadastro, ${email.replace(/^(.).*(@.*)$/, "$1***$2")} (link v\xE1lido por 24 horas).`, em: agora(), por: p.nome }), status: "RESPONDIDO", respondidoTecnicoEm: agora(), atualizadoEm: agora(), naoLidoSuporte: true, naoLidoTecnico: false, "pedidoQr.enviadoEm": agora() }).catch(() => null);
   if (d.chamadoId) await db.collection("suporteChamados").doc(String(d.chamadoId)).update({ msgs: FieldValue.arrayUnion({ de: "atendente", auto: true, t: `Enviamos o QR Code novo do Google Autenticador para ${m}. Abra o e-mail, toque em "Abrir o QR Code novo", escaneie no aplicativo e entre com a sua senha e o c\xF3digo novo. O link vale por 24 horas.`, em: agora(), por: "Equipe t\xE9cnica DATACON" }), naoLidoUsuario: true, atualizadoEm: agora() }).catch(() => null);
   return { ok: true, email: m, expira };
 });

@@ -415,6 +415,8 @@ export const salvarIntegracaoMetas = chamada('salvarIntegracaoMetas', async (req
   const c = await exigirEmpresa(req), d = req.data || {};
   exigirPermissao(c, 'configuracoes.alterar'); exigirPermissao(c, 'metas.cadastrar');
   const ativo = d.ativo === true, url = String(d.url || '').trim(), segredo = String(d.segredo || '');
+  // Fase 3 (regra do SaaS): envio pelo servidor da plataforma só com a escolha da empresa (consentimento registrado).
+  const escolheu = typeof d.usarPlataforma === 'boolean', usarPlataforma = d.usarPlataforma === true;
   if (ativo && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro('invalid-argument', 'Informe o endereço https do servidor do Minhas Metas.');
   if (segredo && segredo.length < 32) throw erro('invalid-argument', 'O segredo compartilhado precisa ter pelo menos 32 caracteres.');
   const ant = await metaInt(c.tid).get();
@@ -423,19 +425,21 @@ export const salvarIntegracaoMetas = chamada('salvarIntegracaoMetas', async (req
   await db.runTransaction(async (tx) => {
     await tx.get(metaInt(c.tid));
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    tx.set(metaInt(c.tid), { ativo, url, ...(k ? { segredo: cifrar(k, segredo) } : {}), atualizadoEm: agora(), atualizadoPor: c.nome }, { merge: true });
-    tx.set(db.collection('integracoesAtivas').doc(c.tid), { metas: ativo, em: agora() }, { merge: true });
-    a.registrar({ operacao: ativo ? 'Integração Minhas Metas ligada' : 'Integração Minhas Metas desligada', uid: c.uid, nome: c.nome, papel: c.papel, alvo: url || null, depois: { ativo, url, segredoTrocado: !!segredo } });
+    const usa = escolheu ? usarPlataforma : ant.get('usarPlataforma') === true;
+    tx.set(metaInt(c.tid), { ativo, url, ...(k ? { segredo: cifrar(k, segredo) } : {}), ...(escolheu ? { usarPlataforma, desligadoPelaEmpresa: !usarPlataforma, consentimento: { usarPlataforma, em: agora(), uid: c.uid, nome: c.nome } } : {}), atualizadoEm: agora(), atualizadoPor: c.nome }, { merge: true });
+    tx.set(db.collection('integracoesAtivas').doc(c.tid), { metas: ativo || usa, em: agora() }, { merge: true });
+    a.registrar({ operacao: escolheu && !ativo ? (usarPlataforma ? 'Empresa autorizou o envio ao Minhas Metas' : 'Empresa desligou o envio ao Minhas Metas') : ativo ? 'Integração Minhas Metas ligada' : 'Integração Minhas Metas desligada', uid: c.uid, nome: c.nome, papel: c.papel, alvo: url || null, depois: { ativo, url, segredoTrocado: !!segredo, usarPlataforma: usa } });
     a.fechar();
   });
   return { ok: true };
 });
 
-/** Destino do envio: o configurado na empresa (se houver) ou o da plataforma (variável MINHAS_METAS_SEGREDO do servidor). */
+/** Destino do envio: o configurado na empresa (se houver) ou o da plataforma, este só se a empresa autorizou (usarPlataforma). */
 async function destinoMetas(tid: string) {
   const cfg = await metaInt(tid).get();
   if (cfg.get('ativo') && cfg.get('url') && cfg.get('segredo')) return { url: String(cfg.get('url')), segredo: decifrar<string>(await chaveDaEmpresa(tid), cfg.get('segredo')), origem: 'EMPRESA' };
-  const p = cfg.get('desligadoPelaEmpresa') === true ? null : await metasPlataforma();
+  // Fase 3: o servidor da plataforma só envia para a empresa que marcou que quer enviar
+  const p = cfg.get('usarPlataforma') === true ? await metasPlataforma() : null;
   if (p) return { ...p, origem: 'PLATAFORMA' };
   return null;
 }
@@ -443,7 +447,7 @@ async function destinoMetas(tid: string) {
 /** Monta e envia ao Minhas Metas (NexumCell) o realizado do mês de cada vendedor e gerente, loja a loja. Pessoas sem venda vão com zero. */
 export async function enviarMinhasMetas(tid: string, mes: string) {
   const dest = await destinoMetas(tid);
-  if (!dest) return { ok: false, mensagem: 'Integração com o Minhas Metas não configurada no servidor.', pessoas: 0 };
+  if (!dest) return { ok: false, mensagem: 'O envio ao Minhas Metas está desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.', pessoas: 0 };
   const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
   const [emp, lojasSnap, membros] = await Promise.all([T(tid).get(), T(tid).collection('lojas').get(), T(tid).collection('membros').where('status', '==', 'ATIVO').get()]);
   const lojas = lojasSnap.docs.filter((l) => l.get('ativa') !== false && l.get('situacao') !== 'INATIVA').map((l) => ({ id: l.id, codigo: String(l.get('codigo') || l.id), nome: String(l.get('nome') || l.get('codigo') || 'Loja') }));
@@ -472,7 +476,7 @@ export async function enviarMinhasMetas(tid: string, mes: string) {
 export const statusIntegracaoMetas = chamada('statusIntegracaoMetas', async (req) => {
   const c = await exigirEmpresa(req); exigirPermissao(c, 'configuracoes.alterar');
   const m = await metaInt(c.tid).get();
-  return { plataforma: await metasNaPlataforma(), ativo: !!m.get('ativo'), url: m.get('url') || '', temSegredo: !!m.get('segredo'), ultimoEnvio: m.get('ultimoEnvio') || null, atualizadoPor: m.get('atualizadoPor') || null };
+  return { plataforma: await metasNaPlataforma(), usarPlataforma: m.get('usarPlataforma') === true, consentimento: m.get('consentimento') || null, ativo: !!m.get('ativo'), url: m.get('url') || '', temSegredo: !!m.get('segredo'), ultimoEnvio: m.get('ultimoEnvio') || null, atualizadoPor: m.get('atualizadoPor') || null };
 });
 
 export const enviarMinhasMetasAgora = chamada('enviarMinhasMetasAgora', async (req) => {
@@ -481,9 +485,8 @@ export const enviarMinhasMetasAgora = chamada('enviarMinhasMetasAgora', async (r
 });
 
 export const integracaoMetasAgendada = onSchedule({ schedule: 'every 60 minutes', region: REGIAO, timeZone: 'America/Sao_Paulo' }, async () => {
-  // com o Minhas Metas configurado no servidor, todas as empresas ativas enviam; senão, só as que configuraram o próprio
-  const plataforma = await metasNaPlataforma();
-  const ids = plataforma ? (await db.collection('tenants').where('situacao', '==', 'ATIVA').get()).docs.map((d) => d.id) : (await db.collection('integracoesAtivas').where('metas', '==', true).get()).docs.map((d) => d.id);
+  // Fase 3 (regra do SaaS): só as empresas que escolheram enviar (próprio servidor ou o da plataforma com autorização)
+  const ids = (await db.collection('integracoesAtivas').where('metas', '==', true).get()).docs.map((d) => d.id);
   const hoje = new Date(agora() - BR), mes = mesAtual(), ant = mesDe(agora() - 6 * 864e5);
   for (const id of ids) {
     const t = { id }, e = await T(t.id).get(); if (e.get('situacao') !== 'ATIVA') continue;

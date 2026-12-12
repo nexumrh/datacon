@@ -99,8 +99,12 @@ export const enviarNovoAutenticador = chamada('enviarNovoAutenticador', async (r
   if (d.chamadoId) { const ch = await db.collection('suporteChamados').doc(String(d.chamadoId)).get(); if (!ch.exists) throw erro('not-found', 'Chamado não encontrado.'); uid = String(ch.get('uid')); tid = String(ch.get('tid')); protocolo = String(ch.get('protocolo') || ch.id); papel = String(ch.get('papel') || ''); }
   else { const eq = await db.collection('plataforma').doc('equipe').collection('usuarios').doc(uid).get(); if (!eq.exists) throw erro('permission-denied', 'Para usuário de empresa, envie a partir do atendimento no SOLUTION.'); papel = String(eq.get('papel') || 'SUPORTE'); }
   const u = await auth.getUser(uid).catch(() => null); if (!u) throw erro('not-found', 'Usuário não encontrado.');
-  const email = emailDestino || (String(u.email || '').endsWith('@cpf.datacon.app') ? '' : String(u.email || ''));
-  if (!email) throw erro('failed-precondition', 'Informe o e-mail para onde mandar o QR Code (peça à pessoa pelo SOLUTION).');
+  // Fase 3 (regra do SaaS): o QR Code novo vai só para o e-mail do cadastro, nunca para um e-mail digitado no atendimento.
+  const doLogin = String(u.email || '').endsWith('@cpf.datacon.app') ? '' : String(u.email || '').toLowerCase();
+  const doMembro = tid ? String((await db.collection('tenants').doc(tid).collection('membros').doc(uid).get()).get('email') || '').trim().toLowerCase() : '';
+  const email = doMembro || doLogin;
+  if (!email) throw erro('failed-precondition', 'A pessoa não tem e-mail cadastrado. O administrador da empresa cadastra o e-mail antes de pedir o QR Code novo.');
+  if (emailDestino && emailDestino !== email) throw erro('permission-denied', `O QR Code novo só vai para o e-mail do cadastro (${email.replace(/^(.).*(@.*)$/, '$1***$2')}). Se o e-mail mudou, o administrador da empresa atualiza o cadastro primeiro.`);
   const s = await SEG(uid).get(); if (!s.get('ativo')) throw erro('failed-precondition', 'Esta pessoa não usa o autenticador.');
   const token = randomBytes(24).toString('base64url'), expira = agora() + 24 * 3600e3, sg = novoSegredo();
   await SEG(uid).update({ pendente: { segredo: cifrar(await chaveDaPlataforma(), sg), tokenHash: hashT(token), expira, criadoEm: agora(), criadoPor: p.nome, motivo, visto: false } });
@@ -119,7 +123,7 @@ export const enviarNovoAutenticador = chamada('enviarNovoAutenticador', async (r
   });
   const m = email.replace(/^(.).*(@.*)$/, '$1***$2');
   // registra no chamado técnico e avisa a pessoa no atendimento
-  if (tecRef) await tecRef.update({ msgs: FieldValue.arrayUnion({ de: 'tecnico', t: `QR Code novo do autenticador enviado para ${email} (link válido por 24 horas).`, em: agora(), por: p.nome }), status: 'RESPONDIDO', respondidoTecnicoEm: agora(), atualizadoEm: agora(), naoLidoSuporte: true, naoLidoTecnico: false, 'pedidoQr.enviadoEm': agora() }).catch(() => null);
+  if (tecRef) await tecRef.update({ msgs: FieldValue.arrayUnion({ de: 'tecnico', t: `QR Code novo do autenticador enviado para o e-mail do cadastro, ${email.replace(/^(.).*(@.*)$/, '$1***$2')} (link válido por 24 horas).`, em: agora(), por: p.nome }), status: 'RESPONDIDO', respondidoTecnicoEm: agora(), atualizadoEm: agora(), naoLidoSuporte: true, naoLidoTecnico: false, 'pedidoQr.enviadoEm': agora() }).catch(() => null);
   if (d.chamadoId) await db.collection('suporteChamados').doc(String(d.chamadoId)).update({ msgs: FieldValue.arrayUnion({ de: 'atendente', auto: true, t: `Enviamos o QR Code novo do Google Autenticador para ${m}. Abra o e-mail, toque em "Abrir o QR Code novo", escaneie no aplicativo e entre com a sua senha e o código novo. O link vale por 24 horas.`, em: agora(), por: 'Equipe técnica DATACON' }), naoLidoUsuario: true, atualizadoEm: agora() }).catch(() => null);
   return { ok: true, email: m, expira };
 });
