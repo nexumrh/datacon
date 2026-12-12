@@ -196,10 +196,13 @@ export function IntegracaoMinhasMetas() {
   const toast = useToast(); const [st, setSt] = useState<any>(null); const [f, setF] = useState<any>(null); const [n, setN] = useState(0);
   useEffect(() => { api('statusIntegracaoMetas').then((x) => { setSt(x); setF({ ativo: x.ativo, url: x.url, segredo: '' }); }).catch(() => setSt(false)); }, [n]);
   if (!st || !f) return null;
+  // Fase 3 (regra do SaaS): o envio pelo servidor da plataforma só acontece se a empresa marcar que quer enviar
   if (st.plataforma && !st.ativo) return <div className="card col"><b>Envio ao Minhas Metas</b>
-    <span className="peq mut">Automático, de hora em hora, para todas as lojas da empresa.</span>
+    <span className="peq mut">Quando ligado, o DATACON envia de hora em hora para o app Minhas Metas (da NexumCell) o realizado do mês de cada vendedor e gerente das lojas da empresa: nome, CPF, matrícula, loja e as quantidades e valores vendidos. Só vendas válidas e pagas. Nada é enviado sem esta autorização.</span>
+    <label className="linha"><input type="checkbox" checked={!!st.usarPlataforma} onChange={async (e) => { const v = e.target.checked; try { await api('salvarIntegracaoMetas', { ativo: false, url: st.url || '', segredo: '', usarPlataforma: v }); toast(v ? 'Envio ao Minhas Metas autorizado' : 'Envio ao Minhas Metas desligado'); } catch (er: any) { toast(er.message, true); } setN(n + 1); }} /> Autorizo enviar os números da equipe ao Minhas Metas</label>
+    {st.consentimento && <span className="peq mut">{st.consentimento.usarPlataforma ? 'Autorizado' : 'Desligado'} por {st.consentimento.nome} em {fmtData(st.consentimento.em)}.</span>}
     {st.ultimoEnvio ? <Aviso tipo={st.ultimoEnvio.ok ? 'ok' : 'erro'}>Último envio {fmtData(st.ultimoEnvio.em)} ({st.ultimoEnvio.mes}): {st.ultimoEnvio.mensagem}</Aviso> : <span className="peq mut">Ainda não houve envio.</span>}
-    <div><BotaoAcao classe="btn sec" acao={async () => { const r = await api('enviarMinhasMetasAgora'); toast(r.mensagem, !r.ok); setN(n + 1); }}>Enviar agora</BotaoAcao></div></div>;
+    {st.usarPlataforma && <div><BotaoAcao classe="btn sec" acao={async () => { const r = await api('enviarMinhasMetasAgora'); toast(r.mensagem, !r.ok); setN(n + 1); }}>Enviar agora</BotaoAcao></div>}</div>;
   return <div className="card col"><b>Integração com o app Minhas Metas</b>
     {!st.plataforma && <Aviso tipo="alerta">O envio automático para todas as empresas ainda não foi ligado pela plataforma DATACON. Enquanto isso, dá para configurar aqui.</Aviso>}
     <span className="peq mut">Envia de hora em hora, assinado, o realizado do mês de cada vendedor e gerente (por CPF): aparelhos, capas, películas, acessórios e faturamento, só de vendas válidas e pagas. As pessoas precisam estar cadastradas no Minhas Metas com o mesmo CPF.</span>
@@ -208,7 +211,7 @@ export function IntegracaoMinhasMetas() {
       <Campo rotulo={st.temSegredo ? 'Segredo (deixe vazio para manter)' : 'Segredo compartilhado'}><input className="inp" type="password" autoComplete="new-password" value={f.segredo} onChange={(e) => setF({ ...f, segredo: e.target.value })} /></Campo></div>
     {st.ultimoEnvio && <Aviso tipo={st.ultimoEnvio.ok ? 'ok' : 'erro'}>Último envio {fmtData(st.ultimoEnvio.em)} ({st.ultimoEnvio.mes}): {st.ultimoEnvio.mensagem}</Aviso>}
     <div className="linha"><BotaoAcao acao={async () => { await api('salvarIntegracaoMetas', f); toast('Integração salva'); setN(n + 1); }}>Salvar</BotaoAcao>
-      {(st.ativo || st.plataforma) && <BotaoAcao classe="btn sec" acao={async () => { const r = await api('enviarMinhasMetasAgora'); toast(r.mensagem, !r.ok); setN(n + 1); }}>Enviar agora</BotaoAcao>}</div></div>;
+      {(st.ativo || st.usarPlataforma) && <BotaoAcao classe="btn sec" acao={async () => { const r = await api('enviarMinhasMetasAgora'); toast(r.mensagem, !r.ok); setN(n + 1); }}>Enviar agora</BotaoAcao>}</div></div>;
 }
 
 // ====================================================================================================== Campanhas

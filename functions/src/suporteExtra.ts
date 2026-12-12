@@ -83,6 +83,8 @@ export const ordemSuporte = chamada('ordemSuporte', async (req) => {
   const a = await atendente(req), d = req.data || {};
   const ch = d.id ? await CH.doc(String(d.id)).get() : null;
   if (ch && !ch.exists) throw erro('not-found', 'Chamado não encontrado.');
+  // Fase 3 (regra do SaaS): ordem completa só dentro de um atendimento aberto.
+  if (ch && ch.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento já foi concluído. Para consultar a ordem, abra um atendimento novo.');
   const tid = ch ? String(ch.get('tid')) : tidDoCodigo(String(d.codigo || ''));
   const protocolo = normOrdem(d.protocolo || ch?.get('ordemProtocolo'));
   if (!tid) throw erro('invalid-argument', 'Informe o código da empresa.');
@@ -95,7 +97,9 @@ export const ordemSuporte = chamada('ordemSuporte', async (req) => {
     if (ch && d.vincular) tx.update(ch.ref, { ordemProtocolo: protocolo, ordemId: v.id });
     aT.fechar();
   });
-  return { ordem: dadosOrdem(v), empresaCodigo: codigoEmpresa(tid), chamados: outros.docs.filter((x) => x.get('tid') === tid && x.id !== ch?.id).map(resumo) };
+  // sem atendimento (tela de abrir chamado): só o necessário para abrir o chamado, sem valores, itens nem cliente
+  const ordem = ch ? dadosOrdem(v) : { id: v.id, protocolo: v.get('protocolo'), status: v.get('status'), statusNome: ST_VENDA[v.get('status')] || v.get('status'), lojaNome: v.get('lojaNome') || '', vendedorUid: v.get('vendedorUid') || null, vendedorNome: v.get('vendedorNome') || '' };
+  return { ordem, empresaCodigo: codigoEmpresa(tid), chamados: ch ? outros.docs.filter((x) => x.get('tid') === tid && x.id !== ch.id).map(resumo) : [] };
 });
 
 // ================================================================================================= abrir chamado pelo suporte

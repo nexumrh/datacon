@@ -50,7 +50,7 @@ async function diagnosticar(tid: string, uid: string): Promise<{ itens: Item[]; 
     if (cl.plat) add({ id: 'claims', status: 'ok', titulo: 'Empresa no acesso', detalhe: 'Conta da plataforma (Admin Master ou SOLUTION).' });
     else if (cl.tid && cl.tid !== tid) add({ id: 'claims', status: 'alerta', titulo: 'Empresa no acesso', detalhe: 'O login está ligado a outra empresa. Na próxima entrada ela escolhe a empresa, ou corrija agora.', correcao: 'revalidarAcesso', rotuloCorrecao: 'Ligar o acesso a esta empresa' });
     else add({ id: 'claims', status: 'ok', titulo: 'Empresa no acesso', detalhe: cl.tid ? 'Login ligado a esta empresa.' : 'A empresa é escolhida na entrada.' });
-    if (!u.email || String(u.email).endsWith('@cpf.datacon.app')) add({ id: 'email', status: 'alerta', titulo: 'E-mail', detalhe: 'Sem e-mail próprio no cadastro: links de senha e QR Code vão para o e-mail que a pessoa informar no atendimento.' });
+    if (!u.email || String(u.email).endsWith('@cpf.datacon.app')) add({ id: 'email', status: 'alerta', titulo: 'E-mail', detalhe: 'Login pelo CPF: o link de senha nova e o QR Code vão para o e-mail do cadastro na empresa. Sem e-mail no cadastro, o administrador da empresa cadastra antes.' });
   }
   // vínculo com a empresa
   if (!m.exists) add({ id: 'membro', status: 'erro', titulo: 'Cadastro na empresa', detalhe: 'A pessoa não está mais na equipe desta empresa. Só o administrador cadastra de novo.' });
@@ -144,7 +144,7 @@ export const corrigirDiagnostico = chamada('corrigirDiagnostico', async (req) =>
 
 /**
  * Ações por e-mail da equipe técnica (Admin Master): redefinir senha, links de acesso e pedido de evidências.
- * O e-mail é o que a pessoa informou no atendimento (ou o do cadastro, se for real).
+ * Senha nova: só para o e-mail do cadastro. Links e pedido de prints: o e-mail que a pessoa informou no atendimento (ou o do cadastro).
  */
 export const acaoTecnicaEmail = chamada('acaoTecnicaEmail', async (req) => {
   const a = await atendente(req), d = req.data || {}, tipo = String(d.tipo || '');
@@ -157,7 +157,14 @@ export const acaoTecnicaEmail = chamada('acaoTecnicaEmail', async (req) => {
   const [u, m] = await Promise.all([auth.getUser(uid).catch(() => null), T(tid).collection('membros').doc(uid).get()]);
   if (!u || !m.exists) throw erro('failed-precondition', 'A pessoa não tem mais acesso a esta empresa.');
   const cad = String(u.email || '').endsWith('@cpf.datacon.app') ? '' : String(u.email || '');
-  const email = String(d.email || '').trim().toLowerCase() || cad;
+  // Fase 3 (regra do SaaS): o link de senha nova vai só para o e-mail do cadastro, nunca para um e-mail digitado no atendimento.
+  const cadastrado = String(m.get('email') || '').trim().toLowerCase() || cad.toLowerCase();
+  const informado = String(d.email || '').trim().toLowerCase();
+  if (tipo === 'senha') {
+    if (!cadastrado) throw erro('failed-precondition', 'A pessoa não tem e-mail cadastrado. O administrador da empresa gera o link de ativação na tela de usuários.');
+    if (informado && informado !== cadastrado) throw erro('permission-denied', `O link de senha nova só vai para o e-mail do cadastro (${cadastrado.replace(/^(.).*(@.*)$/, '$1***$2')}). Se o e-mail mudou, o administrador da empresa atualiza o cadastro primeiro.`);
+  }
+  const email = tipo === 'senha' ? cadastrado : (informado || cad);
   if (!emailValido(email)) throw erro('invalid-argument', 'Informe o e-mail que a pessoa passou no atendimento.');
   const nome = String(m.get('nome') || u.displayName || ''), primeiro = nome.split(' ')[0], papel = String(m.get('papel')), prot = protFmt(ch.get('protocolo'));
   const portal = `${RAIZ()}${PORTAL[papel] || 'administrador'}/`, mat = String(m.get('matricula') || '');

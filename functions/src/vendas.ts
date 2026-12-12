@@ -527,6 +527,9 @@ export const cancelamentoAdministrativo = chamada('cancelamentoAdministrativo', 
 
 
 // ======================= SOLUTION: cancelamento de venda paga por desistência do cliente =======================
+// Fase 3 (regra do SaaS): o SOLUTION só cancela ordem em aberto. Venda paga (com estorno no caixa) é a própria loja que cancela.
+// O trecho da venda paga continua abaixo, desligado pela verificação do início, para não perder o histórico do código.
+const VENDA_PAGA_E_DA_LOJA = 'Venda já paga: o cancelamento e o estorno ao cliente são feitos pela própria loja, na devolução do caixa. O SOLUTION cancela só ordem em aberto.';
 /**
  * O atendente do SOLUTION cancela, dentro de um chamado da empresa, uma venda já paga por desistência do cliente.
  * Os produtos voltam ao estoque da loja e o estorno é sempre em DINHEIRO, saindo do caixa aberto da loja
@@ -534,18 +537,26 @@ export const cancelamentoAdministrativo = chamada('cancelamentoAdministrativo', 
  * o estorno fica pendente e o caixa paga em dinheiro ao abrir.
  */
 export const consultarVendaSolution = chamada('consultarVendaSolution', async (req) => {
-  await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
+  const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
   const ch = await db.collection('suporteChamados').doc(String(req.data?.chamadoId || '')).get();
   if (!ch.exists) throw erro('not-found', 'Chamado não encontrado.');
-  const { ref } = await ordemPorProtocolo(String(ch.get('tid')), String(req.data?.protocolo || ''));
+  // Fase 3 (regra do SaaS): só com o atendimento aberto, cliente só com o primeiro nome, e a consulta fica na auditoria da empresa.
+  if (ch.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento já foi concluído. Para consultar a venda, abra um atendimento novo.');
+  const tidC = String(ch.get('tid'));
+  const { ref } = await ordemPorProtocolo(tidC, String(req.data?.protocolo || ''));
   const v: any = (await ref.get()).data();
+  await db.runTransaction(async (tx) => {
+    const aT = await prepararAuditoria(db, tx, `tenants/${tidC}`);
+    aT.registrar({ operacao: 'SOLUTION consultou uma venda para cancelamento', uid: p.uid, nome: `${p.nome} (SOLUTION)`, papel: 'PLATAFORMA', alvo: v.protocolo, protocolo: v.protocolo, motivo: `Atendimento ${ch.get('protocolo') || ch.id}` });
+    aT.fechar();
+  });
   const credito = r2((v.pagamentos || []).filter((p: any) => p.forma === 'CREDITO_TROCA').reduce((s: number, p: any) => s + p.valor, 0));
   const pagoDin = r2((v.pagamentos || []).filter((p: any) => p.forma !== 'CREDITO_TROCA').reduce((s: number, p: any) => s + p.valor, 0));
-  return { protocolo: v.protocolo, situacao: STATUS_VENDA[v.status]?.rotulo || v.status, status: v.status, loja: v.lojaNome, vendedor: v.vendedorNome || null, cliente: v.cliente?.nome || null, total: v.total,
+  return { protocolo: v.protocolo, situacao: STATUS_VENDA[v.status]?.rotulo || v.status, status: v.status, loja: v.lojaNome, vendedor: v.vendedorNome || null, cliente: v.cliente?.nome ? String(v.cliente.nome).trim().split(/\s+/)[0] : null, total: v.total,
     pagamentos: (v.pagamentos || []).map((p: any) => ({ forma: p.forma, valor: p.valor })), estornoDinheiro: STATUS_VENDA[v.status]?.aberta ? pagoDin : r2(v.total - credito), creditoDevolvido: credito,
     itens: (v.itens || []).map((i: any) => ({ codigo: i.codigo, descricao: i.descricao, qtd: i.qtd, total: i.total })), pagaEm: v.pagaEm || null,
     aberta: STATUS_VENDA[v.status]?.aberta === true,
-    motivoInelegivel: v.status === 'PAGA' || STATUS_VENDA[v.status]?.aberta ? null : `A ordem está "${STATUS_VENDA[v.status]?.rotulo || v.status}": não há o que cancelar.` };
+    motivoInelegivel: STATUS_VENDA[v.status]?.aberta ? null : v.status === 'PAGA' ? VENDA_PAGA_E_DA_LOJA : `A ordem está "${STATUS_VENDA[v.status]?.rotulo || v.status}": não há o que cancelar.` };
 });
 
 export const cancelarVendaSolution = chamada('cancelarVendaSolution', async (req) => {
@@ -554,17 +565,20 @@ export const cancelarVendaSolution = chamada('cancelarVendaSolution', async (req
   if (motivo.length < 5) throw erro('invalid-argument', 'Informe o motivo.');
   const chRef = db.collection('suporteChamados').doc(String(req.data?.chamadoId || '')), ch = await chRef.get();
   if (!ch.exists) throw erro('not-found', 'Chamado não encontrado.');
+  if (ch.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento já foi concluído. Para cancelar a ordem, abra um atendimento novo.');
   const tid = String(ch.get('tid')), referencia = String(ch.get('protocolo') || ch.id);
   if (!['ADMIN', 'GERENTE'].includes(String(ch.get('papel')))) throw erro('failed-precondition', 'Este atendimento foi aberto por um vendedor ou caixa. O cancelamento só pode ser pedido pelo gerente ou pelo administrador da loja: peça para o gerente chamar o SOLUTION.');
   const { T, ref } = await ordemPorProtocolo(tid, String(req.data?.protocolo || ''));
   const pre: any = (await ref.get()).data();
+  if (pre?.status === 'PAGA') throw erro('failed-precondition', VENDA_PAGA_E_DA_LOJA);
   // caixa aberto da loja da venda (o mais recente), para o estorno sair em dinheiro na hora
   const abertos = (await T.collection('caixas').where('lojaId', '==', pre.lojaId).where('status', '==', 'ABERTO').get()).docs.sort((a, b) => (b.get('abertoEm') || 0) - (a.get('abertoEm') || 0));
   const quem = { uid: p.uid, nome: `SOLUTION (${p.nome})`, papel: 'PLATAFORMA' };
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref), v: any = s.data();
     const aberta = STATUS_VENDA[v.status]?.aberta === true;
-    if (v.status !== 'PAGA' && !aberta) throw erro('failed-precondition', 'Só ordem aberta ou venda paga (sem devolução anterior) é cancelada pelo SOLUTION.');
+    if (v.status === 'PAGA') throw erro('failed-precondition', VENDA_PAGA_E_DA_LOJA);
+    if (!aberta) throw erro('failed-precondition', 'Só ordem em aberto é cancelada pelo SOLUTION.');
     const cx = abertos.length ? await tx.get(abertos[0].ref) : null, caixaOk = cx?.exists && cx.get('status') === 'ABERTO';
     if (aberta) {
       // ordem aberta: libera a reserva; o que já foi pago (menos crédito de troca) volta em dinheiro pelo caixa

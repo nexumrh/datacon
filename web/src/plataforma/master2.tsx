@@ -151,7 +151,7 @@ export function AcessoReenviado({ r, aoFechar }: { r: any; aoFechar: () => void 
   const toast = useToast();
   return <Modal titulo={`Acesso de ${r.nome || ''}`} aoFechar={aoFechar}><div className="col">
     {r.emailEnviado ? <Aviso tipo="ok">Enviamos o acesso por e-mail para <b>{r.email}</b>.</Aviso> : <Aviso tipo="alerta">{r.emailErro || 'O e-mail não foi enviado.'}</Aviso>}
-    <div className="m2-sec"><Kv k="Matrícula" v={<span className="mono">{r.matricula}</span>} /><Kv k="Link de nova senha" v={<span className="peq">válido por 1 hora</span>} /></div>
+    <div className="m2-sec"><Kv k="Matrícula" v={<span className="mono">{r.matricula}</span>} /><Kv k="Link de nova senha" v={<span className="peq">{r.emailEnviado ? 'enviado só para o e-mail do cadastro, válido por 1 hora' : 'não enviado'}</span>} /></div>
     <textarea className="inp" rows={8} readOnly value={r.mensagem} />
     <div className="linha">{r.telefone && <a className="btn" target="_blank" rel="noopener" href={`https://wa.me/55${String(r.telefone).replace(/^55/, '')}?text=${encodeURIComponent(r.mensagem)}`}><Phone size={15} />Enviar pelo WhatsApp</a>}
       <button className="btn sec" onClick={() => navigator.clipboard.writeText(r.mensagem).then(() => toast('Mensagem copiada'))}><Copy size={15} />Copiar</button></div></div></Modal>;
