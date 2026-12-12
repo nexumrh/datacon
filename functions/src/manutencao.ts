@@ -83,4 +83,8 @@ export const minhasAtividades = chamada('minhasAtividades', async (req) => {
 export const limparIdempotencia = onSchedule({ schedule: '50 4 * * *', region: REGIAO, timeZone: 'America/Sao_Paulo' }, async () => {
   const velhos = await db.collectionGroup('idempotencia').where('expira', '<', new Date()).limit(400).get();
   const b = db.batch(); velhos.docs.forEach((d) => b.delete(d.ref)); if (velhos.size) await b.commit();
+  // LGPD / Marco Civil (art. 15): registros de acesso da plataforma ficam 6 meses; depois de 190 dias são apagados.
+  const acessosVelhos = await db.collection('plataforma').doc('tecnico').collection('acessos').where('em', '<', Date.now() - GUARDA_ACESSOS_DIAS * 864e5).limit(400).get();
+  if (acessosVelhos.size) { const b2 = db.batch(); acessosVelhos.docs.forEach((d) => b2.delete(d.ref)); await b2.commit(); }
 });
+const GUARDA_ACESSOS_DIAS = 190;
