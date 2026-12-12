@@ -189,11 +189,22 @@ export async function modelo() {
 }
 /** Modelos de reserva (Groq) quando o configurado foi desativado pelo provedor. */
 const RESERVA = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant', 'meta-llama/llama-4-scout-17b-16e-instruct', 'qwen/qwen3-32b'];
+/** Tira o markdown que o modelo costuma mandar (linhas de ====, **negrito**, ## títulos, crases). Respostas em JSON passam como estão. */
+export function textoLimpoIA(t: string) {
+  const s = String(t || '');
+  if (/^\s*(\{|\[|```)/.test(s)) return s;
+  return s.replace(/\r/g, '').split('\n').filter((l) => !/^\s*(?:[=\-_*#~]\s*){3,}$/.test(l))
+    .map((l) => l.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/^(\s*)[*+]\s+/, '$1- ').replace(/^\s*>\s?/, '')).join('\n')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/__([^_\n]+)__/g, '$1')
+    .replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=$|[\s).,;:!?])/gm, '$1$2')
+    .replace(/`([^`\n]+)`/g, '$1').replace(/\*\*|={3,}|`{3}/g, '')
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 async function chamarModelo(m: { url: string; modelo: string; chave: string }, modeloNome: string, sistema: string, usuario: string, json: boolean, maxTokens = 600) {
   const r = await fetch(m.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${m.chave}` }, signal: AbortSignal.timeout(maxTokens > 600 ? 40000 : 20000),
     body: JSON.stringify({ model: modeloNome, temperature: 0.1, max_tokens: maxTokens, ...(/gpt-oss/.test(modeloNome) ? { reasoning_effort: 'low' } : {}), ...(json ? { response_format: { type: 'json_object' } } : {}), messages: [{ role: 'system', content: sistema }, { role: 'user', content: usuario }] }) });
   if (!r.ok) { const corpo = await r.text().catch(() => ''); const e: any = new Error(`HTTP ${r.status}${corpo ? `: ${corpo.slice(0, 160)}` : ''}`); e.status = r.status; e.corpo = corpo; throw e; }
-  const j: any = await r.json(), txt = String(j.choices?.[0]?.message?.content || '');
+  const j: any = await r.json(), bruto = String(j.choices?.[0]?.message?.content || ''), txt = json ? bruto : textoLimpoIA(bruto);
   // cortou no limite: termina na última frase completa em vez de deixar a resposta pela metade
   if (j.choices?.[0]?.finish_reason === 'length' && !json) { const k = Math.max(txt.lastIndexOf('.\n'), txt.lastIndexOf('. '), txt.lastIndexOf('.')); return k > txt.length * 0.5 ? txt.slice(0, k + 1) : txt; }
   return txt;

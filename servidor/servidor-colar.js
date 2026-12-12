@@ -2263,7 +2263,8 @@ __export(ia_exports, {
   salvarProvedorIA: () => salvarProvedorIA,
   statusIA: () => statusIA,
   statusProvedorIA: () => statusProvedorIA,
-  testarProvedorIA: () => testarProvedorIA
+  testarProvedorIA: () => testarProvedorIA,
+  textoLimpoIA: () => textoLimpoIA
 });
 async function vendas(c, de, ate) {
   const s = await c.tenantRef.collection("vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get();
@@ -2465,6 +2466,11 @@ async function modelo() {
   if (!s.get("ativo") || !s.get("chave")) return null;
   return { url: String(s.get("url")), modelo: String(s.get("modelo")), chave: decifrar(await chaveDaPlataforma(), s.get("chave")) };
 }
+function textoLimpoIA(t) {
+  const s = String(t || "");
+  if (/^\s*(\{|\[|```)/.test(s)) return s;
+  return s.replace(/\r/g, "").split("\n").filter((l) => !/^\s*(?:[=\-_*#~]\s*){3,}$/.test(l)).map((l) => l.replace(/^\s{0,3}#{1,6}\s+/, "").replace(/^(\s*)[*+]\s+/, "$1- ").replace(/^\s*>\s?/, "")).join("\n").replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/__([^_\n]+)__/g, "$1").replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=$|[\s).,;:!?])/gm, "$1$2").replace(/`([^`\n]+)`/g, "$1").replace(/\*\*|={3,}|`{3}/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
 async function chamarModelo(m, modeloNome, sistema, usuario2, json2, maxTokens = 600) {
   const r = await fetch(m.url, {
     method: "POST",
@@ -2479,7 +2485,7 @@ async function chamarModelo(m, modeloNome, sistema, usuario2, json2, maxTokens =
     e.corpo = corpo;
     throw e;
   }
-  const j = await r.json(), txt = String(j.choices?.[0]?.message?.content || "");
+  const j = await r.json(), bruto = String(j.choices?.[0]?.message?.content || ""), txt = json2 ? bruto : textoLimpoIA(bruto);
   if (j.choices?.[0]?.finish_reason === "length" && !json2) {
     const k = Math.max(txt.lastIndexOf(".\n"), txt.lastIndexOf(". "), txt.lastIndexOf("."));
     return k > txt.length * 0.5 ? txt.slice(0, k + 1) : txt;
