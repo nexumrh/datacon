@@ -140,7 +140,7 @@ function XmlFiscal() {
       if (!p.temMais) break;
     }
     if (!arqs.length) throw new Error('Nenhum XML guardado neste mês.');
-    baixarArquivo(`nfce-${mes}.zip`, zipBytes(arqs), 'application/zip');
+    baixarArquivo(`nfce-${mes}.zip`, zipBytes(arqs) as unknown as BlobPart, 'application/zip');
     toast(`${arqs.length} XML(s) no arquivo nfce-${mes}.zip`);
   };
   return <div className="col">
