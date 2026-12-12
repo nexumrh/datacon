@@ -2285,7 +2285,8 @@ __export(ia_exports, {
   salvarProvedorIA: () => salvarProvedorIA,
   statusIA: () => statusIA,
   statusProvedorIA: () => statusProvedorIA,
-  testarProvedorIA: () => testarProvedorIA
+  testarProvedorIA: () => testarProvedorIA,
+  textoLimpoIA: () => textoLimpoIA
 });
 async function vendas(c, de, ate) {
   const s = await c.tenantRef.collection("vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get();
