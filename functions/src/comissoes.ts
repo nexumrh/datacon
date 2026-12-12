@@ -464,11 +464,23 @@ async function registrarEnvioMetas(tid: string, mes: string, ok: boolean, msg: s
   await EVENTOS_INT.add({ direcao: 'SAIDA', destino: 'MINHAS_METAS', tid, mes, ok: false, mensagem: String(msg).slice(0, 200), tentativa: tentativas, em, expiraEm: new Date(em + 30 * 864e5) });
 }
 
+/** Fase 12: conversão de cada vendedor no período: vendas pagas válidas (pela data do pagamento) e orçamentos perdidos (pela data da perda). */
+export async function contagemConversao(tid: string, de: number, ate: number) {
+  const [pg, pd] = await Promise.all([T(tid).collection('vendas').where('pagaEm', '>=', de).where('pagaEm', '<=', ate).get(), T(tid).collection('vendas').where('perdidaEm', '>=', de).where('perdidaEm', '<=', ate).get()]);
+  const r: Record<string, { vendas: number; perdidas: number }> = {};
+  const add = (k: string, campo: 'vendas' | 'perdidas') => { if (!k) return; (r[k] ??= { vendas: 0, perdidas: 0 })[campo]++; };
+  pg.docs.forEach((d) => { const v = d.data() as any; if (VALIDAS.includes(v.status)) add(v.vendedorUid, 'vendas'); });
+  pd.docs.forEach((d) => { const v = d.data() as any; if (v.status === 'PERDIDA') add(v.vendedorUid, 'perdidas'); });
+  return r;
+}
+
 /** Monta e envia ao Minhas Metas (NexumCell) o realizado do mês de cada vendedor e gerente, loja a loja. Pessoas sem venda vão com zero. */
 export async function enviarMinhasMetas(tid: string, mes: string) {
   const dest = await destinoMetas(tid);
   if (!dest) return { ok: false, mensagem: 'O envio ao Minhas Metas está desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.', pessoas: 0 };
   const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
+  // Fase 12: sem a contagem (falha na leitura), o envio segue sem os campos da conversão, e o Minhas Metas mantém os de antes
+  const conv = await contagemConversao(tid, de, ate).catch(() => null);
   const [emp, lojasSnap, membros] = await Promise.all([T(tid).get(), T(tid).collection('lojas').get(), T(tid).collection('membros').where('status', '==', 'ATIVO').get()]);
   const lojas = lojasSnap.docs.filter((l) => l.get('ativa') !== false && l.get('situacao') !== 'INATIVA').map((l) => ({ id: l.id, codigo: String(l.get('codigo') || l.id), nome: String(l.get('nome') || l.get('codigo') || 'Loja') }));
   // o Admin Master na Empresa de teste entra no Minhas Metas como dono, com qualquer perfil que escolheu no DATACON
@@ -477,7 +489,7 @@ export async function enviarMinhasMetas(tid: string, mes: string) {
   const liberados = await sincronizarLogins(tid, String(emp.get('nome') || ''), membros.docs).catch(() => new Set<string>());
   const ms = membros.docs.filter((m) => !master(m) && ['VENDEDOR', 'GERENTE'].includes(m.get('papel')) && m.get('cpf'));
   // uid e matrícula: a pessoa entra no Minhas Metas com o mesmo login do DATACON
-  const pessoas = ms.map((m) => { const i = (por.VENDEDOR[m.id] as Indicadores) || zerados(); return { uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), aprovado: liberados.has(m.id), lojas: (m.get('lojas') as string[]) || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento }; });
+  const pessoas = ms.map((m) => { const i = (por.VENDEDOR[m.id] as Indicadores) || zerados(); return { uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), aprovado: liberados.has(m.id), lojas: (m.get('lojas') as string[]) || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento, ...(conv ? { vendasQtd: conv[m.id]?.vendas || 0, perdidas: conv[m.id]?.perdidas || 0 } : {}) }; });
   // administradores da empresa: entram como dono no Minhas Metas e configuram as metas de todas as lojas (não entram na equipe medida)
   const donos = membros.docs.filter((m) => m.get('papel') === 'ADMIN' || master(m)).map((m) => ({ uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf') || '', nome: m.get('nome') || '', aprovado: liberados.has(m.id) }));
   // a Empresa de teste de cada Admin Master vai com o próprio código (DEMO-...), para não misturar com a de outra conta da plataforma

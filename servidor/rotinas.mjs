@@ -11451,10 +11451,29 @@ async function registrarEnvioMetas(tid, mes, ok, msg) {
   await ref.set({ tipo: "MINHAS_METAS", tid, mes, tentativas, situacao: tentativas >= MAX_TENTATIVAS_INT ? "FALHOU" : "PENDENTE", proximaEm: proximaTentativa(tentativas, em), ultimoErro: String(msg).slice(0, 200), primeiraFalhaEm: ant.get("primeiraFalhaEm") || em, em }, { merge: true });
   await EVENTOS_INT.add({ direcao: "SAIDA", destino: "MINHAS_METAS", tid, mes, ok: false, mensagem: String(msg).slice(0, 200), tentativa: tentativas, em, expiraEm: new Date(em + 30 * 864e5) });
 }
+// Fase 12: convers\xE3o de cada vendedor no per\xEDodo: vendas pagas v\xE1lidas (pela data do pagamento) e or\xE7amentos perdidos (pela data da perda)
+async function contagemConversao(tid, de, ate) {
+  const [pg, pd] = await Promise.all([T4(tid).collection("vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get(), T4(tid).collection("vendas").where("perdidaEm", ">=", de).where("perdidaEm", "<=", ate).get()]);
+  const r = {};
+  const add = (k, campo) => {
+    if (!k) return;
+    (r[k] ??= { vendas: 0, perdidas: 0 })[campo]++;
+  };
+  pg.docs.forEach((d) => {
+    const v = d.data();
+    if (VALIDAS.includes(v.status)) add(v.vendedorUid, "vendas");
+  });
+  pd.docs.forEach((d) => {
+    const v = d.data();
+    if (v.status === "PERDIDA") add(v.vendedorUid, "perdidas");
+  });
+  return r;
+}
 async function enviarMinhasMetas(tid, mes) {
   const dest = await destinoMetas(tid);
   if (!dest) return { ok: false, mensagem: "O envio ao Minhas Metas est\xE1 desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.", pessoas: 0 };
   const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
+  const conv = await contagemConversao(tid, de, ate).catch(() => null);
   const [emp, lojasSnap, membros] = await Promise.all([T4(tid).get(), T4(tid).collection("lojas").get(), T4(tid).collection("membros").where("status", "==", "ATIVO").get()]);
   const lojas = lojasSnap.docs.filter((l) => l.get("ativa") !== false && l.get("situacao") !== "INATIVA").map((l) => ({ id: l.id, codigo: String(l.get("codigo") || l.id), nome: String(l.get("nome") || l.get("codigo") || "Loja") }));
   const master = (m) => m.get("origem") === "ADMIN_MASTER_TESTE";
@@ -11462,7 +11481,7 @@ async function enviarMinhasMetas(tid, mes) {
   const ms2 = membros.docs.filter((m) => !master(m) && ["VENDEDOR", "GERENTE"].includes(m.get("papel")) && m.get("cpf"));
   const pessoas = ms2.map((m) => {
     const i = por.VENDEDOR[m.id] || zerados();
-    return { uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), aprovado: liberados.has(m.id), lojas: m.get("lojas") || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento };
+    return { uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), aprovado: liberados.has(m.id), lojas: m.get("lojas") || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento, ...conv ? { vendasQtd: conv[m.id]?.vendas || 0, perdidas: conv[m.id]?.perdidas || 0 } : {} };
   });
   const donos = membros.docs.filter((m) => m.get("papel") === "ADMIN" || master(m)).map((m) => ({ uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf") || "", nome: m.get("nome") || "", aprovado: liberados.has(m.id) }));
   const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, empresaCodigo: tid.startsWith("DEMO-") ? tid : emp.get("codigo") || codigoEmpresa(tid), empresaNome: emp.get("nome") || "", mes, enviadoEm: agora(), completo: true, lojas, pessoas, donos }), ts = String(agora());
