@@ -13546,7 +13546,14 @@ var limparIdempotencia = onSchedule({ schedule: "50 4 * * *", region: REGIAO, ti
   const b = db.batch();
   velhos.docs.forEach((d) => b.delete(d.ref));
   if (velhos.size) await b.commit();
+  const acessosVelhos = await db.collection("plataforma").doc("tecnico").collection("acessos").where("em", "<", Date.now() - GUARDA_ACESSOS_DIAS * 864e5).limit(400).get();
+  if (acessosVelhos.size) {
+    const b2 = db.batch();
+    acessosVelhos.docs.forEach((d) => b2.delete(d.ref));
+    await b2.commit();
+  }
 });
+var GUARDA_ACESSOS_DIAS = 190;
 
 // ../functions/src/doisfatores.ts
 init_contexto();
