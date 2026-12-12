@@ -11471,26 +11471,6 @@ async function contagemConversao(tid, de, ate) {
   });
   return r;
 }
-async function garantirMetasNoLogin(tid, liberadoEm = 0, opcional = false) {
-  if (!tid) return;
-  const e = await T4(tid).get();
-  if (!e.exists) {
-    if (opcional) return;
-    throw erro("failed-precondition", "A empresa deste login n\xE3o foi encontrada no DATACON. Fale com o administrador.");
-  }
-  const u = (await metaInt(tid).get()).get("ultimoEnvio") || null;
-  if (u?.ok === true && Number(u.em) > Math.max(agora() - 30 * 6e4, Number(liberadoEm) || 0)) return;
-  if (e.get("situacao") !== "ATIVA") throw erro("failed-precondition", "A empresa deste login n\xE3o est\xE1 ativa no DATACON. Fale com o administrador.");
-  const r = await enviarMinhasMetas(tid, mesAtual()).catch((x) => ({ ok: false, mensagem: String(x?.message || x), pessoas: 0 }));
-  if (r.ok) return;
-  const nome = String(e.get("nome") || "").trim(), quem = nome ? `A empresa ${nome}` : "A sua empresa";
-  if (!await destinoMetas(tid)) {
-    if (!await metasNaPlataforma()) throw erro("failed-precondition", "O envio ao Minhas Metas est\xE1 desligado na plataforma DATACON. O Admin Master liga no portal da plataforma, em Minhas Metas.");
-    throw erro("failed-precondition", `${quem} ainda n\xE3o autorizou o envio ao Minhas Metas. Quem administra a empresa marca a autoriza\xE7\xE3o no DATACON, em Metas, no quadro do Minhas Metas. Depois \xE9 s\xF3 entrar de novo.`);
-  }
-  if (u?.ok === true) return;
-  throw erro("failed-precondition", `O Minhas Metas ainda n\xE3o recebeu os dados ${nome ? "da empresa " + nome : "da sua empresa"}. Motivo: ${String(r.mensagem || "sem resposta").slice(0, 160)}. Tente de novo em alguns minutos.`);
-}
 async function enviarMinhasMetas(tid, mes) {
   const dest = await destinoMetas(tid);
   if (!dest) return { ok: false, mensagem: "O envio ao Minhas Metas est\xE1 desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.", pessoas: 0 };
@@ -11521,6 +11501,26 @@ async function enviarMinhasMetas(tid, mes) {
   await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length, origem: dest.origem } }, { merge: true });
   await registrarEnvioMetas(tid, mes, ok, msg).catch(() => null);
   return { ok, mensagem: msg, pessoas: pessoas.length };
+}
+async function garantirMetasNoLogin(tid, liberadoEm = 0, opcional = false) {
+  if (!tid) return;
+  const e = await T4(tid).get();
+  if (!e.exists) {
+    if (opcional) return;
+    throw erro("failed-precondition", "A empresa deste login n\xE3o foi encontrada no DATACON. Fale com o administrador.");
+  }
+  const u = (await metaInt(tid).get()).get("ultimoEnvio") || null;
+  if (u?.ok === true && Number(u.em) > Math.max(agora() - 30 * 6e4, Number(liberadoEm) || 0)) return;
+  if (e.get("situacao") !== "ATIVA") throw erro("failed-precondition", "A empresa deste login n\xE3o est\xE1 ativa no DATACON. Fale com o administrador.");
+  const r = await enviarMinhasMetas(tid, mesAtual()).catch((x) => ({ ok: false, mensagem: String(x?.message || x), pessoas: 0 }));
+  if (r.ok) return;
+  const nome = String(e.get("nome") || "").trim(), quem2 = nome ? `A empresa ${nome}` : "A sua empresa";
+  if (!await destinoMetas(tid)) {
+    if (!await metasNaPlataforma()) throw erro("failed-precondition", "O envio ao Minhas Metas est\xE1 desligado na plataforma DATACON. O Admin Master liga no portal da plataforma, em Minhas Metas.");
+    throw erro("failed-precondition", `${quem2} ainda n\xE3o autorizou o envio ao Minhas Metas. Quem administra a empresa marca a autoriza\xE7\xE3o no DATACON, em Metas, no quadro do Minhas Metas. Depois \xE9 s\xF3 entrar de novo.`);
+  }
+  if (u?.ok === true) return;
+  throw erro("failed-precondition", `O Minhas Metas ainda n\xE3o recebeu os dados ${nome ? "da empresa " + nome : "da sua empresa"}. Motivo: ${String(r.mensagem || "sem resposta").slice(0, 160)}. Tente de novo em alguns minutos.`);
 }
 var statusIntegracaoMetas = chamada("statusIntegracaoMetas", async (req) => {
   const c = await exigirEmpresa(req);
