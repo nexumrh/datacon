@@ -29,6 +29,7 @@ const metasNaPlataforma = async () => !!(await metasPlataforma());
 import { r2 } from './lib/vendas';
 import { cifrar, decifrar } from './lib/cifra';
 import { chaveDaEmpresa, chaveDaPlataforma } from './chaves';
+import { sincronizarLogins } from './metasLogins';
 import {
   calcularComissoes, situacaoCalculada, transicao, Regra, Campanha, CATEGORIAS, INDICADORES, zerados, somarVenda, Indicadores,
   progressoMeta, diasDoMes, limitesMes, CRITERIOS, valorCriterio, classificar, premiar, ABERTAS, VALIDAS, ItemMeta,
@@ -448,11 +449,13 @@ export async function enviarMinhasMetas(tid: string, mes: string) {
   const lojas = lojasSnap.docs.filter((l) => l.get('ativa') !== false && l.get('situacao') !== 'INATIVA').map((l) => ({ id: l.id, codigo: String(l.get('codigo') || l.id), nome: String(l.get('nome') || l.get('codigo') || 'Loja') }));
   // o Admin Master na Empresa de teste entra no Minhas Metas como dono, com qualquer perfil que escolheu no DATACON
   const master = (m: { get(c: string): any }) => m.get('origem') === 'ADMIN_MASTER_TESTE';
+  // só entra no Minhas Metas quem o Admin Master liberou (login com a matrícula do DATACON); a equipe vai toda, para as vendas contarem
+  const liberados = await sincronizarLogins(tid, String(emp.get('nome') || ''), membros.docs).catch(() => new Set<string>());
   const ms = membros.docs.filter((m) => !master(m) && ['VENDEDOR', 'GERENTE'].includes(m.get('papel')) && m.get('cpf'));
   // uid e matrícula: a pessoa entra no Minhas Metas com o mesmo login do DATACON
-  const pessoas = ms.map((m) => { const i = (por.VENDEDOR[m.id] as Indicadores) || zerados(); return { uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), lojas: (m.get('lojas') as string[]) || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento }; });
+  const pessoas = ms.map((m) => { const i = (por.VENDEDOR[m.id] as Indicadores) || zerados(); return { uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), aprovado: liberados.has(m.id), lojas: (m.get('lojas') as string[]) || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento }; });
   // administradores da empresa: entram como dono no Minhas Metas e configuram as metas de todas as lojas (não entram na equipe medida)
-  const donos = membros.docs.filter((m) => m.get('papel') === 'ADMIN' || master(m)).map((m) => ({ uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf') || '', nome: m.get('nome') || '' }));
+  const donos = membros.docs.filter((m) => m.get('papel') === 'ADMIN' || master(m)).map((m) => ({ uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf') || '', nome: m.get('nome') || '', aprovado: liberados.has(m.id) }));
   // a Empresa de teste de cada Admin Master vai com o próprio código (DEMO-...), para não misturar com a de outra conta da plataforma
   const corpo = JSON.stringify({ origem: 'DATACON', acao: 'datacon', empresa: tid, empresaCodigo: tid.startsWith('DEMO-') ? tid : emp.get('codigo') || codigoEmpresa(tid), empresaNome: emp.get('nome') || '', mes, enviadoEm: agora(), completo: true, lojas, pessoas, donos }), ts = String(agora());
   const assinatura = createHmac('sha256', dest.segredo).update(`${ts}.${corpo}`).digest('hex');

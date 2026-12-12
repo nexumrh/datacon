@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles, Hammer, BarChart3, BookOpen, Wallet, SlidersHorizontal, Megaphone, Activity, SmilePlus, FlaskConical } from 'lucide-react';
+import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles, Hammer, BarChart3, BookOpen, Wallet, SlidersHorizontal, Megaphone, Activity, SmilePlus, FlaskConical, Target } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
@@ -7,6 +7,7 @@ import { MesaEmbutida } from './central';
 import { ProvedorIA, Bloqueios, Equipe, CancelamentoAdm, TecnicosPlataforma, BotaoTecnicos, BotaoManutencao, FaixaManutencao } from './admin2';
 import { LinksDatacon } from './links';
 import { EmpresaTeste } from './teste';
+import { MetasLogins } from './metasLogins';
 import { IncidentesFaixa } from './central';
 import { Desempenho, BaseConhecimento, Mensalidades, ConfigSuporte, AvisosPlataforma, StatusSistemaEditor, NpsResultados } from './gestao';
 import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma } from './paginas';
@@ -21,6 +22,7 @@ export default function Painel() {
       { para: '/plataforma/aprovacoes', rotulo: 'Liberação de usuários', icone: <UserCheck /> },
       { para: '/plataforma/planos', rotulo: 'Planos', icone: <CreditCard /> },
       { para: '/plataforma/links', rotulo: 'Links e mensagens', icone: <Link2 /> },
+      { para: '/plataforma/metas-logins', rotulo: 'Logins do Minhas Metas', icone: <Target /> },
       { para: '/plataforma/bloqueios', rotulo: 'Bloqueio de acesso', icone: <ShieldBan />, grupo: 'Acessos' },
     ] : []),
     ...(owner ? [{ para: '/plataforma/equipe', rotulo: 'Equipe SOLUTION', icone: <Users />, grupo: 'SOLUTION' }] : []),
@@ -51,7 +53,7 @@ export default function Painel() {
       {owner ? <Route index element={<Solicitacoes />} /> : <Route index element={<MesaEmbutida />} />}
       <Route path="suporte" element={<MesaEmbutida />} /><Route path="delegacoes" element={<Delegacoes />} />
       {owner && <>
-        <Route path="empresas" element={<Empresas />} /><Route path="links" element={<LinksDatacon />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} />
+        <Route path="empresas" element={<Empresas />} /><Route path="links" element={<LinksDatacon />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} /><Route path="metas-logins" element={<MetasLogins />} />
         <Route path="planos" element={<Planos />} /><Route path="bloqueios" element={<Bloqueios />} /><Route path="equipe" element={<Equipe />} />
         <Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="tecnicos" element={<TecnicosPlataforma />} /><Route path="desempenho" element={<Desempenho />} /><Route path="base" element={<BaseConhecimento />} /><Route path="config-suporte" element={<ConfigSuporte />} /><Route path="mensalidades" element={<Mensalidades />} /><Route path="avisos" element={<AvisosPlataforma />} /><Route path="status" element={<StatusSistemaEditor />} /><Route path="nps" element={<NpsResultados />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
         <Route path="tecnico" element={<Tecnico />} /><Route path="ia" element={<ProvedorIA />} /><Route path="config" element={<ConfigPlataforma />} />

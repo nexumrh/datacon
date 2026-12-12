@@ -2461,7 +2461,7 @@ Eu s\xF3 consulto; n\xE3o cancelo, n\xE3o excluo, n\xE3o bloqueio e n\xE3o mexo 
   }
 }
 async function modelo() {
-  const s = await CFG.get();
+  const s = await CFG2.get();
   if (!s.get("ativo") || !s.get("chave")) return null;
   return { url: String(s.get("url")), modelo: String(s.get("modelo")), chave: decifrar(await chaveDaPlataforma(), s.get("chave")) };
 }
@@ -2487,7 +2487,7 @@ async function chamarModelo(m, modeloNome, sistema, usuario2, json2, maxTokens =
   return txt;
 }
 async function modeloPlataforma() {
-  const s = await CFG.get();
+  const s = await CFG2.get();
   if (!s.get("chave") || !s.get("url")) return null;
   return { url: String(s.get("url")), modelo: String(s.get("modelo") || "llama-3.3-70b-versatile"), chave: decifrar(await chaveDaPlataforma(), s.get("chave")) };
 }
@@ -2505,7 +2505,7 @@ async function chat(m, sistema, usuario2, json2 = false, maxTokens = 600) {
     throw e;
   }
 }
-var DIA5, NOME_FORMA, r23, PERM, temAlguma, total, qtdAparelhos, escopoTxt, CFG, RESERVA, LISTA, perguntarIA, salvarConfigIA, statusIA, salvarProvedorIA, statusProvedorIA, resumoDiario, painelIntelligence, testarProvedorIA;
+var DIA5, NOME_FORMA, r23, PERM, temAlguma, total, qtdAparelhos, escopoTxt, CFG2, RESERVA, LISTA, perguntarIA, salvarConfigIA, statusIA, salvarProvedorIA, statusProvedorIA, resumoDiario, painelIntelligence, testarProvedorIA;
 var init_ia = __esm({
   "../functions/src/ia.ts"() {
     "use strict";
@@ -2543,7 +2543,7 @@ var init_ia = __esm({
     total = (vs) => r23(vs.reduce((s, v) => s + itensValidos(v).reduce((a, i) => a + i.valor, 0), 0));
     qtdAparelhos = (vs) => vs.reduce((s, v) => s + itensValidos(v).filter((i) => i.categoria === "APARELHO").reduce((a, i) => a + i.qtd, 0), 0);
     escopoTxt = (c) => c.escopo === "todas" ? "" : c.escopo === "lojas" ? " (nas suas lojas)" : " (nas suas vendas)";
-    CFG = db.collection("plataforma").doc("ia");
+    CFG2 = db.collection("plataforma").doc("ia");
     RESERVA = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant", "meta-llama/llama-4-scout-17b-16e-instruct", "qwen/qwen3-32b"];
     LISTA = Object.keys(INTENCOES).map((k) => `${k}: ${INTENCOES[k]}`).join("\n");
     perguntarIA = chamada("perguntarIA", async (req) => {
@@ -2613,20 +2613,20 @@ Fatos: ${JSON.stringify(r.fatos).slice(0, 6e3)}`);
     statusIA = chamada("statusIA", async (req) => {
       const c = await exigirEmpresa(req);
       exigirPermissao(c, "intelligence.ver");
-      const [s, t] = await Promise.all([CFG.get(), c.tenantRef.get()]);
+      const [s, t] = await Promise.all([CFG2.get(), c.tenantRef.get()]);
       return { modeloDisponivel: !!(s.get("ativo") && s.get("chave")), provedor: s.get("ativo") ? s.get("nomeProvedor") || null : null, externaAutorizada: t.get("config.ia.externa") === true, sugestoes: SUGESTOES };
     });
     salvarProvedorIA = chamada("salvarProvedorIA", async (req) => {
       const p = await exigirPlataforma(req, ["OWNER"]), d = req.data || {}, ativo = d.ativo === true;
       const url = String(d.url || "https://api.groq.com/openai/v1/chat/completions").trim(), mod = texto(d.modelo, 80) || "llama-3.3-70b-versatile", chave = String(d.chave || "");
       if (ativo && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro("invalid-argument", "Endere\xE7o https do provedor (compat\xEDvel com chat/completions).");
-      const ant = await CFG.get();
+      const ant = await CFG2.get();
       if (ativo && !chave && !ant.get("chave")) throw erro("invalid-argument", "Informe a chave de API do provedor.");
       const k = chave ? await chaveDaPlataforma() : null;
       await db.runTransaction(async (tx) => {
-        await tx.get(CFG);
+        await tx.get(CFG2);
         const aP = await prepararAuditoria(db, tx, "plataforma");
-        tx.set(CFG, { ativo, url, modelo: mod, nomeProvedor: texto(d.nomeProvedor, 60) || new URL(url).hostname, ...k ? { chave: cifrar(k, chave) } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
+        tx.set(CFG2, { ativo, url, modelo: mod, nomeProvedor: texto(d.nomeProvedor, 60) || new URL(url).hostname, ...k ? { chave: cifrar(k, chave) } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
         aP.registrar({ operacao: ativo ? "Provedor de IA configurado" : "Provedor de IA desligado", uid: p.uid, nome: p.nome, papel: p.papel, alvo: url, depois: { ativo, modelo: mod, chaveTrocada: !!chave } });
         aP.fechar();
       });
@@ -2634,7 +2634,7 @@ Fatos: ${JSON.stringify(r.fatos).slice(0, 6e3)}`);
     });
     statusProvedorIA = chamada("statusProvedorIA", async (req) => {
       await exigirPlataforma(req, ["OWNER"]);
-      const s = await CFG.get();
+      const s = await CFG2.get();
       const aut = await db.collection("tenants").where("config.ia.externa", "==", true).get().then((x) => x.size).catch(() => null);
       return {
         ativo: !!s.get("ativo"),
@@ -2732,7 +2732,7 @@ Fatos: ${JSON.stringify(r.fatos).slice(0, 6e3)}`);
     });
     testarProvedorIA = chamada("testarProvedorIA", async (req) => {
       await exigirPlataforma(req, ["OWNER"]);
-      const d = req.data || {}, salvo = await CFG.get();
+      const d = req.data || {}, salvo = await CFG2.get();
       const url = String(d.url || salvo.get("url") || "").trim(), modelo2 = texto(d.modelo, 80) || salvo.get("modelo") || "";
       const chave = String(d.chave || "") || (salvo.get("chave") ? decifrar(await chaveDaPlataforma(), salvo.get("chave")) : "");
       if (!/^https:\/\//.test(url) || !modelo2 || !chave) throw erro("invalid-argument", "Informe o endere\xE7o, o modelo e a chave para testar.");
@@ -2740,12 +2740,12 @@ Fatos: ${JSON.stringify(r.fatos).slice(0, 6e3)}`);
       try {
         const r = await chat({ url, modelo: modelo2, chave }, "Responda s\xF3 com a palavra OK.", "Teste de conex\xE3o do DATACON.");
         const res = { ok: true, ms: Date.now() - ini, resposta: r.slice(0, 60), em: agora() };
-        await CFG.set({ ultimoTeste: res }, { merge: true });
+        await CFG2.set({ ultimoTeste: res }, { merge: true });
         return res;
       } catch (e) {
         const m = String(e?.message || e), msg = /401|403/.test(m) ? "Chave de API recusada pelo provedor." : /404/.test(m) ? "Endere\xE7o ou modelo n\xE3o encontrado no provedor." : /429/.test(m) ? "Limite de uso do provedor atingido. Tente mais tarde." : e?.name === "TimeoutError" ? "O provedor n\xE3o respondeu em 20 segundos." : m;
         const res = { ok: false, ms: Date.now() - ini, erro: msg, em: agora() };
-        await CFG.set({ ultimoTeste: res }, { merge: true });
+        await CFG2.set({ ultimoTeste: res }, { merge: true });
         return res;
       }
     });
@@ -2766,7 +2766,7 @@ __export(asaas_exports, {
   statusAsaasInterno: () => statusAsaasInterno
 });
 async function conta2() {
-  const s = await CFG2.get();
+  const s = await CFG3.get();
   if (!s.get("chave")) return null;
   const chave = decifrar(await chaveDaPlataforma(), s.get("chave")), sandbox = /_hmlg_/.test(chave) || s.get("ambiente") === "SANDBOX";
   return { chave, base: sandbox ? "https://api-sandbox.asaas.com/v3" : "https://api.asaas.com/v3", ambiente: sandbox ? "SANDBOX" : "PRODUCAO", ativo: s.get("ativo") !== false };
@@ -2794,7 +2794,7 @@ async function gerarBoleto(cobId, quem2 = "Sistema") {
   if (!s.exists) throw erro("not-found", "Mensalidade n\xE3o encontrada.");
   if (s.get("situacao") !== "ABERTA") throw erro("failed-precondition", "Esta mensalidade n\xE3o est\xE1 em aberto.");
   if (s.get("asaas")?.id && !["DELETED", "REFUNDED"].includes(s.get("asaas")?.status)) return s.get("asaas");
-  const cfg = await CFG2.get(), cliente = await clienteAsaas(c, s.get("tid"));
+  const cfg = await CFG3.get(), cliente = await clienteAsaas(c, s.get("tid"));
   const venc = Math.max(Number(s.get("vencimento")) || agora(), agora() + 864e5);
   const p = await asaas(c, "/payments", "POST", {
     customer: cliente,
@@ -2837,7 +2837,7 @@ async function conferirAsaas(quem2 = { uid: "sistema", nome: "Asaas (autom\xE1ti
 async function rotinaAsaas() {
   const c = await conta2();
   if (!c || !c.ativo) return null;
-  const cfg = await CFG2.get();
+  const cfg = await CFG3.get();
   if (cfg.get("gerarAuto") === true) for (const x of (await COB.where("situacao", "==", "ABERTA").limit(200).get()).docs.filter((y) => !y.get("asaas")?.id)) await gerarBoleto(x.id).catch(() => null);
   return conferirAsaas();
 }
@@ -2847,7 +2847,7 @@ async function statusAsaasInterno() {
   await asaas(c, "/finance/balance");
   return true;
 }
-var CFG2, COB, EMPRESAS5, T5, PAGO, ST, statusAsaas, salvarAsaas, dataAsaas, gerarBoletoAsaas, conferirPagamentosAsaas, cancelarBoletoAsaas;
+var CFG3, COB, EMPRESAS5, T5, PAGO, ST, statusAsaas, salvarAsaas, dataAsaas, gerarBoletoAsaas, conferirPagamentosAsaas, cancelarBoletoAsaas;
 var init_asaas = __esm({
   "../functions/src/asaas.ts"() {
     "use strict";
@@ -2858,7 +2858,7 @@ var init_asaas = __esm({
     init_cifra();
     init_chaves();
     init_suporteMais();
-    CFG2 = db.collection("plataforma").doc("asaas");
+    CFG3 = db.collection("plataforma").doc("asaas");
     COB = db.collection("cobrancas");
     EMPRESAS5 = db.collection("plataforma").doc("registro").collection("empresas");
     T5 = (tid) => db.collection("tenants").doc(tid);
@@ -2866,7 +2866,7 @@ var init_asaas = __esm({
     ST = { PENDING: "Aguardando pagamento", RECEIVED: "Recebido", CONFIRMED: "Confirmado", OVERDUE: "Vencido", REFUNDED: "Estornado", RECEIVED_IN_CASH: "Recebido em dinheiro", REFUND_REQUESTED: "Estorno pedido", CHARGEBACK_REQUESTED: "Contesta\xE7\xE3o", AWAITING_RISK_ANALYSIS: "Em an\xE1lise", DELETED: "Exclu\xEDdo" };
     statusAsaas = chamada("statusAsaas", async (req) => {
       await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
-      const c = await conta2(), s = await CFG2.get();
+      const c = await conta2(), s = await CFG3.get();
       if (!c) return { configurado: false };
       let saldo = null, erroConta = null;
       if (req.data?.testar) {
@@ -2883,9 +2883,9 @@ var init_asaas = __esm({
       if (chave && !/^\$?aact_[A-Za-z0-9_]+/.test(chave)) throw erro("invalid-argument", "A chave do Asaas come\xE7a com $aact_ (Minha conta \u2192 Integra\xE7\xF5es \u2192 Chave de API).");
       const k = chave ? await chaveDaPlataforma() : null;
       await db.runTransaction(async (tx) => {
-        await tx.get(CFG2);
+        await tx.get(CFG3);
         const a = await prepararAuditoria(db, tx, "plataforma");
-        tx.set(CFG2, { ativo: d.ativo !== false, gerarAuto: d.gerarAuto === true, multa: Math.min(10, Math.max(0, Number(d.multa) || 0)), juros: Math.min(10, Math.max(0, Number(d.juros) || 0)), ...k ? { chave: cifrar(k, chave), ambiente: /_hmlg_/.test(chave) ? "SANDBOX" : "PRODUCAO" } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
+        tx.set(CFG3, { ativo: d.ativo !== false, gerarAuto: d.gerarAuto === true, multa: Math.min(10, Math.max(0, Number(d.multa) || 0)), juros: Math.min(10, Math.max(0, Number(d.juros) || 0)), ...k ? { chave: cifrar(k, chave), ambiente: /_hmlg_/.test(chave) ? "SANDBOX" : "PRODUCAO" } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
         a.registrar({ operacao: "Integra\xE7\xE3o Asaas configurada", uid: p.uid, nome: p.nome, papel: p.papel, depois: { ativo: d.ativo !== false, chaveTrocada: !!chave } });
         a.fechar();
       });
@@ -2985,7 +2985,7 @@ __export(suporteMais_exports, {
 });
 async function configSuporte() {
   if (cacheCfg && agora() - cacheCfg.em < 3e4) return cacheCfg.c;
-  const s = await CFG3.get(), d = s.data() || {};
+  const s = await CFG4.get(), d = s.data() || {};
   const c = {
     ...PADRAO2,
     ...d,
@@ -3532,7 +3532,7 @@ ${conversa}`, true)).replace(/^```json|```$/g, "").trim());
   cacheBase = null;
   return res;
 }
-var CH, P4, EQUIPE3, EMPRESAS6, CFG3, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T6, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte, APRENDIZADO, normA, aprendizadoSuporte, aprenderAgora, statusAprendizado;
+var CH, P4, EQUIPE3, EMPRESAS6, CFG4, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T6, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte, APRENDIZADO, normA, aprendizadoSuporte, aprenderAgora, statusAprendizado;
 var init_suporteMais = __esm({
   "../functions/src/suporteMais.ts"() {
     "use strict";
@@ -3553,7 +3553,7 @@ var init_suporteMais = __esm({
     P4 = db.collection("plataforma");
     EQUIPE3 = P4.doc("equipe").collection("usuarios");
     EMPRESAS6 = P4.doc("registro").collection("empresas");
-    CFG3 = P4.doc("suporteConfig");
+    CFG4 = P4.doc("suporteConfig");
     MOTOR = P4.doc("suporteMotor");
     BASE = db.collection("baseConhecimento");
     COB2 = db.collection("cobrancas");
@@ -3655,8 +3655,8 @@ var init_suporteMais = __esm({
       });
       if (cfg.cobranca.suspenderDias <= cfg.cobranca.bloquearVendasDias) throw erro("invalid-argument", "A suspens\xE3o precisa vir depois do bloqueio de vendas.");
       await db.runTransaction(async (tx) => {
-        const ant = await tx.get(CFG3), a = await prepararAuditoria(db, tx, "plataforma");
-        tx.set(CFG3, { ...cfg, atualizadoEm: agora(), atualizadoPor: p.nome });
+        const ant = await tx.get(CFG4), a = await prepararAuditoria(db, tx, "plataforma");
+        tx.set(CFG4, { ...cfg, atualizadoEm: agora(), atualizadoPor: p.nome });
         tx.set(db.collection("statusSistema").doc("horario"), { ativo: cfg.horario.ativo, resumo: resumoHorario(cfg), plantao: cfg.horario.plantao, encerrarSemRespostaMin: cfg.encerrarSemRespostaMin, pedirOrdem: cfg.pedirOrdem, pesquisaSatisfacao: cfg.pesquisaSatisfacao, prazoRetornoHoras: cfg.prazoRetornoHoras, atualizadoEm: agora() });
         a.registrar({ operacao: "Configura\xE7\xE3o do suporte e da cobran\xE7a alterada", uid: p.uid, nome: p.nome, papel: p.papel, antes: ant.data() || null, depois: cfg });
         a.fechar();
@@ -4632,7 +4632,7 @@ async function diagnosticar(tid, uid) {
   if (!m.exists) add({ id: "membro", status: "erro", titulo: "Cadastro na empresa", detalhe: "A pessoa n\xE3o est\xE1 mais na equipe desta empresa. S\xF3 o administrador cadastra de novo." });
   else {
     const st = String(m.get("status"));
-    add(st === "ATIVO" && !m.get("suspensoPlataforma") ? { id: "membro", status: "ok", titulo: "Cadastro na empresa", detalhe: `${NOME_PAPEL2[m.get("papel")] || m.get("papel")} \xB7 ativo.` } : { id: "membro", status: "erro", titulo: "Cadastro na empresa", detalhe: m.get("suspensoPlataforma") ? "Suspenso pelo suporte (bloqueio da plataforma). Libere em Empresas e bloqueios." : `Situa\xE7\xE3o: ${st}. Quem desbloqueia \xE9 o administrador da empresa.` });
+    add(st === "ATIVO" && !m.get("suspensoPlataforma") ? { id: "membro", status: "ok", titulo: "Cadastro na empresa", detalhe: `${NOME_PAPEL3[m.get("papel")] || m.get("papel")} \xB7 ativo.` } : { id: "membro", status: "erro", titulo: "Cadastro na empresa", detalhe: m.get("suspensoPlataforma") ? "Suspenso pelo suporte (bloqueio da plataforma). Libere em Empresas e bloqueios." : `Situa\xE7\xE3o: ${st}. Quem desbloqueia \xE9 o administrador da empresa.` });
     if (!m.get("matricula")) add({ id: "matricula", status: "alerta", titulo: "Matr\xEDcula", detalhe: "Sem matr\xEDcula: a pessoa n\xE3o entra pelo n\xFAmero da matr\xEDcula.", correcao: "matricula", rotuloCorrecao: "Gerar a matr\xEDcula" });
     else add({ id: "matricula", status: "ok", titulo: "Matr\xEDcula", detalhe: String(m.get("matricula")) });
     const ids = m.get("lojas") || [], todas = ["ADMIN", "FINANCEIRO", "SUPORTE_INT"].includes(m.get("papel"));
@@ -4695,7 +4695,7 @@ function explicarErro(m) {
   if (/quota|RESOURCE_EXHAUSTED|429/i.test(m)) return "limite de uso atingido no momento.";
   return m.slice(0, 160);
 }
-var CH3, TEC2, T8, HORA, NOME_PAPEL2, PORTAL, RAIZ, sha, protFmt3, quando, diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, MODELOS, salvarModeloTecnico, artigoDaSolucao, definirManutencao;
+var CH3, TEC2, T8, HORA, NOME_PAPEL3, PORTAL, RAIZ, sha, protFmt3, quando, diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, MODELOS, salvarModeloTecnico, artigoDaSolucao, definirManutencao;
 var init_tecnicoFerramentas = __esm({
   "../functions/src/tecnicoFerramentas.ts"() {
     "use strict";
@@ -4711,7 +4711,7 @@ var init_tecnicoFerramentas = __esm({
     TEC2 = db.collection("chamadosTecnicos");
     T8 = (tid) => db.collection("tenants").doc(tid);
     HORA = 36e5;
-    NOME_PAPEL2 = { ADMIN: "Administrador", GERENTE: "Gerente", VENDEDOR: "Vendedor", CAIXA: "Caixa", FINANCEIRO: "Financeiro", SUPORTE_INT: "Suporte interno" };
+    NOME_PAPEL3 = { ADMIN: "Administrador", GERENTE: "Gerente", VENDEDOR: "Vendedor", CAIXA: "Caixa", FINANCEIRO: "Financeiro", SUPORTE_INT: "Suporte interno" };
     PORTAL = { ADMIN: "administrador", FINANCEIRO: "administrador", SUPORTE_INT: "administrador", GERENTE: "gerente-datacon", VENDEDOR: "vendedor-datacon", CAIXA: "datacon-caixa" };
     RAIZ = () => {
       try {
@@ -4804,7 +4804,7 @@ var init_tecnicoFerramentas = __esm({
         });
         chat2 = `Enviei para ${email} o link para criar uma senha nova. Abra o e-mail, toque em "Criar senha nova" e depois entre de novo no sistema.`;
       } else if (tipo === "links") {
-        const linhas = [`Portal ${NOME_PAPEL2[papel] || ""}: ${portal}`, ...["ADMIN", "GERENTE"].includes(papel) ? [`DATACON Gestor (celular): ${portal}gestor`] : [], ...["ADMIN", "GERENTE", "CAIXA"].includes(papel) ? [`DATACON CAIXA: ${RAIZ()}datacon-caixa/`] : []];
+        const linhas = [`Portal ${NOME_PAPEL3[papel] || ""}: ${portal}`, ...["ADMIN", "GERENTE"].includes(papel) ? [`DATACON Gestor (celular): ${portal}gestor`] : [], ...["ADMIN", "GERENTE", "CAIXA"].includes(papel) ? [`DATACON CAIXA: ${RAIZ()}datacon-caixa/`] : []];
         assunto = "DATACON \xB7 Seus links de acesso";
         corpo = emailSuporte({
           ola: `Ol\xE1, ${primeiro5}!`,
@@ -4949,7 +4949,7 @@ __export(centralSuporte_exports, {
   senhaTrocadaSuporte: () => senhaTrocadaSuporte,
   transferirChamado: () => transferirChamado
 });
-import { randomBytes as randomBytes6, randomInt as randomInt3 } from "node:crypto";
+import { randomBytes as randomBytes7, randomInt as randomInt3 } from "node:crypto";
 function tipoArquivo(b, nome) {
   const ext = (nome.split(".").pop() || "").toLowerCase();
   if (b.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
@@ -4976,7 +4976,7 @@ async function salvarAnexo(pasta, anexo, uid) {
   if (bytes.length > MAX_ARQ) throw erro("invalid-argument", "O arquivo precisa ter at\xE9 5 MB.");
   const tipo = tipoArquivo(bytes, nome);
   if (!tipo) throw erro("invalid-argument", "Formato n\xE3o aceito. Envie PDF, imagem (JPG, PNG, WEBP, GIF), Word, Excel, PowerPoint, ZIP, TXT, CSV ou XML.");
-  const id2 = `${agora().toString(36)}${randomBytes6(5).toString("hex")}`;
+  const id2 = `${agora().toString(36)}${randomBytes7(5).toString("hex")}`;
   await getStorage().bucket().file(`${pasta}/${id2}`).save(bytes, { contentType: tipo, resumable: false, metadata: { metadata: { nome, enviadoPor: uid } } });
   return { id: id2, nome, tipo, tamanho: bytes.length };
 }
@@ -5865,6 +5865,7 @@ __export(src_exports, {
   entrarCaixa: () => entrarCaixa,
   entrarComMatricula: () => entrarComMatricula,
   entrarEmpresaTeste: () => entrarEmpresaTeste,
+  entrarMinhasMetas: () => entrarMinhasMetas,
   enviarChatEquipe: () => enviarChatEquipe,
   enviarCobrancaPessoa: () => enviarCobrancaPessoa,
   enviarConversaEmail: () => enviarConversaEmail,
@@ -5937,6 +5938,9 @@ __export(src_exports, {
   marcarPremioPago: () => marcarPremioPago,
   membrosEmpresaSuporte: () => membrosEmpresaSuporte,
   mensagemChamado: () => mensagemChamado,
+  metasLoginsAcao: () => metasLoginsAcao,
+  metasLoginsConfig: () => metasLoginsConfig,
+  metasLoginsLista: () => metasLoginsLista,
   metasPendentesAgendada: () => metasPendentesAgendada,
   metasPorVenda: () => metasPorVenda,
   meuBloqueio: () => meuBloqueio,
@@ -10413,8 +10417,198 @@ init_valida();
 init_vendas();
 init_cifra();
 init_chaves();
+import { createHmac as createHmac2, randomBytes as randomBytes6 } from "node:crypto";
+
+// ../functions/src/metasLogins.ts
+init_contexto();
+init_comum();
+init_auditoria();
+init_valida();
+init_email();
+
+// ../functions/src/lib/senhaMetas.ts
+import { pbkdf2Sync, randomBytes as randomBytes5, timingSafeEqual } from "node:crypto";
+var SENHA_PADRAO = "123456";
+var ITER = 2e4;
+function hashSenha(senha, sal = randomBytes5(16).toString("hex")) {
+  return { sal, hash: pbkdf2Sync(senha, sal, ITER, 32, "sha256").toString("hex") };
+}
+function senhaConfere(senha, sal, hash) {
+  if (!sal || !hash) return false;
+  const a = Buffer.from(pbkdf2Sync(senha, sal, ITER, 32, "sha256").toString("hex")), b = Buffer.from(String(hash));
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+function senhaNovaOk(s) {
+  if (s.length < 6 || s.length > 64) return "A senha nova precisa ter de 6 a 64 caracteres.";
+  if (s === SENHA_PADRAO) return "A senha nova n\xE3o pode ser 123456. Crie uma senha sua.";
+  if (/^(.)\1+$/.test(s) || ["123456", "1234567", "12345678", "654321", "000000", "111111", "senha123"].includes(s.toLowerCase())) return "Essa senha \xE9 f\xE1cil demais. Crie outra.";
+  return null;
+}
+
+// ../functions/src/metasLogins.ts
+init_matriculas();
+var LOG = db.collection("metasLogins");
+var CFG = db.collection("plataforma").doc("metasLogins");
+var URL_METAS = () => String(process.env.METAS_URL || "https://nexumrh.github.io/metas/");
+var PAPEIS_METAS = ["ADMIN", "GERENTE", "VENDEDOR"];
+var NOME_PAPEL2 = { ADMIN: "Dono", GERENTE: "Gerente", VENDEDOR: "Vendedor" };
+async function aprovacaoAutomatica() {
+  return (await CFG.get()).get("auto") === true;
+}
+async function emailLogin(l) {
+  if (!emailValido(l.email)) return { ok: false, erro: "A pessoa n\xE3o tem e-mail v\xE1lido no DATACON." };
+  const primeiro5 = String(l.nome || "").split(" ")[0] || "Ol\xE1";
+  const corpo = `${primeiro5}, o seu acesso ao Minhas Metas foi liberado${l.empresaNome ? ` (${l.empresaNome})` : ""}.
+
+Endere\xE7o: ${URL_METAS()}
+
+Login: ${l.matricula} (a mesma matr\xEDcula do DATACON; tamb\xE9m d\xE1 para entrar com o CPF ou o e-mail)
+Senha do primeiro acesso: ${SENHA_PADRAO}
+
+No primeiro acesso o Minhas Metas pede para voc\xEA criar a sua senha. A senha ${SENHA_PADRAO} deixa de valer depois disso.
+
+Perfil: ${NOME_PAPEL2[l.papel] || l.papel}. Se voc\xEA n\xE3o esperava este e-mail, fale com o administrador da sua empresa.`;
+  return enviarEmail(l.email, "Seu acesso ao Minhas Metas", corpo, "metas-login");
+}
+async function liberar2(mat, por, automatico = false) {
+  const ref = LOG.doc(mat), s = await ref.get();
+  if (!s.exists) throw erro("not-found", `Matr\xEDcula ${mat} n\xE3o encontrada nos logins do Minhas Metas.`);
+  const { sal, hash } = hashSenha(SENHA_PADRAO);
+  await ref.update({ situacao: "APROVADO", senhaSal: sal, senhaHash: hash, senhaPadrao: true, falhas: 0, bloqueadoAte: 0, aprovadoEm: agora(), aprovadoPor: por.nome, aprovadoPorUid: por.uid, automatico, atualizadoEm: agora() });
+  const env4 = await emailLogin({ nome: s.get("nome"), email: s.get("email"), matricula: mat, papel: s.get("papel"), empresaNome: s.get("empresaNome") }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
+  await ref.update({ emailEm: env4.ok ? agora() : null, emailErro: env4.ok ? null : (env4.erro || "N\xE3o enviado").slice(0, 200) });
+  await db.collection("metasPendentes").doc(String(s.get("tid"))).set({ em: agora() }, { merge: true }).catch(() => null);
+  return env4;
+}
+async function sincronizarLogins(tid, empresaNome, membros) {
+  const atuais = new Map((await LOG.where("tid", "==", tid).get()).docs.map((d) => [String(d.get("uid")), d]));
+  const auto = await aprovacaoAutomatica(), liberados = /* @__PURE__ */ new Set();
+  for (const m of membros) {
+    const master = m.get("origem") === "ADMIN_MASTER_TESTE";
+    if (!master && !PAPEIS_METAS.includes(m.get("papel"))) continue;
+    let d = atuais.get(m.id), mat = d ? String(d.id) : String(m.get("matricula") || "");
+    if (!ehMatricula(mat)) mat = await (master ? garantirMatriculaSuporte(m.id) : garantirMatriculaMembro(tid, m.id)).catch(() => "");
+    if (!ehMatricula(mat)) continue;
+    const dados = { matricula: mat, uid: m.id, tid, empresaNome: texto(empresaNome, 80), nome: texto(m.get("nome"), 80), email: String(m.get("email") || "").toLowerCase().trim(), cpf: String(m.get("cpf") || "").replace(/\D/g, ""), papel: master ? "ADMIN" : String(m.get("papel")), origem: master ? "ADMIN_MASTER_TESTE" : "MEMBRO" };
+    if (!d) {
+      const s = await LOG.doc(mat).get();
+      if (s.exists && s.get("uid") !== m.id) continue;
+      if (!s.exists) await LOG.doc(mat).set({ ...dados, situacao: "PENDENTE", criadoEm: agora(), atualizadoEm: agora() });
+      else await LOG.doc(mat).set({ ...dados, atualizadoEm: agora() }, { merge: true });
+      d = await LOG.doc(mat).get();
+    } else if (Object.entries(dados).some(([k, v]) => d.get(k) !== v)) await d.ref.set({ ...dados, atualizadoEm: agora() }, { merge: true });
+    let sit = String(d.get("situacao") || "PENDENTE");
+    if (sit === "PENDENTE" && auto && emailValido(dados.email)) {
+      await liberar2(mat, { uid: "automatico", nome: "Aprova\xE7\xE3o autom\xE1tica" }, true).catch(() => null);
+      sit = "APROVADO";
+    }
+    if (sit === "APROVADO") liberados.add(m.id);
+  }
+  return liberados;
+}
+var metasLoginsLista = chamada("metasLoginsLista", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  const l = (await LOG.limit(3e3).get()).docs.map((d) => ({ matricula: d.id, nome: d.get("nome") || "", email: d.get("email") || "", papel: d.get("papel") || "", empresaNome: d.get("empresaNome") || "", tid: d.get("tid") || "", origem: d.get("origem") || "", situacao: d.get("situacao") || "PENDENTE", senhaPadrao: d.get("senhaPadrao") === true, aprovadoEm: d.get("aprovadoEm") || null, aprovadoPor: d.get("aprovadoPor") || null, automatico: d.get("automatico") === true, emailEm: d.get("emailEm") || null, emailErro: d.get("emailErro") || null, ultimoAcesso: d.get("ultimoAcesso") || null }));
+  return { logins: l, auto: await aprovacaoAutomatica() };
+});
+var metasLoginsConfig = chamada("metasLoginsConfig", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]), auto = req.data?.auto === true;
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    tx.set(CFG, { auto, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
+    a.registrar({ operacao: auto ? "Minhas Metas: aprova\xE7\xE3o autom\xE1tica ligada" : "Minhas Metas: aprova\xE7\xE3o autom\xE1tica desligada", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: "metasLogins" });
+    a.fechar();
+  });
+  return { ok: true, auto };
+});
+var metasLoginsAcao = chamada("metasLoginsAcao", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]), acao = String(req.data?.acao || "");
+  const mats = [...new Set((Array.isArray(req.data?.matriculas) ? req.data.matriculas : []).map(normMatricula).filter(Boolean))].slice(0, 300);
+  if (!["APROVAR", "REENVIAR", "SENHA_PADRAO", "BLOQUEAR"].includes(acao)) throw erro("invalid-argument", "A\xE7\xE3o inv\xE1lida.");
+  if (!mats.length) throw erro("invalid-argument", "Escolha ao menos um login.");
+  let ok = 0;
+  const falhas = [];
+  for (const mat of mats) {
+    const ref = LOG.doc(mat), s = await ref.get();
+    if (!s.exists) {
+      falhas.push(`${mat}: n\xE3o encontrado`);
+      continue;
+    }
+    if (acao === "BLOQUEAR") {
+      await ref.update({ situacao: "BLOQUEADO", bloqueadoEm: agora(), bloqueadoPor: p.nome, atualizadoEm: agora() });
+      await db.collection("metasPendentes").doc(String(s.get("tid"))).set({ em: agora() }, { merge: true }).catch(() => null);
+      ok++;
+    } else if (acao === "REENVIAR") {
+      if (s.get("situacao") !== "APROVADO") {
+        falhas.push(`${s.get("nome") || mat}: ainda n\xE3o liberado`);
+        continue;
+      }
+      const env4 = await emailLogin({ nome: s.get("nome"), email: s.get("email"), matricula: mat, papel: s.get("papel"), empresaNome: s.get("empresaNome") }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
+      await ref.update({ emailEm: env4.ok ? agora() : s.get("emailEm") || null, emailErro: env4.ok ? null : (env4.erro || "N\xE3o enviado").slice(0, 200) });
+      if (env4.ok) ok++;
+      else falhas.push(`${s.get("nome") || mat}: ${env4.erro}`);
+    } else {
+      const env4 = await liberar2(mat, { uid: p.uid, nome: p.nome });
+      ok++;
+      if (!env4.ok) falhas.push(`${s.get("nome") || mat}: liberado, mas o e-mail n\xE3o foi (${env4.erro})`);
+    }
+  }
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    a.registrar({ operacao: `Minhas Metas: ${{ APROVAR: "logins liberados", REENVIAR: "e-mail do login reenviado", SENHA_PADRAO: "senha voltou para a padr\xE3o", BLOQUEAR: "logins bloqueados" }[acao]}`, uid: p.uid, nome: p.nome, papel: "OWNER", alvo: mats.join(", ").slice(0, 300), depois: { quantidade: ok } });
+    a.fechar();
+  });
+  return { ok, falhas };
+});
+var falhaLogin = () => erro("permission-denied", "Login ou senha incorretos.");
+var entrarMinhasMetas = chamada("entrarMinhasMetas", async (req) => {
+  const d = req.data || {}, login = String(d.login || "").trim(), senha = String(d.senha || ""), nova = d.novaSenha == null ? "" : String(d.novaSenha);
+  if (!login || !senha) throw erro("invalid-argument", "Preencha o login e a senha.");
+  let docs = [];
+  const mat = normMatricula(login), email = /@/.test(login) ? login.toLowerCase() : "", cpf = !mat && !email ? login.replace(/\D/g, "") : "";
+  if (mat) {
+    const s2 = await LOG.doc(mat).get();
+    if (s2.exists) docs = [s2];
+  } else if (email) docs = (await LOG.where("email", "==", email).limit(5).get()).docs;
+  else if (cpf.length === 11) docs = (await LOG.where("cpf", "==", cpf).limit(5).get()).docs;
+  else throw erro("invalid-argument", "Digite a matr\xEDcula, o CPF (11 n\xFAmeros) ou o e-mail.");
+  if (email && !docs.some((x) => x.get("situacao") === "APROVADO")) {
+    const u = await auth2.getUserByEmail(email).catch(() => null);
+    if (u && u.customClaims?.plat) {
+      const chave = String(process.env.FIREBASE_API_KEY || d.chaveWeb || "");
+      if (!/^[A-Za-z0-9_-]{20,60}$/.test(chave)) throw erro("failed-precondition", "Entrada indispon\xEDvel neste aplicativo.");
+      const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: senha, returnSecureToken: false }) });
+      if (!r.ok) throw falhaLogin();
+      return { token: await auth2.createCustomToken(u.uid), master: true };
+    }
+  }
+  if (docs.length > 1) docs = docs.filter((x) => x.get("situacao") === "APROVADO");
+  if (docs.length > 1) throw erro("failed-precondition", "Esse login est\xE1 em mais de uma empresa. Entre com a sua matr\xEDcula.");
+  const s = docs[0];
+  if (!s) throw falhaLogin();
+  const ref = s.ref;
+  if (s.get("situacao") === "BLOQUEADO") throw erro("permission-denied", "O seu acesso ao Minhas Metas est\xE1 bloqueado. Fale com o administrador.");
+  if (s.get("situacao") !== "APROVADO") throw erro("permission-denied", "O seu acesso ao Minhas Metas ainda n\xE3o foi liberado. Quando for, o login chega no seu e-mail.");
+  if (Number(s.get("bloqueadoAte")) > agora()) throw erro("resource-exhausted", "Muitas tentativas erradas. Tente de novo em alguns minutos.");
+  if (!senhaConfere(senha, s.get("senhaSal"), s.get("senhaHash"))) {
+    const f = (Number(s.get("falhas")) || 0) + 1;
+    await ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 6e4 } : { falhas: f }).catch(() => null);
+    throw falhaLogin();
+  }
+  const upd = { falhas: 0, ultimoAcesso: agora() };
+  if (s.get("senhaPadrao") === true || senha === SENHA_PADRAO) {
+    if (!nova) return { trocarSenha: true, nome: String(s.get("nome") || "").split(" ")[0] };
+    const prob = senhaNovaOk(nova);
+    if (prob) throw erro("invalid-argument", prob);
+    const h = hashSenha(nova);
+    Object.assign(upd, { senhaSal: h.sal, senhaHash: h.hash, senhaPadrao: false, senhaTrocadaEm: agora() });
+  }
+  await ref.update(upd);
+  return { token: await auth2.createCustomToken(String(s.get("uid")), { metasOk: true }) };
+});
+
+// ../functions/src/comissoes.ts
 init_comissoes();
-import { createHmac as createHmac2, randomBytes as randomBytes5 } from "node:crypto";
 var env3 = (k) => String(process.env[k] || "");
 var urlMinhasMetas = () => env3("MINHAS_METAS_URL") || "https://nexumcell-servidor.wevellenerrera21.workers.dev/api/datacon-metas";
 var CFG_METAS = db.collection("plataforma").doc("integracaoMetas");
@@ -10908,12 +11102,13 @@ async function enviarMinhasMetas(tid, mes) {
   const [emp, lojasSnap, membros] = await Promise.all([T4(tid).get(), T4(tid).collection("lojas").get(), T4(tid).collection("membros").where("status", "==", "ATIVO").get()]);
   const lojas = lojasSnap.docs.filter((l) => l.get("ativa") !== false && l.get("situacao") !== "INATIVA").map((l) => ({ id: l.id, codigo: String(l.get("codigo") || l.id), nome: String(l.get("nome") || l.get("codigo") || "Loja") }));
   const master = (m) => m.get("origem") === "ADMIN_MASTER_TESTE";
+  const liberados = await sincronizarLogins(tid, String(emp.get("nome") || ""), membros.docs).catch(() => /* @__PURE__ */ new Set());
   const ms2 = membros.docs.filter((m) => !master(m) && ["VENDEDOR", "GERENTE"].includes(m.get("papel")) && m.get("cpf"));
   const pessoas = ms2.map((m) => {
     const i = por.VENDEDOR[m.id] || zerados();
-    return { uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), lojas: m.get("lojas") || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento };
+    return { uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), aprovado: liberados.has(m.id), lojas: m.get("lojas") || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento };
   });
-  const donos = membros.docs.filter((m) => m.get("papel") === "ADMIN" || master(m)).map((m) => ({ uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf") || "", nome: m.get("nome") || "" }));
+  const donos = membros.docs.filter((m) => m.get("papel") === "ADMIN" || master(m)).map((m) => ({ uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf") || "", nome: m.get("nome") || "", aprovado: liberados.has(m.id) }));
   const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, empresaCodigo: tid.startsWith("DEMO-") ? tid : emp.get("codigo") || codigoEmpresa(tid), empresaNome: emp.get("nome") || "", mes, enviadoEm: agora(), completo: true, lojas, pessoas, donos }), ts = String(agora());
   const assinatura2 = createHmac2("sha256", dest.segredo).update(`${ts}.${corpo}`).digest("hex");
   let ok = false, msg = "";
@@ -10987,7 +11182,7 @@ var salvarMetasPlataforma = chamada("salvarMetasPlataforma", async (req) => {
   const ativo = d.ativo === true, url = String(d.url || "").trim() || urlMinhasMetas();
   if (!/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro("invalid-argument", "Informe o endere\xE7o https do servidor da NexumCell (\u2026/api/datacon-metas).");
   let segredo = String(d.segredo || "");
-  if (d.gerar === true) segredo = randomBytes5(32).toString("hex");
+  if (d.gerar === true) segredo = randomBytes6(32).toString("hex");
   if (segredo && segredo.length < 32) throw erro("invalid-argument", "O segredo precisa ter pelo menos 32 caracteres.");
   const ant = await CFG_METAS.get();
   if (ativo && !segredo && !ant.get("segredo")) throw erro("invalid-argument", "Gere ou informe o segredo compartilhado.");
@@ -12096,10 +12291,10 @@ init_email();
 init_valida();
 init_cifra();
 init_chaves();
-import { randomBytes as randomBytes8, createHash as createHash5 } from "node:crypto";
+import { randomBytes as randomBytes9, createHash as createHash5 } from "node:crypto";
 
 // ../functions/src/lib/totp.ts
-import { createHmac as createHmac4, randomBytes as randomBytes7 } from "node:crypto";
+import { createHmac as createHmac4, randomBytes as randomBytes8 } from "node:crypto";
 var ALF = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function base32(b) {
   let bits = 0, v = 0, s = "";
@@ -12129,7 +12324,7 @@ function deBase32(s) {
   }
   return Buffer.from(out);
 }
-var novoSegredo = () => base32(randomBytes7(20));
+var novoSegredo = () => base32(randomBytes8(20));
 function codigo2(segredo, passo) {
   const msg = Buffer.alloc(8);
   msg.writeUInt32BE(Math.floor(passo / 2 ** 32), 0);
@@ -12247,7 +12442,7 @@ var enviarNovoAutenticador = chamada("enviarNovoAutenticador", async (req) => {
   if (!email) throw erro("failed-precondition", "Informe o e-mail para onde mandar o QR Code (pe\xE7a \xE0 pessoa pelo SOLUTION).");
   const s = await SEG(uid).get();
   if (!s.get("ativo")) throw erro("failed-precondition", "Esta pessoa n\xE3o usa o autenticador.");
-  const token = randomBytes8(24).toString("base64url"), expira = agora() + 24 * 36e5, sg = novoSegredo();
+  const token = randomBytes9(24).toString("base64url"), expira = agora() + 24 * 36e5, sg = novoSegredo();
   await SEG(uid).update({ pendente: { segredo: cifrar(await chaveDaPlataforma(), sg), tokenHash: hashT(token), expira, criadoEm: agora(), criadoPor: p.nome, motivo, visto: false } });
   const link = `${RAIZ2()}${PORTAL_DO_PAPEL[papel] || "administrador"}/autenticador?t=${token}`;
   const corpo = `<p>Ol\xE1, ${String(u.displayName || "").split(" ")[0] || "tudo bem"}.</p><p>A equipe DATACON gerou um <b>novo QR Code do Google Autenticador</b> para a sua conta, como voc\xEA pediu ao suporte.</p>
@@ -12301,7 +12496,7 @@ init_email();
 var BR5 = 3 * 36e5;
 var MES3 = /^\d{4}-\d{2}$/;
 var T12 = (tid) => db.collection("tenants").doc(tid);
-var CFG4 = (tid) => T12(tid).collection("meta").doc("premiacaoRanking");
+var CFG5 = (tid) => T12(tid).collection("meta").doc("premiacaoRanking");
 var PREM = (tid) => T12(tid).collection("premiacoesRanking");
 var MESES = ["janeiro", "fevereiro", "mar\xE7o", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 var nomeMes = (m) => `${MESES[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)}`;
@@ -12322,7 +12517,7 @@ var PADRAO3 = { ativo: false, criterio: "aparelhos", entidade: "VENDEDOR", minim
 var statusPremiacaoRanking = chamada("statusPremiacaoRanking", async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, "ranking.ver");
-  const [cfg, hist] = await Promise.all([CFG4(c.tid).get(), PREM(c.tid).orderBy("mes", "desc").limit(12).get()]);
+  const [cfg, hist] = await Promise.all([CFG5(c.tid).get(), PREM(c.tid).orderBy("mes", "desc").limit(12).get()]);
   return { config: { ...PADRAO3, ...cfg.data() || {} }, podeEditar: c.papel === "ADMIN", historico: hist.docs.map((d) => ({ id: d.id, ...d.data() })), mesAnterior: mesAnterior() };
 });
 var salvarPremiacaoRanking = chamada("salvarPremiacaoRanking", async (req) => {
@@ -12332,8 +12527,8 @@ var salvarPremiacaoRanking = chamada("salvarPremiacaoRanking", async (req) => {
   if (d.ativo && !premios.some((p) => p.valor > 0 || p.descricao)) throw erro("invalid-argument", "Informe o pr\xEAmio de pelo menos uma posi\xE7\xE3o.");
   const cfg = { ativo: d.ativo === true, criterio: CRIT_OK.includes(d.criterio) ? d.criterio : "aparelhos", entidade: d.entidade === "GERENTE" ? "GERENTE" : "VENDEDOR", minimo: Math.max(0, Number(d.minimo) || 0), premios, mensagem: texto(d.mensagem, 300), atualizadoEm: agora(), atualizadoPor: c.nome };
   await db.runTransaction(async (tx) => {
-    const ant = await tx.get(CFG4(c.tid)), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    tx.set(CFG4(c.tid), cfg);
+    const ant = await tx.get(CFG5(c.tid)), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(CFG5(c.tid), cfg);
     a.registrar({ operacao: "Premia\xE7\xE3o do ranking do m\xEAs alterada", uid: c.uid, nome: c.nome, papel: c.papel, antes: ant.data() || null, depois: cfg });
     a.fechar();
   });
@@ -12342,7 +12537,7 @@ var salvarPremiacaoRanking = chamada("salvarPremiacaoRanking", async (req) => {
 async function fecharRankingMes(tid, mes, por = "Sistema DATACON") {
   const ref = PREM(tid).doc(mes), ja = await ref.get();
   if (ja.exists) return { ok: true, jaFechado: true, ...ja.data() };
-  const cfgS = await CFG4(tid).get(), cfg = { ...PADRAO3, ...cfgS.data() || {} };
+  const cfgS = await CFG5(tid).get(), cfg = { ...PADRAO3, ...cfgS.data() || {} };
   const { de, ate } = limites(mes), porTipo = await realizados(tid, de, ate);
   const ent = cfg.entidade;
   const lista = Object.entries(porTipo[ent]).map(([id2, i]) => ({ id: id2, nome: i.nome || "", valor: r2(valorCriterio(cfg.criterio, i || zerados())) })).filter((x) => x.valor > 0 && x.valor >= (cfg.minimo || 0));
@@ -12408,7 +12603,7 @@ var premiacaoRankingMensal = onSchedule({ schedule: "15 0 1 * *", region: REGIAO
   const mes = mesAnterior(), cfgs = await db.collectionGroup("meta").where("ativo", "==", true).get().catch(() => null);
   const tids = cfgs ? cfgs.docs.filter((d) => d.id === "premiacaoRanking").map((d) => d.ref.parent.parent.id) : (await db.collection("tenants").where("situacao", "==", "ATIVA").get()).docs.map((d) => d.id);
   for (const tid of tids) {
-    const [e, cfg] = await Promise.all([T12(tid).get(), CFG4(tid).get()]);
+    const [e, cfg] = await Promise.all([T12(tid).get(), CFG5(tid).get()]);
     if (e.get("situacao") !== "ATIVA" || !cfg.get("ativo")) continue;
     await fecharRankingMes(tid, mes).catch((x) => console.error("premia\xE7\xE3o", tid, x?.message));
   }
@@ -13081,7 +13276,7 @@ async function comGatilhos(fn) {
 // ../functions/src/nexumPay.ts
 init_contexto();
 init_suporteMais();
-import { createHmac as createHmac5, timingSafeEqual } from "node:crypto";
+import { createHmac as createHmac5, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 var P7 = db.collection("plataforma");
 var EMPRESAS10 = P7.doc("registro").collection("empresas");
 var COB3 = db.collection("cobrancas");
@@ -13091,7 +13286,7 @@ function conferirNexumPay(ts, ass, corpo) {
   if (seg2.length < 32) throw falha("Integra\xE7\xE3o com o Nexum Pay n\xE3o configurada no DATACON (segredo NEXUM_PAY_SEGREDO).", 503);
   if (!/^\d{13}$/.test(ts) || Math.abs(Date.now() - Number(ts)) > 5 * 6e4) throw falha("Assinatura vencida.", 401);
   const esp = createHmac5("sha256", seg2).update(`${ts}.${corpo}`).digest("hex");
-  if (ass.length !== esp.length || !timingSafeEqual(Buffer.from(ass), Buffer.from(esp))) throw falha("Assinatura inv\xE1lida.", 401);
+  if (ass.length !== esp.length || !timingSafeEqual2(Buffer.from(ass), Buffer.from(esp))) throw falha("Assinatura inv\xE1lida.", 401);
 }
 async function integracaoNexumPay(b) {
   const acao = String(b?.acao || "");
