@@ -439,7 +439,8 @@ async function destinoMetas(tid: string) {
   const cfg = await metaInt(tid).get();
   if (cfg.get('ativo') && cfg.get('url') && cfg.get('segredo')) return { url: String(cfg.get('url')), segredo: decifrar<string>(await chaveDaEmpresa(tid), cfg.get('segredo')), origem: 'EMPRESA' };
   // Fase 3: o servidor da plataforma só envia para a empresa que marcou que quer enviar
-  const p = cfg.get('usarPlataforma') === true ? await metasPlataforma() : null;
+  // 12/12: a Empresa de teste (DEMO-...) é do próprio Admin Master, sem dados de cliente: vai pelo servidor da plataforma sem a autorização
+  const p = cfg.get('usarPlataforma') === true || tid.startsWith('DEMO-') ? await metasPlataforma() : null;
   if (p) return { ...p, origem: 'PLATAFORMA' };
   return null;
 }
@@ -506,6 +507,30 @@ export async function enviarMinhasMetas(tid: string, mes: string) {
   await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length, origem: dest.origem } }, { merge: true });
   await registrarEnvioMetas(tid, mes, ok, msg).catch(() => null);
   return { ok, mensagem: msg, pessoas: pessoas.length };
+}
+
+/**
+ * 12/12: entrada no Minhas Metas. Se o acesso da pessoa pode ainda não ter chegado ao Minhas Metas (nenhum envio certo
+ * na última meia hora, ou o último envio foi antes de a pessoa ser liberada), envia a empresa agora, sem esperar as rotinas.
+ * Quando o envio não dá certo e o Minhas Metas pode estar sem o acesso, diz o motivo em vez de deixar a pessoa tentando.
+ */
+export async function garantirMetasNoLogin(tid: string, liberadoEm = 0, opcional = false) {
+  if (!tid) return;
+  const e = await T(tid).get();
+  if (!e.exists) { if (opcional) return; throw erro('failed-precondition', 'A empresa deste login não foi encontrada no DATACON. Fale com o administrador.'); }
+  const u: any = (await metaInt(tid).get()).get('ultimoEnvio') || null;
+  if (u?.ok === true && Number(u.em) > Math.max(agora() - 30 * 60e3, Number(liberadoEm) || 0)) return;
+  if (e.get('situacao') !== 'ATIVA') throw erro('failed-precondition', 'A empresa deste login não está ativa no DATACON. Fale com o administrador.');
+  const r = await enviarMinhasMetas(tid, mesAtual()).catch((x: any) => ({ ok: false, mensagem: String(x?.message || x), pessoas: 0 }));
+  if (r.ok) return;
+  const nome = String(e.get('nome') || '').trim(), quem = nome ? `A empresa ${nome}` : 'A sua empresa';
+  if (!(await destinoMetas(tid))) {
+    if (!(await metasNaPlataforma())) throw erro('failed-precondition', 'O envio ao Minhas Metas está desligado na plataforma DATACON. O Admin Master liga no portal da plataforma, em Minhas Metas.');
+    throw erro('failed-precondition', `${quem} ainda não autorizou o envio ao Minhas Metas. Quem administra a empresa marca a autorização no DATACON, em Metas, no quadro do Minhas Metas. Depois é só entrar de novo.`);
+  }
+  // o Minhas Metas já recebeu esta empresa antes: deixa seguir com o que já está lá
+  if (u?.ok === true) return;
+  throw erro('failed-precondition', `O Minhas Metas ainda não recebeu os dados ${nome ? 'da empresa ' + nome : 'da sua empresa'}. Motivo: ${String(r.mensagem || 'sem resposta').slice(0, 160)}. Tente de novo em alguns minutos.`);
 }
 
 export const statusIntegracaoMetas = chamada('statusIntegracaoMetas', async (req) => {
