@@ -22,6 +22,8 @@ const NOME_PAPEL: Record<string, string> = { ADMIN: 'Dono', GERENTE: 'Gerente', 
 
 /** Conta separada só para o Minhas Metas: não é membro de empresa nem da plataforma, então não abre o DATACON. */
 const UID_METAS = (uid: string) => 'mm_' + uid;
+/** Empresa e perfil do login liberado: o Minhas Metas usa para achar as lojas do dono se a lista de logins ainda não chegou. */
+const claimsEmpresa = (s: { get(c: string): any }) => ({ metasTid: String(s.get('tid') || '').slice(0, 60), metasPapel: String(s.get('papel') || '') });
 async function contaBloqueada(uid: string) { return (await db.collection('contas').doc(uid).get()).get('bloqueadoPlataforma') === true; }
 async function tokenMetas(uid: string, extra: Record<string, unknown> = {}) {
   if (await contaBloqueada(uid)) throw erro('permission-denied', 'Acesso bloqueado. Fale com o suporte DATACON.');
@@ -158,6 +160,20 @@ export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
 
 const falhaLogin = () => erro('permission-denied', 'Matrícula ou senha incorretas.');
 const MATS_METAS = db.collection('matriculas');
+/** A conta da plataforma (Admin Master ou equipe do suporte) por trás da matrícula ou do e-mail digitado, se houver. */
+async function contaPlataformaMetas(mat: string, email: string) {
+  if (mat) {
+    const m = await MATS_METAS.doc(mat).get();
+    const u = m.exists && m.get('uid') ? await auth.getUser(String(m.get('uid'))).catch(() => null) : null;
+    if (u && (u.customClaims as any)?.plat) return { u, m };
+    return null;
+  }
+  if (email) {
+    const u = await auth.getUserByEmail(email).catch(() => null);
+    if (u && (u.customClaims as any)?.plat) return { u, m: null as FirebaseFirestore.DocumentSnapshot | null };
+  }
+  return null;
+}
 /** Confere a senha do DATACON da própria pessoa (a mesma conta), sem abrir sessão no DATACON. */
 async function senhaDoDatacon(email: string, senha: string, d: any): Promise<boolean> {
   const chave = String(process.env.FIREBASE_API_KEY || d.chaveWeb || '');
@@ -187,7 +203,7 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
     const h = hashSenha(nova);
     await s.ref.update({ senhaSal: h.sal, senhaHash: h.hash, senhaPadrao: false, primeiroHash: null, primeiroExpira: null, senhaTrocadaEm: agora(), falhas: 0, falhasDia: 0, ultimoAcesso: agora() });
     await garantirMetasNoLogin(String(s.get('tid') || ''), Number(s.get('aprovadoEm')) || 0);
-    return { token: await tokenMetas(String(s.get('uid'))) };
+    return { token: await tokenMetas(String(s.get('uid')), claimsEmpresa(s)) };
   }
   if (!login || !senha) throw erro('invalid-argument', 'Preencha a matrícula e a senha.');
   let docs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
@@ -196,33 +212,24 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
   else if (email) docs = (await LOG.where('email', '==', email).limit(5).get()).docs;
   else if (cpf.length === 11) docs = (await LOG.where('cpf', '==', cpf).limit(5).get()).docs;
   else throw erro('invalid-argument', 'Digite a sua matrícula do DATACON (7 números).');
-  // Admin Master entrando pela matrícula da plataforma: confere a senha dele do DATACON (12/12: matrícula e senha, sem autenticador)
-  if (mat && !docs.some((x) => x.get('situacao') === 'APROVADO')) {
-    const m = await MATS_METAS.doc(mat).get();
-    const u = m.exists && m.get('tipo') === 'SUPORTE' ? await auth.getUser(String(m.get('uid') || '')).catch(() => null) : null;
-    if (u && (u.customClaims as any)?.plat && u.email) {
-      if (Number(m.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
-      if (!(await senhaDoDatacon(u.email, senha, d))) {
-        const f = (Number(m.get('falhas')) || 0) + 1;
-        await m.ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 60e3 } : { falhas: f }).catch(() => null);
-        throw falhaLogin();
-      }
-      if (m.get('falhas')) await m.ref.update({ falhas: 0 }).catch(() => null);
-      await garantirMetasNoLogin(tidDemo(u.uid), 0, true);
-      return { token: await tokenMetas(u.uid, { metasMaster: true }), master: true };
+  // 12/12 (2): o Admin Master é conferido primeiro, pela conta da plataforma (matrícula ou e-mail), mesmo quando a Empresa de teste
+  // dele já tem um login liberado no Minhas Metas. Vale a senha do DATACON (do e-mail da conta ou do índice da matrícula) ou a do Minhas Metas.
+  const plat = await contaPlataformaMetas(mat, email);
+  if (plat) {
+    const { u, m } = plat;
+    if (m && Number(m.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
+    const meu = docs.find((x) => x.get('situacao') === 'APROVADO' && String(x.get('uid')) === u.uid);
+    const okM = !!meu && meu.get('senhaPadrao') !== true && senhaConfere(senha, meu.get('senhaSal'), meu.get('senhaHash'));
+    let okD = false;
+    if (!okM) for (const e of [...new Set([u.email, m?.get('email'), meu?.get('email')].map((x) => String(x || '').toLowerCase().trim()).filter(Boolean))]) if (await senhaDoDatacon(e, senha, d)) { okD = true; break; }
+    if (!okM && !okD) {
+      if (m) { const f = (Number(m.get('falhas')) || 0) + 1; await m.ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 60e3 } : { falhas: f }).catch(() => null); }
+      throw falhaLogin();
     }
-  }
-  // Admin Master (conta da plataforma) entrando pelo e-mail: confere a senha dele do DATACON; o código do autenticador vem depois
-  if (email && !docs.some((x) => x.get('situacao') === 'APROVADO')) {
-    const u = await auth.getUserByEmail(email).catch(() => null);
-    if (u && (u.customClaims as any)?.plat) {
-      const chave = String(process.env.FIREBASE_API_KEY || d.chaveWeb || '');
-      if (!/^[A-Za-z0-9_-]{20,60}$/.test(chave)) throw erro('failed-precondition', 'Entrada indisponível neste aplicativo.');
-      const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: senha, returnSecureToken: false }) });
-      if (!r.ok) throw falhaLogin();
-      await garantirMetasNoLogin(tidDemo(u.uid), 0, true);
-      return { token: await tokenMetas(u.uid, { metasMaster: true }), master: true };
-    }
+    if (m?.get('falhas')) await m.ref.update({ falhas: 0 }).catch(() => null);
+    // a Empresa de teste vai ao Minhas Metas na hora; se o envio falhar, a entrada segue e o Minhas Metas explica o que falta
+    await garantirMetasNoLogin(tidDemo(u.uid), 0, true).catch(() => null);
+    return { token: await tokenMetas(u.uid, { metasMaster: true }), master: true };
   }
   if (docs.length > 1) docs = docs.filter((x) => x.get('situacao') === 'APROVADO');
   if (docs.length > 1) throw erro('failed-precondition', 'Esse login está em mais de uma empresa. Entre com a sua matrícula.');
@@ -252,5 +259,5 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
   }
   await ref.update({ falhas: 0, ultimoAcesso: agora() });
   await garantirMetasNoLogin(String(s.get('tid') || ''), Number(s.get('aprovadoEm')) || 0);
-  return { token: await tokenMetas(String(s.get('uid'))) };
+  return { token: await tokenMetas(String(s.get('uid')), claimsEmpresa(s)) };
 });

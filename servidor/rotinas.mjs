@@ -10755,6 +10755,7 @@ var URL_METAS = () => String(process.env.METAS_URL || "https://nexumrh.github.io
 var PAPEIS_METAS = ["ADMIN", "GERENTE", "VENDEDOR"];
 var NOME_PAPEL2 = { ADMIN: "Dono", GERENTE: "Gerente", VENDEDOR: "Vendedor" };
 var UID_METAS = (uid) => "mm_" + uid;
+var claimsEmpresa = (s) => ({ metasTid: String(s.get("tid") || "").slice(0, 60), metasPapel: String(s.get("papel") || "") });
 async function contaBloqueada(uid) {
   return (await db.collection("contas").doc(uid).get()).get("bloqueadoPlataforma") === true;
 }
@@ -10887,6 +10888,19 @@ var metasLoginsAcao = chamada("metasLoginsAcao", async (req) => {
 });
 var falhaLogin = () => erro("permission-denied", "Matr\xEDcula ou senha incorretas.");
 var MATS_METAS = db.collection("matriculas");
+async function contaPlataformaMetas(mat, email) {
+  if (mat) {
+    const m = await MATS_METAS.doc(mat).get();
+    const u = m.exists && m.get("uid") ? await auth2.getUser(String(m.get("uid"))).catch(() => null) : null;
+    if (u && u.customClaims?.plat) return { u, m };
+    return null;
+  }
+  if (email) {
+    const u = await auth2.getUserByEmail(email).catch(() => null);
+    if (u && u.customClaims?.plat) return { u, m: null };
+  }
+  return null;
+}
 async function senhaDoDatacon(email, senha, d) {
   const chave = String(process.env.FIREBASE_API_KEY || d.chaveWeb || "");
   if (!email || !senha || !/^[A-Za-z0-9_-]{20,60}$/.test(chave)) return false;
@@ -10908,7 +10922,7 @@ var entrarMinhasMetas = chamada("entrarMinhasMetas", async (req) => {
     const h = hashSenha(nova);
     await s2.ref.update({ senhaSal: h.sal, senhaHash: h.hash, senhaPadrao: false, primeiroHash: null, primeiroExpira: null, senhaTrocadaEm: agora(), falhas: 0, falhasDia: 0, ultimoAcesso: agora() });
     await garantirMetasNoLogin(String(s2.get("tid") || ""), Number(s2.get("aprovadoEm")) || 0);
-    return { token: await tokenMetas(String(s2.get("uid"))) };
+    return { token: await tokenMetas(String(s2.get("uid")), claimsEmpresa(s2)) };
   }
   if (!login || !senha) throw erro("invalid-argument", "Preencha a matr\xEDcula e a senha.");
   let docs = [];
@@ -10919,31 +10933,29 @@ var entrarMinhasMetas = chamada("entrarMinhasMetas", async (req) => {
   } else if (email) docs = (await LOG.where("email", "==", email).limit(5).get()).docs;
   else if (cpf.length === 11) docs = (await LOG.where("cpf", "==", cpf).limit(5).get()).docs;
   else throw erro("invalid-argument", "Digite a sua matr\xEDcula do DATACON (7 n\xFAmeros).");
-  if (mat && !docs.some((x) => x.get("situacao") === "APROVADO")) {
-    const m = await MATS_METAS.doc(mat).get();
-    const u = m.exists && m.get("tipo") === "SUPORTE" ? await auth2.getUser(String(m.get("uid") || "")).catch(() => null) : null;
-    if (u && u.customClaims?.plat && u.email) {
-      if (Number(m.get("bloqueadoAte")) > agora()) throw erro("resource-exhausted", "Muitas tentativas erradas. Tente de novo em alguns minutos.");
-      if (!await senhaDoDatacon(u.email, senha, d)) {
+  const plat = await contaPlataformaMetas(mat, email);
+  if (plat) {
+    const { u, m } = plat;
+    if (m && Number(m.get("bloqueadoAte")) > agora()) throw erro("resource-exhausted", "Muitas tentativas erradas. Tente de novo em alguns minutos.");
+    const meu = docs.find((x) => x.get("situacao") === "APROVADO" && String(x.get("uid")) === u.uid);
+    const okM = !!meu && meu.get("senhaPadrao") !== true && senhaConfere(senha, meu.get("senhaSal"), meu.get("senhaHash"));
+    let okD = false;
+    if (!okM) {
+      for (const e of [...new Set([u.email, m?.get("email"), meu?.get("email")].map((x) => String(x || "").toLowerCase().trim()).filter(Boolean))]) if (await senhaDoDatacon(e, senha, d)) {
+        okD = true;
+        break;
+      }
+    }
+    if (!okM && !okD) {
+      if (m) {
         const f = (Number(m.get("falhas")) || 0) + 1;
         await m.ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 6e4 } : { falhas: f }).catch(() => null);
-        throw falhaLogin();
       }
-      if (m.get("falhas")) await m.ref.update({ falhas: 0 }).catch(() => null);
-      await garantirMetasNoLogin(tidDemo(u.uid), 0, true);
-      return { token: await tokenMetas(u.uid, { metasMaster: true }), master: true };
+      throw falhaLogin();
     }
-  }
-  if (email && !docs.some((x) => x.get("situacao") === "APROVADO")) {
-    const u = await auth2.getUserByEmail(email).catch(() => null);
-    if (u && u.customClaims?.plat) {
-      const chave = String(process.env.FIREBASE_API_KEY || d.chaveWeb || "");
-      if (!/^[A-Za-z0-9_-]{20,60}$/.test(chave)) throw erro("failed-precondition", "Entrada indispon\xEDvel neste aplicativo.");
-      const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: senha, returnSecureToken: false }) });
-      if (!r.ok) throw falhaLogin();
-      await garantirMetasNoLogin(tidDemo(u.uid), 0, true);
-      return { token: await tokenMetas(u.uid, { metasMaster: true }), master: true };
-    }
+    if (m?.get("falhas")) await m.ref.update({ falhas: 0 }).catch(() => null);
+    await garantirMetasNoLogin(tidDemo(u.uid), 0, true).catch(() => null);
+    return { token: await tokenMetas(u.uid, { metasMaster: true }), master: true };
   }
   if (docs.length > 1) docs = docs.filter((x) => x.get("situacao") === "APROVADO");
   if (docs.length > 1) throw erro("failed-precondition", "Esse login est\xE1 em mais de uma empresa. Entre com a sua matr\xEDcula.");
@@ -10970,7 +10982,7 @@ var entrarMinhasMetas = chamada("entrarMinhasMetas", async (req) => {
   }
   await ref.update({ falhas: 0, ultimoAcesso: agora() });
   await garantirMetasNoLogin(String(s.get("tid") || ""), Number(s.get("aprovadoEm")) || 0);
-  return { token: await tokenMetas(String(s.get("uid"))) };
+  return { token: await tokenMetas(String(s.get("uid")), claimsEmpresa(s)) };
 });
 
 // ../functions/src/comissoes.ts
