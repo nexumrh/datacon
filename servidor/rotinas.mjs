@@ -6243,12 +6243,21 @@ Perfil: ${PAPEL[m.get("papel")] || m.get("papel")}`;
   else if (!emailLigado()) emailErro = "E-mail autom\xE1tico desligado (Brevo n\xE3o configurado). O administrador da empresa gera o link de ativa\xE7\xE3o na tela de usu\xE1rios.";
   else {
     const link = await auth2.generatePasswordResetLink(u.email, { url: `${APP_URL.value()}/entrar` });
-    const corpo = `${topo}\n\nCrie a sua senha nova (6 n\xFAmeros) por este link, v\xE1lido por 1 hora:\n${link}\n\n${fim}`;
+    const corpo = `${topo}
+
+Crie a sua senha nova (6 n\xFAmeros) por este link, v\xE1lido por 1 hora:
+${link}
+
+${fim}`;
     const r = await enviarEmail(email, "Seu acesso ao DATACON", corpo, "reenvio-acesso");
     emailEnviado = r.ok;
     emailErro = r.ok ? null : r.erro || "Falha no envio";
   }
-  const msg = `${topo}\n\n${emailEnviado ? `Mandamos para o seu e-mail cadastrado (${emailMascarado}) o link para criar a senha nova, v\xE1lido por 1 hora.` : "Pe\xE7a ao administrador da sua empresa um link de ativa\xE7\xE3o novo."}\n\n${fim}`;
+  const msg = `${topo}
+
+${emailEnviado ? `Mandamos para o seu e-mail cadastrado (${emailMascarado}) o link para criar a senha nova, v\xE1lido por 1 hora.` : "Pe\xE7a ao administrador da sua empresa um link de ativa\xE7\xE3o novo."}
+
+${fim}`;
   await db.runTransaction(async (tx) => {
     const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
     aP.registrar({ operacao: "Acesso reenviado para usu\xE1rio de empresa", uid: p.uid, nome: p.nome, papel: p.papel, alvo: `${tid}/${uid}` });
@@ -9697,8 +9706,8 @@ var consultarVendaSolution = chamada("consultarVendaSolution", async (req) => {
     aT.registrar({ operacao: "SOLUTION consultou uma venda para cancelamento", uid: p.uid, nome: `${p.nome} (SOLUTION)`, papel: "PLATAFORMA", alvo: v.protocolo, protocolo: v.protocolo, motivo: `Atendimento ${ch.get("protocolo") || ch.id}` });
     aT.fechar();
   });
-  const credito = r2((v.pagamentos || []).filter((p) => p.forma === "CREDITO_TROCA").reduce((s, p) => s + p.valor, 0));
-  const pagoDin = r2((v.pagamentos || []).filter((p) => p.forma !== "CREDITO_TROCA").reduce((s, p) => s + p.valor, 0));
+  const credito = r2((v.pagamentos || []).filter((p2) => p2.forma === "CREDITO_TROCA").reduce((s, p2) => s + p2.valor, 0));
+  const pagoDin = r2((v.pagamentos || []).filter((p2) => p2.forma !== "CREDITO_TROCA").reduce((s, p2) => s + p2.valor, 0));
   return {
     protocolo: v.protocolo,
     situacao: STATUS_VENDA[v.status]?.rotulo || v.status,
@@ -9707,7 +9716,7 @@ var consultarVendaSolution = chamada("consultarVendaSolution", async (req) => {
     vendedor: v.vendedorNome || null,
     cliente: v.cliente?.nome ? String(v.cliente.nome).trim().split(/\s+/)[0] : null,
     total: v.total,
-    pagamentos: (v.pagamentos || []).map((p) => ({ forma: p.forma, valor: p.valor })),
+    pagamentos: (v.pagamentos || []).map((p2) => ({ forma: p2.forma, valor: p2.valor })),
     estornoDinheiro: STATUS_VENDA[v.status]?.aberta ? pagoDin : r2(v.total - credito),
     creditoDevolvido: credito,
     itens: (v.itens || []).map((i) => ({ codigo: i.codigo, descricao: i.descricao, qtd: i.qtd, total: i.total })),
