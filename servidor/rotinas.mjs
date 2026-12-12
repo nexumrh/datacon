@@ -10928,13 +10928,14 @@ async function enviarMinhasMetas(tid, mes) {
   const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
   const [emp, lojasSnap, membros] = await Promise.all([T4(tid).get(), T4(tid).collection("lojas").get(), T4(tid).collection("membros").where("status", "==", "ATIVO").get()]);
   const lojas = lojasSnap.docs.filter((l) => l.get("ativa") !== false && l.get("situacao") !== "INATIVA").map((l) => ({ id: l.id, codigo: String(l.get("codigo") || l.id), nome: String(l.get("nome") || l.get("codigo") || "Loja") }));
-  const ms2 = membros.docs.filter((m) => ["VENDEDOR", "GERENTE"].includes(m.get("papel")) && m.get("cpf"));
+  const master = (m) => m.get("origem") === "ADMIN_MASTER_TESTE";
+  const ms2 = membros.docs.filter((m) => !master(m) && ["VENDEDOR", "GERENTE"].includes(m.get("papel")) && m.get("cpf"));
   const pessoas = ms2.map((m) => {
     const i = por.VENDEDOR[m.id] || zerados();
     return { uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), lojas: m.get("lojas") || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento };
   });
-  const donos = membros.docs.filter((m) => m.get("papel") === "ADMIN").map((m) => ({ uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf") || "", nome: m.get("nome") || "" }));
-  const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, empresaCodigo: emp.get("codigo") || codigoEmpresa(tid), empresaNome: emp.get("nome") || "", mes, enviadoEm: agora(), completo: true, lojas, pessoas, donos }), ts = String(agora());
+  const donos = membros.docs.filter((m) => m.get("papel") === "ADMIN" || master(m)).map((m) => ({ uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf") || "", nome: m.get("nome") || "" }));
+  const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, empresaCodigo: tid.startsWith("DEMO-") ? tid : emp.get("codigo") || codigoEmpresa(tid), empresaNome: emp.get("nome") || "", mes, enviadoEm: agora(), completo: true, lojas, pessoas, donos }), ts = String(agora());
   const assinatura2 = createHmac2("sha256", dest.segredo).update(`${ts}.${corpo}`).digest("hex");
   let ok = false, msg = "";
   try {
