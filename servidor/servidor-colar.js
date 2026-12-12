@@ -1066,7 +1066,9 @@ var init_matriculas = __esm({
         throw erro("permission-denied", "Matr\xEDcula ou senha incorreta.");
       };
       if (!s.exists || !s.get("email")) return falha2();
-      if (d.portal === "suporte" || d.portal === "master") {
+      if (d.portal === "metas") {
+        if (!["MEMBRO", "SUPORTE"].includes(s.get("tipo"))) return falha2();
+      } else if (d.portal === "suporte" || d.portal === "master") {
         if (s.get("tipo") !== "SUPORTE") return falha2();
       } else if (s.get("tipo") !== "MEMBRO") return falha2();
       const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: s.get("email"), password: senha, returnSecureToken: false }) });

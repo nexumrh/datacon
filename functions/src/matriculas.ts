@@ -88,7 +88,9 @@ export const entrarComMatricula = chamada('entrarComMatricula', async (req) => {
   if (Number(s.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
   const falha = async () => { if (s.exists) { const f = (Number(s.get('falhas')) || 0) + 1; await ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 60e3 } : { falhas: f }).catch(() => null); } throw erro('permission-denied', 'Matrícula ou senha incorreta.'); };
   if (!s.exists || !s.get('email')) return falha();
-  if (d.portal === 'suporte' || d.portal === 'master') { if (s.get('tipo') !== 'SUPORTE') return falha(); } else if (s.get('tipo') !== 'MEMBRO') return falha();
+  // no Minhas Metas entram a equipe das empresas e o Admin Master (na Empresa de teste dele)
+  if (d.portal === 'metas') { if (!['MEMBRO', 'SUPORTE'].includes(s.get('tipo'))) return falha(); }
+  else if (d.portal === 'suporte' || d.portal === 'master') { if (s.get('tipo') !== 'SUPORTE') return falha(); } else if (s.get('tipo') !== 'MEMBRO') return falha();
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: s.get('email'), password: senha, returnSecureToken: false }) });
   if (!r.ok) { const j: any = await r.json().catch(() => ({})); if (/USER_DISABLED/.test(j?.error?.message || '')) throw erro('permission-denied', 'Acesso bloqueado. Fale com o administrador.'); if (/TOO_MANY/.test(j?.error?.message || '')) throw erro('resource-exhausted', 'Muitas tentativas. Tente de novo em alguns minutos.'); return falha(); }
   if (s.get('falhas')) await ref.update({ falhas: 0 }).catch(() => null);
