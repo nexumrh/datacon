@@ -16,7 +16,7 @@ import { perfilRamo, fracionada, UNIDADES } from '@nucleo/ramos';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
 const Carregando = () => <p className="mut">Carregando…</p>;
-const FORMAS_VENDA = Object.entries(FORMAS).filter(([k]) => k !== 'CREDITO_TROCA');
+const FORMAS_VENDA = Object.entries(FORMAS).filter(([k]) => k !== 'CREDITO_TROCA' && k !== 'CASHBACK');
 const MOTIVOS: Record<string, string> = { PRECO: 'Preço', SEM_ESTOQUE: 'Sem o produto desejado', CREDITO_NEGADO: 'Crédito ou financiamento negado', DESISTENCIA: 'Cliente desistiu', CONCORRENCIA: 'Comprou na concorrência', PAGAMENTO_NAO_CONFIRMADO: 'Pagamento não confirmado', OUTRO: 'Outro' };
 const COR: Record<string, string> = { ORCAMENTO: 'azul', DESCONTO_PENDENTE: 'alerta', AGUARDANDO_PAGAMENTO: 'alerta', RESERVA_VENCIDA: 'erro', PAGA: 'ok', PERDIDA: '', CANCELADA: '', ORCAMENTO_VENCIDO: '', DEVOLVIDA: '', DEVOLVIDA_PARCIAL: 'alerta' };
 export const SeloVenda = ({ s }: { s: string }) => <span className={'selo ' + (COR[s] ?? '')}>{STATUS_VENDA[s]?.rotulo || s}</span>;
@@ -51,7 +51,7 @@ function EditorPagamentos({ total, pag, setPag, parcelasMax }: { total: number; 
 /** Cliente: busca por CPF; se não existir, cadastro rápido. */
 function SeletorCliente({ cliente, setCliente, lojaId }: { cliente: any; setCliente: (c: any) => void; lojaId: string }) {
   const [cpf, setCpf] = useState(''); const [novo, setNovo] = useState<any>(null); const toast = useToast(); const s = useSessao();
-  if (cliente) return <div className="linha entre"><div><b>{cliente.nome}</b><div className="peq mut">CPF {cliente.cpfMasc}{cliente.compras ? ` · ${cliente.compras} compra(s)` : ''}</div></div><button className="btn sec sm" onClick={() => setCliente(null)}>Trocar</button></div>;
+  if (cliente) return <div className="linha entre"><div><b>{cliente.nome}</b><div className="peq mut">CPF {cliente.cpfMasc}{cliente.compras ? ` · ${cliente.compras} compra(s)` : ''}{cliente.cashback > 0 ? ` · cashback ${brl(cliente.cashback)} para usar no caixa` : ''}</div></div><button className="btn sec sm" onClick={() => setCliente(null)}>Trocar</button></div>;
   return <div className="col">
     <div className="linha"><input className="inp" inputMode="numeric" style={{ flex: 1 }} placeholder="CPF do cliente" value={cpf} onChange={(e) => setCpf(mascaraCpf(e.target.value))} />
       <BotaoAcao classe="btn sec" desabilitado={!cpfValido(cpf)} acao={async () => { const r = await api('buscarClientePorCpf', { cpf }); if (r.cliente) setCliente(r.cliente); else if (s.pode('clientes.cadastrar')) setNovo({ nome: '', cpf, telefone: '', email: '', nascimento: '', logradouro: '', numero: '', bairro: '', cidade: '', uf: 'PR', cep: '', consentimentoMarketing: false }); else toast('Cliente não cadastrado.', true); }}>Buscar</BotaoAcao></div>
@@ -277,7 +277,7 @@ export function Vendas() {
 
         {etapa === 2 && <div className="col">
           <h2 className="ds-titulo">Dados do cliente</h2>
-          {cliente ? <div className="card col" style={{ background: 'var(--fundo)' }}><div className="linha entre"><div><b>{cliente.nome}</b><div className="peq mut">CPF {cliente.cpfMasc}{cliente.compras ? ` · ${cliente.compras} compra(s)` : ''}{cliente.novo ? ' · cadastrado agora' : ' · já cadastrado'}</div></div>{!trocaDe && <button className="btn sec sm" onClick={() => { setCliente(null); setCpf(''); }}>Trocar cliente</button>}</div></div> : <>
+          {cliente ? <div className="card col" style={{ background: 'var(--fundo)' }}><div className="linha entre"><div><b>{cliente.nome}</b><div className="peq mut">CPF {cliente.cpfMasc}{cliente.compras ? ` · ${cliente.compras} compra(s)` : ''}{cliente.novo ? ' · cadastrado agora' : ' · já cadastrado'}{cliente.cashback > 0 ? ` · cashback ${brl(cliente.cashback)} para usar no caixa` : ''}</div></div>{!trocaDe && <button className="btn sec sm" onClick={() => { setCliente(null); setCpf(''); }}>Trocar cliente</button>}</div></div> : <>
             <div className="ds-faixa">Dados pessoais</div>
             <div className="ds-grade" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,2fr) minmax(0,.9fr)' }}>
               <Campo rotulo="* CPF"><div className="linha" style={{ flexWrap: 'nowrap' }}><input className="inp" inputMode="numeric" placeholder="INFORME O CPF" value={novoCli ? novoCli.cpf : cpf} disabled={Boolean(novoCli)} onChange={(e) => setCpf(mascaraCpf(e.target.value))} onKeyDown={(e) => { if (e.key === 'Enter') buscarCpf().catch((er) => toast(er.message, true)); }} />{!novoCli && <BotaoAcao classe="btn sec" desabilitado={!cpfValido(cpf)} acao={buscarCpf}>Buscar</BotaoAcao>}</div></Campo>

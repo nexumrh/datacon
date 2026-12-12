@@ -12,11 +12,12 @@ import { SeloVenda } from './vendas';
 /** Portal separado do caixa (repositório datacon-caixa). Só o sistema principal define; no próprio portal fica vazio. */
 const URL_CAIXA = String(import.meta.env.VITE_URL_CAIXA || '');
 import { FORMAS } from '@nucleo/vendas';
+import { saldoValido } from '@nucleo/fidelidade';
 
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
 const Carregando = () => <p className="mut">Carregando…</p>;
 const NOME: Record<string, string> = { ...FORMAS, ESTORNO_CARTAO: 'Estorno no cartão' };
-const FORMAS_REC = Object.entries(FORMAS).filter(([k]) => k !== 'CREDITO_TROCA');
+const FORMAS_REC = Object.entries(FORMAS).filter(([k]) => k !== 'CREDITO_TROCA' && k !== 'CASHBACK');
 
 /** Formulário de recebimento de uma venda pelo caixa aberto (usado aqui e no detalhe da ordem). */
 export function ReceberVenda({ v, caixaId, aoFechar }: { v: any; caixaId: string; aoFechar: () => void }) {
@@ -24,6 +25,10 @@ export function ReceberVenda({ v, caixaId, aoFechar }: { v: any; caixaId: string
   const prev = (v.pagamentosPrevistos || [])[0];
   const [m, setM] = useState<any>({ forma: prev?.forma && prev.forma !== 'CREDITO_TROCA' ? prev.forma : 'DINHEIRO', valor: restante.toFixed(2), parcelas: prev?.parcelas || 1, parceiro: prev?.parceiro || '' });
   const [nota, setNota] = useState<any>(null), [idem] = useState(novaChave);
+  // cashback (novidade 19): saldo do cliente da venda, lido do cadastro (só aparece quando há saldo que ainda vale)
+  const [cash, setCash] = useState(0);
+  useEffect(() => { if (!v.clienteId || !s.tid) return; getDoc(doc(db, 'tenants', s.tid, 'clientes', v.clienteId)).then((d) => setCash(d.exists() ? saldoValido(d.data(), Date.now()) : 0)).catch(() => setCash(0)); }, [v.clienteId, s.tid]);
+  const formasRec = cash > 0 ? [...FORMAS_REC, ['CASHBACK', `Cashback do cliente (${brl(cash)})`]] : FORMAS_REC;
   async function receber() {
     if (!navigator.onLine) throw new Error('Sem internet: o pagamento só pode ser confirmado com conexão. A venda continua aguardando pagamento.');
     const r = await api('confirmarPagamento', { vendaId: v.id, caixaId, ...m, valor: Number(m.valor), parcelas: Number(m.parcelas), _idem: idem });
@@ -42,10 +47,11 @@ export function ReceberVenda({ v, caixaId, aoFechar }: { v: any; caixaId: string
       <div className="peq mut">{v.clienteNome} · {v.itens.map((i: any) => i.descricao).join(', ')}</div>
       {(v.pagamentosPrevistos || []).length > 0 && <div className="peq">Combinado na venda: {v.pagamentosPrevistos.map((p: any) => `${NOME[p.forma]} ${brl(p.valor)}${p.parcelas > 1 ? ` em ${p.parcelas}x` : ''}`).join(' + ')}</div>}
       <div className="grade g2">
-        <Campo rotulo="Forma"><select className="inp" value={m.forma} onChange={(e) => setM({ ...m, forma: e.target.value })}>{FORMAS_REC.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Campo>
+        <Campo rotulo="Forma"><select className="inp" value={m.forma} onChange={(e) => setM({ ...m, forma: e.target.value, ...(e.target.value === 'CASHBACK' ? { valor: Math.min(cash, restante).toFixed(2) } : {}) })}>{formasRec.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Campo>
         <Campo rotulo={m.forma === 'DINHEIRO' ? 'Valor recebido do cliente' : 'Valor'}><input className="inp" type="number" step="0.01" value={m.valor} onChange={(e) => setM({ ...m, valor: e.target.value })} /></Campo>
         {m.forma === 'CREDITO' && <Campo rotulo="Parcelas"><select className="inp" value={m.parcelas} onChange={(e) => setM({ ...m, parcelas: e.target.value })}>{Array.from({ length: Number(cfg.parcelasMax) || 12 }, (_, i) => i + 1).map((i) => <option key={i}>{i}</option>)}</select></Campo>}
         {['DEBITO', 'CREDITO', 'PIX'].includes(m.forma) && <span className="peq mut">Passe na maquininha. Não precisa digitar NSU nem comprovante.</span>}
+        {m.forma === 'CASHBACK' && <span className="peq mut">Sai do saldo de cashback do cliente ({brl(cash)}). Não entra dinheiro na gaveta.</span>}
 
         {m.forma === 'FINANCIAMENTO' && <Campo rotulo="Nome da financeira"><input className="inp" list="lista-fin-caixa" placeholder="Escolha ou digite" value={m.parceiro || ''} onChange={(e) => setM({ ...m, parceiro: e.target.value })} /><datalist id="lista-fin-caixa">{['NexumCell', 'PayJoy', 'Odres Cred', 'Dimo', 'BMP', 'Banqi', 'Koin', 'Boleto Flex', 'Crediário próprio'].map((f) => <option key={f} value={f} />)}</datalist></Campo>}
       </div>

@@ -444,6 +444,26 @@ async function destinoMetas(tid: string) {
   return null;
 }
 
+// ---------- Fase 5: registro dos envios ao Minhas Metas e fila de novas tentativas ----------
+// Só dados técnicos (empresa, mês, resultado e o erro); nenhum dado de venda ou de pessoa.
+const FILA_INT = db.collection('integracaoFila'), EVENTOS_INT = db.collection('integracaoEventos');
+const ESPERAS_INT = [5, 30, 120, 360, 1440].map((m) => m * 6e4), MAX_TENTATIVAS_INT = 6;
+/** Quando tentar de novo: 5 min, 30 min, 2 h, 6 h e depois 24 h. */
+export function proximaTentativa(tentativas: number, em: number) { return em + ESPERAS_INT[Math.min(Math.max(tentativas, 1), ESPERAS_INT.length) - 1]; }
+async function registrarEnvioMetas(tid: string, mes: string, ok: boolean, msg: string) {
+  const ref = FILA_INT.doc(`metas_${tid}_${mes}`), em = agora(), ant = await ref.get();
+  if (ok) {
+    if (ant.exists) {
+      await ref.delete();
+      await EVENTOS_INT.add({ direcao: 'SAIDA', destino: 'MINHAS_METAS', tid, mes, ok: true, mensagem: 'Envio normalizado depois de falha', em, expiraEm: new Date(em + 30 * 864e5) });
+    }
+    return;
+  }
+  const tentativas = (Number(ant.get('tentativas')) || 0) + 1;
+  await ref.set({ tipo: 'MINHAS_METAS', tid, mes, tentativas, situacao: tentativas >= MAX_TENTATIVAS_INT ? 'FALHOU' : 'PENDENTE', proximaEm: proximaTentativa(tentativas, em), ultimoErro: String(msg).slice(0, 200), primeiraFalhaEm: ant.get('primeiraFalhaEm') || em, em }, { merge: true });
+  await EVENTOS_INT.add({ direcao: 'SAIDA', destino: 'MINHAS_METAS', tid, mes, ok: false, mensagem: String(msg).slice(0, 200), tentativa: tentativas, em, expiraEm: new Date(em + 30 * 864e5) });
+}
+
 /** Monta e envia ao Minhas Metas (NexumCell) o realizado do mês de cada vendedor e gerente, loja a loja. Pessoas sem venda vão com zero. */
 export async function enviarMinhasMetas(tid: string, mes: string) {
   const dest = await destinoMetas(tid);
@@ -463,13 +483,16 @@ export async function enviarMinhasMetas(tid: string, mes: string) {
   // a Empresa de teste de cada Admin Master vai com o próprio código (DEMO-...), para não misturar com a de outra conta da plataforma
   const corpo = JSON.stringify({ origem: 'DATACON', acao: 'datacon', empresa: tid, empresaCodigo: tid.startsWith('DEMO-') ? tid : emp.get('codigo') || codigoEmpresa(tid), empresaNome: emp.get('nome') || '', mes, enviadoEm: agora(), completo: true, lojas, pessoas, donos }), ts = String(agora());
   const assinatura = createHmac('sha256', dest.segredo).update(`${ts}.${corpo}`).digest('hex');
+  // Fase 5: assinatura v2 com identificador unico e destino dentro do texto assinado (a v1 segue junto para servidores antigos)
+  const idMsg = randomBytes(16).toString('hex'), assinaturaV2 = createHmac('sha256', dest.segredo).update(`v2.${ts}.${idMsg}.datacon-metas.${corpo}`).digest('hex');
   let ok = false, msg = '';
   try {
-    const r = await fetch(dest.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': assinatura }, body: corpo, signal: AbortSignal.timeout(20000) });
+    const r = await fetch(dest.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': assinatura, 'X-Datacon-Versao': '2', 'X-Datacon-Id': idMsg, 'X-Datacon-Destino': 'datacon-metas', 'X-Datacon-Assinatura-V2': assinaturaV2 }, body: corpo, signal: AbortSignal.timeout(20000) });
     const j: any = await r.json().catch(() => ({}));
     ok = r.ok; msg = ok ? `${j.gravados ?? 0} pessoa(s) de ${j.escopos ?? lojas.length} loja(s) atualizada(s) no Minhas Metas` : (j.erro || `HTTP ${r.status}`);
   } catch (e: any) { msg = e?.name === 'TimeoutError' ? 'O servidor do Minhas Metas não respondeu.' : String(e?.message || e); }
   await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length, origem: dest.origem } }, { merge: true });
+  await registrarEnvioMetas(tid, mes, ok, msg).catch(() => null);
   return { ok, mensagem: msg, pessoas: pessoas.length };
 }
 
@@ -513,6 +536,13 @@ export const metasPendentesAgendada = onSchedule({ schedule: 'every 5 minutes', 
     const agoraP = await p.ref.get();
     if (!agoraP.exists || Number(agoraP.get('em')) <= marcada) await p.ref.delete().catch(() => null);
   }
+  // Fase 5: novas tentativas dos envios que falharam; empresa inativa ou com o envio desligado sai da fila
+  for (const f of (await FILA_INT.where('situacao', '==', 'PENDENTE').limit(50).get()).docs) {
+    if ((Number(f.get('proximaEm')) || 0) > agora()) continue;
+    const tid = String(f.get('tid') || ''), e = await T(tid).get();
+    if (!e.exists || e.get('situacao') !== 'ATIVA' || !(await destinoMetas(tid))) { await f.ref.delete().catch(() => null); continue; }
+    await enviarMinhasMetas(tid, String(f.get('mes'))).catch(() => null);
+  }
 });
 
 // ------------------------------------------------------------------ Minhas Metas: ligado uma vez pela plataforma, vale para todas as empresas
@@ -525,13 +555,21 @@ export const statusMetasPlataforma = chamada('statusMetasPlataforma', async (req
     const d = await metasPlataforma();
     if (!d) teste = { ok: false, mensagem: 'Integração desligada.' };
     else try {
-      const corpo = JSON.stringify({ origem: 'DATACON', acao: 'ping' }), ts = String(agora());
-      const r = await fetch(d.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': createHmac('sha256', d.segredo).update(`${ts}.${corpo}`).digest('hex') }, body: corpo, signal: AbortSignal.timeout(15000) });
+      const corpo = JSON.stringify({ origem: 'DATACON', acao: 'ping' }), ts = String(agora()), idP = randomBytes(16).toString('hex');
+      const r = await fetch(d.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': createHmac('sha256', d.segredo).update(`${ts}.${corpo}`).digest('hex'), 'X-Datacon-Versao': '2', 'X-Datacon-Id': idP, 'X-Datacon-Destino': 'datacon-metas', 'X-Datacon-Assinatura-V2': createHmac('sha256', d.segredo).update(`v2.${ts}.${idP}.datacon-metas.${corpo}`).digest('hex') }, body: corpo, signal: AbortSignal.timeout(15000) });
       const j: any = await r.json().catch(() => ({}));
       teste = r.ok ? { ok: true, mensagem: 'Conectado ao Minhas Metas da NexumCell.' } : { ok: false, mensagem: j.erro || `HTTP ${r.status}` };
     } catch (e: any) { teste = { ok: false, mensagem: e?.name === 'TimeoutError' ? 'O servidor da NexumCell não respondeu.' : String(e?.message || e) }; }
   }
-  return { ativo: porVariavel || !!c.get('ativo'), porVariavel, url: c.get('url') || urlMinhasMetas(), temSegredo: porVariavel || !!c.get('segredo'), atualizadoPor: c.get('atualizadoPor') || null, teste };
+  // Fase 5: painel das integrações (empresa, mês, situação e o erro técnico; nenhum dado comercial)
+  if (req.data?.reenviar) {
+    const ref = FILA_INT.doc(String(req.data.reenviar).replace(/[^\w-]/g, '').slice(0, 150)), f = await ref.get();
+    if (!f.exists) throw erro('not-found', 'Este envio não está mais na fila.');
+    await ref.set({ situacao: 'PENDENTE', tentativas: 0, proximaEm: agora(), reenviadoEm: agora() }, { merge: true });
+  }
+  const fila = (await FILA_INT.orderBy('em', 'desc').limit(30).get()).docs.map((d) => ({ id: d.id, empresa: String(d.get('tid') || ''), mes: d.get('mes') || '', situacao: d.get('situacao') || '', tentativas: d.get('tentativas') || 0, proximaEm: d.get('proximaEm') || null, erro: d.get('ultimoErro') || '', desde: d.get('primeiraFalhaEm') || null }));
+  const falhas24h = (await EVENTOS_INT.where('em', '>=', agora() - 864e5).limit(500).get()).docs.filter((d) => d.get('ok') === false).length;
+  return { ativo: porVariavel || !!c.get('ativo'), porVariavel, url: c.get('url') || urlMinhasMetas(), temSegredo: porVariavel || !!c.get('segredo'), atualizadoPor: c.get('atualizadoPor') || null, teste, integracao: { fila, falhas24h } };
 });
 
 export const salvarMetasPlataforma = chamada('salvarMetasPlataforma', async (req) => {

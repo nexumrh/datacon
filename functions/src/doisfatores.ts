@@ -16,6 +16,9 @@ import { cifrar, decifrar } from './lib/cifra';
 import { chaveDaPlataforma } from './chaves';
 import { novoSegredo, verificar, urlOtp } from './lib/totp';
 
+/** Sessão do Minhas Metas (conta mm_<uid>): confere o código do autenticador da pessoa (metasDe), sem abrir o DATACON. */
+function metasDeReq(req: any): string { const uid = String(req.auth?.uid || ''), de = req.auth?.token?.metasDe; return typeof de === 'string' && de && uid === 'mm_' + de ? de : ''; }
+function naoNoMetas(uid: string) { if (uid.startsWith('mm_')) throw erro('permission-denied', 'Configure a verificação em duas etapas no DATACON.'); }
 const SEG = (uid: string) => db.collection('segredos2fa').doc(uid);
 async function marcarLogin(uid: string, authTime: number, extra: Record<string, unknown> = {}) {
   const u = await auth.getUser(uid);
@@ -43,7 +46,7 @@ async function conferir(uid: string, cod: string) {
 
 /** Começa o cadastro: gera a chave e devolve o endereço para o QR Code. */
 export const iniciar2fa = chamada('iniciar2fa', async (req) => {
-  const uid = exigirLogin(req), atual = await SEG(uid).get();
+  const uid = exigirLogin(req); naoNoMetas(uid); const atual = await SEG(uid).get();
   if (atual.get('ativo')) throw erro('failed-precondition', 'A verificação em duas etapas já está ativa.');
   const sg = novoSegredo();
   await SEG(uid).set({ segredo: cifrar(await chaveDaPlataforma(), sg), ativo: false, criadoEm: agora(), falhas: 0 });
@@ -51,7 +54,7 @@ export const iniciar2fa = chamada('iniciar2fa', async (req) => {
 });
 /** Confirma o primeiro código: ativa e já libera este login. */
 export const confirmar2fa = chamada('confirmar2fa', async (req) => {
-  const uid = exigirLogin(req), s = await conferir(uid, req.data?.codigo);
+  const uid = exigirLogin(req); naoNoMetas(uid); const s = await conferir(uid, req.data?.codigo);
   if (s.get('ativo')) throw erro('failed-precondition', 'Já estava ativa.');
   await SEG(uid).update({ ativo: true, ativadoEm: agora() });
   await marcarLogin(uid, Number(req.auth!.token.auth_time), { exige2fa: true });
@@ -59,7 +62,10 @@ export const confirmar2fa = chamada('confirmar2fa', async (req) => {
 });
 /** Código pedido a cada login de quem tem a verificação ativa. */
 export const verificar2fa = chamada('verificar2fa', async (req) => {
-  const uid = exigirLogin(req), s = await conferir(uid, req.data?.codigo);
+  // na sessão do Minhas Metas o código é o do autenticador da própria pessoa (metasDe)
+  const uid = exigirLogin(req), de = metasDeReq(req);
+  if (de && (await db.collection('contas').doc(de).get()).get('bloqueadoPlataforma') === true) throw erro('permission-denied', 'Acesso bloqueado. Fale com o suporte DATACON.');
+  const s = await conferir(de || uid, req.data?.codigo);
   if (!s.get('ativo')) throw erro('failed-precondition', 'Verificação em duas etapas não ativada.');
   await marcarLogin(uid, Number(req.auth!.token.auth_time), { exige2fa: true });
   return { ok: true };
@@ -70,7 +76,7 @@ export const status2fa = chamada('status2fa', async (req) => {
 });
 /** Desligar: só usuários de empresa (plataforma é obrigatória), com um código válido. */
 export const desativar2fa = chamada('desativar2fa', async (req) => {
-  const uid = exigirLogin(req);
+  const uid = exigirLogin(req); naoNoMetas(uid);
   if (req.auth!.token.plat) throw erro('failed-precondition', 'Na plataforma a verificação em duas etapas é obrigatória.');
   await conferir(uid, req.data?.codigo);
   await SEG(uid).delete();

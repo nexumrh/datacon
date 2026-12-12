@@ -58,7 +58,7 @@ export const executarConciliacao = chamada('executarConciliacao', async (req) =>
         let sit = p.conciliadoManual ? 'CONCILIADO' : 'PENDENTE', det = '';
         if (p.forma === 'DINHEIRO') sit = caixasFechados.has(p.caixaId) ? 'CONCILIADO' : 'PENDENTE', det = sit === 'PENDENTE' ? 'Caixa ainda não fechado' : '';
         else if (p.forma === 'FINANCIAMENTO') sit = recebFin.has(k) ? 'CONCILIADO' : 'PENDENTE', det = sit === 'PENDENTE' ? 'Repasse do parceiro não recebido' : '';
-        else if (p.forma === 'CREDITO_TROCA') sit = 'CONCILIADO';
+        else if (p.forma === 'CREDITO_TROCA' || p.forma === 'CASHBACK') sit = 'CONCILIADO';
         else if (x && !p.conciliadoManual) { sit = x.situacao; det = x.detalhe || ''; }
         return { ...p, conciliado: sit === 'CONCILIADO', conciliacao: { situacao: sit, detalhe: det || null, origem: x?.origem || null, taxaReal: x?.taxa ?? null, liquidoReal: x?.liquido ?? null, em: agora() } };
       });

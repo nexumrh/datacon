@@ -3,7 +3,8 @@ import { FieldValue } from 'firebase-admin/firestore';
  * CENTRAL DO SOLUTION (portal suporte-datacon): o CRM da equipe de suporte da plataforma.
  *
  * - Atendimento: assumir o chamado (saudação automática com o nome e a matrícula do atendente), responder com
- *   arquivos, notas internas (só a equipe vê), transferir para um colega e concluir.
+ *   arquivos, notas internas (só a equipe vê), transferir para um colega, chamar um colega para ajudar na mesma
+ *   conversa (sem transferir) e concluir.
  * - Ficha da pessoa: nome completo, matrícula, CPF, telefone, e-mail, perfil, empresa e loja. Cada abertura da ficha
  *   fica na auditoria da plataforma e da empresa (LGPD: acesso registrado, com finalidade de atendimento).
  * - Ações: bloquear vendas da empresa, suspender loja, suspender usuário (vendedor, gerente ou administrador) e
@@ -44,7 +45,8 @@ export const PRAZO_TECNICO = 72 * 3600e3; // a equipe técnica (Admin Master) re
 const PAPEL: Record<string, string> = { ADMIN: 'Administrador', GERENTE: 'Gerente', VENDEDOR: 'Vendedor', CAIXA: 'Caixa', FINANCEIRO: 'Financeiro', SUPORTE_INT: 'Suporte interno' };
 const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p || '(sem protocolo)');
 const primeiro = (n: string) => String(n || '').trim().split(/\s+/)[0] || '';
-const fmtCpf = (c: string) => { const d = soDigitos(c); return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : d; };
+// fase 7 (LGPD): a equipe do SOLUTION vê o CPF mascarado; para atender basta conferir parte do número
+const fmtCpf = (c: string) => { const d = soDigitos(c); return d.length === 11 ? `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**` : d ? '***' : ''; };
 const urlSuporte = () => { try { return new URL(APP_URL.value()).origin + '/suporte-datacon/'; } catch { return 'https://nexumrh.github.io/suporte-datacon/'; } };
 
 // ================================================================================================= arquivos
@@ -144,7 +146,9 @@ export const responderChamadoPlataforma = chamada('responderChamadoPlataforma', 
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado não encontrado.');
     const atual = s.get('atendente');
-    if (atual?.uid && atual.uid !== a.uid && a.papel !== 'OWNER') throw erro('failed-precondition', `Este chamado está com ${atual.nome}. Peça a transferência para responder.`);
+    const ajuda = ((s.get('ajudantesUids') || []) as string[]).includes(a.uid);
+    if (atual?.uid && atual.uid !== a.uid && a.papel !== 'OWNER' && !ajuda) throw erro('failed-precondition', `Este chamado está com ${atual.nome}. Peça a transferência para responder.`);
+    if (d.concluir && ajuda && atual?.uid && atual.uid !== a.uid && a.papel !== 'OWNER') throw erro('failed-precondition', `Quem conclui é ${atual.nome}, que está com o chamado. Você está ajudando na conversa.`);
     if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento já foi encerrado. A pessoa precisa iniciar um novo chat.');
     const novo = s.get('protocolo') ? null : await reservarProtocolo(tx), prot = s.get('protocolo') || novo!.p;
     const aP = await prepararAuditoria(db, tx, 'plataforma');
@@ -195,8 +199,51 @@ export const transferirChamado = chamada('transferirChamado', async (req) => {
     if (atual?.uid && atual.uid !== a.uid && a.papel !== 'OWNER') throw erro('failed-precondition', 'Só quem está com o chamado (ou o Admin Master) transfere.');
     const aP = await prepararAuditoria(db, tx, 'plataforma');
     const msg = { de: 'atendente', t: `Seu atendimento foi transferido para ${primeiro(dest.nome) || dest.nome}, do SOLUTION, que continua daqui.`, em: agora(), por: 'SOLUTION', auto: true };
-    tx.update(ref, { atendente: { ...dest, em: agora() }, status: 'HUMANO', naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), transferidoPor: a.nome, msgs: [...(s.get('msgs') || []), msg].slice(-MAX_MSGS) });
+    tx.update(ref, { atendente: { ...dest, em: agora() }, status: 'HUMANO', naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), transferidoPor: a.nome, ajudantes: ((s.get('ajudantes') || []) as any[]).filter((x) => x.uid !== para), ajudantesUids: ((s.get('ajudantesUids') || []) as string[]).filter((x) => x !== para), msgs: [...(s.get('msgs') || []), msg].slice(-MAX_MSGS) });
     aP.registrar({ operacao: 'Chamado transferido', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo'), antes: { atendente: atual?.nome || null }, depois: { atendente: dest.nome }, motivo: texto(d.motivo, 200) || undefined });
+    aP.fechar();
+  });
+  return { ok: true };
+});
+
+/** Chama um colega para ajudar na mesma conversa, sem transferir: o colega responde junto e quem está com o chamado continua responsável. */
+export const chamarColegaChamado = chamada('chamarColegaChamado', async (req) => {
+  const a = await atendente(req), d = req.data || {}, ref = CH.doc(String(d.id || '')), para = String(d.uid || '');
+  if (!para || para === a.uid) throw erro('invalid-argument', 'Escolha outro colega.');
+  const u = await EQUIPE.doc(para).get();
+  if (!u.exists || u.get('ativo') !== true) throw erro('invalid-argument', 'Escolha um atendente ativo.');
+  const col = { uid: para, nome: String(u.get('nome') || ''), matricula: String(u.get('matricula') || (u.get('papel') === 'OWNER' ? 'ADM' : 'SUP')) };
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado não encontrado.');
+    if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este atendimento já foi encerrado.');
+    const atual = s.get('atendente');
+    if (!atual?.uid) throw erro('failed-precondition', 'Assuma o chamado antes de chamar um colega.');
+    if (atual.uid !== a.uid && a.papel !== 'OWNER') throw erro('failed-precondition', 'Só quem está com o chamado (ou o Admin Master) chama um colega.');
+    if (atual.uid === para) throw erro('invalid-argument', 'Esse colega já está com o chamado.');
+    const lista = (s.get('ajudantes') || []) as any[];
+    if (lista.some((x) => x.uid === para)) return;
+    if (lista.length >= 3) throw erro('failed-precondition', 'No máximo 3 colegas ajudando no mesmo atendimento.');
+    const aP = await prepararAuditoria(db, tx, 'plataforma');
+    const msg = { de: 'atendente', t: `${primeiro(col.nome) || col.nome}, do SOLUTION, entrou na conversa para ajudar no seu atendimento.`, em: agora(), por: 'SOLUTION', auto: true };
+    tx.update(ref, { ajudantes: [...lista, { ...col, em: agora(), por: a.nome }], ajudantesUids: [...lista.map((x) => x.uid), para], naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), msgs: [...(s.get('msgs') || []), msg].slice(-MAX_MSGS) });
+    tx.set(P.doc('equipe').collection('chat').doc(), { uid: a.uid, nome: a.nome, matricula: a.matricula, papel: a.papel, t: `Chamei ${col.nome} para ajudar no atendimento ${protFmt(s.get('protocolo'))} (${s.get('empresaNome') || ''}). A conversa já aparece em Meus atendimentos para quem foi chamado.`, em: agora(), tipo: 'msg', chamadoId: ref.id });
+    aP.registrar({ operacao: 'Colega chamado para ajudar no atendimento', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo'), depois: { colega: col.nome } });
+    aP.fechar();
+  });
+  return { ok: true };
+});
+/** O colega sai da conversa (ou quem está com o chamado tira o colega). */
+export const sairAjudaChamado = chamada('sairAjudaChamado', async (req) => {
+  const a = await atendente(req), d = req.data || {}, ref = CH.doc(String(d.id || '')), quem = String(d.uid || a.uid);
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado não encontrado.');
+    const lista = (s.get('ajudantes') || []) as any[], alvo = lista.find((x) => x.uid === quem);
+    if (!alvo) return;
+    if (quem !== a.uid && s.get('atendente')?.uid !== a.uid && a.papel !== 'OWNER') throw erro('permission-denied', 'Só o próprio colega ou quem está com o chamado tira alguém da conversa.');
+    const resto = lista.filter((x) => x.uid !== quem);
+    const aP = await prepararAuditoria(db, tx, 'plataforma');
+    tx.update(ref, { ajudantes: resto, ajudantesUids: resto.map((x) => x.uid), atualizadoEm: agora() });
+    aP.registrar({ operacao: 'Colega saiu do atendimento', uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get('protocolo'), antes: { colega: alvo.nome } });
     aP.fechar();
   });
   return { ok: true };
@@ -381,22 +428,29 @@ export const abrirChamadoTecnico = chamada('abrirChamadoTecnico', async (req) =>
   return { id: ref.id, numero };
 });
 
-/** Resposta no chamado técnico: o Admin Master responde como equipe técnica; o suporte complementa. */
+/** Resposta no chamado técnico: o Admin Master responde como equipe técnica; o suporte complementa. Ao concluir, guarda a causa raiz e se repete um chamado anterior. */
 export const responderChamadoTecnico = chamada('responderChamadoTecnico', async (req) => {
   const a = await atendente(req), d = req.data || {}, ref = TEC.doc(String(d.id || '')), t = texto(d.texto, 4000);
   if (!t && !d.anexo && !d.concluir) throw erro('invalid-argument', 'Escreva a resposta.');
   { const s0 = await ref.get(); if (s0.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este chamado técnico foi concluído. Para outra dúvida, abra um novo chamado técnico.'); }
   const arquivo = d.anexo ? await salvarAnexo(`tecnico/${ref.id}`, d.anexo, a.uid) : null;
   const tecnico = a.papel === 'OWNER' && !d.comoSuporte; // no portal SOLUTION o Admin Master fala como suporte, não como equipe técnica
+  // ao concluir: causa raiz (lista fixa + detalhe) e, se for o caso, qual chamado anterior este repete
+  const CAUSAS = ['Erro do sistema', 'Configuração da empresa', 'Uso ou treinamento', 'Integração externa', 'Dúvida de regra do sistema', 'Pedido de melhoria', 'Não identificada', 'Outro'];
+  if (d.concluir && d.causa && !CAUSAS.includes(String(d.causa.tipo || ''))) throw erro('invalid-argument', 'Escolha a causa na lista.');
+  const causa = d.concluir && d.causa ? { tipo: String(d.causa.tipo), texto: texto(d.causa.texto, 300), por: a.nome, em: agora() } : null;
+  const repeteRef = d.concluir && d.repeteDe && String(d.repeteDe) !== ref.id ? TEC.doc(String(d.repeteDe)) : null;
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Chamado técnico não encontrado.');
     if (s.get('status') === 'CONCLUIDO') throw erro('failed-precondition', 'Este chamado técnico foi concluído. Para outra dúvida, abra um novo chamado técnico.');
+    const o = repeteRef ? await tx.get(repeteRef) : null; if (repeteRef && !o?.exists) throw erro('not-found', 'O chamado técnico repetido não foi encontrado.');
     const msgs = t || arquivo ? [{ de: tecnico ? 'tecnico' : 'suporte', t: t || `Arquivo: ${arquivo!.nome}`, em: agora(), por: tecnico ? `${a.nome} · Equipe técnica` : assinatura(a), uid: a.uid, ...(arquivo ? { arquivo } : {}) }] : [];
     if (tecnico && msgs.length && !s.get('respondidoTecnicoEm')) msgs.push({ de: 'sistema', t: 'A equipe técnica respondeu. Atendente: confira e encaminhe a resposta para a pessoa (Encaminhar resposta por e-mail).', em: agora() + 1, por: 'Sistema' } as any);
-    if (d.concluir) msgs.push({ de: 'sistema', t: `Chamado técnico concluído por ${a.nome}. Ele não recebe mais mensagens: para outra dúvida, abra um novo chamado técnico.`, em: agora() + 2, por: 'Sistema' } as any);
+    if (d.concluir) msgs.push({ de: 'sistema', t: `Chamado técnico concluído por ${a.nome}.${causa ? ` Causa: ${causa.tipo}${causa.texto ? ` (${causa.texto})` : ''}.` : ''}${o?.exists ? ` Repete o ${o.get('numero')}.` : ''} Ele não recebe mais mensagens: para outra dúvida, abra um novo chamado técnico.`, em: agora() + 2, por: 'Sistema' } as any);
     const status = d.concluir ? 'CONCLUIDO' : msgs.some((m: any) => m.de !== 'sistema') ? (tecnico ? 'RESPONDIDO' : 'ABERTO') : s.get('status');
-    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(d.concluir ? { concluidoEm: agora(), concluidoPor: a.nome } : {}), ...(tecnico && msgs.length && !s.get('respondidoTecnicoEm') ? { respondidoTecnicoEm: agora(), noPrazo: agora() <= (Number(s.get('prazoEm')) || Infinity) } : {}),
+    tx.update(ref, { msgs: [...(s.get('msgs') || []), ...msgs].slice(-MAX_MSGS), status, atualizadoEm: agora(), ...(d.concluir ? { concluidoEm: agora(), concluidoPor: a.nome } : {}), ...(causa ? { causa } : {}), ...(o?.exists ? { repeteDe: { id: o.id, numero: o.get('numero') } } : {}), ...(tecnico && msgs.length && !s.get('respondidoTecnicoEm') ? { respondidoTecnicoEm: agora(), noPrazo: agora() <= (Number(s.get('prazoEm')) || Infinity) } : {}),
       ...(msgs.length ? (tecnico ? { naoLidoSuporte: true, naoLidoTecnico: false } : { naoLidoTecnico: true, naoLidoSuporte: false }) : {}) });
+    if (o?.exists) tx.update(o.ref, { repetidos: [...(o.get('repetidos') || []).filter((x: any) => x.id !== ref.id), { id: ref.id, numero: s.get('numero'), em: agora() }].slice(-50) });
   });
   if (!d.concluir) return { ok: true };
   // ao concluir: manda sozinho por e-mail a solução para a pessoa (se ainda não foi encaminhada) e o retorno para o atendente

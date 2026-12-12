@@ -19,7 +19,7 @@ import { getStorage } from 'firebase-admin/storage';
 import { exigirLogin } from './contexto';
 import { corrigirModulo } from './lib/treinoSuporte';
 import { modeloPlataforma as modelo, chat } from './ia';
-import { enviarEmail, emailLigado } from './email';
+import { enviarEmail, emailLigado, links } from './email';
 import { chaveDaEmpresa } from './chaves';
 import { decifrar } from './lib/cifra';
 
@@ -263,11 +263,60 @@ async function motorCobranca(cfg: ConfigSuporte) {
 }
 
 /** Roda o motor no máximo uma vez a cada 50 s (fila) e uma vez por hora (cobrança). */
+/** E-mails do Admin Master (donos da plataforma), sem contas de teste nem desativadas. */
+async function emailsDonosPlataforma(): Promise<string[]> {
+  const s = await db.collection("plataforma").doc("equipe").collection("usuarios").where("papel", "==", "OWNER").get();
+  return [...new Set<string>(s.docs.filter((u: any) => u.get("teste") !== true && u.get("ativo") !== false).map((u: any) => String(u.get("email") || "").trim().toLowerCase()).filter((e: string) => e.includes("@")))];
+}
+/** Manda um aviso por e-mail para o Admin Master. Devolve quantos e-mails saíram. */
+async function avisarDonosPlataforma(assunto: string, corpo: string, origem: string) {
+  if (!emailLigado()) return 0;
+  let n = 0;
+  for (const e of await emailsDonosPlataforma()) {
+    const r = await enviarEmail(e, assunto, corpo, origem).catch(() => null);
+    if (r?.ok) n++;
+  }
+  return n;
+}
+function linkPlataforma() {
+  try { return `${links().sistema}plataforma`; } catch { return ""; }
+}
+/** Robô do prazo da equipe técnica: avisa o Admin Master por e-mail quando faltam menos de 12 h e quando o prazo passa (uma vez por chamado). */
+async function motorPrazoTecnico() {
+  const s = await db.collection("chamadosTecnicos").where("status", "==", "ABERTO").limit(300).get();
+  const quando = (ms: number) => new Date(ms - 3 * 36e5).toISOString().slice(0, 16).replace(/^(\d{4})-(\d\d)-(\d\d)T/, "$3/$2/$1 ");
+  const vencidos: string[] = [], vencendo: string[] = [];
+  for (const d of s.docs) {
+    const prazo = Number(d.get("prazoEm")) || 0;
+    if (!prazo || d.get("respondidoTecnicoEm")) continue;
+    const item = `${d.get("numero")} · ${d.get("assunto")} · aberto por ${d.get("criadoPor")?.nome || "atendente"} · prazo até ${quando(prazo)}`;
+    if (prazo <= agora()) {
+      if (!d.get("avisoVencidoEm")) { vencidos.push(item); await d.ref.update({ avisoVencidoEm: agora() }); }
+    } else if (prazo - agora() <= 12 * 36e5 && !d.get("avisoPrazoEm")) { vencendo.push(item); await d.ref.update({ avisoPrazoEm: agora() }); }
+  }
+  let emails = 0;
+  if (vencidos.length || vencendo.length) {
+    const qtd = (n: number) => `${n} chamado${n > 1 ? "s" : ""} técnico${n > 1 ? "s" : ""}`;
+    const assunto = vencidos.length ? `DATACON: ${qtd(vencidos.length)} com o prazo de resposta vencido` : `DATACON: ${qtd(vencendo.length)} perto do prazo de resposta`;
+    const corpo = `Olá!\n\n${vencidos.length ? `Passaram do prazo de resposta da equipe técnica:\n${vencidos.map((x) => `- ${x}`).join("\n")}\n\n` : ""}${vencendo.length ? `Faltam menos de 12 horas para o prazo de resposta:\n${vencendo.map((x) => `- ${x}`).join("\n")}\n\n` : ""}Responda em Chamados técnicos, no Admin Master${linkPlataforma() ? `:\n${linkPlataforma()}` : "."}\n\nEste aviso é automático e sai uma vez por chamado.\n\nEquipe DATACON`;
+    emails = await avisarDonosPlataforma(assunto, corpo, "prazo-tecnico");
+  }
+  return { vencidos: vencidos.length, vencendo: vencendo.length, emails };
+}
+/** E-mail para o Admin Master quando a verificação automática acha instabilidade (e quando normaliza). */
+async function avisarStatusDonos(mudou: { k: string; status: string; motivo: string }[]) {
+  const ruim = mudou.filter((x) => x.status !== "OK");
+  const assunto = ruim.length ? `DATACON: instabilidade em ${ruim.map((x) => NOME_COMP[x.k]).join(", ")}` : `DATACON: normalizado (${mudou.map((x) => NOME_COMP[x.k]).join(", ")})`;
+  const corpo = `Olá!\n\nA verificação automática do DATACON encontrou:\n${mudou.map((x) => `- ${NOME_COMP[x.k]}: ${x.status === "OK" ? "normalizado" : `instabilidade detectada (${x.motivo})`}`).join("\n")}\n\n${ruim.length ? "A página de status já mostra o aviso automático para as empresas. " : ""}Confira o status do sistema no Admin Master${linkPlataforma() ? `:\n${linkPlataforma()}` : "."}\n\nEste e-mail é automático: sai uma vez quando o serviço fica instável e outra quando normaliza.\n\nEquipe DATACON`;
+  return avisarDonosPlataforma(assunto, corpo, "status-sistema");
+}
+
 export async function rodarMotor(forcar = false) {
   const m = await MOTOR.get(), cfg = await configSuporte(), r: any = {};
   if (forcar || agora() - (Number(m.get('filaEm')) || 0) > 50e3) { await MOTOR.set({ filaEm: agora() }, { merge: true }); r.fila = await motorFila(cfg).catch((e) => String(e?.message || e)); r.incidentes = await motorIncidentes(cfg).catch((e) => String(e?.message || e)); }
   if (forcar || agora() - (Number(m.get('statusEm')) || 0) > 120e3) { await MOTOR.set({ statusEm: agora() }, { merge: true }); r.status = await motorStatus().catch((e) => String(e?.message || e)); }
   if (forcar || agora() - (Number(m.get('cobrancaEm')) || 0) > 3600e3) { await MOTOR.set({ cobrancaEm: agora() }, { merge: true }); r.cobranca = await motorCobranca(cfg).catch((e) => String(e?.message || e)); }
+  if (forcar || agora() - (Number(m.get('prazoTecEm')) || 0) > 1800e3) { await MOTOR.set({ prazoTecEm: agora() }, { merge: true }); r.prazoTecnico = await motorPrazoTecnico().catch((e) => String(e?.message || e)); }
   return r;
 }
 export const suporteMotorAgendado = onSchedule({ schedule: 'every 5 minutes', region: REGIAO, timeZone: 'America/Sao_Paulo' }, async () => { await rodarMotor(); });
@@ -377,6 +426,18 @@ async function iaLocal(s: FirebaseFirestore.DocumentSnapshot, modo: 'resumo' | '
 export const iaSuporte = chamada('iaSuporte', async (req) => {
   await exigirPlataforma(req, ['OWNER', 'SUPORTE']);
   const s = await CH.doc(String(req.data?.id || '')).get(); if (!s.exists) throw erro('not-found', 'Chamado não encontrado.');
+  if (req.data?.modo === 'revisar') {
+    const rasc = texto(req.data?.texto, 4000), estilo = ['corrigir', 'curta', 'acolhedora'].includes(req.data?.estilo) ? String(req.data.estilo) : 'corrigir';
+    if (rasc.length < 3) throw erro('invalid-argument', 'Escreva a resposta antes de pedir a revisão.');
+    const mr = await modelo().catch(() => null);
+    if (!mr) return { texto: rasc, modo: 'revisar', semIA: true, aviso: 'Provedor de IA não configurado (Admin Master → Provedor de IA): o texto ficou como estava.' };
+    const pedido = ({ corrigir: 'Corrija ortografia, acentuação, pontuação e concordância. Mantenha o mesmo tamanho, o mesmo tom e as mesmas informações.', curta: 'Deixe a mensagem mais curta e direta, sem perder nenhuma informação, número, passo ou prazo.', acolhedora: 'Deixe a mensagem mais acolhedora e educada, sem ficar longa e sem perder nenhuma informação, número, passo ou prazo.' } as Record<string, string>)[estilo];
+    const sisR = `Você revisa a mensagem que um atendente do SOLUTION (suporte do sistema DATACON) vai mandar para o usuário. ${pedido} Português do Brasil. Não acrescente fatos, promessas, prazos, valores ou links que não estejam no texto. Não remova números de protocolo, ordem ou matrícula. Responda só com a mensagem revisada, sem aspas e sem comentários.`;
+    try { const r = String(await chat(mr, sisR, rasc, false, 900)).trim().replace(/^["“]+|["”]+$/g, '').trim(); if (r) return { texto: r.slice(0, 4000), modo: 'revisar', estilo }; } catch (e: any) {
+      return { texto: rasc, modo: 'revisar', semIA: true, aviso: `A IA não respondeu (${String(e?.message || e).slice(0, 80)}): o texto ficou como estava.` };
+    }
+    return { texto: rasc, modo: 'revisar', semIA: true, aviso: 'A IA respondeu vazio: o texto ficou como estava.' };
+  }
   const modo = req.data?.modo === 'sugestao' ? 'sugestao' : 'resumo';
   const m = await modelo().catch(() => null);
   if (!m) return { texto: await iaLocal(s, modo), modo, semIA: true, aviso: 'Provedor de IA não configurado (Admin Master → Provedor de IA): texto montado pela base de conhecimento.' };
@@ -527,6 +588,7 @@ const NIVEL: Record<string, number> = { OK: 0, MANUTENCAO: 1, INSTAVEL: 2, FORA:
  * Status do sistema: automático. A cada verificação (motor do suporte) o servidor olha os erros internos dos últimos
  * 15 minutos por serviço, os e-mails que falharam e os problemas gerais abertos no suporte. O Admin Master/suporte
  * pode fixar um serviço à mão (ex.: manutenção) por algumas horas; depois volta ao automático.
+ * Quando a verificação automática acha instabilidade, o Admin Master recebe um e-mail (e outro quando normaliza).
  */
 export async function motorStatus() {
   const desde = agora() - 15 * MIN, t0 = agora();
@@ -557,8 +619,22 @@ export async function motorStatus() {
     hist.unshift({ em: agora(), por: 'Verificação automática', mensagem: comp[k] === 'OK' ? `${NOME_COMP[k]}: normalizado.` : `${NOME_COMP[k]}: instabilidade detectada (${auto[k].motivo}).`, componentes: { [k]: comp[k] } });
   const problemas = COMP.filter((k) => comp[k] !== 'OK' && origem[k] === 'auto');
   const mensagemAuto = problemas.length ? `Identificamos instabilidade em ${problemas.map((k) => NOME_COMP[k].toLowerCase()).join(', ')}. A nossa equipe já está verificando.` : '';
-  await STATUS.set({ componentes: comp, origem, auto, manual, mensagemAuto, verificadoEm: agora(), bancoMs, historico: hist.slice(0, 30), externos, ...(ext ? { externosEm: agora() } : {}) }, { merge: true });
-  return { comp, problemas: problemas.length };
+  // e-mail para o Admin Master: uma vez quando fica instável (no máximo a cada 2 h por serviço) e outra quando normaliza
+  const aviso: Record<string, any> = { ...(st.get('avisoEmail') || {}) }, mudou: { k: string; status: string; motivo: string }[] = [];
+  for (const k of COMP) {
+    if (origem[k] !== "auto") continue;
+    const ult = aviso[k] || { status: "OK" };
+    if (comp[k] !== "OK" && ult.status === "OK" && agora() - (Number(ult.instavelEm) || 0) > 2 * 36e5) {
+      aviso[k] = { status: comp[k], em: agora(), instavelEm: agora() };
+      mudou.push({ k, status: comp[k], motivo: auto[k].motivo });
+    } else if (comp[k] === "OK" && ult.status !== "OK") {
+      aviso[k] = { status: "OK", em: agora(), instavelEm: Number(ult.instavelEm) || 0 };
+      mudou.push({ k, status: "OK", motivo: "" });
+    }
+  }
+  await STATUS.set({ componentes: comp, origem, auto, manual, mensagemAuto, verificadoEm: agora(), bancoMs, historico: hist.slice(0, 30), avisoEmail: aviso, externos, ...(ext ? { externosEm: agora() } : {}) }, { merge: true });
+  if (mudou.length) await avisarStatusDonos(mudou).catch(() => null);
+  return { comp, problemas: problemas.length, avisados: mudou.length };
 }
 
 export const salvarStatusSistema = chamada('salvarStatusSistema', async (req) => {
@@ -765,7 +841,7 @@ export const MODELOS_RESPOSTA: { titulo: string; atalho: string; texto: string; 
   { titulo: 'Leitor de código / câmera', atalho: 'leitor', texto: 'O Leitor QR Code usa a câmera do celular: permita o uso da câmera quando o navegador pedir. O leitor USB funciona como teclado: clique no campo de código antes de ler.', etiquetas: ['Impressora'] },
   // ---- financeiro, fiscal e relatórios
   { titulo: 'Nota fiscal (NFC-e)', atalho: 'nota', texto: 'A empresa configura o provedor fiscal em Configurações → Nota fiscal. A nota é emitida na venda depois do pagamento. Se a SEFAZ rejeitar, o motivo aparece na tela: corrija o cadastro e emita de novo. Me mande o print da rejeição, se precisar.', etiquetas: ['Fiscal'] },
-  { titulo: 'Metas e comissões', atalho: 'metas', texto: 'As metas e o bônus ficam no Minhas Metas (entre com o seu CPF; no primeiro acesso a senha é 123456). As vendas pagas do DATACON entram lá sozinhas de hora em hora. A comissão fica confirmada quando a venda está paga.' },
+  { titulo: 'Metas e comissões', atalho: 'metas', texto: 'As metas e o bônus ficam no Minhas Metas (no primeiro acesso você cria a senha pelo link que chega no seu e-mail). As vendas pagas do DATACON entram lá sozinhas de hora em hora. A comissão fica confirmada quando a venda está paga.' },
   { titulo: 'Relatórios e exportar', atalho: 'relatorio', texto: 'Em Relatórios de estoque escolha o tipo e a loja; os números da empresa ficam em Administração empresarial (só administrador). As listas podem ser exportadas em planilha.' },
   { titulo: 'Mensalidade em atraso', atalho: 'mensalidade', texto: 'Identificamos mensalidade em aberto na {empresa}. Assim que o pagamento for confirmado, tudo é liberado na hora. Quer que eu mande os dados para pagamento?', etiquetas: ['Financeiro'] },
   { titulo: 'Pagamento confirmado', atalho: 'pago', texto: 'Pagamento confirmado, {nome}! O acesso da {empresa} já está liberado. Obrigado.', etiquetas: ['Financeiro'] },

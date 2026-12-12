@@ -92,6 +92,14 @@ function MetasPlataforma() {
         <BotaoAcao classe="btn sec" confirmar={st.temSegredo ? 'Gerar um segredo novo? O antigo deixa de valer e você terá de colar o novo na NexumCell.' : undefined} acao={async () => { const r = await api('salvarMetasPlataforma', { ...f, ativo: true, gerar: true }); setGerado(r.segredoGerado); setN(n + 1); }}>Gerar segredo</BotaoAcao>
         {st.ativo && <BotaoAcao classe="btn sec" acao={async () => setSt({ ...(await api('statusMetasPlataforma', { testar: true })) })}>Testar conexão</BotaoAcao>}</div></>}
     {st.teste && <Aviso tipo={st.teste.ok ? 'ok' : 'erro'}>{st.teste.mensagem}</Aviso>}
+    {st.integracao && <div className="col" style={{ gap: 6 }}>
+      <b className="peq">Envios com falha</b>
+      <span className="peq mut">{st.integracao.falhas24h} falha(s) nas últimas 24 h. Cada envio que falha é tentado de novo em 5 min, 30 min, 2 h, 6 h e 24 h; depois de 6 tentativas aparece como Falhou. Aqui só aparecem a empresa, o mês e o erro técnico.</span>
+      {!st.integracao.fila.length ? <div className="vazio">Nenhum envio esperando nova tentativa.</div> : st.integracao.fila.map((x: any) => <div key={x.id} className="linha entre peq">
+        <span>{x.empresa} · {x.mes}<div className="mut">{x.erro}</div></span>
+        <span className="linha"><span className="selo" style={x.situacao === 'FALHOU' ? { color: 'var(--erro)' } : {}}>{x.situacao === 'FALHOU' ? 'Falhou' : `Tentativa ${x.tentativas}`}</span>
+          <BotaoAcao classe="btn sec sm" acao={async () => { setSt({ ...(await api('statusMetasPlataforma', { reenviar: x.id })) }); toast('Vai ser reenviado em até 5 minutos'); }}>Reenviar</BotaoAcao></span></div>)}
+    </div>}
   </div>;
 }
 

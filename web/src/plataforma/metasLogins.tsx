@@ -8,8 +8,8 @@ const SIT: Record<string, [string, string]> = { PENDENTE: ['Aguardando', 'alerta
 type Login = { matricula: string; nome: string; email: string; papel: string; empresaNome: string; tid: string; origem: string; situacao: string; senhaPadrao: boolean; aprovadoEm: number | null; aprovadoPor: string | null; automatico: boolean; emailEm: number | null; emailErro: string | null; ultimoAcesso: number | null };
 
 /**
- * Logins do Minhas Metas: o Admin Master libera quem entra. O login é a matrícula do DATACON, a senha começa como 123456
- * e a pessoa cria a dela no primeiro acesso. A liberação manda o e-mail com o login.
+ * Logins do Minhas Metas: o Admin Master libera quem entra. O login é a matrícula do DATACON. A liberação manda por e-mail
+ * um link de uso único (7 dias) para a pessoa criar a senha dela; não existe senha padrão.
  */
 export function MetasLogins() {
   const toast = useToast();
@@ -23,12 +23,12 @@ export function MetasLogins() {
   useEffect(() => setSel([]), [aba, busca]);
   const acao = async (a: 'APROVAR' | 'REENVIAR' | 'SENHA_PADRAO' | 'BLOQUEAR', mats: string[]) => {
     const r = await api<{ ok: number; falhas: string[] }>('metasLoginsAcao', { acao: a, matriculas: mats });
-    toast(`${r.ok} login(s) ${({ APROVAR: 'liberado(s), e-mail enviado', REENVIAR: 'com o e-mail reenviado', SENHA_PADRAO: 'com a senha 123456 de novo, e-mail enviado', BLOQUEAR: 'bloqueado(s)' } as Record<string, string>)[a]}`);
+    toast(`${r.ok} login(s) ${({ APROVAR: 'liberado(s), e-mail enviado', REENVIAR: 'com o e-mail reenviado', SENHA_PADRAO: 'com a senha apagada e um link novo no e-mail', BLOQUEAR: 'bloqueado(s)' } as Record<string, string>)[a]}`);
     if (r.falhas.length) setErro(r.falhas.join(' · '));
     setSel([]); await carregar();
   };
   return <div className="col">
-    <Topo titulo="Logins do Minhas Metas" sub="Só entra no Minhas Metas quem você libera aqui. O login é a mesma matrícula do DATACON (a pessoa também pode digitar o CPF ou o e-mail). Na liberação a senha é 123456 e vai por e-mail; no primeiro acesso a pessoa cria a senha dela."
+    <Topo titulo="Logins do Minhas Metas" sub="Só entra no Minhas Metas quem você libera aqui. O login é a mesma matrícula do DATACON (a pessoa também pode digitar o CPF ou o e-mail). Na liberação vai por e-mail um link, que vale 7 dias e funciona uma vez, para a pessoa criar a senha dela."
       acoes={<button className="btn sec" onClick={carregar}><RefreshCw size={15} />Atualizar</button>} />
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
     <div className="card linha entre" style={{ gap: 12, flexWrap: 'wrap' }}>
@@ -63,11 +63,11 @@ export function MetasLogins() {
             <td>{PAPEL[l.papel] || l.papel}</td>
             <td>{l.email || <span className="mut">sem e-mail</span>}{l.emailErro && <div className="peq" style={{ color: '#B91C1C' }}>{l.emailErro}</div>}{!l.emailErro && l.emailEm && <div className="peq mut">enviado em {fmtData(l.emailEm)}</div>}</td>
             <td><span className={'selo ' + (SIT[l.situacao]?.[1] || '')}>{SIT[l.situacao]?.[0] || l.situacao}</span>
-              {l.situacao === 'APROVADO' && <div className="peq mut">{l.senhaPadrao ? 'ainda com a senha 123456' : `último acesso ${fmtData(l.ultimoAcesso)}`}{l.automatico ? ' · automático' : ''}</div>}</td>
+              {l.situacao === 'APROVADO' && <div className="peq mut">{l.senhaPadrao ? 'ainda não criou a senha' : `último acesso ${fmtData(l.ultimoAcesso)}`}{l.automatico ? ' · automático' : ''}</div>}</td>
             <td className="linha" style={{ gap: 6, justifyContent: 'flex-end' }}>
               {l.situacao !== 'APROVADO' && <BotaoAcao classe="btn sm" acao={() => acao('APROVAR', [l.matricula])}>Liberar</BotaoAcao>}
               {l.situacao === 'APROVADO' && <BotaoAcao classe="btn sec sm" acao={() => acao('REENVIAR', [l.matricula])}>Reenviar e-mail</BotaoAcao>}
-              {l.situacao === 'APROVADO' && <BotaoAcao classe="btn sec sm" confirmar={`A senha de ${l.nome} volta a ser 123456 e ${l.nome.split(' ')[0]} cria uma nova no próximo acesso. Continuar?`} acao={() => acao('SENHA_PADRAO', [l.matricula])}><KeyRound size={14} />Senha 123456</BotaoAcao>}
+              {l.situacao === 'APROVADO' && <BotaoAcao classe="btn sec sm" confirmar={`A senha de ${l.nome} deixa de valer e ${l.nome.split(' ')[0]} recebe por e-mail um link para criar outra. Continuar?`} acao={() => acao('SENHA_PADRAO', [l.matricula])}><KeyRound size={14} />Novo link de senha</BotaoAcao>}
               {l.situacao !== 'BLOQUEADO' && <BotaoAcao classe="btn perigo sec sm" confirmar={`Bloquear ${l.nome} no Minhas Metas?`} acao={() => acao('BLOQUEAR', [l.matricula])}>Bloquear</BotaoAcao>}
             </td></tr>)}</tbody></table>}</div>
     </div>

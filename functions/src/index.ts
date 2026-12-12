@@ -21,6 +21,8 @@ export { metasLoginsLista, metasLoginsConfig, metasLoginsAcao, entrarMinhasMetas
 export { abrirChamado, opcaoChamado, mensagemChamado, pedirAtendente, concluirChamado, avaliarChamado, atualizarChamado } from './suporte';
 export { baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte , conversaChamado, enviarConversaEmail, enviarChatEquipe } from './centralSuporte';
 export { consultarGarantia, abrirAssistencia, atualizarAssistencia, garantiasVencendo, alertasGarantia } from './garantias';
+export { agendarContato, agendaContatos, registrarContato, clientesRecuperar, salvarReclamacaoConsumidor, reclamacoesConsumidor, atualizarReclamacaoConsumidor, relatorioRelacionamento, salvarConfigRelacionamento, relacionamentoDiario } from './relacionamento';
+export { rentabilidadeLojas, inadimplencia, relatorioCancelamentos, estoqueMinimoModelos, salvarEstoqueMinimoModelo, removerEstoqueMinimoModelo, estoqueMinimoDiario, guardarXmlFiscalRotina, guardarXmlFiscalAgora, baixarXmlFiscal, xmlFiscaisMes } from './indicadores';
 export { enviarDocumento, baixarDocumento, excluirDocumento } from './documentos';
 export { avisoNovaVenda, avisosPeriodicos, salvarPreferenciasAvisos, salvarWebhookAvisos, statusWebhookAvisos, enviarWebhookAviso } from './avisos';
 export { perguntarIA, salvarConfigIA, statusIA, salvarProvedorIA, statusProvedorIA, resumoDiario } from './ia';

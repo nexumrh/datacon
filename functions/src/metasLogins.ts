@@ -1,7 +1,7 @@
 /**
  * LOGINS DO MINHAS METAS (NexumCell): o Admin Master libera, no portal da plataforma, quem entra no Minhas Metas.
- * O login é a MESMA matrícula do DATACON (nunca uma matrícula nova). Na liberação a senha começa como 123456 e a pessoa
- * cria a própria senha no primeiro acesso, antes de entrar. O e-mail com o login vai na liberação (ou depois, no "Reenviar").
+ * O login é a MESMA matrícula do DATACON (nunca uma matrícula nova). Na liberação vai por e-mail um link de uso único
+ * (vale 7 dias) para a pessoa criar a própria senha; não existe mais senha padrão. O e-mail vai na liberação (ou no "Reenviar").
  * Com a aprovação automática ligada, quem chega ativo do DATACON com matrícula e e-mail é liberado e recebe o e-mail sozinho.
  * Os logins ficam em metasLogins/{matrícula}, só no servidor (as regras negam leitura e escrita).
  */
@@ -10,7 +10,7 @@ import { chamada } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { texto, emailValido } from './lib/valida';
 import { enviarEmail } from './email';
-import { SENHA_PADRAO, hashSenha, senhaConfere, senhaNovaOk } from './lib/senhaMetas';
+import { hashSenha, senhaConfere, senhaNovaOk, PRIMEIRO_DIAS, hashTokenMetas, novoTokenPrimeiro, tokenMetasConfere } from './lib/senhaMetas';
 import { ehMatricula, normMatricula, garantirMatriculaMembro, garantirMatriculaSuporte } from './matriculas';
 
 const LOG = db.collection('metasLogins'), CFG = db.collection('plataforma').doc('metasLogins');
@@ -18,26 +18,52 @@ const URL_METAS = () => String(process.env.METAS_URL || 'https://nexumrh.github.
 const PAPEIS_METAS = ['ADMIN', 'GERENTE', 'VENDEDOR'];
 const NOME_PAPEL: Record<string, string> = { ADMIN: 'Dono', GERENTE: 'Gerente', VENDEDOR: 'Vendedor' };
 
+/** Conta separada só para o Minhas Metas: não é membro de empresa nem da plataforma, então não abre o DATACON. */
+const UID_METAS = (uid: string) => 'mm_' + uid;
+async function contaBloqueada(uid: string) { return (await db.collection('contas').doc(uid).get()).get('bloqueadoPlataforma') === true; }
+async function tokenMetas(uid: string, extra: Record<string, unknown> = {}) {
+  if (await contaBloqueada(uid)) throw erro('permission-denied', 'Acesso bloqueado. Fale com o suporte DATACON.');
+  const dois = (await db.collection('segredos2fa').doc(uid).get()).get('ativo') === true;
+  return auth.createCustomToken(UID_METAS(uid), { metasOk: true, metasDe: uid, ...(dois ? { exige2fa: true } : {}), ...extra });
+}
+/** Limite por conexão: 40 tentativas por hora por IP (o IP fica guardado só como hash). */
+async function limiteIpMetas(req: any, max = 40) {
+  const ip = String(req.rawRequest?.ip || req.rawRequest?.headers?.['cf-connecting-ip'] || '').trim();
+  if (!ip) return;
+  const hora = new Date(agora()).toISOString().slice(0, 13).replace(/\D/g, '');
+  const ref = db.collection('metasLoginsIp').doc(hashTokenMetas('ip:' + ip).slice(0, 32) + '_' + hora);
+  const n = Number((await ref.get()).get('n')) || 0;
+  if (n >= max) throw erro('resource-exhausted', 'Muitas tentativas a partir desta conexão. Tente de novo daqui a uma hora.');
+  await ref.set({ n: n + 1, em: agora(), expiraEm: agora() + 2 * 36e5 }, { merge: true });
+}
+/** Novo link de primeiro acesso: apaga a senha anterior (se houver) e o link antigo deixa de valer. */
+async function novoLinkPrimeiro(ref: FirebaseFirestore.DocumentReference, mat: string) {
+  const t = novoTokenPrimeiro();
+  await ref.update({ senhaSal: null, senhaHash: null, senhaPadrao: true, primeiroHash: t.hash, primeiroExpira: t.expira, primeiroEnviadoEm: agora() });
+  return `${URL_METAS()}#primeiro=${mat}.${t.token}`;
+}
+
 export async function aprovacaoAutomatica(): Promise<boolean> { return (await CFG.get()).get('auto') === true; }
 
-/** E-mail com o login do Minhas Metas (matrícula e senha do primeiro acesso). */
-async function emailLogin(l: { nome: string; email: string; matricula: string; papel: string; empresaNome: string }) {
+/** E-mail com o login do Minhas Metas e, enquanto a pessoa não criou a senha, o link do primeiro acesso. */
+async function emailLogin(l: { nome: string; email: string; matricula: string; papel: string; empresaNome: string; link?: string }) {
   if (!emailValido(l.email)) return { ok: false, erro: 'A pessoa não tem e-mail válido no DATACON.' };
   const primeiro = String(l.nome || '').split(' ')[0] || 'Olá';
   const corpo = `${primeiro}, o seu acesso ao Minhas Metas foi liberado${l.empresaNome ? ` (${l.empresaNome})` : ''}.\n\n`
-    + `Endereço: ${URL_METAS()}\n\nLogin: ${l.matricula} (a mesma matrícula do DATACON; também dá para entrar com o CPF ou o e-mail)\nSenha do primeiro acesso: ${SENHA_PADRAO}\n\n`
-    + `No primeiro acesso o Minhas Metas pede para você criar a sua senha. A senha ${SENHA_PADRAO} deixa de valer depois disso.\n\n`
+    + (l.link ? `Para criar a sua senha, abra este link (vale ${PRIMEIRO_DIAS} dias e funciona uma vez só):\n${l.link}\n\n` : `Endereço: ${URL_METAS()}\n\n`)
+    + `Login: ${l.matricula} (a mesma matrícula do DATACON; também dá para entrar com o CPF ou o e-mail)\n\n`
+    + (l.link ? 'Depois de criar a senha, entre no Minhas Metas com o seu login e a senha que você criou.\n\n' : 'Entre com a senha que você criou no primeiro acesso.\n\n')
     + `Perfil: ${NOME_PAPEL[l.papel] || l.papel}. Se você não esperava este e-mail, fale com o administrador da sua empresa.`;
   return enviarEmail(l.email, 'Seu acesso ao Minhas Metas', corpo, 'metas-login');
 }
 
-/** Libera o login (senha volta a ser 123456, com troca obrigatória) e manda o e-mail. */
+/** Libera o login (a senha anterior deixa de valer) e manda o e-mail com o link do primeiro acesso. */
 async function liberar(mat: string, por: { uid: string; nome: string }, automatico = false) {
   const ref = LOG.doc(mat), s = await ref.get();
   if (!s.exists) throw erro('not-found', `Matrícula ${mat} não encontrada nos logins do Minhas Metas.`);
-  const { sal, hash } = hashSenha(SENHA_PADRAO);
-  await ref.update({ situacao: 'APROVADO', senhaSal: sal, senhaHash: hash, senhaPadrao: true, falhas: 0, bloqueadoAte: 0, aprovadoEm: agora(), aprovadoPor: por.nome, aprovadoPorUid: por.uid, automatico, atualizadoEm: agora() });
-  const env = await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: mat, papel: s.get('papel'), empresaNome: s.get('empresaNome') }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
+  await ref.update({ situacao: 'APROVADO', falhas: 0, falhasDia: 0, bloqueadoAte: 0, aprovadoEm: agora(), aprovadoPor: por.nome, aprovadoPorUid: por.uid, automatico, atualizadoEm: agora() });
+  const link = await novoLinkPrimeiro(ref, mat);
+  const env = await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: mat, papel: s.get('papel'), empresaNome: s.get('empresaNome'), link }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
   await ref.update({ emailEm: env.ok ? agora() : null, emailErro: env.ok ? null : (env.erro || 'Não enviado').slice(0, 200) });
   await db.collection('metasPendentes').doc(String(s.get('tid'))).set({ em: agora() }, { merge: true }).catch(() => null);
   return env;
@@ -92,7 +118,7 @@ export const metasLoginsConfig = chamada('metasLoginsConfig', async (req) => {
   return { ok: true, auto };
 });
 
-/** APROVAR (libera e manda o e-mail), REENVIAR (só o e-mail), SENHA_PADRAO (volta para 123456 e manda o e-mail) e BLOQUEAR. */
+/** APROVAR (libera e manda o link), REENVIAR (o e-mail; link novo para quem não criou a senha), SENHA_PADRAO (apaga a senha e manda um link novo) e BLOQUEAR. */
 export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']), acao = String(req.data?.acao || '');
   const mats = [...new Set((Array.isArray(req.data?.matriculas) ? req.data.matriculas : []).map(normMatricula).filter(Boolean))].slice(0, 300) as string[];
@@ -108,7 +134,9 @@ export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
       ok++;
     } else if (acao === 'REENVIAR') {
       if (s.get('situacao') !== 'APROVADO') { falhas.push(`${s.get('nome') || mat}: ainda não liberado`); continue; }
-      const env = await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: mat, papel: s.get('papel'), empresaNome: s.get('empresaNome') }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
+      // quem ainda não criou a senha recebe um link novo (o anterior deixa de valer)
+      const link = s.get('senhaPadrao') === true ? await novoLinkPrimeiro(ref, mat) : undefined;
+      const env = await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: mat, papel: s.get('papel'), empresaNome: s.get('empresaNome'), link }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
       await ref.update({ emailEm: env.ok ? agora() : s.get('emailEm') || null, emailErro: env.ok ? null : (env.erro || 'Não enviado').slice(0, 200) });
       if (env.ok) ok++; else falhas.push(`${s.get('nome') || mat}: ${env.erro}`);
     } else {
@@ -118,7 +146,7 @@ export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
   }
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, 'plataforma');
-    a.registrar({ operacao: `Minhas Metas: ${({ APROVAR: 'logins liberados', REENVIAR: 'e-mail do login reenviado', SENHA_PADRAO: 'senha voltou para a padrão', BLOQUEAR: 'logins bloqueados' } as Record<string, string>)[acao]}`, uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: mats.join(', ').slice(0, 300), depois: { quantidade: ok } });
+    a.registrar({ operacao: `Minhas Metas: ${({ APROVAR: 'logins liberados', REENVIAR: 'e-mail do login reenviado', SENHA_PADRAO: 'novo link de primeiro acesso enviado', BLOQUEAR: 'logins bloqueados' } as Record<string, string>)[acao]}`, uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: mats.join(', ').slice(0, 300), depois: { quantidade: ok } });
     a.fechar();
   });
   return { ok, falhas };
@@ -130,11 +158,26 @@ const falhaLogin = () => erro('permission-denied', 'Login ou senha incorretos.')
 
 /**
  * Entrada no Minhas Metas: matrícula (ou CPF ou e-mail) e a senha do Minhas Metas. Só login liberado entra.
- * Com a senha padrão, a pessoa manda a senha nova junto (o app pede antes). Devolve um token do DATACON marcado metasOk,
- * que o servidor da NexumCell confere. O Admin Master também entra com o e-mail e a senha dele do DATACON (com o autenticador).
+ * O primeiro acesso é pelo link do e-mail (campo primeiro = "matrícula.token"): a pessoa cria a senha e já entra.
+ * Devolve um token de uma conta separada (mm_<uid>, marca metasDe), que o servidor da NexumCell confere;
+ * esse token não abre o DATACON. O Admin Master também entra com o e-mail e a senha dele do DATACON (com o autenticador).
  */
 export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
   const d = req.data || {}, login = String(d.login || '').trim(), senha = String(d.senha || ''), nova = d.novaSenha == null ? '' : String(d.novaSenha);
+  await limiteIpMetas(req);
+  // primeiro acesso pelo link do e-mail
+  if (d.primeiro != null) {
+    const [m0, tk] = String(d.primeiro).split('.'), matP = normMatricula(m0 || '');
+    if (!matP || !tk) throw erro('invalid-argument', 'Link inválido. Peça ao administrador para reenviar o e-mail do Minhas Metas.');
+    const s = await LOG.doc(matP).get();
+    const vale = s.exists && s.get('situacao') === 'APROVADO' && s.get('senhaPadrao') === true && Number(s.get('primeiroExpira')) > agora() && tokenMetasConfere(tk, s.get('primeiroHash'));
+    if (!vale) throw erro('permission-denied', 'Este link já foi usado ou venceu. Peça ao administrador para reenviar o e-mail do Minhas Metas.');
+    if (!nova) return { criarSenha: true, nome: String(s.get('nome') || '').split(' ')[0], matricula: matP };
+    const prob = senhaNovaOk(nova); if (prob) throw erro('invalid-argument', prob);
+    const h = hashSenha(nova);
+    await s.ref.update({ senhaSal: h.sal, senhaHash: h.hash, senhaPadrao: false, primeiroHash: null, primeiroExpira: null, senhaTrocadaEm: agora(), falhas: 0, falhasDia: 0, ultimoAcesso: agora() });
+    return { token: await tokenMetas(String(s.get('uid'))) };
+  }
   if (!login || !senha) throw erro('invalid-argument', 'Preencha o login e a senha.');
   let docs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
   const mat = normMatricula(login), email = /@/.test(login) ? login.toLowerCase() : '', cpf = !mat && !email ? login.replace(/\D/g, '') : '';
@@ -142,7 +185,7 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
   else if (email) docs = (await LOG.where('email', '==', email).limit(5).get()).docs;
   else if (cpf.length === 11) docs = (await LOG.where('cpf', '==', cpf).limit(5).get()).docs;
   else throw erro('invalid-argument', 'Digite a matrícula, o CPF (11 números) ou o e-mail.');
-  // Admin Master (conta da plataforma) entrando pelo e-mail: confere a senha dele do DATACON
+  // Admin Master (conta da plataforma) entrando pelo e-mail: confere a senha dele do DATACON; o código do autenticador vem depois
   if (email && !docs.some((x) => x.get('situacao') === 'APROVADO')) {
     const u = await auth.getUserByEmail(email).catch(() => null);
     if (u && (u.customClaims as any)?.plat) {
@@ -150,7 +193,7 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
       if (!/^[A-Za-z0-9_-]{20,60}$/.test(chave)) throw erro('failed-precondition', 'Entrada indisponível neste aplicativo.');
       const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: senha, returnSecureToken: false }) });
       if (!r.ok) throw falhaLogin();
-      return { token: await auth.createCustomToken(u.uid), master: true };
+      return { token: await tokenMetas(u.uid, { metasMaster: true, exige2fa: true }), master: true };
     }
   }
   if (docs.length > 1) docs = docs.filter((x) => x.get('situacao') === 'APROVADO');
@@ -160,17 +203,22 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
   const ref = s.ref;
   if (s.get('situacao') === 'BLOQUEADO') throw erro('permission-denied', 'O seu acesso ao Minhas Metas está bloqueado. Fale com o administrador.');
   if (s.get('situacao') !== 'APROVADO') throw erro('permission-denied', 'O seu acesso ao Minhas Metas ainda não foi liberado. Quando for, o login chega no seu e-mail.');
-  if (Number(s.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
+  if (Number(s.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', Number(s.get('bloqueadoAte')) - agora() > 36e5 ? 'Muitas tentativas erradas hoje. Tente de novo amanhã ou peça ao administrador um novo link.' : 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
+  // ainda não criou a senha (inclusive quem foi liberado no modelo antigo, com senha padrão): manda um link novo, no máximo um por hora
+  if (s.get('senhaPadrao') === true) {
+    if (!(Number(s.get('primeiroEnviadoEm')) > agora() - 36e5)) {
+      const link = await novoLinkPrimeiro(ref, String(s.id));
+      await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: String(s.id), papel: s.get('papel'), empresaNome: s.get('empresaNome'), link }).catch(() => null);
+    }
+    throw erro('failed-precondition', 'Você ainda não criou a sua senha. Abra o link que chegou no seu e-mail cadastrado para criar a senha.');
+  }
   if (!senhaConfere(senha, s.get('senhaSal'), s.get('senhaHash'))) {
-    const f = (Number(s.get('falhas')) || 0) + 1; await ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 60e3 } : { falhas: f }).catch(() => null);
+    // 5 erros seguidos: espera 15 minutos; 15 erros no dia: espera 24 horas
+    const dia = new Date(agora() - 3 * 36e5).toISOString().slice(0, 10), f = (Number(s.get('falhas')) || 0) + 1;
+    const fd = (s.get('falhasDiaK') === dia ? Number(s.get('falhasDia')) || 0 : 0) + 1, base = { falhasDia: fd, falhasDiaK: dia };
+    await ref.update(fd >= 15 ? { ...base, falhas: 0, bloqueadoAte: agora() + 24 * 36e5 } : f >= 5 ? { ...base, falhas: 0, bloqueadoAte: agora() + 15 * 60e3 } : { ...base, falhas: f }).catch(() => null);
     throw falhaLogin();
   }
-  const upd: Record<string, unknown> = { falhas: 0, ultimoAcesso: agora() };
-  if (s.get('senhaPadrao') === true || senha === SENHA_PADRAO) {
-    if (!nova) return { trocarSenha: true, nome: String(s.get('nome') || '').split(' ')[0] };
-    const prob = senhaNovaOk(nova); if (prob) throw erro('invalid-argument', prob);
-    const h = hashSenha(nova); Object.assign(upd, { senhaSal: h.sal, senhaHash: h.hash, senhaPadrao: false, senhaTrocadaEm: agora() });
-  }
-  await ref.update(upd);
-  return { token: await auth.createCustomToken(String(s.get('uid')), { metasOk: true }) };
+  await ref.update({ falhas: 0, ultimoAcesso: agora() });
+  return { token: await tokenMetas(String(s.get('uid'))) };
 });

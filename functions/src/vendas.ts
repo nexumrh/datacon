@@ -4,6 +4,7 @@
  * O estoque fica RESERVADO enquanto a venda está pendente; a BAIXA DEFINITIVA só acontece com o pagamento confirmado.
  * Nenhuma ordem desaparece: cancelamentos, perdas e devoluções ficam no histórico.
  */
+import { cfgFidelidade, saldoValido, cashbackGanho } from './lib/fidelidade';
 import { consumirLotes } from './estoque';
 import { ramoDe, qtdValida, fracionada, unidadeDe, receitaValida, arred3 } from './lib/ramos';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -263,7 +264,9 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
   // cartão e PIX passam na maquininha: não pedem NSU nem ID da transação
   if (forma === 'FINANCIAMENTO' && !comprovante.parceiro) throw erro('invalid-argument', 'Informe o nome da financeira.');
   if (!(valorInformado > 0)) throw erro('invalid-argument', 'Valor inválido.');
+  if (forma === 'CASHBACK' && (d.posId || d.tef === true)) throw erro('invalid-argument', 'Cashback não passa na maquininha.');
   const ref = c.tenantRef.collection('vendas').doc(String(d.vendaId || '')), cfg = (await c.tenantRef.get()).get('config') || {};
+  const fid = cfgFidelidade(cfg);
   if (forma === 'CREDITO' && parcelas > (Number(cfg.parcelasMax) || 12)) throw erro('invalid-argument', `Parcelamento até ${cfg.parcelasMax || 12}x.`);
   return db.runTransaction(async (tx) => {
     // o recebimento só acontece no DATACON CAIXA aberto do próprio operador, na loja da venda (item 25)
@@ -273,6 +276,12 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
     if (cx.get('lojaId') !== v.lojaId) throw erro('failed-precondition', 'O seu caixa aberto é de outra loja.');
     if (!['AGUARDANDO_PAGAMENTO', 'RESERVA_VENCIDA'].includes(v.status)) throw erro('failed-precondition', v.status === 'DESCONTO_PENDENTE' ? 'O desconto ainda aguarda autorização.' : `A venda está "${STATUS_VENDA[v.status]?.rotulo}".`);
     const L = await lerItens(tx, c.tenantRef, v);
+    // cashback (novidade 19): o cadastro do cliente é lido antes de qualquer gravação da transação
+    const cliRef = v.clienteId ? c.tenantRef.collection('clientes').doc(String(v.clienteId)) : null;
+    const cliSnap = cliRef && (forma === 'CASHBACK' || fid.ativo) ? await tx.get(cliRef) : null;
+    const saldoCash = cliSnap?.exists ? saldoValido(cliSnap.data(), agora()) : 0;
+    if (forma === 'CASHBACK' && !(saldoCash > 0)) throw erro('failed-precondition', v.clienteId ? 'O cliente não tem cashback disponível.' : 'Venda sem cliente cadastrado: não há cashback para usar.');
+    if (forma === 'CASHBACK' && valorInformado > saldoCash + 0.009) throw erro('invalid-argument', `O cashback disponível do cliente é R$ ${saldoCash.toFixed(2)}.`);
     // maquininha integrada: o servidor confere a cobrança aprovada (mesma venda, forma e valor) antes de lançar
     const pos = d.posId ? await usarCobrancaPos(tx, c.tenantRef, String(d.posId), ref.id, forma, valorInformado) : null;
     if (pos) Object.assign(comprovante, { bandeira: texto(pos.pagamento.bandeira, 20) || comprovante.bandeira, nsu: texto(pos.pagamento.nsu, 40) || comprovante.nsu, txid: pos.ordemId.slice(0, 60) });
@@ -284,7 +293,7 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
     if (forma !== 'DINHEIRO' && valorInformado > restante + 0.009) throw erro('invalid-argument', `O valor passa do restante (R$ ${restante.toFixed(2)}).`);
     const valor = Math.min(valorInformado, restante), troco = forma === 'DINHEIRO' ? r2(Math.max(0, valorInformado - restante)) : 0;
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    const pg = { id: String(Date.now()), forma, valor, parcelas: forma === 'CREDITO' || forma === 'FINANCIAMENTO' ? parcelas : 1, recebido: valorInformado, troco, ...comprovante, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: pos ? 'MAQUININHA_INTEGRADA' : tef ? 'TEF_PINPAD' : 'MANUAL_OPERADOR', conciliado: forma === 'DINHEIRO' ? null : false, caixaId: cx.id, caixaCodigo: cx.get('codigo') };
+    const pg = { id: String(Date.now()), forma, valor, parcelas: forma === 'CREDITO' || forma === 'FINANCIAMENTO' ? parcelas : 1, recebido: valorInformado, troco, ...comprovante, confirmadoPor: c.nome, confirmadoUid: c.uid, em: agora(), tipoConfirmacao: pos ? 'MAQUININHA_INTEGRADA' : tef ? 'TEF_PINPAD' : 'MANUAL_OPERADOR', conciliado: forma === 'DINHEIRO' ? null : forma === 'CASHBACK' ? true : false, caixaId: cx.id, caixaCodigo: cx.get('codigo'), ...(forma === 'CASHBACK' ? { tipoConfirmacao: 'CREDITO_INTERNO' } : {}) };
     const pago = r2(v.valorPago + valor), quitada = pago >= r2(v.total) - 0.009;
     const upd: any = { pagamentos: FieldValue.arrayUnion(pg), valorPago: pago, pagamentosConfirmados: (v.pagamentosConfirmados || 0) + 1, atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(c, `Pagamento confirmado: ${FORMAS[forma as keyof typeof FORMAS]} R$ ${valor.toFixed(2)}`)) };
     if (v.status === 'RESERVA_VENCIDA' && !quitada) { reservar(tx, c.tenantRef, v, ref.id, L, c); upd.status = 'AGUARDANDO_PAGAMENTO'; upd.reservado = true; }
@@ -294,9 +303,20 @@ export const confirmarPagamento = chamada('confirmarPagamento', async (req) => {
       if (v.clienteId) tx.set(c.tenantRef.collection('clientes').doc(v.clienteId), { compras: FieldValue.increment(1), ultimaCompraEm: agora() }, { merge: true });
       notificar(tx, c.tid, v.vendedorUid, 'PAGAMENTO_CONFIRMADO', `Venda ${v.protocolo} paga: R$ ${Number(v.total).toFixed(2)}.`, ref.id);
     }
+    // cashback (novidade 19): desconta o que foi usado e, com a venda paga, credita o ganho; o prazo de vencimento recomeça
+    if (cliSnap?.exists) {
+      const usado = forma === 'CASHBACK' ? valor : 0, ganho = quitada && fid.ativo ? cashbackGanho([...(v.pagamentos || []), pg], fid.pct) : 0;
+      if (usado > 0 || ganho > 0) {
+        const novo = r2(Math.max(0, saldoCash - usado + ganho));
+        tx.set(cliRef!, { fidelidadeSaldo: novo, fidelidadeExpiraEm: novo > 0 ? agora() + fid.validadeDias * DIA : null, fidelidadeAtualizadoEm: agora() }, { merge: true });
+        if (usado > 0) upd.cashbackUsado = r2((Number(v.cashbackUsado) || 0) + usado);
+        if (ganho > 0) { upd.cashbackGerado = ganho; upd.historico = FieldValue.arrayUnion(evento(c, `Pagamento confirmado: ${FORMAS[forma as keyof typeof FORMAS]} R$ ${valor.toFixed(2)}`), evento(c, 'Cashback creditado ao cliente', `R$ ${ganho.toFixed(2)} (${fid.pct}%)`)); }
+      }
+    }
     tx.update(ref, upd);
     if (pos) tx.update(pos.ref, { usada: true, usadaEm: agora(), pagamentoId: pg.id });
-    tx.create(c.tenantRef.collection('lancamentosCaixa').doc(), { caixaId: cx.id, lojaId: v.lojaId, lojaNome: v.lojaNome || null, tipo: 'RECEBIMENTO', forma, valor, troco, parcelas: pg.parcelas, parceiro: comprovante.parceiro, bandeira: comprovante.bandeira, vendaId: ref.id, protocolo: v.protocolo, vendedorNome: v.vendedorNome || null, clienteNome: v.clienteNome || null, pagamentoId: pg.id, uid: c.uid, nome: c.nome, em: agora() });
+    // cashback não é dinheiro na gaveta: não entra no fechamento do caixa
+    if (forma !== 'CASHBACK') tx.create(c.tenantRef.collection('lancamentosCaixa').doc(), { caixaId: cx.id, lojaId: v.lojaId, lojaNome: v.lojaNome || null, tipo: 'RECEBIMENTO', forma, valor, troco, parcelas: pg.parcelas, parceiro: comprovante.parceiro, bandeira: comprovante.bandeira, vendaId: ref.id, protocolo: v.protocolo, vendedorNome: v.vendedorNome || null, clienteNome: v.clienteNome || null, pagamentoId: pg.id, uid: c.uid, nome: c.nome, em: agora() });
     // contas a receber da adquirente ou do parceiro (item 28: taxas de cartão e parcelamentos)
     recebiveis(forma, valor, pg.parcelas, agora(), cfg.taxas || {}).forEach((r) => tx.create(c.tenantRef.collection('titulos').doc(), {
       tipo: 'RECEBER', origem: forma === 'FINANCIAMENTO' ? 'FINANCIAMENTO' : 'ADQUIRENTE', descricao: `${FORMAS[forma as keyof typeof FORMAS]} ${v.protocolo} (${r.parcela}/${r.de})${comprovante.bandeira ? ' ' + comprovante.bandeira : ''}${comprovante.parceiro ? ' ' + comprovante.parceiro : ''}`,
@@ -551,9 +571,10 @@ export const consultarVendaSolution = chamada('consultarVendaSolution', async (r
     aT.fechar();
   });
   const credito = r2((v.pagamentos || []).filter((p: any) => p.forma === 'CREDITO_TROCA').reduce((s: number, p: any) => s + p.valor, 0));
-  const pagoDin = r2((v.pagamentos || []).filter((p: any) => p.forma !== 'CREDITO_TROCA').reduce((s: number, p: any) => s + p.valor, 0));
+  const pagoDin = r2((v.pagamentos || []).filter((p: any) => p.forma !== 'CREDITO_TROCA' && p.forma !== 'CASHBACK').reduce((s: number, p: any) => s + p.valor, 0));
+  const cashbackVolta = r2((v.pagamentos || []).filter((p: any) => p.forma === 'CASHBACK').reduce((s: number, p: any) => s + p.valor, 0));
   return { protocolo: v.protocolo, situacao: STATUS_VENDA[v.status]?.rotulo || v.status, status: v.status, loja: v.lojaNome, vendedor: v.vendedorNome || null, cliente: v.cliente?.nome ? String(v.cliente.nome).trim().split(/\s+/)[0] : null, total: v.total,
-    pagamentos: (v.pagamentos || []).map((p: any) => ({ forma: p.forma, valor: p.valor })), estornoDinheiro: STATUS_VENDA[v.status]?.aberta ? pagoDin : r2(v.total - credito), creditoDevolvido: credito,
+    pagamentos: (v.pagamentos || []).map((p: any) => ({ forma: p.forma, valor: p.valor })), estornoDinheiro: STATUS_VENDA[v.status]?.aberta ? pagoDin : r2(v.total - credito), creditoDevolvido: credito, cashbackDevolvido: cashbackVolta,
     itens: (v.itens || []).map((i: any) => ({ codigo: i.codigo, descricao: i.descricao, qtd: i.qtd, total: i.total })), pagaEm: v.pagaEm || null,
     aberta: STATUS_VENDA[v.status]?.aberta === true,
     motivoInelegivel: STATUS_VENDA[v.status]?.aberta ? null : v.status === 'PAGA' ? VENDA_PAGA_E_DA_LOJA : `A ordem está "${STATUS_VENDA[v.status]?.rotulo || v.status}": não há o que cancelar.` };
@@ -574,6 +595,7 @@ export const cancelarVendaSolution = chamada('cancelarVendaSolution', async (req
   // caixa aberto da loja da venda (o mais recente), para o estorno sair em dinheiro na hora
   const abertos = (await T.collection('caixas').where('lojaId', '==', pre.lojaId).where('status', '==', 'ABERTO').get()).docs.sort((a, b) => (b.get('abertoEm') || 0) - (a.get('abertoEm') || 0));
   const quem = { uid: p.uid, nome: `SOLUTION (${p.nome})`, papel: 'PLATAFORMA' };
+  const fidDias = cfgFidelidade((await T.get()).get('config') || {}).validadeDias;
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref), v: any = s.data();
     const aberta = STATUS_VENDA[v.status]?.aberta === true;
@@ -582,12 +604,16 @@ export const cancelarVendaSolution = chamada('cancelarVendaSolution', async (req
     const cx = abertos.length ? await tx.get(abertos[0].ref) : null, caixaOk = cx?.exists && cx.get('status') === 'ABERTO';
     if (aberta) {
       // ordem aberta: libera a reserva; o que já foi pago (menos crédito de troca) volta em dinheiro pelo caixa
-      const pagos = (v.pagamentos || []).filter((x: any) => x.forma !== 'CREDITO_TROCA'), cred = (v.pagamentos || []).filter((x: any) => x.forma === 'CREDITO_TROCA');
+      const pagos = (v.pagamentos || []).filter((x: any) => x.forma !== 'CREDITO_TROCA' && x.forma !== 'CASHBACK'), cred = (v.pagamentos || []).filter((x: any) => x.forma === 'CREDITO_TROCA');
       const vEst = r2(pagos.reduce((a: number, x: any) => a + x.valor, 0)), vCred = r2(cred.reduce((a: number, x: any) => a + x.valor, 0));
+      const vCash = r2((v.pagamentos || []).filter((x: any) => x.forma === 'CASHBACK').reduce((a: number, x: any) => a + x.valor, 0));
       const orig = v.trocaDe && vCred ? await tx.get(T.collection('vendas').doc(v.trocaDe.id)) : null;
+      const cliC = vCash > 0 && v.clienteId ? await tx.get(T.collection('clientes').doc(String(v.clienteId))) : null;
       const L = await lerItens(tx, T, v);
       const aP = await prepararAuditoria(db, tx, 'plataforma'), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
       liberar(tx, T, v, ref.id, L, quem, 'Cancelada pelo SOLUTION');
+      // cashback usado nesta ordem volta para o saldo do cliente (não sai dinheiro do caixa)
+      if (cliC?.exists) tx.set(cliC.ref, { fidelidadeSaldo: r2(saldoValido(cliC.data(), agora()) + vCash), fidelidadeExpiraEm: Math.max(Number(cliC.get('fidelidadeExpiraEm')) || 0, agora() + fidDias * DIA), fidelidadeAtualizadoEm: agora() }, { merge: true });
       if (orig?.exists) tx.update(orig.ref, { creditoTrocaUsado: r2(Math.max(0, (orig.get('creditoTrocaUsado') || 0) - vCred)), historico: FieldValue.arrayUnion(evento(quem, 'Crédito de troca devolvido', `${v.protocolo} cancelada: R$ ${vCred.toFixed(2)}`)) });
       const pg = Boolean(caixaOk && vEst > 0);
       tx.update(ref, { status: 'CANCELADA', reservado: false, canceladoPor: quem.nome, canceladoUid: p.uid, canceladoEm: agora(), motivoCancelamento: motivo, canceladaPeloSolution: { referencia, atendente: p.nome, motivo, em: agora() }, atualizadoEm: agora(),
@@ -601,7 +627,7 @@ export const cancelarVendaSolution = chamada('cancelarVendaSolution', async (req
       aP.registrar({ operacao: 'SOLUTION: cancelamento de ordem aberta', uid: p.uid, nome: p.nome, papel: p.papel, alvo: `${tid}/${v.protocolo}`, motivo, autorizacao: referencia, protocolo: v.protocolo });
       aT.registrar({ operacao: 'Ordem cancelada pelo SOLUTION', uid: p.uid, nome: quem.nome, papel: 'PLATAFORMA', loja: v.lojaId, alvo: v.protocolo, protocolo: v.protocolo, motivo, autorizacao: referencia, antes: { status: v.status }, depois: { status: 'CANCELADA', estorno: vEst } });
       aP.fechar(); aT.fechar();
-      return { protocolo: v.protocolo, valor: vEst, credito: vCred, pago: pg, caixa: pg ? cx!.get('codigo') : null };
+      return { protocolo: v.protocolo, valor: vEst, credito: vCred, cashback: cliC?.exists ? vCash : 0, pago: pg, caixa: pg ? cx!.get('codigo') : null };
     }
     const creditos = (v.pagamentos || []).filter((x: any) => x.forma === 'CREDITO_TROCA'), valorCredito = r2(creditos.reduce((a: number, x: any) => a + x.valor, 0));
     const valor = r2(v.total - valorCredito);
