@@ -12,6 +12,8 @@ import { texto, emailValido } from './lib/valida';
 import { enviarEmail } from './email';
 import { hashSenha, senhaConfere, senhaNovaOk, PRIMEIRO_DIAS, hashTokenMetas, novoTokenPrimeiro, tokenMetasConfere } from './lib/senhaMetas';
 import { ehMatricula, normMatricula, garantirMatriculaMembro, garantirMatriculaSuporte } from './matriculas';
+import { garantirMetasNoLogin } from './comissoes';
+import { tidDemo } from './demo';
 
 const LOG = db.collection('metasLogins'), CFG = db.collection('plataforma').doc('metasLogins');
 const URL_METAS = () => String(process.env.METAS_URL || 'https://nexumrh.github.io/metas/');
@@ -23,8 +25,8 @@ const UID_METAS = (uid: string) => 'mm_' + uid;
 async function contaBloqueada(uid: string) { return (await db.collection('contas').doc(uid).get()).get('bloqueadoPlataforma') === true; }
 async function tokenMetas(uid: string, extra: Record<string, unknown> = {}) {
   if (await contaBloqueada(uid)) throw erro('permission-denied', 'Acesso bloqueado. Fale com o suporte DATACON.');
-  const dois = (await db.collection('segredos2fa').doc(uid).get()).get('ativo') === true;
-  return auth.createCustomToken(UID_METAS(uid), { metasOk: true, metasDe: uid, ...(dois ? { exige2fa: true } : {}), ...extra });
+  // 12/12: o Minhas Metas entra só com o login e a senha, sem o código do autenticador. O token abre só o Minhas Metas, nunca o DATACON.
+  return auth.createCustomToken(UID_METAS(uid), { metasOk: true, metasDe: uid, ...extra });
 }
 /** Limite por conexão: 40 tentativas por hora por IP (o IP fica guardado só como hash). */
 async function limiteIpMetas(req: any, max = 40) {
@@ -51,8 +53,8 @@ async function emailLogin(l: { nome: string; email: string; matricula: string; p
   const primeiro = String(l.nome || '').split(' ')[0] || 'Olá';
   const corpo = `${primeiro}, o seu acesso ao Minhas Metas foi liberado${l.empresaNome ? ` (${l.empresaNome})` : ''}.\n\n`
     + (l.link ? `Para criar a sua senha, abra este link (vale ${PRIMEIRO_DIAS} dias e funciona uma vez só):\n${l.link}\n\n` : `Endereço: ${URL_METAS()}\n\n`)
-    + `Login: ${l.matricula} (a mesma matrícula do DATACON; também dá para entrar com o CPF ou o e-mail)\n\n`
-    + (l.link ? 'Depois de criar a senha, entre no Minhas Metas com o seu login e a senha que você criou.\n\n' : 'Entre com a senha que você criou no primeiro acesso.\n\n')
+    + `Login: ${l.matricula} (a mesma matrícula do DATACON)\n\n`
+    + (l.link ? 'Depois de criar a senha, entre no Minhas Metas com o seu login e a senha que você criou.\n\n' : 'Entre com a sua matrícula e a senha do DATACON (ou a que você criou no Minhas Metas).\n\n')
     + `Perfil: ${NOME_PAPEL[l.papel] || l.papel}. Se você não esperava este e-mail, fale com o administrador da sua empresa.`;
   return enviarEmail(l.email, 'Seu acesso ao Minhas Metas', corpo, 'metas-login');
 }
@@ -154,10 +156,18 @@ export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
 
 // ----------------------------------------------------------------------------- entrada no app Minhas Metas
 
-const falhaLogin = () => erro('permission-denied', 'Login ou senha incorretos.');
+const falhaLogin = () => erro('permission-denied', 'Matrícula ou senha incorretas.');
+const MATS_METAS = db.collection('matriculas');
+/** Confere a senha do DATACON da própria pessoa (a mesma conta), sem abrir sessão no DATACON. */
+async function senhaDoDatacon(email: string, senha: string, d: any): Promise<boolean> {
+  const chave = String(process.env.FIREBASE_API_KEY || d.chaveWeb || '');
+  if (!email || !senha || !/^[A-Za-z0-9_-]{20,60}$/.test(chave)) return false;
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: senha, returnSecureToken: false }) }).catch(() => null);
+  return !!r && r.ok;
+}
 
 /**
- * Entrada no Minhas Metas: matrícula (ou CPF ou e-mail) e a senha do Minhas Metas. Só login liberado entra.
+ * Entrada no Minhas Metas: matrícula (ou CPF ou e-mail) e a senha do Minhas Metas ou a mesma do DATACON. Só login liberado entra.
  * O primeiro acesso é pelo link do e-mail (campo primeiro = "matrícula.token"): a pessoa cria a senha e já entra.
  * Devolve um token de uma conta separada (mm_<uid>, marca metasDe), que o servidor da NexumCell confere;
  * esse token não abre o DATACON. O Admin Master também entra com o e-mail e a senha dele do DATACON (com o autenticador).
@@ -176,15 +186,32 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
     const prob = senhaNovaOk(nova); if (prob) throw erro('invalid-argument', prob);
     const h = hashSenha(nova);
     await s.ref.update({ senhaSal: h.sal, senhaHash: h.hash, senhaPadrao: false, primeiroHash: null, primeiroExpira: null, senhaTrocadaEm: agora(), falhas: 0, falhasDia: 0, ultimoAcesso: agora() });
+    await garantirMetasNoLogin(String(s.get('tid') || ''), Number(s.get('aprovadoEm')) || 0);
     return { token: await tokenMetas(String(s.get('uid'))) };
   }
-  if (!login || !senha) throw erro('invalid-argument', 'Preencha o login e a senha.');
+  if (!login || !senha) throw erro('invalid-argument', 'Preencha a matrícula e a senha.');
   let docs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
   const mat = normMatricula(login), email = /@/.test(login) ? login.toLowerCase() : '', cpf = !mat && !email ? login.replace(/\D/g, '') : '';
   if (mat) { const s = await LOG.doc(mat).get(); if (s.exists) docs = [s as any]; }
   else if (email) docs = (await LOG.where('email', '==', email).limit(5).get()).docs;
   else if (cpf.length === 11) docs = (await LOG.where('cpf', '==', cpf).limit(5).get()).docs;
-  else throw erro('invalid-argument', 'Digite a matrícula, o CPF (11 números) ou o e-mail.');
+  else throw erro('invalid-argument', 'Digite a sua matrícula do DATACON (7 números).');
+  // Admin Master entrando pela matrícula da plataforma: confere a senha dele do DATACON (12/12: matrícula e senha, sem autenticador)
+  if (mat && !docs.some((x) => x.get('situacao') === 'APROVADO')) {
+    const m = await MATS_METAS.doc(mat).get();
+    const u = m.exists && m.get('tipo') === 'SUPORTE' ? await auth.getUser(String(m.get('uid') || '')).catch(() => null) : null;
+    if (u && (u.customClaims as any)?.plat && u.email) {
+      if (Number(m.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
+      if (!(await senhaDoDatacon(u.email, senha, d))) {
+        const f = (Number(m.get('falhas')) || 0) + 1;
+        await m.ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 60e3 } : { falhas: f }).catch(() => null);
+        throw falhaLogin();
+      }
+      if (m.get('falhas')) await m.ref.update({ falhas: 0 }).catch(() => null);
+      await garantirMetasNoLogin(tidDemo(u.uid), 0, true);
+      return { token: await tokenMetas(u.uid, { metasMaster: true }), master: true };
+    }
+  }
   // Admin Master (conta da plataforma) entrando pelo e-mail: confere a senha dele do DATACON; o código do autenticador vem depois
   if (email && !docs.some((x) => x.get('situacao') === 'APROVADO')) {
     const u = await auth.getUserByEmail(email).catch(() => null);
@@ -193,7 +220,8 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
       if (!/^[A-Za-z0-9_-]{20,60}$/.test(chave)) throw erro('failed-precondition', 'Entrada indisponível neste aplicativo.');
       const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: senha, returnSecureToken: false }) });
       if (!r.ok) throw falhaLogin();
-      return { token: await tokenMetas(u.uid, { metasMaster: true, exige2fa: true }), master: true };
+      await garantirMetasNoLogin(tidDemo(u.uid), 0, true);
+      return { token: await tokenMetas(u.uid, { metasMaster: true }), master: true };
     }
   }
   if (docs.length > 1) docs = docs.filter((x) => x.get('situacao') === 'APROVADO');
@@ -204,21 +232,25 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
   if (s.get('situacao') === 'BLOQUEADO') throw erro('permission-denied', 'O seu acesso ao Minhas Metas está bloqueado. Fale com o administrador.');
   if (s.get('situacao') !== 'APROVADO') throw erro('permission-denied', 'O seu acesso ao Minhas Metas ainda não foi liberado. Quando for, o login chega no seu e-mail.');
   if (Number(s.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', Number(s.get('bloqueadoAte')) - agora() > 36e5 ? 'Muitas tentativas erradas hoje. Tente de novo amanhã ou peça ao administrador um novo link.' : 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
-  // ainda não criou a senha (inclusive quem foi liberado no modelo antigo, com senha padrão): manda um link novo, no máximo um por hora
-  if (s.get('senhaPadrao') === true) {
-    if (!(Number(s.get('primeiroEnviadoEm')) > agora() - 36e5)) {
-      const link = await novoLinkPrimeiro(ref, String(s.id));
-      await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: String(s.id), papel: s.get('papel'), empresaNome: s.get('empresaNome'), link }).catch(() => null);
-    }
-    throw erro('failed-precondition', 'Você ainda não criou a sua senha. Abra o link que chegou no seu e-mail cadastrado para criar a senha.');
-  }
-  if (!senhaConfere(senha, s.get('senhaSal'), s.get('senhaHash'))) {
+  // 12/12: a senha pode ser a do Minhas Metas ou a mesma do DATACON (da própria pessoa); o limite de tentativas vale para as duas
+  const okMetas = s.get('senhaPadrao') !== true && senhaConfere(senha, s.get('senhaSal'), s.get('senhaHash'));
+  const okDatacon = !okMetas && await senhaDoDatacon(String((await auth.getUser(String(s.get('uid') || '')).catch(() => null))?.email || ''), senha, d);
+  if (!okMetas && !okDatacon) {
     // 5 erros seguidos: espera 15 minutos; 15 erros no dia: espera 24 horas
     const dia = new Date(agora() - 3 * 36e5).toISOString().slice(0, 10), f = (Number(s.get('falhas')) || 0) + 1;
     const fd = (s.get('falhasDiaK') === dia ? Number(s.get('falhasDia')) || 0 : 0) + 1, base = { falhasDia: fd, falhasDiaK: dia };
     await ref.update(fd >= 15 ? { ...base, falhas: 0, bloqueadoAte: agora() + 24 * 36e5 } : f >= 5 ? { ...base, falhas: 0, bloqueadoAte: agora() + 15 * 60e3 } : { ...base, falhas: f }).catch(() => null);
+    // ainda não criou a senha do Minhas Metas: manda um link novo, no máximo um por hora
+    if (s.get('senhaPadrao') === true) {
+      if (!(Number(s.get('primeiroEnviadoEm')) > agora() - 36e5)) {
+        const link = await novoLinkPrimeiro(ref, String(s.id));
+        await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: String(s.id), papel: s.get('papel'), empresaNome: s.get('empresaNome'), link }).catch(() => null);
+      }
+      throw erro('permission-denied', 'Matrícula ou senha incorretas. Use a mesma senha do DATACON, ou crie a senha do Minhas Metas pelo link que chegou no seu e-mail.');
+    }
     throw falhaLogin();
   }
   await ref.update({ falhas: 0, ultimoAcesso: agora() });
+  await garantirMetasNoLogin(String(s.get('tid') || ''), Number(s.get('aprovadoEm')) || 0);
   return { token: await tokenMetas(String(s.get('uid'))) };
 });

@@ -10754,8 +10754,7 @@ async function contaBloqueada(uid) {
 }
 async function tokenMetas(uid, extra = {}) {
   if (await contaBloqueada(uid)) throw erro("permission-denied", "Acesso bloqueado. Fale com o suporte DATACON.");
-  const dois = (await db.collection("segredos2fa").doc(uid).get()).get("ativo") === true;
-  return auth2.createCustomToken(UID_METAS(uid), { metasOk: true, metasDe: uid, ...dois ? { exige2fa: true } : {}, ...extra });
+  return auth2.createCustomToken(UID_METAS(uid), { metasOk: true, metasDe: uid, ...extra });
 }
 async function limiteIpMetas(req, max = 40) {
   const ip = String(req.rawRequest?.ip || req.rawRequest?.headers?.["cf-connecting-ip"] || "").trim();
@@ -10784,9 +10783,9 @@ ${l.link}
 
 ` : `Endere\xE7o: ${URL_METAS()}
 
-`) + `Login: ${l.matricula} (a mesma matr\xEDcula do DATACON; tamb\xE9m d\xE1 para entrar com o CPF ou o e-mail)
+`) + `Login: ${l.matricula} (a mesma matr\xEDcula do DATACON)
 
-` + (l.link ? "Depois de criar a senha, entre no Minhas Metas com o seu login e a senha que voc\xEA criou.\n\n" : "Entre com a senha que voc\xEA criou no primeiro acesso.\n\n") + `Perfil: ${NOME_PAPEL2[l.papel] || l.papel}. Se voc\xEA n\xE3o esperava este e-mail, fale com o administrador da sua empresa.`;
+` + (l.link ? "Depois de criar a senha, entre no Minhas Metas com o seu login e a senha que voc\xEA criou.\n\n" : "Entre com a sua matr\xEDcula e a senha do DATACON (ou a que voc\xEA criou no Minhas Metas).\n\n") + `Perfil: ${NOME_PAPEL2[l.papel] || l.papel}. Se voc\xEA n\xE3o esperava este e-mail, fale com o administrador da sua empresa.`;
   return enviarEmail(l.email, "Seu acesso ao Minhas Metas", corpo, "metas-login");
 }
 async function liberar2(mat, por, automatico = false) {
@@ -10880,7 +10879,14 @@ var metasLoginsAcao = chamada("metasLoginsAcao", async (req) => {
   });
   return { ok, falhas };
 });
-var falhaLogin = () => erro("permission-denied", "Login ou senha incorretos.");
+var falhaLogin = () => erro("permission-denied", "Matr\xEDcula ou senha incorretas.");
+var MATS_METAS = db.collection("matriculas");
+async function senhaDoDatacon(email, senha, d) {
+  const chave = String(process.env.FIREBASE_API_KEY || d.chaveWeb || "");
+  if (!email || !senha || !/^[A-Za-z0-9_-]{20,60}$/.test(chave)) return false;
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: senha, returnSecureToken: false }) }).catch(() => null);
+  return !!r && r.ok;
+}
 var entrarMinhasMetas = chamada("entrarMinhasMetas", async (req) => {
   const d = req.data || {}, login = String(d.login || "").trim(), senha = String(d.senha || ""), nova = d.novaSenha == null ? "" : String(d.novaSenha);
   await limiteIpMetas(req);
@@ -10895,9 +10901,10 @@ var entrarMinhasMetas = chamada("entrarMinhasMetas", async (req) => {
     if (prob) throw erro("invalid-argument", prob);
     const h = hashSenha(nova);
     await s2.ref.update({ senhaSal: h.sal, senhaHash: h.hash, senhaPadrao: false, primeiroHash: null, primeiroExpira: null, senhaTrocadaEm: agora(), falhas: 0, falhasDia: 0, ultimoAcesso: agora() });
+    await garantirMetasNoLogin(String(s2.get("tid") || ""), Number(s2.get("aprovadoEm")) || 0);
     return { token: await tokenMetas(String(s2.get("uid"))) };
   }
-  if (!login || !senha) throw erro("invalid-argument", "Preencha o login e a senha.");
+  if (!login || !senha) throw erro("invalid-argument", "Preencha a matr\xEDcula e a senha.");
   let docs = [];
   const mat = normMatricula(login), email = /@/.test(login) ? login.toLowerCase() : "", cpf = !mat && !email ? login.replace(/\D/g, "") : "";
   if (mat) {
@@ -10905,7 +10912,22 @@ var entrarMinhasMetas = chamada("entrarMinhasMetas", async (req) => {
     if (s2.exists) docs = [s2];
   } else if (email) docs = (await LOG.where("email", "==", email).limit(5).get()).docs;
   else if (cpf.length === 11) docs = (await LOG.where("cpf", "==", cpf).limit(5).get()).docs;
-  else throw erro("invalid-argument", "Digite a matr\xEDcula, o CPF (11 n\xFAmeros) ou o e-mail.");
+  else throw erro("invalid-argument", "Digite a sua matr\xEDcula do DATACON (7 n\xFAmeros).");
+  if (mat && !docs.some((x) => x.get("situacao") === "APROVADO")) {
+    const m = await MATS_METAS.doc(mat).get();
+    const u = m.exists && m.get("tipo") === "SUPORTE" ? await auth2.getUser(String(m.get("uid") || "")).catch(() => null) : null;
+    if (u && u.customClaims?.plat && u.email) {
+      if (Number(m.get("bloqueadoAte")) > agora()) throw erro("resource-exhausted", "Muitas tentativas erradas. Tente de novo em alguns minutos.");
+      if (!await senhaDoDatacon(u.email, senha, d)) {
+        const f = (Number(m.get("falhas")) || 0) + 1;
+        await m.ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 6e4 } : { falhas: f }).catch(() => null);
+        throw falhaLogin();
+      }
+      if (m.get("falhas")) await m.ref.update({ falhas: 0 }).catch(() => null);
+      await garantirMetasNoLogin(tidDemo(u.uid), 0, true);
+      return { token: await tokenMetas(u.uid, { metasMaster: true }), master: true };
+    }
+  }
   if (email && !docs.some((x) => x.get("situacao") === "APROVADO")) {
     const u = await auth2.getUserByEmail(email).catch(() => null);
     if (u && u.customClaims?.plat) {
@@ -10913,7 +10935,8 @@ var entrarMinhasMetas = chamada("entrarMinhasMetas", async (req) => {
       if (!/^[A-Za-z0-9_-]{20,60}$/.test(chave)) throw erro("failed-precondition", "Entrada indispon\xEDvel neste aplicativo.");
       const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: senha, returnSecureToken: false }) });
       if (!r.ok) throw falhaLogin();
-      return { token: await tokenMetas(u.uid, { metasMaster: true, exige2fa: true }), master: true };
+      await garantirMetasNoLogin(tidDemo(u.uid), 0, true);
+      return { token: await tokenMetas(u.uid, { metasMaster: true }), master: true };
     }
   }
   if (docs.length > 1) docs = docs.filter((x) => x.get("situacao") === "APROVADO");
@@ -10924,20 +10947,23 @@ var entrarMinhasMetas = chamada("entrarMinhasMetas", async (req) => {
   if (s.get("situacao") === "BLOQUEADO") throw erro("permission-denied", "O seu acesso ao Minhas Metas est\xE1 bloqueado. Fale com o administrador.");
   if (s.get("situacao") !== "APROVADO") throw erro("permission-denied", "O seu acesso ao Minhas Metas ainda n\xE3o foi liberado. Quando for, o login chega no seu e-mail.");
   if (Number(s.get("bloqueadoAte")) > agora()) throw erro("resource-exhausted", Number(s.get("bloqueadoAte")) - agora() > 36e5 ? "Muitas tentativas erradas hoje. Tente de novo amanh\xE3 ou pe\xE7a ao administrador um novo link." : "Muitas tentativas erradas. Tente de novo em alguns minutos.");
-  if (s.get("senhaPadrao") === true) {
-    if (!(Number(s.get("primeiroEnviadoEm")) > agora() - 36e5)) {
-      const link = await novoLinkPrimeiro(ref, String(s.id));
-      await emailLogin({ nome: s.get("nome"), email: s.get("email"), matricula: String(s.id), papel: s.get("papel"), empresaNome: s.get("empresaNome"), link }).catch(() => null);
-    }
-    throw erro("failed-precondition", "Voc\xEA ainda n\xE3o criou a sua senha. Abra o link que chegou no seu e-mail cadastrado para criar a senha.");
-  }
-  if (!senhaConfere(senha, s.get("senhaSal"), s.get("senhaHash"))) {
+  const okMetas = s.get("senhaPadrao") !== true && senhaConfere(senha, s.get("senhaSal"), s.get("senhaHash"));
+  const okDatacon = !okMetas && await senhaDoDatacon(String((await auth2.getUser(String(s.get("uid") || "")).catch(() => null))?.email || ""), senha, d);
+  if (!okMetas && !okDatacon) {
     const dia = new Date(agora() - 3 * 36e5).toISOString().slice(0, 10), f = (Number(s.get("falhas")) || 0) + 1;
     const fd = (s.get("falhasDiaK") === dia ? Number(s.get("falhasDia")) || 0 : 0) + 1, base = { falhasDia: fd, falhasDiaK: dia };
     await ref.update(fd >= 15 ? { ...base, falhas: 0, bloqueadoAte: agora() + 24 * 36e5 } : f >= 5 ? { ...base, falhas: 0, bloqueadoAte: agora() + 15 * 6e4 } : { ...base, falhas: f }).catch(() => null);
+    if (s.get("senhaPadrao") === true) {
+      if (!(Number(s.get("primeiroEnviadoEm")) > agora() - 36e5)) {
+        const link = await novoLinkPrimeiro(ref, String(s.id));
+        await emailLogin({ nome: s.get("nome"), email: s.get("email"), matricula: String(s.id), papel: s.get("papel"), empresaNome: s.get("empresaNome"), link }).catch(() => null);
+      }
+      throw erro("permission-denied", "Matr\xEDcula ou senha incorretas. Use a mesma senha do DATACON, ou crie a senha do Minhas Metas pelo link que chegou no seu e-mail.");
+    }
     throw falhaLogin();
   }
   await ref.update({ falhas: 0, ultimoAcesso: agora() });
+  await garantirMetasNoLogin(String(s.get("tid") || ""), Number(s.get("aprovadoEm")) || 0);
   return { token: await tokenMetas(String(s.get("uid"))) };
 });
 
@@ -11427,7 +11453,7 @@ var salvarIntegracaoMetas = chamada("salvarIntegracaoMetas", async (req) => {
 async function destinoMetas(tid) {
   const cfg = await metaInt(tid).get();
   if (cfg.get("ativo") && cfg.get("url") && cfg.get("segredo")) return { url: String(cfg.get("url")), segredo: decifrar(await chaveDaEmpresa(tid), cfg.get("segredo")), origem: "EMPRESA" };
-  const p = cfg.get("usarPlataforma") === true ? await metasPlataforma() : null;
+  const p = cfg.get("usarPlataforma") === true || tid.startsWith("DEMO-") ? await metasPlataforma() : null;
   if (p) return { ...p, origem: "PLATAFORMA" };
   return null;
 }
@@ -11498,6 +11524,26 @@ async function enviarMinhasMetas(tid, mes) {
   await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length, origem: dest.origem } }, { merge: true });
   await registrarEnvioMetas(tid, mes, ok, msg).catch(() => null);
   return { ok, mensagem: msg, pessoas: pessoas.length };
+}
+async function garantirMetasNoLogin(tid, liberadoEm = 0, opcional = false) {
+  if (!tid) return;
+  const e = await T4(tid).get();
+  if (!e.exists) {
+    if (opcional) return;
+    throw erro("failed-precondition", "A empresa deste login n\xE3o foi encontrada no DATACON. Fale com o administrador.");
+  }
+  const u = (await metaInt(tid).get()).get("ultimoEnvio") || null;
+  if (u?.ok === true && Number(u.em) > Math.max(agora() - 30 * 6e4, Number(liberadoEm) || 0)) return;
+  if (e.get("situacao") !== "ATIVA") throw erro("failed-precondition", "A empresa deste login n\xE3o est\xE1 ativa no DATACON. Fale com o administrador.");
+  const r = await enviarMinhasMetas(tid, mesAtual()).catch((x) => ({ ok: false, mensagem: String(x?.message || x), pessoas: 0 }));
+  if (r.ok) return;
+  const nome = String(e.get("nome") || "").trim(), quem2 = nome ? `A empresa ${nome}` : "A sua empresa";
+  if (!await destinoMetas(tid)) {
+    if (!await metasNaPlataforma()) throw erro("failed-precondition", "O envio ao Minhas Metas est\xE1 desligado na plataforma DATACON. O Admin Master liga no portal da plataforma, em Minhas Metas.");
+    throw erro("failed-precondition", `${quem2} ainda n\xE3o autorizou o envio ao Minhas Metas. Quem administra a empresa marca a autoriza\xE7\xE3o no DATACON, em Metas, no quadro do Minhas Metas. Depois \xE9 s\xF3 entrar de novo.`);
+  }
+  if (u?.ok === true) return;
+  throw erro("failed-precondition", `O Minhas Metas ainda n\xE3o recebeu os dados ${nome ? "da empresa " + nome : "da sua empresa"}. Motivo: ${String(r.mensagem || "sem resposta").slice(0, 160)}. Tente de novo em alguns minutos.`);
 }
 var statusIntegracaoMetas = chamada("statusIntegracaoMetas", async (req) => {
   const c = await exigirEmpresa(req);
