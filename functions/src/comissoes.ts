@@ -30,6 +30,7 @@ import { r2 } from './lib/vendas';
 import { cifrar, decifrar } from './lib/cifra';
 import { chaveDaEmpresa, chaveDaPlataforma } from './chaves';
 import { sincronizarLogins, liberadosMetas } from './metasLogins';
+import { gravarMetasLocal } from './minhasMetas';
 import {
   calcularComissoes, situacaoCalculada, transicao, Regra, Campanha, CATEGORIAS, INDICADORES, zerados, somarVenda, Indicadores,
   progressoMeta, diasDoMes, limitesMes, CRITERIOS, valorCriterio, classificar, premiar, ABERTAS, VALIDAS, ItemMeta,
@@ -436,7 +437,7 @@ export const salvarIntegracaoMetas = chamada('salvarIntegracaoMetas', async (req
 });
 
 /** Destino do envio: o configurado na empresa (se houver) ou o da plataforma, este só se a empresa autorizou (usarPlataforma). */
-async function destinoMetas(tid: string) {
+export async function destinoMetas(tid: string) {
   const cfg = await metaInt(tid).get();
   if (cfg.get('ativo') && cfg.get('url') && cfg.get('segredo')) return { url: String(cfg.get('url')), segredo: decifrar<string>(await chaveDaEmpresa(tid), cfg.get('segredo')), origem: 'EMPRESA' };
   // Fase 3: o servidor da plataforma só envia para a empresa que marcou que quer enviar
@@ -444,6 +445,16 @@ async function destinoMetas(tid: string) {
   const p = cfg.get('usarPlataforma') === true || tid.startsWith('DEMO-') ? await metasPlataforma() : null;
   if (p) return { ...p, origem: 'PLATAFORMA' };
   return null;
+}
+
+/**
+ * 13/12: Minhas Metas dentro do DATACON. Ligado na empresa quando quem administra autorizou (ou tem o próprio servidor),
+ * e sempre na Empresa de teste. As metas ficam na própria empresa (tenants/{tid}/mm…); o envio à NexumCell continua só
+ * para quem ainda tem o destino configurado, até o app antigo sair de uso.
+ */
+export async function metasLigadas(tid: string, cfg?: { get(c: string): any }) {
+  const m = cfg || (await metaInt(tid).get());
+  return tid.startsWith('DEMO-') || m.get('usarPlataforma') === true || m.get('ativo') === true;
 }
 
 // ---------- Fase 5: registro dos envios ao Minhas Metas e fila de novas tentativas ----------
@@ -497,8 +508,8 @@ export async function realizadosMetas(tid: string, de: number, ate: number) {
  * rapido (13/12, envio na hora da baixa no caixa): só lê quem já tem o login liberado, sem acertar os logins (isso fica para o envio completo).
  */
 export async function enviarMinhasMetas(tid: string, mes: string, op: { rapido?: boolean } = {}) {
+  if (!(await metasLigadas(tid))) return { ok: false, mensagem: 'O Minhas Metas está desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.', pessoas: 0 };
   const dest = await destinoMetas(tid);
-  if (!dest) return { ok: false, mensagem: 'O envio ao Minhas Metas está desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.', pessoas: 0 };
   const { de, ate } = limitesMes(mes), por = await realizadosMetas(tid, de, ate);
   // Fase 12: sem a contagem (falha na leitura), o envio segue sem os campos da conversão, e o Minhas Metas mantém os de antes
   // a conversão vai também no envio rápido: o Minhas Metas troca o realizado da pessoa inteiro a cada envio
@@ -522,21 +533,34 @@ export async function enviarMinhasMetas(tid: string, mes: string, op: { rapido?:
   // administradores da empresa: entram como dono no Minhas Metas e configuram as metas de todas as lojas (não entram na equipe medida)
   const donos = membros.docs.filter((m) => m.get('papel') === 'ADMIN' || master(m)).map((m) => ({ uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf') || '', nome: m.get('nome') || '', aprovado: liberados.has(m.id) }));
   // a Empresa de teste de cada Admin Master vai com o próprio código (DEMO-...), para não misturar com a de outra conta da plataforma
-  const corpo = JSON.stringify({ origem: 'DATACON', acao: 'datacon', empresa: tid, empresaCodigo: tid.startsWith('DEMO-') ? tid : emp.get('codigo') || codigoEmpresa(tid), empresaNome: emp.get('nome') || '', mes, enviadoEm: agora(), completo: true, versaoMetas: 2, lojas, pessoas, donos }), ts = String(agora());
-  const assinatura = createHmac('sha256', dest.segredo).update(`${ts}.${corpo}`).digest('hex');
-  // Fase 5: assinatura v2 com identificador unico e destino dentro do texto assinado (a v1 segue junto para servidores antigos)
-  const idMsg = randomBytes(16).toString('hex'), assinaturaV2 = createHmac('sha256', dest.segredo).update(`v2.${ts}.${idMsg}.datacon-metas.${corpo}`).digest('hex');
-  let ok = false, msg = '';
+  const dados = { origem: 'DATACON', acao: 'datacon', empresa: tid, empresaCodigo: tid.startsWith('DEMO-') ? tid : emp.get('codigo') || codigoEmpresa(tid), empresaNome: emp.get('nome') || '', mes, enviadoEm: agora(), completo: true, versaoMetas: 2, lojas, pessoas, donos };
   const semLojaGer = ms.filter((m) => m.get('papel') === 'GERENTE' && !((m.get('lojas') as string[]) || []).some((id) => idsLojas.has(id))).map((m) => String(m.get('nome') || m.get('matricula') || 'Gerente').split(' ')[0]);
+  // 13/12: primeiro grava no próprio DATACON (o Minhas Metas novo lê daqui)
+  let ok = false, msg = '';
   try {
-    const r = await fetch(dest.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': assinatura, 'X-Datacon-Versao': '2', 'X-Datacon-Id': idMsg, 'X-Datacon-Destino': 'datacon-metas', 'X-Datacon-Assinatura-V2': assinaturaV2 }, body: corpo, signal: AbortSignal.timeout(20000) });
-    const j: any = await r.json().catch(() => ({}));
-    ok = r.ok; msg = ok ? `${j.gravados ?? 0} pessoa(s) de ${j.escopos ?? lojas.length} loja(s) atualizada(s) no Minhas Metas` : (j.erro || `HTTP ${r.status}`);
-    // 13/12: a meta do gerente é a da loja dele; gerente sem loja ativa no cadastro não entra como gerente em nenhuma loja
-    if (ok && semLojaGer.length) msg += `. Gerente sem loja no cadastro: ${semLojaGer.slice(0, 5).join(', ')}${semLojaGer.length > 5 ? ` e mais ${semLojaGer.length - 5}` : ''}. Escolha a loja dele em Usuários.`;
-  } catch (e: any) { msg = e?.name === 'TimeoutError' ? 'O servidor do Minhas Metas não respondeu.' : String(e?.message || e); }
-  await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length, origem: dest.origem } }, { merge: true });
-  await registrarEnvioMetas(tid, mes, ok, msg).catch(() => null);
+    const r = await gravarMetasLocal(tid, dados);
+    ok = true; msg = (r as any).ignorado ? 'Já havia dados mais novos deste mês no Minhas Metas.' : `${r.gravados} pessoa(s) de ${r.escopos} loja(s) atualizada(s) no Minhas Metas`;
+    // a meta do gerente é a da loja dele; gerente sem loja ativa no cadastro não entra como gerente em nenhuma loja
+    if (semLojaGer.length) msg += `. Gerente sem loja no cadastro: ${semLojaGer.slice(0, 5).join(', ')}${semLojaGer.length > 5 ? ` e mais ${semLojaGer.length - 5}` : ''}. Escolha a loja dele em Usuários.`;
+  } catch (e: any) { msg = `Não deu para gravar o Minhas Metas: ${String(e?.message || e).slice(0, 200)}`; }
+  await metaInt(tid).set({ mmLocal: { em: agora(), mes, ok, mensagem: msg.slice(0, 300) } }, { merge: true });
+  // depois, enquanto o app antigo estiver em uso, a cópia para o servidor da NexumCell (só onde o destino está configurado)
+  let okNexum = true;
+  if (dest) {
+    const corpo = JSON.stringify(dados), ts = String(agora());
+    const assinatura = createHmac('sha256', dest.segredo).update(`${ts}.${corpo}`).digest('hex');
+    // Fase 5: assinatura v2 com identificador unico e destino dentro do texto assinado (a v1 segue junto para servidores antigos)
+    const idMsg = randomBytes(16).toString('hex'), assinaturaV2 = createHmac('sha256', dest.segredo).update(`v2.${ts}.${idMsg}.datacon-metas.${corpo}`).digest('hex');
+    let msgN = '';
+    try {
+      const r = await fetch(dest.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': assinatura, 'X-Datacon-Versao': '2', 'X-Datacon-Id': idMsg, 'X-Datacon-Destino': 'datacon-metas', 'X-Datacon-Assinatura-V2': assinaturaV2 }, body: corpo, signal: AbortSignal.timeout(20000) });
+      const j: any = await r.json().catch(() => ({}));
+      okNexum = r.ok; msgN = okNexum ? '' : (j.erro || `HTTP ${r.status}`);
+    } catch (e: any) { okNexum = false; msgN = e?.name === 'TimeoutError' ? 'O servidor da NexumCell não respondeu.' : String(e?.message || e); }
+    if (!okNexum) msg += `. A cópia para o app antigo (NexumCell) falhou: ${msgN}`;
+  }
+  await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok: ok && okNexum, mensagem: msg.slice(0, 300), pessoas: pessoas.length, origem: dest ? dest.origem : 'DATACON' } }, { merge: true });
+  await registrarEnvioMetas(tid, mes, ok && okNexum, msg).catch(() => null);
   return { ok, mensagem: msg, pessoas: pessoas.length };
 }
 
@@ -549,17 +573,15 @@ export async function garantirMetasNoLogin(tid: string, liberadoEm = 0, opcional
   if (!tid) return;
   const e = await T(tid).get();
   if (!e.exists) { if (opcional) return; throw erro('failed-precondition', 'A empresa deste login não foi encontrada no DATACON. Fale com o administrador.'); }
-  const u: any = (await metaInt(tid).get()).get('ultimoEnvio') || null;
+  // 13/12: o Minhas Metas agora fica no próprio DATACON; vale a última gravação certa dele (mmLocal)
+  const cfg = await metaInt(tid).get(), u: any = cfg.get('mmLocal') || null;
   if (u?.ok === true && Number(u.em) > Math.max(agora() - 30 * 60e3, Number(liberadoEm) || 0)) return;
   if (e.get('situacao') !== 'ATIVA') throw erro('failed-precondition', 'A empresa deste login não está ativa no DATACON. Fale com o administrador.');
+  const nome = String(e.get('nome') || '').trim(), quem = nome ? `A empresa ${nome}` : 'A sua empresa';
+  if (!(await metasLigadas(tid, cfg))) throw erro('failed-precondition', `${quem} ainda não ligou o Minhas Metas. Quem administra a empresa marca a autorização no DATACON, em Metas, no quadro do Minhas Metas. Depois é só entrar de novo.`);
   const r = await enviarMinhasMetas(tid, mesAtual()).catch((x: any) => ({ ok: false, mensagem: String(x?.message || x), pessoas: 0 }));
   if (r.ok) return;
-  const nome = String(e.get('nome') || '').trim(), quem = nome ? `A empresa ${nome}` : 'A sua empresa';
-  if (!(await destinoMetas(tid))) {
-    if (!(await metasNaPlataforma())) throw erro('failed-precondition', 'O envio ao Minhas Metas está desligado na plataforma DATACON. O Admin Master liga no portal da plataforma, em Minhas Metas.');
-    throw erro('failed-precondition', `${quem} ainda não autorizou o envio ao Minhas Metas. Quem administra a empresa marca a autorização no DATACON, em Metas, no quadro do Minhas Metas. Depois é só entrar de novo.`);
-  }
-  // o Minhas Metas já recebeu esta empresa antes: deixa seguir com o que já está lá
+  // o Minhas Metas já tem esta empresa de antes: deixa seguir com o que já está lá
   if (u?.ok === true) return;
   throw erro('failed-precondition', `O Minhas Metas ainda não recebeu os dados ${nome ? 'da empresa ' + nome : 'da sua empresa'}. Motivo: ${String(r.mensagem || 'sem resposta').slice(0, 160)}. Tente de novo em alguns minutos.`);
 }
@@ -623,7 +645,7 @@ export const metasPendentesAgendada = onSchedule({ schedule: 'every 5 minutes', 
   for (const f of (await FILA_INT.where('situacao', '==', 'PENDENTE').limit(50).get()).docs) {
     if ((Number(f.get('proximaEm')) || 0) > agora()) continue;
     const tid = String(f.get('tid') || ''), e = await T(tid).get();
-    if (!e.exists || e.get('situacao') !== 'ATIVA' || !(await destinoMetas(tid))) { await f.ref.delete().catch(() => null); continue; }
+    if (!e.exists || e.get('situacao') !== 'ATIVA' || !(await metasLigadas(tid))) { await f.ref.delete().catch(() => null); continue; }
     await enviarMinhasMetas(tid, String(f.get('mes'))).catch(() => null);
   }
 });
