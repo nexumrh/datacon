@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { Download, LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert, History, UtensilsCrossed, ChefHat, Bike, CalendarClock, Handshake, FileBarChart } from 'lucide-react';
+import { Download, LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert, History, UtensilsCrossed, ChefHat, Bike, CalendarClock, Handshake, FileBarChart, GraduationCap } from 'lucide-react';
 import { perfilRamo } from '@nucleo/ramos';
 import { Restaurante, Cozinha, Delivery } from './restaurante';
 import Casca, { ItemMenu } from '../Casca';
@@ -25,6 +25,7 @@ import { TourGuiado } from '../tours';
 import { AvisosFaixa, GuiaTela, PesquisaNps, ExportarDados } from './extras';
 import { Intelligence, Fraudes } from './intel';
 import { MinhasAtividades, Contingencia } from './movel';
+import { useTreino, PaginaTreinamento } from '../treinamento/Treinamento';
 
 /**
  * Aplicação da empresa. O menu mostra só os módulos já entregues E permitidos ao perfil (item 48 e regra 18:
@@ -32,6 +33,7 @@ import { MinhasAtividades, Contingencia } from './movel';
  */
 export default function AppEmpresa() {
   const s = useSessao();
+  const treino = useTreino();
   if (!s.membro || !s.empresa) return <div className="acesso"><div className="card col"><p className="mut">Carregando a empresa…</p><Link to="/empresas" className="btn sec">Trocar de empresa</Link></div></div>;
   if (s.empresa.situacao !== 'ATIVA' || s.membro.status !== 'ATIVO') return <div className="acesso"><div className="card col"><Aviso tipo="erro">{s.empresa.situacao !== 'ATIVA' ? 'O ambiente desta empresa está suspenso pela plataforma.' : 'Seu acesso a esta empresa está bloqueado.'}</Aviso><button className="btn sec" onClick={s.sair}>Sair</button></div></div>;
   const p = s.pode, ger = s.membro?.papel === 'GERENTE', ven = s.membro?.papel === 'VENDEDOR';
@@ -39,6 +41,7 @@ export default function AppEmpresa() {
   const ramo = perfilRamo(s.empresa.config?.ramo);
   const itens: ItemMenu[] = [
     { para: '/app', rotulo: 'Início', icone: <LayoutDashboard /> },
+    ...(treino.status?.modulos.length ? [{ para: '/app/treinamento', rotulo: 'Treinamento', icone: <GraduationCap /> }] : []),
     ...(p('vendas.cadastrar') ? [{ para: '/app/vendas', rotulo: ramo.restaurante ? 'Venda no balcão' : 'Vendas', icone: <ShoppingCart />, grupo: 'Vendas' }, { para: '/app/minhas-vendas', rotulo: 'Minhas vendas', icone: <Receipt /> }] : []),
     ...(p('protocolos.ver') ? [{ para: '/app/protocolos', rotulo: 'Ordens e protocolos', icone: <FileText />, grupo: p('vendas.cadastrar') ? undefined : 'Vendas' }] : []),
     ...(p('clientes.ver') && !ven ? [{ para: '/app/clientes', rotulo: 'Clientes', icone: <Contact /> }] : []),
@@ -84,6 +87,19 @@ export default function AppEmpresa() {
   ];
   // administrador da empresa: entra só com o Google Authenticator (verificação em duas etapas obrigatória)
   if (s.membro?.papel === 'ADMIN' && !s.doisFatores) return <Casca itens={[]} sub={s.empresa.nome}><div className="col" style={{ maxWidth: 720 }}><Aviso tipo="alerta">Por segurança, o administrador da empresa entra no DATACON só com o <b>Google Authenticator</b>. Baixe o app no celular, toque em <b>+</b>, leia o QR Code abaixo e digite o código de 6 números. Nos próximos acessos o sistema pede o código.</Aviso><Seguranca obrigatorio /></div></Casca>;
+  // treinamento obrigatório: até concluir, o portal mostra só o treinamento, o SOLUTION e a conta (a venda também é recusada no servidor)
+  if (treino.travado) {
+    const livres = itens.filter((i) => ['/app/treinamento', '/app/suporte', '/app/conta', '/empresas'].includes(i.para));
+    return <Casca itens={livres} sub={s.empresa.nome}>
+      <Routes>
+        <Route path="treinamento" element={<PaginaTreinamento status={treino.status} recarregar={treino.recarregar} />} />
+        {p('suporte.ver') && <Route path="suporte" element={<Suporte />} />}
+        <Route path="conta" element={<Seguranca />} />
+        <Route path="*" element={<Navigate to="/app/treinamento" replace />} />
+      </Routes>
+      <ChatSuporte />
+    </Casca>;
+  }
   return <Casca itens={itens} sub={s.empresa.nome} topo={<SinoNotificacoes />}>
     <AvisosFaixa /><GuiaTela />
     <Routes>
@@ -118,6 +134,7 @@ export default function AppEmpresa() {
       {s.membro?.papel === 'ADMIN' && <Route path="exportar" element={<ExportarDados />} />}
       <Route path="atividades" element={<Auditoria />} /><Route path="contingencia" element={<Contingencia />} />
       <Route path="conta" element={<Seguranca />} />
+      <Route path="treinamento" element={<PaginaTreinamento status={treino.status} recarregar={treino.recarregar} />} />
       <Route path="*" element={<Navigate to="/app" replace />} />
     </Routes>
     <ChatSuporte /><PesquisaNps /><TourGuiado />

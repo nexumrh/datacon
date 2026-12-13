@@ -2676,7 +2676,7 @@ Eu s\xF3 consulto; n\xE3o cancelo, n\xE3o excluo, n\xE3o bloqueio e n\xE3o mexo 
   }
 }
 async function modelo() {
-  const s = await CFG2.get();
+  const s = await CFG3.get();
   if (!s.get("ativo") || !s.get("chave")) return null;
   return { url: String(s.get("url")), modelo: String(s.get("modelo")), chave: decifrar(await chaveDaPlataforma(), s.get("chave")) };
 }
@@ -2707,7 +2707,7 @@ async function chamarModelo(m, modeloNome, sistema, usuario2, json2, maxTokens =
   return txt;
 }
 async function modeloPlataforma() {
-  const s = await CFG2.get();
+  const s = await CFG3.get();
   if (!s.get("chave") || !s.get("url")) return null;
   return { url: String(s.get("url")), modelo: String(s.get("modelo") || "llama-3.3-70b-versatile"), chave: decifrar(await chaveDaPlataforma(), s.get("chave")) };
 }
@@ -2725,7 +2725,7 @@ async function chat(m, sistema, usuario2, json2 = false, maxTokens = 600) {
     throw e;
   }
 }
-var DIA5, NOME_FORMA, r24, PERM, temAlguma, total, qtdAparelhos, escopoTxt, CFG2, RESERVA, LISTA, perguntarIA, salvarConfigIA, statusIA, salvarProvedorIA, statusProvedorIA, resumoDiario, painelIntelligence, testarProvedorIA;
+var DIA5, NOME_FORMA, r24, PERM, temAlguma, total, qtdAparelhos, escopoTxt, CFG3, RESERVA, LISTA, perguntarIA, salvarConfigIA, statusIA, salvarProvedorIA, statusProvedorIA, resumoDiario, painelIntelligence, testarProvedorIA;
 var init_ia = __esm({
   "../functions/src/ia.ts"() {
     "use strict";
@@ -2763,7 +2763,7 @@ var init_ia = __esm({
     total = (vs) => r24(vs.reduce((s, v) => s + itensValidos(v).reduce((a, i) => a + i.valor, 0), 0));
     qtdAparelhos = (vs) => vs.reduce((s, v) => s + itensValidos(v).filter((i) => i.categoria === "APARELHO").reduce((a, i) => a + i.qtd, 0), 0);
     escopoTxt = (c) => c.escopo === "todas" ? "" : c.escopo === "lojas" ? " (nas suas lojas)" : " (nas suas vendas)";
-    CFG2 = db.collection("plataforma").doc("ia");
+    CFG3 = db.collection("plataforma").doc("ia");
     RESERVA = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant", "meta-llama/llama-4-scout-17b-16e-instruct", "qwen/qwen3-32b"];
     LISTA = Object.keys(INTENCOES).map((k) => `${k}: ${INTENCOES[k]}`).join("\n");
     perguntarIA = chamada("perguntarIA", async (req) => {
@@ -2833,20 +2833,20 @@ Fatos: ${JSON.stringify(r.fatos).slice(0, 6e3)}`);
     statusIA = chamada("statusIA", async (req) => {
       const c = await exigirEmpresa(req);
       exigirPermissao(c, "intelligence.ver");
-      const [s, t] = await Promise.all([CFG2.get(), c.tenantRef.get()]);
+      const [s, t] = await Promise.all([CFG3.get(), c.tenantRef.get()]);
       return { modeloDisponivel: !!(s.get("ativo") && s.get("chave")), provedor: s.get("ativo") ? s.get("nomeProvedor") || null : null, externaAutorizada: t.get("config.ia.externa") === true, sugestoes: SUGESTOES };
     });
     salvarProvedorIA = chamada("salvarProvedorIA", async (req) => {
       const p = await exigirPlataforma(req, ["OWNER"]), d = req.data || {}, ativo = d.ativo === true;
       const url = String(d.url || "https://api.groq.com/openai/v1/chat/completions").trim(), mod = texto(d.modelo, 80) || "llama-3.3-70b-versatile", chave = String(d.chave || "");
       if (ativo && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro("invalid-argument", "Endere\xE7o https do provedor (compat\xEDvel com chat/completions).");
-      const ant = await CFG2.get();
+      const ant = await CFG3.get();
       if (ativo && !chave && !ant.get("chave")) throw erro("invalid-argument", "Informe a chave de API do provedor.");
       const k = chave ? await chaveDaPlataforma() : null;
       await db.runTransaction(async (tx) => {
-        await tx.get(CFG2);
+        await tx.get(CFG3);
         const aP = await prepararAuditoria(db, tx, "plataforma");
-        tx.set(CFG2, { ativo, url, modelo: mod, nomeProvedor: texto(d.nomeProvedor, 60) || new URL(url).hostname, ...k ? { chave: cifrar(k, chave) } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
+        tx.set(CFG3, { ativo, url, modelo: mod, nomeProvedor: texto(d.nomeProvedor, 60) || new URL(url).hostname, ...k ? { chave: cifrar(k, chave) } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
         aP.registrar({ operacao: ativo ? "Provedor de IA configurado" : "Provedor de IA desligado", uid: p.uid, nome: p.nome, papel: p.papel, alvo: url, depois: { ativo, modelo: mod, chaveTrocada: !!chave } });
         aP.fechar();
       });
@@ -2854,7 +2854,7 @@ Fatos: ${JSON.stringify(r.fatos).slice(0, 6e3)}`);
     });
     statusProvedorIA = chamada("statusProvedorIA", async (req) => {
       await exigirPlataforma(req, ["OWNER"]);
-      const s = await CFG2.get();
+      const s = await CFG3.get();
       const aut = await db.collection("tenants").where("config.ia.externa", "==", true).get().then((x) => x.size).catch(() => null);
       return {
         ativo: !!s.get("ativo"),
@@ -2952,7 +2952,7 @@ Fatos: ${JSON.stringify(r.fatos).slice(0, 6e3)}`);
     });
     testarProvedorIA = chamada("testarProvedorIA", async (req) => {
       await exigirPlataforma(req, ["OWNER"]);
-      const d = req.data || {}, salvo = await CFG2.get();
+      const d = req.data || {}, salvo = await CFG3.get();
       const url = String(d.url || salvo.get("url") || "").trim(), modelo2 = texto(d.modelo, 80) || salvo.get("modelo") || "";
       const chave = String(d.chave || "") || (salvo.get("chave") ? decifrar(await chaveDaPlataforma(), salvo.get("chave")) : "");
       if (!/^https:\/\//.test(url) || !modelo2 || !chave) throw erro("invalid-argument", "Informe o endere\xE7o, o modelo e a chave para testar.");
@@ -2960,12 +2960,12 @@ Fatos: ${JSON.stringify(r.fatos).slice(0, 6e3)}`);
       try {
         const r = await chat({ url, modelo: modelo2, chave }, "Responda s\xF3 com a palavra OK.", "Teste de conex\xE3o do DATACON.");
         const res = { ok: true, ms: Date.now() - ini, resposta: r.slice(0, 60), em: agora() };
-        await CFG2.set({ ultimoTeste: res }, { merge: true });
+        await CFG3.set({ ultimoTeste: res }, { merge: true });
         return res;
       } catch (e) {
         const m = String(e?.message || e), msg = /401|403/.test(m) ? "Chave de API recusada pelo provedor." : /404/.test(m) ? "Endere\xE7o ou modelo n\xE3o encontrado no provedor." : /429/.test(m) ? "Limite de uso do provedor atingido. Tente mais tarde." : e?.name === "TimeoutError" ? "O provedor n\xE3o respondeu em 20 segundos." : m;
         const res = { ok: false, ms: Date.now() - ini, erro: msg, em: agora() };
-        await CFG2.set({ ultimoTeste: res }, { merge: true });
+        await CFG3.set({ ultimoTeste: res }, { merge: true });
         return res;
       }
     });
@@ -3140,7 +3140,7 @@ __export(asaas_exports, {
   statusAsaasInterno: () => statusAsaasInterno
 });
 async function conta2() {
-  const s = await CFG3.get();
+  const s = await CFG4.get();
   if (!s.get("chave")) return null;
   const chave = decifrar(await chaveDaPlataforma(), s.get("chave")), sandbox = /_hmlg_/.test(chave) || s.get("ambiente") === "SANDBOX";
   return { chave, base: sandbox ? "https://api-sandbox.asaas.com/v3" : "https://api.asaas.com/v3", ambiente: sandbox ? "SANDBOX" : "PRODUCAO", ativo: s.get("ativo") !== false };
@@ -3168,7 +3168,7 @@ async function gerarBoleto(cobId, quem2 = "Sistema") {
   if (!s.exists) throw erro("not-found", "Mensalidade n\xE3o encontrada.");
   if (s.get("situacao") !== "ABERTA") throw erro("failed-precondition", "Esta mensalidade n\xE3o est\xE1 em aberto.");
   if (s.get("asaas")?.id && !["DELETED", "REFUNDED"].includes(s.get("asaas")?.status)) return s.get("asaas");
-  const cfg = await CFG3.get(), cliente = await clienteAsaas(c, s.get("tid"));
+  const cfg = await CFG4.get(), cliente = await clienteAsaas(c, s.get("tid"));
   const venc = Math.max(Number(s.get("vencimento")) || agora(), agora() + 864e5);
   const p = await asaas(c, "/payments", "POST", {
     customer: cliente,
@@ -3211,7 +3211,7 @@ async function conferirAsaas(quem2 = { uid: "sistema", nome: "Asaas (autom\xE1ti
 async function rotinaAsaas() {
   const c = await conta2();
   if (!c || !c.ativo) return null;
-  const cfg = await CFG3.get();
+  const cfg = await CFG4.get();
   if (cfg.get("gerarAuto") === true) for (const x of (await COB.where("situacao", "==", "ABERTA").limit(200).get()).docs.filter((y) => !y.get("asaas")?.id)) await gerarBoleto(x.id).catch(() => null);
   return conferirAsaas();
 }
@@ -3221,7 +3221,7 @@ async function statusAsaasInterno() {
   await asaas(c, "/finance/balance");
   return true;
 }
-var CFG3, COB, EMPRESAS5, T6, PAGO, ST, statusAsaas, salvarAsaas, dataAsaas, gerarBoletoAsaas, conferirPagamentosAsaas, cancelarBoletoAsaas;
+var CFG4, COB, EMPRESAS5, T6, PAGO, ST, statusAsaas, salvarAsaas, dataAsaas, gerarBoletoAsaas, conferirPagamentosAsaas, cancelarBoletoAsaas;
 var init_asaas = __esm({
   "../functions/src/asaas.ts"() {
     "use strict";
@@ -3232,7 +3232,7 @@ var init_asaas = __esm({
     init_cifra();
     init_chaves();
     init_suporteMais();
-    CFG3 = db.collection("plataforma").doc("asaas");
+    CFG4 = db.collection("plataforma").doc("asaas");
     COB = db.collection("cobrancas");
     EMPRESAS5 = db.collection("plataforma").doc("registro").collection("empresas");
     T6 = (tid) => db.collection("tenants").doc(tid);
@@ -3240,7 +3240,7 @@ var init_asaas = __esm({
     ST = { PENDING: "Aguardando pagamento", RECEIVED: "Recebido", CONFIRMED: "Confirmado", OVERDUE: "Vencido", REFUNDED: "Estornado", RECEIVED_IN_CASH: "Recebido em dinheiro", REFUND_REQUESTED: "Estorno pedido", CHARGEBACK_REQUESTED: "Contesta\xE7\xE3o", AWAITING_RISK_ANALYSIS: "Em an\xE1lise", DELETED: "Exclu\xEDdo" };
     statusAsaas = chamada("statusAsaas", async (req) => {
       await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
-      const c = await conta2(), s = await CFG3.get();
+      const c = await conta2(), s = await CFG4.get();
       if (!c) return { configurado: false };
       let saldo = null, erroConta = null;
       if (req.data?.testar) {
@@ -3257,9 +3257,9 @@ var init_asaas = __esm({
       if (chave && !/^\$?aact_[A-Za-z0-9_]+/.test(chave)) throw erro("invalid-argument", "A chave do Asaas come\xE7a com $aact_ (Minha conta \u2192 Integra\xE7\xF5es \u2192 Chave de API).");
       const k = chave ? await chaveDaPlataforma() : null;
       await db.runTransaction(async (tx) => {
-        await tx.get(CFG3);
+        await tx.get(CFG4);
         const a = await prepararAuditoria(db, tx, "plataforma");
-        tx.set(CFG3, { ativo: d.ativo !== false, gerarAuto: d.gerarAuto === true, multa: Math.min(10, Math.max(0, Number(d.multa) || 0)), juros: Math.min(10, Math.max(0, Number(d.juros) || 0)), ...k ? { chave: cifrar(k, chave), ambiente: /_hmlg_/.test(chave) ? "SANDBOX" : "PRODUCAO" } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
+        tx.set(CFG4, { ativo: d.ativo !== false, gerarAuto: d.gerarAuto === true, multa: Math.min(10, Math.max(0, Number(d.multa) || 0)), juros: Math.min(10, Math.max(0, Number(d.juros) || 0)), ...k ? { chave: cifrar(k, chave), ambiente: /_hmlg_/.test(chave) ? "SANDBOX" : "PRODUCAO" } : {}, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
         a.registrar({ operacao: "Integra\xE7\xE3o Asaas configurada", uid: p.uid, nome: p.nome, papel: p.papel, depois: { ativo: d.ativo !== false, chaveTrocada: !!chave } });
         a.fechar();
       });
@@ -3359,7 +3359,7 @@ __export(suporteMais_exports, {
 });
 async function configSuporte() {
   if (cacheCfg && agora() - cacheCfg.em < 3e4) return cacheCfg.c;
-  const s = await CFG4.get(), d = s.data() || {};
+  const s = await CFG5.get(), d = s.data() || {};
   const c = {
     ...PADRAO2,
     ...d,
@@ -3515,7 +3515,7 @@ Conta pra gente como foi o atendimento?`, em: agora(), por: "Assistente DATACON"
   return mudou;
 }
 async function motorCobranca(cfg) {
-  if ((await P4.doc("nexumPay").get()).get("ligado") === true) return 0;
+  if ((await P5.doc("nexumPay").get()).get("ligado") === true) return 0;
   await Promise.resolve().then(() => (init_asaas(), asaas_exports)).then((m) => m.rotinaAsaas()).catch(() => null);
   if (!cfg.cobranca.ligado) return 0;
   await gerarMensalidadesDoMes(cfg).catch(() => null);
@@ -3999,7 +3999,7 @@ ${conversa}`, true)).replace(/^```json|```$/g, "").trim());
   cacheBase = null;
   return res;
 }
-var CH, P4, EQUIPE3, EMPRESAS6, CFG4, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T7, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, FATOS_SUPORTE, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_BASE, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte, APRENDIZADO, normA, aprendizadoSuporte, aprenderAgora, statusAprendizado;
+var CH, P5, EQUIPE3, EMPRESAS6, CFG5, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T7, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, FATOS_SUPORTE, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_BASE, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte, APRENDIZADO, normA, aprendizadoSuporte, aprenderAgora, statusAprendizado;
 var init_suporteMais = __esm({
   "../functions/src/suporteMais.ts"() {
     "use strict";
@@ -4018,11 +4018,11 @@ var init_suporteMais = __esm({
     init_cifra();
     init_modelosProntos();
     CH = db.collection("suporteChamados");
-    P4 = db.collection("plataforma");
-    EQUIPE3 = P4.doc("equipe").collection("usuarios");
-    EMPRESAS6 = P4.doc("registro").collection("empresas");
-    CFG4 = P4.doc("suporteConfig");
-    MOTOR = P4.doc("suporteMotor");
+    P5 = db.collection("plataforma");
+    EQUIPE3 = P5.doc("equipe").collection("usuarios");
+    EMPRESAS6 = P5.doc("registro").collection("empresas");
+    CFG5 = P5.doc("suporteConfig");
+    MOTOR = P5.doc("suporteMotor");
     BASE = db.collection("baseConhecimento");
     COB2 = db.collection("cobrancas");
     AVISOS = db.collection("avisosPlataforma");
@@ -4123,8 +4123,8 @@ var init_suporteMais = __esm({
       });
       if (cfg.cobranca.suspenderDias <= cfg.cobranca.bloquearVendasDias) throw erro("invalid-argument", "A suspens\xE3o precisa vir depois do bloqueio de vendas.");
       await db.runTransaction(async (tx) => {
-        const ant = await tx.get(CFG4), a = await prepararAuditoria(db, tx, "plataforma");
-        tx.set(CFG4, { ...cfg, atualizadoEm: agora(), atualizadoPor: p.nome });
+        const ant = await tx.get(CFG5), a = await prepararAuditoria(db, tx, "plataforma");
+        tx.set(CFG5, { ...cfg, atualizadoEm: agora(), atualizadoPor: p.nome });
         tx.set(db.collection("statusSistema").doc("horario"), { ativo: cfg.horario.ativo, resumo: resumoHorario(cfg), plantao: cfg.horario.plantao, encerrarSemRespostaMin: cfg.encerrarSemRespostaMin, pedirOrdem: cfg.pedirOrdem, pesquisaSatisfacao: cfg.pesquisaSatisfacao, prazoRetornoHoras: cfg.prazoRetornoHoras, atualizadoEm: agora() });
         a.registrar({ operacao: "Configura\xE7\xE3o do suporte e da cobran\xE7a alterada", uid: p.uid, nome: p.nome, papel: p.papel, antes: ant.data() || null, depois: cfg });
         a.fechar();
@@ -4653,7 +4653,7 @@ ${conversa}`)).trim();
       });
       return r;
     });
-    APRENDIZADO = P4.doc("suporteAprendizado");
+    APRENDIZADO = P5.doc("suporteAprendizado");
     normA = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
     aprendizadoSuporte = onSchedule({ schedule: "40 3 * * *", region: REGIAO, timeZone: "America/Sao_Paulo", timeoutSeconds: 540 }, async () => {
       await aprenderComAtendimentos();
@@ -5028,8 +5028,8 @@ ${primeiro3(a.nome)} \xB7 SOLUTION`;
     });
     listarEmpresasSuporte = chamada("listarEmpresasSuporte", async (req) => {
       await atendente(req);
-      const P9 = db.collection("plataforma");
-      const [es, cobs] = await Promise.all([P9.doc("registro").collection("empresas").limit(1e3).get(), db.collection("cobrancas").where("situacao", "==", "ABERTA").limit(2e3).get()]);
+      const P10 = db.collection("plataforma");
+      const [es, cobs] = await Promise.all([P10.doc("registro").collection("empresas").limit(1e3).get(), db.collection("cobrancas").where("situacao", "==", "ABERTA").limit(2e3).get()]);
       const atraso = /* @__PURE__ */ new Map();
       for (const c of cobs.docs) {
         if (Number(c.get("vencimento")) >= agora()) continue;
@@ -5093,7 +5093,7 @@ __export(tecnicoFerramentas_exports, {
   diagnosticoParaIA: () => diagnosticoParaIA,
   salvarModeloTecnico: () => salvarModeloTecnico
 });
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 async function alvo(chamadoId) {
   const ch = await CH3.doc(String(chamadoId || "")).get();
   if (!ch.exists) throw erro("not-found", "Atendimento n\xE3o encontrado.");
@@ -5131,7 +5131,7 @@ async function diagnosticar(tid, uid) {
     }
     const cpf = String(m.get("cpf") || "").replace(/\D/g, "");
     if (cpf) {
-      const tn = await T9(tid).collection("tentativasCaixa").doc(sha(cpf)).get();
+      const tn = await T9(tid).collection("tentativasCaixa").doc(sha2(cpf)).get();
       if ((Number(tn.get("erros")) || 0) >= 5 && agora() - (Number(tn.get("em")) || 0) < 15 * 6e4) add({ id: "caixaTentativas", status: "erro", titulo: "Entrada no caixa", detalhe: "Bloqueada por muitas senhas erradas (15 minutos).", correcao: "desbloquearCaixa", rotuloCorrecao: "Desbloquear agora" });
       else if (Number(tn.get("erros")) > 0) add({ id: "caixaTentativas", status: "alerta", titulo: "Entrada no caixa", detalhe: `${tn.get("erros")} senha(s) errada(s) recentes.`, correcao: "desbloquearCaixa", rotuloCorrecao: "Zerar as tentativas" });
     }
@@ -5183,7 +5183,7 @@ function explicarErro(m) {
   if (/quota|RESOURCE_EXHAUSTED|429/i.test(m)) return "limite de uso atingido no momento.";
   return m.slice(0, 160);
 }
-var CH3, TEC2, T9, HORA, NOME_PAPEL3, PORTAL, RAIZ, sha, protFmt3, quando, diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, MODELOS, salvarModeloTecnico, artigoDaSolucao, definirManutencao;
+var CH3, TEC2, T9, HORA, NOME_PAPEL3, PORTAL, RAIZ, sha2, protFmt3, quando, diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, MODELOS, salvarModeloTecnico, artigoDaSolucao, definirManutencao;
 var init_tecnicoFerramentas = __esm({
   "../functions/src/tecnicoFerramentas.ts"() {
     "use strict";
@@ -5208,7 +5208,7 @@ var init_tecnicoFerramentas = __esm({
         return "https://nexumrh.github.io/";
       }
     };
-    sha = (x) => createHash5("sha256").update(x).digest("hex");
+    sha2 = (x) => createHash6("sha256").update(x).digest("hex");
     protFmt3 = (p) => /^\d{10}$/.test(p || "") ? `${p.slice(0, 4)}.${p.slice(4)}` : p || "";
     quando = (v) => {
       if (!v) return "nunca entrou";
@@ -5226,7 +5226,7 @@ var init_tecnicoFerramentas = __esm({
       const m = await T9(tid).collection("membros").doc(uid).get();
       for (const x of acoes) {
         if (x === "desbloquearCaixa" && m.get("cpf")) {
-          await T9(tid).collection("tentativasCaixa").doc(sha(String(m.get("cpf")).replace(/\D/g, ""))).delete().catch(() => null);
+          await T9(tid).collection("tentativasCaixa").doc(sha2(String(m.get("cpf")).replace(/\D/g, ""))).delete().catch(() => null);
           feitas.push("Entrada no caixa desbloqueada");
         }
         if (x === "resolverErros") {
@@ -5445,7 +5445,7 @@ __export(centralSuporte_exports, {
   senhaTrocadaSuporte: () => senhaTrocadaSuporte,
   transferirChamado: () => transferirChamado
 });
-import { randomBytes as randomBytes8, randomInt as randomInt4 } from "node:crypto";
+import { randomBytes as randomBytes9, randomInt as randomInt4 } from "node:crypto";
 function tipoArquivo(b, nome) {
   const ext = (nome.split(".").pop() || "").toLowerCase();
   if (b.subarray(0, 5).toString("latin1") === "%PDF-") return "application/pdf";
@@ -5472,7 +5472,7 @@ async function salvarAnexo(pasta, anexo, uid) {
   if (bytes.length > MAX_ARQ) throw erro("invalid-argument", "O arquivo precisa ter at\xE9 5 MB.");
   const tipo = tipoArquivo(bytes, nome);
   if (!tipo) throw erro("invalid-argument", "Formato n\xE3o aceito. Envie PDF, imagem (JPG, PNG, WEBP, GIF), Word, Excel, PowerPoint, ZIP, TXT, CSV ou XML.");
-  const id2 = `${agora().toString(36)}${randomBytes8(5).toString("hex")}`;
+  const id2 = `${agora().toString(36)}${randomBytes9(5).toString("hex")}`;
   await getStorage().bucket().file(`${pasta}/${id2}`).save(bytes, { contentType: tipo, resumable: false, metadata: { metadata: { nome, enviadoPor: uid } } });
   return { id: id2, nome, tipo, tamanho: bytes.length };
 }
@@ -5558,7 +5558,7 @@ ${primeiro4(p.nome)} \xB7 Equipe t\xE9cnica DATACON`, "retorno-tecnico");
   await ref.update({ retornoEmailEm: agora(), msgs: [...t.get("msgs") || [], { de: "sistema", t: `Retorno enviado por e-mail para ${email}.`, em: agora(), por: "Sistema" }].slice(-MAX_MSGS3) });
   return { ok: true, email };
 }
-var CH4, TEC3, P5, EQUIPE4, EMPRESAS7, CONTADORES3, T10, MAX_MSGS3, MAX_ARQ, PRAZO_TECNICO, PAPEL2, protFmt4, primeiro4, fmtCpf, urlSuporte, achaArquivo, baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, chamarColegaChamado, sairAjudaChamado, listarEquipeSuporte, presencaSuporte, pessoa, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, MOTIVOS, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, textoAcesso, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte, enviarFormularioChamado, FATOS_DATACON, SIS_TECNICO, iaTecnico, emailRetornoTecnico, conversaChamado, enviarConversaEmail, enviarChatEquipe, resetarSistemaUsuario;
+var CH4, TEC3, P6, EQUIPE4, EMPRESAS7, CONTADORES3, T10, MAX_MSGS3, MAX_ARQ, PRAZO_TECNICO, PAPEL2, protFmt4, primeiro4, fmtCpf, urlSuporte, achaArquivo, baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, chamarColegaChamado, sairAjudaChamado, listarEquipeSuporte, presencaSuporte, pessoa, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, MOTIVOS, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, textoAcesso, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte, enviarFormularioChamado, FATOS_DATACON, SIS_TECNICO, iaTecnico, emailRetornoTecnico, conversaChamado, enviarConversaEmail, enviarChatEquipe, resetarSistemaUsuario;
 var init_centralSuporte = __esm({
   "../functions/src/centralSuporte.ts"() {
     "use strict";
@@ -5577,10 +5577,10 @@ var init_centralSuporte = __esm({
     init_suporteMais();
     CH4 = db.collection("suporteChamados");
     TEC3 = db.collection("chamadosTecnicos");
-    P5 = db.collection("plataforma");
-    EQUIPE4 = P5.doc("equipe").collection("usuarios");
-    EMPRESAS7 = P5.doc("registro").collection("empresas");
-    CONTADORES3 = P5.doc("contadores");
+    P6 = db.collection("plataforma");
+    EQUIPE4 = P6.doc("equipe").collection("usuarios");
+    EMPRESAS7 = P6.doc("registro").collection("empresas");
+    CONTADORES3 = P6.doc("contadores");
     T10 = (tid) => db.collection("tenants").doc(tid);
     MAX_MSGS3 = 300;
     MAX_ARQ = 5 * 1024 * 1024;
@@ -5748,7 +5748,7 @@ var init_centralSuporte = __esm({
         const aP = await prepararAuditoria(db, tx, "plataforma");
         const msg = { de: "atendente", t: `${primeiro4(col13.nome) || col13.nome}, do SOLUTION, entrou na conversa para ajudar no seu atendimento.`, em: agora(), por: "SOLUTION", auto: true };
         tx.update(ref, { ajudantes: [...lista, { ...col13, em: agora(), por: a.nome }], ajudantesUids: [...lista.map((x) => x.uid), para], naoLidoEquipe: true, naoLidoUsuario: true, atualizadoEm: agora(), msgs: [...s.get("msgs") || [], msg].slice(-MAX_MSGS3) });
-        tx.set(P5.doc("equipe").collection("chat").doc(), { uid: a.uid, nome: a.nome, matricula: a.matricula, papel: a.papel, t: `Chamei ${col13.nome} para ajudar no atendimento ${protFmt4(s.get("protocolo"))} (${s.get("empresaNome") || ""}). A conversa j\xE1 aparece em Meus atendimentos para quem foi chamado.`, em: agora(), tipo: "msg", chamadoId: ref.id });
+        tx.set(P6.doc("equipe").collection("chat").doc(), { uid: a.uid, nome: a.nome, matricula: a.matricula, papel: a.papel, t: `Chamei ${col13.nome} para ajudar no atendimento ${protFmt4(s.get("protocolo"))} (${s.get("empresaNome") || ""}). A conversa j\xE1 aparece em Meus atendimentos para quem foi chamado.`, em: agora(), tipo: "msg", chamadoId: ref.id });
         aP.registrar({ operacao: "Colega chamado para ajudar no atendimento", uid: a.uid, nome: a.nome, papel: a.papel, alvo: s.get("protocolo"), depois: { colega: col13.nome } });
         aP.fechar();
       });
@@ -5901,10 +5901,10 @@ var init_centralSuporte = __esm({
           notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", ativar ? `${m.get("nome")} foi reativado pelo SOLUTION.` : `${m.get("nome")} foi suspenso pelo SOLUTION. Motivo: ${motivo}.`);
         } else {
           if (!e?.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
-          const situacao2 = ativar ? "ATIVA" : "SUSPENSA";
-          if (t.get("situacao") === situacao2) throw erro("failed-precondition", `A empresa j\xE1 est\xE1 ${ativar ? "ativa" : "suspensa"}.`);
-          tx.update(eRef, { situacao: situacao2, situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: false, bloqueioCategoria: ativar ? null : cat, bloqueioCodigo: ativar ? null : codigoBloqueio("E", cat) });
-          tx.update(tRef, { situacao: situacao2, bloqueio: ativar ? null : { categoria: cat, codigo: codigoBloqueio("E", cat), motivo, em: agora() } });
+          const situacao3 = ativar ? "ATIVA" : "SUSPENSA";
+          if (t.get("situacao") === situacao3) throw erro("failed-precondition", `A empresa j\xE1 est\xE1 ${ativar ? "ativa" : "suspensa"}.`);
+          tx.update(eRef, { situacao: situacao3, situacaoMotivo: motivo, situacaoEm: agora(), situacaoAuto: false, bloqueioCategoria: ativar ? null : cat, bloqueioCodigo: ativar ? null : codigoBloqueio("E", cat) });
+          tx.update(tRef, { situacao: situacao3, bloqueio: ativar ? null : { categoria: cat, codigo: codigoBloqueio("E", cat), motivo, em: agora() } });
           reg(ativar ? "Ambiente da empresa reativado pelo SOLUTION" : "Ambiente da empresa suspenso pelo SOLUTION", tid);
           notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", ativar ? "O ambiente da sua empresa foi reativado." : `O ambiente da sua empresa foi suspenso. Motivo: ${motivo}. Fale com o SOLUTION.`);
         }
@@ -6281,9 +6281,9 @@ ${casos}` : ""}`, false, 1800)).trim();
         await auth2.setCustomUserClaims(uid, resto).catch(() => null);
       }
       const cpf = String(m.get("cpf") || "").replace(/\D/g, "");
-      const { createHash: createHash11 } = await import("node:crypto");
+      const { createHash: createHash12 } = await import("node:crypto");
       await Promise.all([
-        cpf ? T10(tid).collection("tentativasCaixa").doc(createHash11("sha256").update(cpf).digest("hex")).delete().catch(() => null) : null,
+        cpf ? T10(tid).collection("tentativasCaixa").doc(createHash12("sha256").update(cpf).digest("hex")).delete().catch(() => null) : null,
         db.collection("segredos2fa").doc(uid).update({ falhas: 0, bloqueadoAte: 0 }).catch(() => null),
         mRef.update({ resetSistemaEm: agora(), resetSistemaPor: `${a.nome} (SOLUTION)` })
       ]);
@@ -6646,6 +6646,19 @@ __export(src_exports, {
   suporteMotorAgendado: () => suporteMotorAgendado,
   testarProvedorIA: () => testarProvedorIA,
   transferirChamado: () => transferirChamado,
+  treinamentoConcluir: () => treinamentoConcluir,
+  treinamentoConteudo: () => treinamentoConteudo,
+  treinamentoDefinirObrigatorio: () => treinamentoDefinirObrigatorio,
+  treinamentoEquipe: () => treinamentoEquipe,
+  treinamentoLiberarEmpresa: () => treinamentoLiberarEmpresa,
+  treinamentoLinkAbrir: () => treinamentoLinkAbrir,
+  treinamentoLinkConcluir: () => treinamentoLinkConcluir,
+  treinamentoLinkCriar: () => treinamentoLinkCriar,
+  treinamentoLinkPasso: () => treinamentoLinkPasso,
+  treinamentoLinkRevogar: () => treinamentoLinkRevogar,
+  treinamentoPasso: () => treinamentoPasso,
+  treinamentoPlataforma: () => treinamentoPlataforma,
+  treinamentoStatus: () => treinamentoStatus,
   trocarMesa: () => trocarMesa,
   usoRespostaPronta: () => usoRespostaPronta,
   verAtivacao: () => verAtivacao,
@@ -7218,18 +7231,18 @@ var reprovarEmpresa = chamada("reprovarEmpresa", async (req) => {
 });
 var alterarSituacaoEmpresa = chamada("alterarSituacaoEmpresa", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]);
-  const tid = String(req.data?.tenantId || ""), situacao2 = String(req.data?.situacao || ""), motivo = texto(req.data?.motivo, 500);
-  if (!["ATIVA", "SUSPENSA"].includes(situacao2)) throw erro("invalid-argument", "Situa\xE7\xE3o inv\xE1lida.");
+  const tid = String(req.data?.tenantId || ""), situacao3 = String(req.data?.situacao || ""), motivo = texto(req.data?.motivo, 500);
+  if (!["ATIVA", "SUSPENSA"].includes(situacao3)) throw erro("invalid-argument", "Situa\xE7\xE3o inv\xE1lida.");
   if (motivo.length < 5) throw erro("invalid-argument", "Informe o motivo.");
   await db.runTransaction(async (tx) => {
     const e = await tx.get(EMPRESAS3.doc(tid));
     if (!e.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
-    if (e.get("situacao") === situacao2) throw erro("failed-precondition", `A empresa j\xE1 est\xE1 ${situacao2 === "ATIVA" ? "ativa" : "suspensa"}.`);
+    if (e.get("situacao") === situacao3) throw erro("failed-precondition", `A empresa j\xE1 est\xE1 ${situacao3 === "ATIVA" ? "ativa" : "suspensa"}.`);
     const aP = await prepararAuditoria(db, tx, "plataforma"), aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-    tx.update(EMPRESAS3.doc(tid), { situacao: situacao2, situacaoMotivo: motivo, situacaoEm: agora() });
-    tx.update(db.collection("tenants").doc(tid), { situacao: situacao2 });
-    const op = situacao2 === "ATIVA" ? "Ambiente da empresa reativado" : "Ambiente da empresa suspenso";
-    aP.registrar({ operacao: op, uid: p.uid, nome: p.nome, papel: "OWNER", alvo: tid, motivo, antes: { situacao: e.get("situacao") }, depois: { situacao: situacao2 } });
+    tx.update(EMPRESAS3.doc(tid), { situacao: situacao3, situacaoMotivo: motivo, situacaoEm: agora() });
+    tx.update(db.collection("tenants").doc(tid), { situacao: situacao3 });
+    const op = situacao3 === "ATIVA" ? "Ambiente da empresa reativado" : "Ambiente da empresa suspenso";
+    aP.registrar({ operacao: op, uid: p.uid, nome: p.nome, papel: "OWNER", alvo: tid, motivo, antes: { situacao: e.get("situacao") }, depois: { situacao: situacao3 } });
     aT.registrar({ operacao: op, uid: p.uid, nome: "Plataforma DATACON", papel: "PLATAFORMA", alvo: tid, motivo });
     notificar(tx, tid, "ADMIN", "SITUACAO_EMPRESA", `${op} pela plataforma. Motivo: ${motivo}`);
     aP.fechar();
@@ -7269,14 +7282,14 @@ var salvarPlano = chamada("salvarPlano", async (req) => {
 var definirAssinatura = chamada("definirAssinatura", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]);
   const d = req.data || {}, tid = String(d.tenantId || "");
-  const situacao2 = String(d.situacao || "");
-  if (!["EM_DIA", "PENDENTE", "ATRASADA", "CANCELADA", "CORTESIA"].includes(situacao2)) throw erro("invalid-argument", "Situa\xE7\xE3o da assinatura inv\xE1lida.");
+  const situacao3 = String(d.situacao || "");
+  if (!["EM_DIA", "PENDENTE", "ATRASADA", "CANCELADA", "CORTESIA"].includes(situacao3)) throw erro("invalid-argument", "Situa\xE7\xE3o da assinatura inv\xE1lida.");
   await db.runTransaction(async (tx) => {
     const [e, pl] = await Promise.all([tx.get(EMPRESAS3.doc(tid)), d.planoId ? tx.get(PLANOS2.doc(String(d.planoId))) : Promise.resolve(null)]);
     if (!e.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
     if (d.planoId && !pl?.exists) throw erro("not-found", "Plano n\xE3o encontrado.");
     const a = await prepararAuditoria(db, tx, "plataforma");
-    const assinatura2 = { situacao: situacao2, planoId: d.planoId || null, valor: Math.max(0, Number(d.valor) || Number(pl?.get("valorMensal")) || 0), diaVencimento: Math.min(28, Math.max(1, Number(d.diaVencimento) || 10)), atualizadaEm: agora() };
+    const assinatura2 = { situacao: situacao3, planoId: d.planoId || null, valor: Math.max(0, Number(d.valor) || Number(pl?.get("valorMensal")) || 0), diaVencimento: Math.min(28, Math.max(1, Number(d.diaVencimento) || 10)), atualizadaEm: agora() };
     tx.update(EMPRESAS3.doc(tid), { assinatura: assinatura2, plano: pl?.get("nome") || e.get("plano") || null, limiteLojas: pl?.get("limiteLojas") ?? null, limiteUsuarios: pl?.get("limiteUsuarios") ?? null });
     a.registrar({ operacao: "Assinatura alterada", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: tid, antes: e.get("assinatura") || null, depois: assinatura2 });
     a.fechar();
@@ -7478,16 +7491,16 @@ var salvarLoja = chamada("salvarLoja", async (req) => {
 var alterarSituacaoLoja = chamada("alterarSituacaoLoja", async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, "lojas.alterar");
-  const id2 = String(req.data?.id || ""), situacao2 = String(req.data?.situacao || ""), motivo = texto(req.data?.motivo, 300);
-  if (!["ATIVA", "INATIVA"].includes(situacao2)) throw erro("invalid-argument", "Situa\xE7\xE3o inv\xE1lida.");
+  const id2 = String(req.data?.id || ""), situacao3 = String(req.data?.situacao || ""), motivo = texto(req.data?.motivo, 300);
+  if (!["ATIVA", "INATIVA"].includes(situacao3)) throw erro("invalid-argument", "Situa\xE7\xE3o inv\xE1lida.");
   if (motivo.length < 3) throw erro("invalid-argument", "Informe o motivo.");
   await db.runTransaction(async (tx) => {
     const ref = c.tenantRef.collection("lojas").doc(id2), l = await tx.get(ref);
     if (!l.exists) throw erro("not-found", "Loja n\xE3o encontrada.");
     if (l.get("suspensaPlataforma")) throw erro("failed-precondition", `Esta loja foi suspensa pelo SOLUTION (${l.get("situacaoMotivo") || "sem motivo"}). Fale com o SOLUTION.`);
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    tx.update(ref, { situacao: situacao2, situacaoMotivo: motivo, situacaoEm: agora() });
-    a.registrar({ operacao: situacao2 === "ATIVA" ? "Loja reativada" : "Loja desativada", uid: c.uid, nome: c.nome, papel: c.papel, loja: id2, alvo: id2, motivo, antes: { situacao: l.get("situacao") }, depois: { situacao: situacao2 } });
+    tx.update(ref, { situacao: situacao3, situacaoMotivo: motivo, situacaoEm: agora() });
+    a.registrar({ operacao: situacao3 === "ATIVA" ? "Loja reativada" : "Loja desativada", uid: c.uid, nome: c.nome, papel: c.papel, loja: id2, alvo: id2, motivo, antes: { situacao: l.get("situacao") }, depois: { situacao: situacao3 } });
     a.fechar();
   });
   return { ok: true };
@@ -9695,6 +9708,1454 @@ init_valida();
 init_vendas();
 init_perms();
 init_email();
+
+// ../functions/src/treinamento.ts
+init_contexto();
+init_comum();
+init_auditoria();
+init_valida();
+import { createHash as createHash4, randomBytes as randomBytes5 } from "node:crypto";
+
+// ../functions/src/lib/treinamentoConteudo.ts
+var P4 = (id2, titulo, tela, alvo2, texto2, cliques) => ({ id: id2, titulo, tela, ...alvo2 ? { alvo: alvo2 } : {}, texto: texto2, ...cliques?.length ? { cliques } : {} });
+var VENDA_APARELHO = ["texto:Venda de aparelho", "texto:Pr\xF3ximo"];
+var PESQUISA = [...VENDA_APARELHO, 'css:button[aria-label="Pesquisar produtos"]'];
+var COM_ITEM = [...PESQUISA, "texto:Pesquisar", "texto:Escolher", "texto:Adicionar item"];
+var NO_CLIENTE = [...COM_ITEM, "texto:Pr\xF3ximo"];
+var VENDEDOR = {
+  id: "vendedor",
+  titulo: "Portal do vendedor",
+  vitrine: "vendedor",
+  versao: 1,
+  descricao: "Tudo o que o vendedor usa no dia a dia: a venda guiada do come\xE7o ao fim, as suas vendas e ordens, clientes, estoque, garantias, campanhas, o SOLUTION e a sua conta.",
+  passos: [
+    P4(
+      "inicio",
+      "Tela inicial",
+      "/app",
+      "",
+      "Ol\xE1! Seja bem-vindo ao treinamento do portal do vendedor do DATACON. Esta \xE9 a tela inicial, a primeira coisa que voc\xEA v\xEA ao entrar. No topo aparecem o seu nome, a sua matr\xEDcula, o seu perfil e a empresa. Vamos passar por cada parte do sistema com calma, e no fim tem uma prova r\xE1pida. A venda s\xF3 \xE9 liberada para voc\xEA depois que voc\xEA concluir este treinamento."
+    ),
+    P4(
+      "atalhos",
+      "Atalhos do dia a dia",
+      "/app",
+      "texto:Vender",
+      "Estes s\xE3o os atalhos. Vender abre a venda guiada. Ler QR Code usa a c\xE2mera para ler a etiqueta ou o c\xF3digo do aparelho. Estoque, Protocolos, Notifica\xE7\xF5es e Chamados levam direto para essas telas. Logo abaixo voc\xEA v\xEA as suas lojas e as campanhas que est\xE3o valendo na sua loja agora."
+    ),
+    P4(
+      "menu",
+      "Menu lateral",
+      "/app",
+      "css:aside",
+      "Este \xE9 o menu lateral. Ele mostra s\xF3 o que o seu perfil pode usar. Os itens ficam em grupos: vendas, estoque, empresa e conta. No celular, o menu abre pelo bot\xE3o Menu no canto de cima. Em Trocar de empresa voc\xEA troca de empresa, se trabalhar em mais de uma, e em Sair voc\xEA encerra o acesso."
+    ),
+    P4(
+      "venda-tipo",
+      "Venda: tipo de venda",
+      "/app/vendas",
+      "css:.ds-tiles",
+      "Esta \xE9 a tela de vendas. A venda \xE9 guiada em etapas. Primeiro voc\xEA escolhe o tipo: venda de aparelho, venda de acess\xF3rio, aparelho com acess\xF3rios juntos, ou or\xE7amento. O or\xE7amento n\xE3o baixa o estoque e n\xE3o vai para o caixa: ele fica salvo para virar venda depois.",
+      []
+    ),
+    P4(
+      "venda-etapas",
+      "Venda: as etapas",
+      "/app/vendas",
+      "css:.ds-passos",
+      "Nesta barra voc\xEA acompanha as etapas da venda: tipo de venda, itens, dados do cliente, confer\xEAncia do pedido, recebimento e envio ao caixa. A etapa atual fica destacada. Voc\xEA pode voltar a uma etapa que j\xE1 fez tocando nela, ou no bot\xE3o Anterior.",
+      []
+    ),
+    P4(
+      "venda-itens",
+      "Venda: itens do pedido",
+      "/app/vendas",
+      "css:.ds-itemlinha",
+      "Nos itens do pedido voc\xEA informa o produto. No campo Refer\xEAncia ou IMEI, bipe o c\xF3digo de barras, digite o IMEI do aparelho ou o c\xF3digo APA ou ACE, e aperte Enter. O sistema preenche a descri\xE7\xE3o e o valor. A quantidade de aparelho \xE9 sempre um, porque cada aparelho tem o seu IMEI. No campo Desconto voc\xEA coloca o desconto em reais daquele item.",
+      [...VENDA_APARELHO]
+    ),
+    P4(
+      "venda-pesquisa",
+      "Janela: pesquisa de produtos",
+      "/app/vendas",
+      "css:.modal",
+      "Se voc\xEA n\xE3o tiver o c\xF3digo em m\xE3os, toque na lupa ao lado do campo. Abre esta janela de pesquisa de produtos. Digite o modelo, a marca ou o nome, toque em Pesquisar, e depois em Escolher no produto certo. A lista mostra quanto tem em estoque na sua loja. Produto sem saldo n\xE3o pode ser vendido.",
+      [...PESQUISA]
+    ),
+    P4(
+      "venda-carrinho",
+      "Venda: carrinho",
+      "/app/vendas",
+      "css:.tab",
+      "Depois de escolher o produto, toque em Adicionar item. Ele entra nesta tabela, que \xE9 o carrinho, com refer\xEAncia, descri\xE7\xE3o, quantidade, valor, desconto e total. Para tirar um item, toque em Remover na linha dele. Quando estiver tudo certo, toque em Pr\xF3ximo.",
+      [...COM_ITEM]
+    ),
+    P4(
+      "venda-cliente",
+      "Venda: dados do cliente",
+      "/app/vendas",
+      "css:.ds-titulo",
+      "Agora os dados do cliente. Digite o CPF e toque em Buscar por CPF. Se o cliente j\xE1 existe, os dados aparecem. Se n\xE3o existe, abre o cadastro na hora, com os campos obrigat\xF3rios marcados com asterisco: nome, nascimento, endere\xE7o, e-mail, telefone e celular. Os dados pessoais ficam guardados com criptografia, seguindo a LGPD. S\xF3 marque a autoriza\xE7\xE3o de ofertas por WhatsApp e e-mail se o cliente concordar. Embaixo aparecem as campanhas que valem para esta venda.",
+      [...NO_CLIENTE]
+    ),
+    P4(
+      "venda-conferencia",
+      "Venda: confer\xEAncia do pedido",
+      "/app/vendas",
+      "css:.ds-titulo",
+      "Na confer\xEAncia do pedido voc\xEA revisa tudo antes de cobrar: tipo de venda, cliente, loja, vendedor e cada item com valor e desconto. Aqui tamb\xE9m d\xE1 para colocar um desconto no pedido inteiro e uma observa\xE7\xE3o. Aten\xE7\xE3o: se o desconto passar do seu limite, aparece um aviso, e a venda vai primeiro para o gerente autorizar antes de chegar ao caixa.",
+      [...NO_CLIENTE]
+    ),
+    P4(
+      "venda-recebimento",
+      "Venda: recebimento",
+      "/app/vendas",
+      "css:.ds-titulo",
+      "No recebimento voc\xEA informa como o cliente vai pagar: cart\xE3o de cr\xE9dito com as parcelas, cart\xE3o de d\xE9bito, dinheiro, PIX ou financeira, com o nome dela. D\xE1 para dividir o valor em mais de uma forma, por exemplo parte no PIX e parte no cart\xE3o. A soma precisa fechar com o total. Quem confirma o pagamento de verdade \xE9 o caixa, na hora da cobran\xE7a.",
+      [...NO_CLIENTE]
+    ),
+    P4(
+      "venda-envio",
+      "Venda: envio ao caixa",
+      "/app/vendas",
+      "css:.ds-titulo",
+      "Por \xFAltimo, o envio ao caixa. Ao tocar em Enviar para o caixa, os produtos ficam reservados e a venda aparece na fila do DATACON CAIXA da loja, com um n\xFAmero de protocolo. Oriente o cliente a ir ao caixa e informar esse protocolo. O estoque s\xF3 \xE9 baixado quando o caixa confirma o pagamento. Depois voc\xEA pode tocar em Ver a ordem ou come\xE7ar uma Nova venda.",
+      [...NO_CLIENTE]
+    ),
+    P4(
+      "minhas-vendas",
+      "Minhas vendas",
+      "/app/minhas-vendas",
+      "css:table",
+      "Em Minhas vendas ficam as suas vendas e or\xE7amentos. Use os filtros de loja e de situa\xE7\xE3o. As situa\xE7\xF5es s\xE3o: or\xE7amento, desconto aguardando autoriza\xE7\xE3o, aguardando pagamento, reserva vencida, paga, venda perdida, cancelada e devolvida. Reserva vencida quer dizer que o cliente n\xE3o pagou no tempo da reserva e os produtos voltaram para o estoque."
+    ),
+    P4(
+      "ordem",
+      "Janela: detalhe da ordem",
+      "/app/protocolos",
+      "css:.modal",
+      "Tocando em uma venda, abre a janela da ordem. Ela mostra o hist\xF3rico, os itens, o cliente, os pagamentos e quem fez cada coisa. Daqui voc\xEA baixa o comprovante em PDF e manda pelo WhatsApp. Se precisar cancelar, toque em Cancelar pelo SOLUTION: o pedido vira um chamado para o suporte t\xE9cnico, que confere, cancela e avisa voc\xEA. Um or\xE7amento pode ser convertido em venda por aqui, e uma venda paga pode virar troca.",
+      ["texto:VEN-000311"]
+    ),
+    P4(
+      "protocolos",
+      "Ordens e protocolos",
+      "/app/protocolos",
+      "css:table",
+      "Ordens e protocolos mostra as ordens da loja com o vendedor de cada uma. \xC9 aqui que voc\xEA consulta uma venda pelo n\xFAmero do protocolo quando o cliente volta na loja. Cada linha mostra a data, o cliente, a quantidade de itens, o total e a situa\xE7\xE3o."
+    ),
+    P4(
+      "relacionamento",
+      "Relacionamento com o cliente",
+      "/app/relacionamento",
+      "texto:Agendar contato",
+      "Relacionamento \xE9 o p\xF3s-venda. Na agenda de contatos aparecem os clientes que voc\xEA precisa procurar: retorno depois da compra, anivers\xE1rio, quem parou de comprar. Em Agendar contato voc\xEA marca um retorno com data e motivo. Em Reclama\xE7\xF5es ficam as reclama\xE7\xF5es com prazo. Esses dados ficam s\xF3 na sua empresa."
+    ),
+    P4(
+      "aparelhos",
+      "Estoque de aparelhos",
+      "/app/aparelhos",
+      "texto:Ler c\xF3digo",
+      "No estoque de aparelhos voc\xEA consulta cada aparelho com o c\xF3digo APA, o IMEI e a situa\xE7\xE3o: dispon\xEDvel, reservado, vendido, em tr\xE2nsito. Ver por aparelho ou por modelo muda a forma de agrupar. O bot\xE3o Ler c\xF3digo abre a c\xE2mera ou o leitor para achar o aparelho na hora. Imprimir e Salvar PDF geram o relat\xF3rio.",
+      []
+    ),
+    P4(
+      "ler-codigo",
+      "Janela: ler c\xF3digo",
+      "/app/aparelhos",
+      "css:.modal",
+      "Esta \xE9 a janela de leitura de c\xF3digo. Ela funciona com a c\xE2mera do celular ou com o leitor f\xEDsico. Aponte para a etiqueta, o IMEI, o serial ou o c\xF3digo de barras, e o sistema mostra o produto encontrado.",
+      ["texto:Ler c\xF3digo"]
+    ),
+    P4(
+      "acessorios",
+      "Acess\xF3rios",
+      "/app/acessorios",
+      "css:table",
+      "Em Acess\xF3rios ficam capas, pel\xEDculas, fones e outros, com o c\xF3digo ACE gerado sozinho. As abas separam por tipo e mostram a quantidade. A coluna Saldo na loja mostra quanto tem na sua loja. Marque S\xF3 estoque baixo ou esgotado para ver o que est\xE1 acabando."
+    ),
+    P4(
+      "garantias",
+      "Garantias e assist\xEAncia",
+      "/app/garantias",
+      "texto:Consultar",
+      "Em Garantias voc\xEA consulta a garantia pelo IMEI, pelo c\xF3digo do aparelho ou pelo protocolo da venda. O Guia de garantia explica as regras para o cliente. A assist\xEAncia registra o defeito, gera o termo e controla o prazo legal de 30 dias."
+    ),
+    P4(
+      "campanhas",
+      "Campanhas",
+      "/app/campanhas",
+      "css:main",
+      "Em Campanhas voc\xEA acompanha os desafios de vendas da empresa: o per\xEDodo, as regras, o pr\xEAmio e a sua posi\xE7\xE3o. A classifica\xE7\xE3o \xE9 apurada ao vivo, e s\xF3 contam vendas v\xE1lidas e pagas dentro do per\xEDodo. Fique de olho nas que terminam em at\xE9 tr\xEAs dias."
+    ),
+    P4(
+      "solution",
+      "SOLUTION, o suporte",
+      "/app/suporte",
+      "texto:Conversar agora",
+      "O SOLUTION \xE9 o suporte do DATACON. Em Conversar agora o assistente responde na hora pela base de ajuda. Se n\xE3o resolver, toque em Falar com um atendente. D\xE1 para mandar prints e arquivos pelo clipe. Abrir chamado detalhado serve para problemas que precisam de mais explica\xE7\xE3o. As perguntas frequentes ficam logo abaixo.",
+      []
+    ),
+    P4(
+      "atividades",
+      "Minhas atividades",
+      "/app/atividades",
+      "css:main",
+      "Em Minhas atividades fica o registro de tudo o que voc\xEA fez no sistema: quem fez, quando, o qu\xEA e o motivo. Esses registros n\xE3o podem ser alterados nem apagados. Por isso, sempre preencha o motivo com cuidado quando o sistema pedir."
+    ),
+    P4(
+      "conta",
+      "Minha conta e seguran\xE7a",
+      "/app/conta",
+      "css:main",
+      "Em Minha conta voc\xEA v\xEA a sua matr\xEDcula. Para entrar, voc\xEA pode digitar s\xF3 os n\xFAmeros da matr\xEDcula no lugar do CPF ou do e-mail, com a sua senha. Aqui tamb\xE9m fica a verifica\xE7\xE3o em duas etapas, com o aplicativo autenticador, e a troca de senha, que tem seis n\xFAmeros. Nunca passe a sua senha nem o c\xF3digo do autenticador para ningu\xE9m, nem para o suporte."
+    ),
+    P4(
+      "fim",
+      "Prova e libera\xE7\xE3o da venda",
+      "/app",
+      "",
+      "Muito bem, voc\xEA viu todas as telas do portal do vendedor. Agora vem uma prova curta. Para ser aprovado voc\xEA precisa acertar pelo menos setenta por cento. Se errar, pode rever as telas e tentar de novo. Quando concluir todos os m\xF3dulos do seu curso, a venda \xE9 liberada na hora para voc\xEA."
+    )
+  ],
+  quiz: [
+    { p: "Quando o estoque do aparelho \xE9 baixado?", o: ["Quando o vendedor adiciona o item", "Quando o caixa confirma o pagamento", "Quando o cliente sai da loja"], c: 1 },
+    { p: "O desconto passou do seu limite. O que acontece?", o: ["A venda \xE9 recusada", "A venda vai para o gerente autorizar antes do caixa", "O sistema tira o desconto sozinho"], c: 1 },
+    { p: "Como cancelar uma venda feita por voc\xEA?", o: ["Apagando a venda em Minhas vendas", "Pelo bot\xE3o Cancelar pelo SOLUTION, que vira um chamado ao suporte t\xE9cnico", "Pedindo para o caixa estornar sem registro"], c: 1 },
+    { p: "O que \xE9 o or\xE7amento?", o: ["Uma venda que j\xE1 baixa o estoque", "Uma proposta salva que pode virar venda depois", "Um tipo de pagamento"], c: 1 },
+    { p: "Onde o cliente paga depois que voc\xEA envia a venda?", o: ["No DATACON CAIXA da loja, informando o protocolo", "Direto com o vendedor", "No site da empresa"], c: 0 },
+    { p: "Algu\xE9m do suporte pede o c\xF3digo do seu autenticador. O que fazer?", o: ["Passar o c\xF3digo", "Nunca passar a senha nem o c\xF3digo para ningu\xE9m", "Mandar por e-mail"], c: 1 }
+  ]
+};
+var A = (k) => "aba:" + k;
+var CAIXA = {
+  id: "caixa",
+  titulo: "DATACON CAIXA",
+  vitrine: "caixa",
+  versao: 1,
+  descricao: "Frente de caixa: abrir o caixa, receber as vendas da fila, sangria e suprimento, notas fiscais, estorno e o fechamento com a confer\xEAncia.",
+  passos: [
+    P4(
+      "caixa-inicio",
+      "O DATACON CAIXA",
+      A("receber"),
+      "css:.lateral",
+      "Agora o DATACON CAIXA, a frente de caixa da loja. Ele \xE9 um portal separado, que voc\xEA abre no computador do caixa. No menu da esquerda ficam a frente de caixa, o caixa do turno, a gest\xE3o e as prefer\xEAncias. Alguns itens t\xEAm tecla de atalho: F9 para receber vendas, F3 para consulta de pre\xE7o e F10 para sangria e suprimento."
+    ),
+    P4(
+      "caixa-abrir",
+      "Abrir o caixa",
+      A("resumo"),
+      "",
+      "Todo turno come\xE7a com a abertura do caixa. Voc\xEA escolhe a loja, conta o troco inicial que est\xE1 na gaveta, nota por nota e moeda por moeda, e confirma. O caixa fica aberto no seu nome at\xE9 o fechamento. Sem caixa aberto n\xE3o d\xE1 para receber venda. Este \xE9 o resumo do turno, que mostra o troco inicial, o que foi recebido, as sangrias e os suprimentos."
+    ),
+    P4(
+      "caixa-fila",
+      "Receber vendas: a fila",
+      A("receber"),
+      "texto:VEN-000311",
+      "Em Receber vendas fica a fila das vendas que os vendedores enviaram para este caixa, da mais antiga para a mais nova. Cada venda mostra o protocolo, o cliente, o vendedor e o total. Pe\xE7a ao cliente o n\xFAmero do protocolo e procure na fila. Venda com desconto aguardando autoriza\xE7\xE3o aparece marcada e s\xF3 pode ser recebida depois que o gerente autorizar."
+    ),
+    P4(
+      "caixa-receber",
+      "Janela: receber a venda",
+      A("receber"),
+      "css:.modal",
+      "Ao abrir a venda, voc\xEA confere os itens e as formas de pagamento que o vendedor previu. Em dinheiro, informe o valor entregue pelo cliente e o sistema mostra o troco. No cr\xE9dito, escolha as parcelas. Se a maquininha for integrada, o valor vai direto para ela. Se n\xE3o for, passe o cart\xE3o na maquininha comum e s\xF3 confirme depois de aprovado. Toque em Confirmar recebimento: o estoque \xE9 baixado e o comprovante sai para imprimir.",
+      ["texto:Receber"]
+    ),
+    P4(
+      "caixa-consulta",
+      "Consulta de pre\xE7o",
+      A("consulta"),
+      "css:.cq-busca",
+      "A consulta de pre\xE7o, tecla F3, serve para responder o cliente r\xE1pido. Bipe ou digite o c\xF3digo, o IMEI ou o nome do produto, e aparece o pre\xE7o, o saldo e os detalhes do item."
+    ),
+    P4(
+      "caixa-calculadora",
+      "Calculadora",
+      A("calculadora"),
+      "",
+      "A calculadora mostra quanto fica cada parcela no cart\xE3o de cr\xE9dito e o valor total com as taxas da empresa, para voc\xEA orientar o cliente antes de passar o cart\xE3o."
+    ),
+    P4(
+      "caixa-movimentos",
+      "Sangria e suprimento",
+      A("movimentos"),
+      "",
+      "Sangria \xE9 a retirada de dinheiro da gaveta, por exemplo para depositar no cofre. Suprimento \xE9 o refor\xE7o de troco. Toda sangria e todo suprimento pedem o valor e o motivo, e ficam registrados com o seu nome e a hora. Use a tecla F10 para abrir esta tela."
+    ),
+    P4(
+      "caixa-vendas",
+      "Vendas do caixa e estorno",
+      A("vendasCx"),
+      "",
+      "Em Vendas do caixa ficam todas as vendas recebidas neste caixa, com as formas de pagamento e o troco. Daqui voc\xEA reimprime o comprovante. O estorno tamb\xE9m come\xE7a aqui: escolha a venda, a forma de devolu\xE7\xE3o, como dinheiro, PIX ou estorno no cart\xE3o, e informe o motivo e o comprovante. O estorno pede autoriza\xE7\xE3o conforme as regras da empresa."
+    ),
+    P4(
+      "caixa-notas",
+      "Notas fiscais",
+      A("notas"),
+      "",
+      "Em Notas fiscais ficam as NFC-e emitidas no caixa. Quando a emiss\xE3o est\xE1 ligada, a nota sai sozinha ao confirmar o recebimento. Daqui voc\xEA consulta, reimprime e acompanha as notas recusadas. Aten\xE7\xE3o: o ambiente fiscal \xE9 de produ\xE7\xE3o, ent\xE3o toda nota emitida vale de verdade. Nunca emita nota para teste."
+    ),
+    P4(
+      "caixa-fechar",
+      "Fechar o caixa",
+      A("fechar"),
+      "texto:Confer\xEAncia cega",
+      "No fim do turno voc\xEA fecha o caixa. Conte o dinheiro da gaveta e informe o valor contado de cada forma de pagamento. O sistema calcula o esperado: troco inicial, mais vendas em dinheiro, mais suprimentos, menos sangrias e estornos em dinheiro. A diferen\xE7a \xE9 a quebra de caixa. Se houver quebra, \xE9 obrigat\xF3rio escrever uma observa\xE7\xE3o, e o administrador \xE9 avisado. Na confer\xEAncia cega o esperado fica escondido at\xE9 voc\xEA informar o contado."
+    ),
+    P4(
+      "caixa-relatorio",
+      "Relat\xF3rio de caixas",
+      A("relatorio"),
+      "",
+      "O relat\xF3rio de caixas, para quem tem permiss\xE3o, mostra os fechamentos por operador, por loja e por per\xEDodo, com o esperado, o contado e as diferen\xE7as. D\xE1 para imprimir ou salvar em PDF."
+    ),
+    P4(
+      "caixa-config",
+      "Prefer\xEAncias",
+      A("config"),
+      "",
+      "Em Prefer\xEAncias voc\xEA ajusta o caixa neste computador, como a impressora do comprovante e o jeito de imprimir. Se a tela do caixa travar ou der erro, use o chat do SOLUTION no canto da tela e mande o print."
+    ),
+    P4(
+      "caixa-fim",
+      "Fim do m\xF3dulo do caixa",
+      A("receber"),
+      "",
+      "Pronto, voc\xEA conheceu o DATACON CAIXA. Lembre: abrir o caixa contando o troco, receber pela fila com o protocolo, registrar toda sangria e suprimento com motivo, e fechar contando o dinheiro no fim do turno. Agora vamos para a prova deste m\xF3dulo."
+    )
+  ],
+  quiz: [
+    { p: "O que \xE9 sangria?", o: ["Refor\xE7o de troco na gaveta", "Retirada de dinheiro da gaveta, com valor e motivo", "Cancelamento de venda"], c: 1 },
+    { p: "Como o sistema calcula o dinheiro esperado no fechamento?", o: ["S\xF3 pelas vendas do dia", "Troco inicial, mais vendas em dinheiro e suprimentos, menos sangrias e estornos em dinheiro", "Pelo valor que o caixa informar"], c: 1 },
+    { p: "Houve diferen\xE7a no fechamento. O que \xE9 obrigat\xF3rio?", o: ["Escrever uma observa\xE7\xE3o; o administrador \xE9 avisado", "Nada", "Apagar a venda com diferen\xE7a"], c: 0 },
+    { p: "Na maquininha comum, quando confirmar o recebimento?", o: ["Antes de passar o cart\xE3o", "Depois que a maquininha aprovar", "S\xF3 no fim do dia"], c: 1 },
+    { p: "Pode emitir uma NFC-e para teste?", o: ["Sim, sempre que quiser", "N\xE3o, o ambiente \xE9 de produ\xE7\xE3o e a nota vale de verdade", "S\xF3 no s\xE1bado"], c: 1 }
+  ]
+};
+var GERENTE = {
+  id: "gerente",
+  titulo: "Portal do gerente",
+  vitrine: "gerente",
+  versao: 1,
+  descricao: "O que \xE9 do gerente: autorizar descontos, acompanhar as ordens e os recebimentos, estoque, invent\xE1rio, transfer\xEAncias, equipe da loja, garantias, ranking e os indicadores.",
+  passos: [
+    P4(
+      "g-inicio",
+      "Tela inicial do gerente",
+      "/app",
+      "",
+      "Ol\xE1! Este \xE9 o treinamento do portal do gerente. Na tela inicial voc\xEA tem os atalhos, as suas lojas e os cadastros aguardando aprova\xE7\xE3o. Tamb\xE9m aparece o DATACON Gestor: aponte a c\xE2mera do celular para o QR Code e adicione \xE0 tela inicial. Pelo Gestor voc\xEA v\xEA as vendas do dia, abre e fecha o caixa da loja e fala com o SOLUTION, sem abrir o sistema todo."
+    ),
+    P4(
+      "g-menu",
+      "Menu do gerente",
+      "/app",
+      "css:aside",
+      "O menu do gerente \xE9 maior que o do vendedor. Al\xE9m das vendas, voc\xEA tem clientes, recebimentos, todo o estoque, lojas, gerentes e vendedores, documentos, ranking, DATACON Intelligence e indicadores. O que voc\xEA v\xEA \xE9 sempre limitado \xE0s lojas que est\xE3o no seu cadastro."
+    ),
+    P4(
+      "g-desconto",
+      "Autorizar desconto",
+      "/app/protocolos",
+      "css:.modal",
+      "Quando um vendedor d\xE1 desconto acima do limite dele, a venda fica como desconto aguardando autoriza\xE7\xE3o. Abra a ordem em Ordens e protocolos. Confira os itens, o desconto e o motivo, e toque em Autorizar desconto ou em Recusar desconto. Depois de autorizada, a venda vai sozinha para a fila do caixa. A sua decis\xE3o fica registrada na auditoria.",
+      ["texto:VEN-000314"]
+    ),
+    P4(
+      "g-protocolos",
+      "Ordens e protocolos da loja",
+      "/app/protocolos",
+      "css:table",
+      "Aqui voc\xEA acompanha todas as ordens das suas lojas, com o vendedor de cada uma. Use os filtros por loja e por situa\xE7\xE3o para achar o que est\xE1 parado, como reservas vencidas e descontos pendentes. Dentro da ordem voc\xEA v\xEA o hist\xF3rico completo, quem fez cada etapa e os pagamentos."
+    ),
+    P4(
+      "g-clientes",
+      "Clientes",
+      "/app/clientes",
+      "texto:Novo cliente",
+      "Em Clientes voc\xEA busca pelo nome ou pelo CPF antes de cadastrar, para n\xE3o duplicar. O cadastro pede CPF v\xE1lido e telefone com DDD. No cliente aparecem o hist\xF3rico de compras, os aparelhos que ele comprou e as garantias. Os dados pessoais s\xF3 aparecem para quem pode ver.",
+      []
+    ),
+    P4(
+      "g-cliente-novo",
+      "Janela: novo cliente",
+      "/app/clientes",
+      "css:.modal",
+      "Esta \xE9 a janela de cadastro do cliente, com os dados pessoais, o endere\xE7o, o contato e os dados para contrato. Os campos com asterisco s\xE3o obrigat\xF3rios. O consentimento de ofertas s\xF3 \xE9 marcado se o cliente autorizar.",
+      ["texto:Novo cliente"]
+    ),
+    P4(
+      "g-recebimentos",
+      "Recebimentos",
+      "/app/recebimentos",
+      "texto:Hoje",
+      "Recebimentos mostra tudo o que entrou nos caixas das suas lojas, por forma de pagamento: cart\xE3o, d\xE9bito, dinheiro, PIX e cada financeira com o nome dela. Escolha o per\xEDodo e a loja, e imprima ou salve em PDF para conferir com a maquininha e o banco.",
+      []
+    ),
+    P4(
+      "g-aparelhos",
+      "Estoque e entrada de aparelhos",
+      "/app/aparelhos",
+      "css:main",
+      "No estoque de aparelhos voc\xEA confere cada aparelho com o c\xF3digo, o IMEI e a situa\xE7\xE3o. Cada aparelho guarda o hist\xF3rico desde a entrada. Quem tem permiss\xE3o faz a entrada de aparelhos com a nota ou o pedido de compra, bipando os IMEIs.",
+      []
+    ),
+    P4(
+      "g-etiquetas",
+      "Etiquetas",
+      "/app/etiquetas",
+      "texto:Adicionar",
+      "Em Etiquetas voc\xEA l\xEA o c\xF3digo ou o IMEI, monta o lote e gera o PDF no formato da sua impressora, por exemplo a etiqueta t\xE9rmica de 50 por 30 mil\xEDmetros. As impress\xF5es anteriores ficam guardadas logo abaixo."
+    ),
+    P4(
+      "g-movimentacoes",
+      "Movimenta\xE7\xF5es de estoque",
+      "/app/movimentacoes",
+      "css:main",
+      "Movimenta\xE7\xF5es mostra toda entrada e sa\xEDda do estoque: compras, vendas, devolu\xE7\xF5es, danificados, perdidos, extraviados e ajustes. Toda movimenta\xE7\xE3o fica registrada com quem fez e o motivo."
+    ),
+    P4(
+      "g-inventario",
+      "Invent\xE1rio",
+      "/app/inventario",
+      "texto:Abrir invent\xE1rio",
+      "No invent\xE1rio voc\xEA compara o estoque registrado com o que existe de verdade na loja. Toque em Abrir invent\xE1rio, escolha a loja, bipe os IMEIs e conte os acess\xF3rios. Ao concluir, o sistema mostra as diverg\xEAncias para o administrador aprovar os ajustes.",
+      []
+    ),
+    P4(
+      "g-transferencias",
+      "Transfer\xEAncias entre lojas",
+      "/app/transferencias",
+      "texto:Solicitar transfer\xEAncia",
+      "Para levar produto de uma loja para outra, a loja de origem cria a transfer\xEAncia com os itens. Enquanto n\xE3o chega, o item fica em tr\xE2nsito. A loja de destino confirma o recebimento bipando os itens. Assim o estoque das duas lojas fica sempre certo.",
+      []
+    ),
+    P4(
+      "g-transferencia-nova",
+      "Janela: solicitar transfer\xEAncia",
+      "/app/transferencias",
+      "css:.modal",
+      "Nesta janela voc\xEA escolhe a loja de origem, a loja de destino e os itens que v\xE3o. Confira bem antes de enviar, porque os itens ficam bloqueados para venda enquanto est\xE3o em tr\xE2nsito.",
+      ["texto:Solicitar transfer\xEAncia"]
+    ),
+    P4(
+      "g-relatorios",
+      "Relat\xF3rios de estoque",
+      "/app/relatorios-estoque",
+      "texto:Gerar",
+      "Em Relat\xF3rios de estoque voc\xEA escolhe o relat\xF3rio, a loja e toca em Gerar: estoque atual, idade do estoque, n\xE3o vendidos, estoque baixo, esgotado, diverg\xEAncias e sugest\xE3o de reposi\xE7\xE3o. Toda tabela pode ser baixada em planilha."
+    ),
+    P4(
+      "g-usuarios",
+      "Gerentes e vendedores",
+      "/app/usuarios",
+      "texto:Usu\xE1rios",
+      "Aqui voc\xEA v\xEA a equipe das suas lojas, com o perfil, as lojas e a situa\xE7\xE3o de cada pessoa. O cadastro de gente nova e a troca de perfil s\xE3o feitos s\xF3 pelo administrador da empresa: se precisar de um vendedor novo, pe\xE7a a ele. Em Cadastros em andamento voc\xEA acompanha quem j\xE1 foi cadastrado e ainda n\xE3o entrou no sistema."
+    ),
+    P4(
+      "g-garantias",
+      "Garantias e assist\xEAncia",
+      "/app/garantias",
+      "texto:Assist\xEAncias",
+      "Em Garantias voc\xEA consulta a garantia e abre a assist\xEAncia quando o aparelho volta com defeito. A assist\xEAncia registra o defeito, gera o termo para o cliente assinar e controla o prazo legal de 30 dias. Acompanhe a lista Vencendo em 30 dias para n\xE3o perder prazo."
+    ),
+    P4(
+      "g-documentos",
+      "Documentos",
+      "/app/documentos",
+      "texto:Enviar documento",
+      "Em Documentos ficam as notas fiscais, comprovantes, documentos de fornecedores, pedidos, termos e transfer\xEAncias. Cada download fica registrado na auditoria."
+    ),
+    P4(
+      "g-ranking",
+      "Ranking",
+      "/app/ranking",
+      "css:main",
+      "O ranking mostra a classifica\xE7\xE3o do dia, da semana e do m\xEAs, por quantidade de aparelhos, faturamento ou acess\xF3rios, entre vendedores, gerentes ou lojas. S\xF3 contam vendas v\xE1lidas e pagas. O ranking \xE9 visto s\xF3 pelo administrador e pelos gerentes."
+    ),
+    P4(
+      "g-intelligence",
+      "DATACON Intelligence",
+      "/app/intelligence",
+      "texto:Perguntar",
+      "O DATACON Intelligence responde perguntas sobre a sua loja como se fosse uma pessoa. Toque em uma das perguntas prontas, como qual vendedor vendeu mais no m\xEAs, ou escreva a sua e toque em Perguntar. A IA s\xF3 consulta: ela n\xE3o cancela, n\xE3o exclui e n\xE3o mexe no financeiro."
+    ),
+    P4(
+      "g-indicadores",
+      "Indicadores da empresa",
+      "/app/indicadores",
+      "css:main",
+      "Em Indicadores voc\xEA v\xEA o lucro por loja, a inadimpl\xEAncia, os cancelamentos, o estoque m\xEDnimo por modelo e os XML das notas fiscais. Os n\xFAmeros s\xE3o s\xF3 da sua empresa."
+    ),
+    P4(
+      "g-gestor",
+      "Caixa da loja pelo Gestor",
+      "/app",
+      "",
+      "Se a loja precisa vender e ningu\xE9m abriu o caixa, voc\xEA pode abrir pelo DATACON Gestor no celular. O caixa fica aberto no seu nome at\xE9 o fechamento. No fechamento, o Gestor calcula o esperado de cada forma de pagamento para voc\xEA conferir."
+    ),
+    P4(
+      "g-fim",
+      "Fim do m\xF3dulo do gerente",
+      "/app",
+      "",
+      "Voc\xEA concluiu as telas do gerente. O seu curso tamb\xE9m tem o m\xF3dulo do caixa e o do vendedor, porque o gerente precisa saber fazer tudo o que a equipe faz. Vamos para a prova."
+    )
+  ],
+  quiz: [
+    { p: "A venda est\xE1 como desconto aguardando autoriza\xE7\xE3o. Onde autorizar?", o: ["Na ordem, em Ordens e protocolos, com Autorizar desconto", "No DATACON CAIXA", "N\xE3o precisa autorizar"], c: 0 },
+    { p: "Depois de autorizado o desconto, o que acontece?", o: ["O vendedor precisa refazer a venda", "A venda vai sozinha para a fila do caixa", "A venda \xE9 cancelada"], c: 1 },
+    { p: "Na transfer\xEAncia entre lojas, quando o estoque chega ao destino?", o: ["Quando a origem cria a transfer\xEAncia", "Quando a loja de destino confirma o recebimento bipando os itens", "No fim do m\xEAs"], c: 1 },
+    { p: "O que o DATACON Intelligence pode fazer?", o: ["Cancelar vendas", "S\xF3 consultar e responder perguntas", "Mexer no financeiro"], c: 1 },
+    { p: "Um vendedor novo foi cadastrado. O que precisa acontecer antes de ele vender?", o: ["Nada", "Concluir o treinamento", "Fazer uma venda de teste"], c: 1 }
+  ]
+};
+var ADMIN = {
+  id: "admin",
+  titulo: "Portal do administrador",
+  vitrine: "admin",
+  versao: 1,
+  descricao: "A gest\xE3o da empresa: lojas, equipe, configura\xE7\xF5es, campanhas e metas, caixa, administra\xE7\xE3o empresarial, preven\xE7\xE3o de fraudes, auditoria e exporta\xE7\xE3o.",
+  passos: [
+    P4(
+      "a-inicio",
+      "Tela inicial do administrador",
+      "/app",
+      "",
+      "Ol\xE1! Este \xE9 o treinamento do portal do administrador da empresa. Voc\xEA tem acesso a tudo da empresa: todas as lojas, a equipe, as configura\xE7\xF5es e os n\xFAmeros. Por isso o seu curso tem tamb\xE9m os m\xF3dulos do gerente, do vendedor e do caixa. Na tela inicial ficam os atalhos e as campanhas da loja."
+    ),
+    P4(
+      "a-menu",
+      "Menu do administrador",
+      "/app",
+      "css:aside",
+      "No menu do administrador aparecem, al\xE9m do que o gerente tem: DATACON CAIXA, Campanhas, Minhas Metas, Preven\xE7\xE3o de fraudes, Administra\xE7\xE3o empresarial, Auditoria, Exportar dados e Configura\xE7\xF5es."
+    ),
+    P4(
+      "a-lojas",
+      "Lojas",
+      "/app/lojas",
+      "texto:Nova loja",
+      "Em Lojas voc\xEA cadastra e altera as lojas e filiais. Cada loja tem os pr\xF3prios registros. Para a nota fiscal, quando a empresa tem mais de uma loja ativa, cada loja precisa ter o pr\xF3prio CNPJ, que voc\xEA informa em Alterar. Desativar tira a loja de uso sem apagar o hist\xF3rico."
+    ),
+    P4(
+      "a-loja-nova",
+      "Janela: nova loja",
+      "/app/lojas",
+      "css:.modal",
+      "Na janela da loja voc\xEA preenche o nome, o c\xF3digo, o CNPJ, o endere\xE7o, o telefone e o respons\xE1vel. Confira o CNPJ com aten\xE7\xE3o, porque ele vai nas notas fiscais.",
+      ["texto:Nova loja"]
+    ),
+    P4(
+      "a-usuarios",
+      "Equipe e treinamento",
+      "/app/usuarios",
+      "texto:Cadastrar usu\xE1rio",
+      "Em Gerentes e vendedores voc\xEA cadastra e gerencia toda a equipe. Ao lado de cada pessoa aparece a situa\xE7\xE3o do treinamento: conclu\xEDdo ou pendente. Ningu\xE9m vende sem concluir o pr\xF3prio treinamento. Os cadastros em andamento mostram quem ainda n\xE3o ativou o acesso."
+    ),
+    P4(
+      "a-usuario-perfil",
+      "Janela: perfil e lojas",
+      "/app/usuarios",
+      "css:.modal",
+      "Em Perfil e lojas voc\xEA muda o perfil da pessoa, por exemplo de vendedor para gerente, e as lojas em que ela trabalha. Toda mudan\xE7a pede motivo e fica na auditoria. Ao mudar de perfil, a pessoa faz s\xF3 os m\xF3dulos novos do treinamento.",
+      ["texto:Perfil e lojas"]
+    ),
+    P4(
+      "a-caixa",
+      "DATACON CAIXA no portal",
+      "/app/caixa",
+      "texto:Abrir caixa",
+      "No DATACON CAIXA do portal voc\xEA abre um caixa e v\xEA os fechamentos por operador, por loja e por per\xEDodo. Cada fechamento mostra o esperado, o contado e a quebra, com a observa\xE7\xE3o do operador. Quebras de caixa chegam para voc\xEA como aviso.",
+      []
+    ),
+    P4(
+      "a-campanhas",
+      "Campanhas",
+      "/app/campanhas",
+      "texto:Nova campanha",
+      "Em Campanhas voc\xEA cria desafios de vendas. Toque em Nova campanha, d\xEA um nome, o per\xEDodo, as lojas, o crit\xE9rio e o pr\xEAmio. O pr\xEAmio pode ser por meta alcan\xE7ada ou a cada quantidade vendida, por exemplo a cada tr\xEAs celulares, cem reais, com limite por vendedor se quiser. D\xE1 para colocar uma imagem, que aparece na tela inicial das lojas."
+    ),
+    P4(
+      "a-campanha-nova",
+      "Janela: nova campanha",
+      "/app/campanhas",
+      "css:.modal",
+      "Esta \xE9 a janela da campanha. Confira o per\xEDodo e as regras antes de salvar, porque a classifica\xE7\xE3o \xE9 apurada ao vivo e o vendedor acompanha quanto falta para o pr\xF3ximo pr\xEAmio.",
+      ["texto:Nova campanha"]
+    ),
+    P4(
+      "a-ranking",
+      "Ranking e premia\xE7\xE3o",
+      "/app/ranking",
+      "texto:Configurar",
+      "No ranking, o administrador tamb\xE9m configura a premia\xE7\xE3o do m\xEAs: o crit\xE9rio, quem disputa e o pr\xEAmio do primeiro, do segundo e do terceiro lugar. No dia primeiro o DATACON fecha o ranking do m\xEAs anterior e manda os parab\xE9ns. Depois de pagar, toque em Marcar como pago."
+    ),
+    P4(
+      "a-metas",
+      "Minhas Metas",
+      "/app/minhas-metas",
+      "css:main",
+      "Em Minhas Metas voc\xEA escolhe, entre os gerentes e vendedores j\xE1 cadastrados, quem entra no aplicativo de metas, e envia para aprova\xE7\xE3o. Tamb\xE9m define as metas, os b\xF4nus e as campanhas do m\xEAs, em reais ou em unidades. S\xF3 as vendas do DATACON contam, e entram quando o caixa d\xE1 baixa."
+    ),
+    P4(
+      "a-intelligence",
+      "DATACON Intelligence",
+      "/app/intelligence",
+      "texto:Perguntar",
+      "O DATACON Intelligence mostra os alertas do dia e responde perguntas sobre a empresa toda, como o lucro estimado do m\xEAs, os aparelhos parados e a previs\xE3o de vendas. As respostas usam s\xF3 o que o seu perfil pode ver."
+    ),
+    P4(
+      "a-indicadores",
+      "Indicadores da empresa",
+      "/app/indicadores",
+      "css:main",
+      "Os indicadores trazem o lucro por loja, a inadimpl\xEAncia, os cancelamentos, o estoque m\xEDnimo por modelo, que voc\xEA define para cada modelo, e os XML das notas fiscais para mandar ao contador."
+    ),
+    P4(
+      "a-fraudes",
+      "Preven\xE7\xE3o de fraudes",
+      "/app/fraudes",
+      "texto:Analisar agora",
+      "Preven\xE7\xE3o de fraudes junta alertas para voc\xEA analisar: IMEI duplicado, venda dupla, pagamento divergente, altera\xE7\xE3o incomum, cancelamento frequente, acesso suspeito e movimenta\xE7\xE3o at\xEDpica. Nada \xE9 bloqueado sozinho: voc\xEA analisa e registra a conclus\xE3o."
+    ),
+    P4(
+      "a-administracao",
+      "Administra\xE7\xE3o empresarial",
+      "/app/administracao",
+      "css:main",
+      "A Administra\xE7\xE3o empresarial mostra o faturamento, os custos, o lucro, as despesas e o crescimento, consolidado ou por loja, no per\xEDodo que voc\xEA escolher."
+    ),
+    P4(
+      "a-auditoria",
+      "Auditoria",
+      "/app/auditoria",
+      "texto:Verificar integridade",
+      "A auditoria registra quem fez, quando, o qu\xEA e o motivo, de toda a empresa. Os registros n\xE3o podem ser alterados nem apagados. Verificar integridade confere se nenhum registro foi mexido. Quando algu\xE9m disser que n\xE3o fez algo, \xE9 aqui que voc\xEA confere."
+    ),
+    P4(
+      "a-exportar",
+      "Exportar dados",
+      "/app/exportar",
+      "texto:Baixar planilha",
+      "Em Exportar dados voc\xEA baixa planilhas de vendas, clientes, estoque e mais, que abrem no Excel e no Google Planilhas. Cada exporta\xE7\xE3o fica registrada na auditoria, porque leva dados de clientes."
+    ),
+    P4(
+      "a-config",
+      "Configura\xE7\xF5es da empresa",
+      "/app/configuracoes",
+      "texto:Permiss\xF5es",
+      "Em Configura\xE7\xF5es ficam os dados da empresa e o ramo, as regras de venda e de cadastro, as integra\xE7\xF5es, como a maquininha, o financeiro e o fiscal, e as permiss\xF5es de cada perfil. Em Permiss\xF5es voc\xEA define o que cada perfil pode fazer e o limite de desconto. Mexa com cuidado e sempre salve no fim."
+    ),
+    P4(
+      "a-fiscal",
+      "Fiscal: aten\xE7\xE3o \xE0 produ\xE7\xE3o",
+      "/app/configuracoes",
+      "texto:Financeiro e fiscal",
+      "Na parte de financeiro e fiscal fica a emiss\xE3o da NFC-e. O ambiente da sua empresa est\xE1 em produ\xE7\xE3o: toda nota emitida vale de verdade na SEFAZ. Nunca use o caixa para emitir nota de teste."
+    ),
+    P4(
+      "a-fim",
+      "Fim do m\xF3dulo do administrador",
+      "/app",
+      "",
+      "Voc\xEA concluiu as telas do administrador. Depois desta prova, o seu curso segue com os m\xF3dulos do gerente, do vendedor e do caixa. Quando concluir todos, a venda \xE9 liberada para voc\xEA."
+    )
+  ],
+  quiz: [
+    { p: "A empresa tem duas lojas ativas. O que cada loja precisa para emitir nota?", o: ["O pr\xF3prio CNPJ, informado em Lojas", "Nada", "Um caixa por vendedor"], c: 0 },
+    { p: "Um registro da auditoria pode ser apagado?", o: ["Sim, pelo administrador", "N\xE3o, os registros n\xE3o podem ser alterados nem apagados", "S\xF3 no fim do m\xEAs"], c: 1 },
+    { p: "A preven\xE7\xE3o de fraudes bloqueia a venda sozinha?", o: ["Sim", "N\xE3o, ela gera alertas para voc\xEA analisar", "S\xF3 de noite"], c: 1 },
+    { p: "Na campanha a cada quantidade, como funciona o pr\xEAmio?", o: ["Paga a cada quantidade vendida, com limite opcional por vendedor", "S\xF3 o primeiro colocado ganha", "N\xE3o tem pr\xEAmio"], c: 0 },
+    { p: "Onde voc\xEA v\xEA se a equipe concluiu o treinamento?", o: ["Em Gerentes e vendedores, ao lado de cada pessoa", "No caixa", "Em Documentos"], c: 0 }
+  ]
+};
+var SOL = (botao) => ["texto:" + botao];
+var SOLUTION = {
+  id: "solution",
+  titulo: "SOLUTION, a central de suporte",
+  vitrine: "suporte",
+  versao: 1,
+  descricao: "O portal do atendente do SOLUTION: fila, atendimentos, assistente, chamados t\xE9cnicos, base de conhecimento, empresas e a equipe.",
+  passos: [
+    P4(
+      "s-inicio",
+      "Central do SOLUTION",
+      "/plataforma",
+      "css:.cs-nav",
+      "Ol\xE1! Este \xE9 o treinamento do SOLUTION, a central de suporte do DATACON. Aqui os atendentes recebem as conversas das empresas: administradores, gerentes, vendedores e caixas. No menu da esquerda ficam a caixa de entrada, os seus atendimentos, os conclu\xEDdos, a equipe t\xE9cnica, a base de conhecimento e as ferramentas das empresas."
+    ),
+    P4(
+      "s-entrada",
+      "Caixa de entrada",
+      "/plataforma",
+      "texto:Caixa de entrada",
+      "A caixa de entrada mostra quem est\xE1 esperando um atendente, do mais antigo para o mais novo. Atenda sempre na ordem. Quando voc\xEA assume um chamado, a sua sauda\xE7\xE3o com o seu nome vai sozinha para a pessoa, e o tempo da primeira resposta conta desde que ela pediu um atendente.",
+      SOL("Caixa de entrada")
+    ),
+    P4(
+      "s-meus",
+      "Meus atendimentos",
+      "/plataforma",
+      "texto:Meus atendimentos",
+      "Em Meus atendimentos ficam as conversas que est\xE3o com voc\xEA. Responda pela caixa de texto, mande prints e use as respostas prontas. A Nota interna \xE9 s\xF3 para a equipe: a pessoa n\xE3o v\xEA. Conclua o atendimento quando o problema estiver resolvido, escolhendo a causa.",
+      SOL("Meus atendimentos")
+    ),
+    P4(
+      "s-todos",
+      "Todos em atendimento",
+      "/plataforma",
+      "texto:Todos em atendimento",
+      "Todos em atendimento mostra as conversas abertas da equipe inteira. Serve para ajudar um colega ou assumir quando algu\xE9m sai do turno, pelo Passar o turno.",
+      SOL("Todos em atendimento")
+    ),
+    P4(
+      "s-assistente",
+      "Com o assistente",
+      "/plataforma",
+      "texto:Com o assistente",
+      "Com o assistente mostra as conversas que a IA est\xE1 respondendo sozinha pela base de ajuda. Se perceber que a pessoa n\xE3o est\xE1 sendo ajudada, assuma a conversa.",
+      SOL("Com o assistente")
+    ),
+    P4(
+      "s-concluidos",
+      "Conclu\xEDdos e retornos",
+      "/plataforma",
+      "texto:Conclu\xEDdos",
+      "Em Conclu\xEDdos ficam os atendimentos encerrados, com a avalia\xE7\xE3o da pessoa. Em Retornos agendados ficam os casos em que voc\xEA prometeu voltar a falar com a pessoa em um dia e hora. Cumpra sempre o retorno.",
+      SOL("Conclu\xEDdos")
+    ),
+    P4(
+      "s-protocolo",
+      "Procurar protocolo",
+      "/plataforma",
+      "texto:Procurar protocolo",
+      "Procurar protocolo acha qualquer atendimento pelo n\xFAmero que a pessoa informa. Todo atendimento tem um protocolo, que vai para a pessoa no come\xE7o da conversa.",
+      SOL("Procurar protocolo")
+    ),
+    P4(
+      "s-tecnica",
+      "Equipe t\xE9cnica",
+      "/plataforma",
+      "texto:Equipe t\xE9cnica",
+      "Quando voc\xEA n\xE3o souber resolver, abra um chamado para a equipe t\xE9cnica de dentro do atendimento. Escolha o tipo, a prioridade, explique o problema e mande o print. A equipe t\xE9cnica tem 72 horas para responder, e a resposta volta para voc\xEA passar \xE0 pessoa. Nunca prometa um prazo menor.",
+      SOL("Equipe t\xE9cnica")
+    ),
+    P4(
+      "s-base",
+      "Base de conhecimento",
+      "/plataforma",
+      "texto:Base de conhecimento",
+      "A base de conhecimento tem os passo a passo com imagens que o assistente usa para responder. Consulte antes de responder e mande o artigo para a pessoa quando ajudar. A IA cria artigos novos a partir dos atendimentos, e a equipe revisa.",
+      SOL("Base de conhecimento")
+    ),
+    P4(
+      "s-mensalidades",
+      "Mensalidades",
+      "/plataforma",
+      "texto:Mensalidades",
+      "Em Mensalidades voc\xEA v\xEA se a empresa est\xE1 em dia ou em atraso, para explicar um bloqueio de vendas por falta de pagamento. O SOLUTION informa e orienta, mas n\xE3o d\xE1 desconto nem perdoa mensalidade.",
+      SOL("Mensalidades")
+    ),
+    P4(
+      "s-status",
+      "Status do sistema",
+      "/plataforma",
+      "texto:Status do sistema",
+      "Status do sistema mostra se algum servi\xE7o est\xE1 com problema. Se o problema for do sistema e atingir v\xE1rias empresas, confira aqui antes de abrir chamados repetidos.",
+      SOL("Status do sistema")
+    ),
+    P4(
+      "s-empresas",
+      "Empresas e bloqueios",
+      "/plataforma",
+      "texto:Empresas e bloqueios",
+      "Em Empresas e bloqueios voc\xEA v\xEA a situa\xE7\xE3o de acesso da empresa e o c\xF3digo de bloqueio que aparece na tela da pessoa. S\xF3 o administrador da empresa pode pedir o desbloqueio.",
+      SOL("Empresas e bloqueios")
+    ),
+    P4(
+      "s-saude",
+      "Sa\xFAde das empresas",
+      "/plataforma",
+      "texto:Sa\xFAde das empresas",
+      "Sa\xFAde das empresas mostra as empresas com mais dificuldade, para o SOLUTION procurar antes que elas reclamem.",
+      SOL("Sa\xFAde das empresas")
+    ),
+    P4(
+      "s-equipe",
+      "Equipe SOLUTION",
+      "/plataforma",
+      "texto:Equipe SOLUTION",
+      "Em Equipe SOLUTION ficam os colegas, quem est\xE1 dispon\xEDvel, a escala de plant\xE3o e o chat da equipe. Marque-se como dispon\xEDvel quando come\xE7ar o turno.",
+      SOL("Equipe SOLUTION")
+    ),
+    P4(
+      "s-regras",
+      "Regras de ouro do atendimento",
+      "/plataforma",
+      "",
+      "Regras de ouro. Primeiro: nunca pe\xE7a a senha nem o c\xF3digo do autenticador. Segundo: o SOLUTION n\xE3o v\xEA dados comerciais das empresas, como vendas, clientes e valores. Terceiro: toda a\xE7\xE3o t\xE9cnica pede motivo e fica na auditoria. Quarto: confirme quem \xE9 a pessoa antes de reenviar acesso. E quinto: seja gentil e claro, em linguagem simples."
+    ),
+    P4(
+      "s-conta",
+      "Minha conta",
+      "/plataforma",
+      "texto:Minha conta",
+      "Em Minha conta voc\xEA troca a sua senha e mant\xE9m o Google Autenticador ativo. A sua conta tem acesso a dados de muitas empresas, ent\xE3o guarde a senha com cuidado.",
+      SOL("Minha conta")
+    )
+  ],
+  quiz: [
+    { p: "A pessoa quer ajuda e oferece a senha dela. O que fazer?", o: ["Aceitar para resolver mais r\xE1pido", "Nunca pedir nem aceitar senha ou c\xF3digo do autenticador", "Anotar na nota interna"], c: 1 },
+    { p: "Quem v\xEA a Nota interna?", o: ["A pessoa atendida", "S\xF3 a equipe", "Todos os clientes"], c: 1 },
+    { p: "Qual o prazo da equipe t\xE9cnica?", o: ["72 horas", "5 minutos", "30 dias"], c: 0 },
+    { p: "O SOLUTION pode ver as vendas e os clientes da empresa?", o: ["Sim", "N\xE3o, o SOLUTION n\xE3o v\xEA dados comerciais das empresas", "S\xF3 os de valor alto"], c: 1 },
+    { p: "Quem pode pedir o desbloqueio da empresa?", o: ["Qualquer vendedor", "S\xF3 o administrador da empresa", "O atendente, sozinho"], c: 1 }
+  ]
+};
+var TEC_CHAMADO = ["texto:TEC-00018"];
+var TEC_MENU = [...TEC_CHAMADO, 'css:button[aria-label="Ferramentas t\xE9cnicas"]'];
+var TECNICO = {
+  id: "tecnico",
+  titulo: "Suporte t\xE9cnico",
+  vitrine: "master",
+  versao: 1,
+  descricao: "Os chamados t\xE9cnicos e todas as ferramentas da equipe t\xE9cnica: diagn\xF3stico, acesso e travas, sess\xF5es, reenvio de cadastro, caixa, ordem e IMEI, nota fiscal, linha do tempo, copiloto e modelos.",
+  passos: [
+    P4(
+      "t-lista",
+      "Chamados t\xE9cnicos",
+      "/plataforma/tecnicos",
+      "texto:TEC-00018",
+      "Ol\xE1! Este \xE9 o treinamento do suporte t\xE9cnico. Os chamados t\xE9cnicos s\xE3o as d\xFAvidas que o SOLUTION n\xE3o conseguiu resolver e encaminhou para a equipe t\xE9cnica. O prazo de resposta \xE9 de 72 horas, e cada chamado mostra quanto falta. Em aberto, sem leitura e conclu\xEDdos ficam separados."
+    ),
+    P4(
+      "t-chamado",
+      "Dentro do chamado t\xE9cnico",
+      "/plataforma/tecnicos",
+      "css:main",
+      "Ao abrir o chamado voc\xEA v\xEA o n\xFAmero, o protocolo do atendimento, a empresa, a prioridade e a conversa com o atendente. Responda pela caixa de texto e mande imagens quando ajudar. O atendente recebe a resposta e passa para a pessoa.",
+      TEC_CHAMADO
+    ),
+    P4(
+      "t-menu",
+      "Menu de ferramentas t\xE9cnicas",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "O bot\xE3o de ferramentas t\xE9cnicas abre este menu, em tr\xEAs grupos: diagn\xF3stico, pessoa e empresa, e resposta e conhecimento. Uma ferramenta apagada precisa de um atendimento ligado ao chamado. Toda a\xE7\xE3o pede motivo e fica registrada na auditoria.",
+      TEC_MENU
+    ),
+    P4(
+      "t-reset",
+      "Resetar o sistema da pessoa",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "Resetar o sistema da pessoa desconecta, limpa e destrava o portal de quem est\xE1 com a tela travada. Vale para gerente, vendedor e caixa. Erros do sistema ao vivo mostram os erros da \xFAltima hora, da pessoa, da empresa ou de todos. Ordem da venda consulta a ordem, o hist\xF3rico e permite cancelar a pedido da empresa.",
+      TEC_MENU
+    ),
+    P4(
+      "t-acesso",
+      "Acesso da pessoa",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "Acesso da pessoa mostra o que o perfil v\xEA e faz no sistema, com as permiss\xF5es da empresa, as lojas, a conta, o autenticador e as travas. Ele n\xE3o mostra clientes, vendas nem valores: \xE9 o jeito seguro de entender o problema sem entrar na conta da pessoa.",
+      TEC_MENU
+    ),
+    P4(
+      "t-destravar",
+      "Destravar login e sess\xF5es",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "Destravar login libera a pessoa que errou a senha, o c\xF3digo do autenticador ou a senha do caixa muitas vezes. Sess\xF5es mostra o \xFAltimo acesso e permite derrubar todas as sess\xF5es, por exemplo quando a pessoa perdeu o celular. Depois disso ela precisa entrar de novo.",
+      TEC_MENU
+    ),
+    P4(
+      "t-reenvio",
+      "Reenviar link de cadastro",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "Reenviar link de cadastro manda de novo o acesso para vendedor, gerente, cadastro pendente ou atendente do SOLUTION. O link vai s\xF3 para o e-mail que est\xE1 no cadastro, nunca para outro, e fica na auditoria. Senha nova e QR Code do autenticador mandam links que valem por pouco tempo.",
+      TEC_MENU
+    ),
+    P4(
+      "t-caixa",
+      "Fechar caixa aberto",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "Fechar caixa aberto \xE9 para o caixa que n\xE3o fecha por problema no fechamento. O t\xE9cnico fecha com o valor esperado, e a empresa confere o dinheiro depois. Use s\xF3 quando o fechamento normal falhar.",
+      TEC_MENU
+    ),
+    P4(
+      "t-venda",
+      "Destravar ordem ou IMEI",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "Destravar ordem ou IMEI resolve a ordem parada em aguardando ou o aparelho preso em reserva. O sistema explica o que est\xE1 travado e s\xF3 libera quando \xE9 seguro. Ele n\xE3o apaga venda paga.",
+      TEC_MENU
+    ),
+    P4(
+      "t-fiscal",
+      "Conferir a nota fiscal",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "Conferir a nota fiscal mostra a configura\xE7\xE3o da NFC-e da empresa e as notas recusadas pela SEFAZ, com o motivo explicado. \xC9 s\xF3 leitura: a ferramenta n\xE3o reemite nota. A explica\xE7\xE3o pode ir direto para a resposta.",
+      TEC_MENU
+    ),
+    P4(
+      "t-linha",
+      "Linha do tempo da pessoa",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "A linha do tempo da pessoa mostra o que ela fez e o que fizeram no cadastro dela, pela auditoria da empresa: login, troca de senha, bloqueio, mudan\xE7a de perfil. Ajuda a entender o que aconteceu antes do problema.",
+      TEC_MENU
+    ),
+    P4(
+      "t-copiloto",
+      "Copiloto de mensagens",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "O copiloto de mensagens escreve a resposta com a IA. Voc\xEA revisa, corrige e envia, com at\xE9 quatro imagens mostrando onde tocar. Os modelos de resposta s\xE3o as respostas prontas da equipe t\xE9cnica, que voc\xEA pode personalizar.",
+      TEC_MENU
+    ),
+    P4(
+      "t-conhecimento",
+      "Artigo, comunicado e retorno",
+      "/plataforma/tecnicos",
+      "css:.mf-menu",
+      "Criar artigo com a solu\xE7\xE3o transforma a resposta em passo a passo na base de conhecimento. Avisar todas as empresas publica um comunicado nos portais quando o problema \xE9 do sistema. Retorno por e-mail manda a resposta para o atendente, e Copiar resumo copia o caso inteiro.",
+      TEC_MENU
+    ),
+    P4(
+      "t-concluir",
+      "Concluir o chamado t\xE9cnico",
+      "/plataforma/tecnicos",
+      "css:main",
+      "Para concluir, escolha a causa e descreva a solu\xE7\xE3o. Se o mesmo problema se repete, marque de qual chamado ele repete. Depois de concluir, o sistema oferece criar o artigo com a solu\xE7\xE3o.",
+      TEC_CHAMADO
+    ),
+    P4(
+      "t-saude",
+      "Sa\xFAde t\xE9cnica do sistema",
+      "/plataforma/tecnico",
+      "css:main",
+      "Sa\xFAde t\xE9cnica do sistema mostra, em linguagem simples, os erros do servidor, os e-mails enviados, as entradas no sistema e os backups. Nenhum dado de empresa aparece aqui. Comece o dia por esta tela."
+    )
+  ],
+  quiz: [
+    { p: "A ferramenta Acesso da pessoa mostra as vendas e os clientes dela?", o: ["Sim", "N\xE3o, mostra s\xF3 permiss\xF5es, lojas, conta e travas", "S\xF3 os clientes"], c: 1 },
+    { p: "O link de cadastro pode ir para um e-mail que a pessoa passou na conversa?", o: ["Sim", "N\xE3o, vai s\xF3 para o e-mail do cadastro", "S\xF3 se ela pedir muito"], c: 1 },
+    { p: "Conferir a nota fiscal reemite a nota?", o: ["Sim", "N\xE3o, \xE9 s\xF3 leitura", "S\xF3 de noite"], c: 1 },
+    { p: "Quando usar Fechar caixa aberto?", o: ["Sempre no fim do dia", "S\xF3 quando o fechamento normal falhar; a empresa confere depois", "Para ver as vendas"], c: 1 },
+    { p: "O que acontece com toda a\xE7\xE3o t\xE9cnica?", o: ["Pede motivo e fica na auditoria", "N\xE3o fica registrada", "Apaga o hist\xF3rico"], c: 0 }
+  ]
+};
+var MASTER = {
+  id: "master",
+  titulo: "Admin Master",
+  vitrine: "master",
+  versao: 1,
+  descricao: "Tudo do Admin Master: empresas, assinaturas, libera\xE7\xF5es, planos, links, Minhas Metas, bloqueios, equipe SOLUTION, chamados, mensalidades, avisos, status, auditoria, IA, configura\xE7\xF5es, empresa de teste e treinamentos.",
+  passos: [
+    P4(
+      "m-inicio",
+      "Solicita\xE7\xF5es de empresas",
+      "/plataforma",
+      "texto:Analisar",
+      "Ol\xE1! Este \xE9 o treinamento completo do Admin Master, o painel da plataforma DATACON. A primeira tela \xE9 Solicita\xE7\xF5es de empresas: as empresas que pediram para usar o DATACON. Confira a identifica\xE7\xE3o e aprove, que o sistema cria a empresa e manda as boas-vindas, ou reprove com o motivo. Copiar e Enviar link de cadastro mandam o endere\xE7o de cadastro para um interessado."
+    ),
+    P4(
+      "m-menu",
+      "Menu do Admin Master",
+      "/plataforma",
+      "css:aside",
+      "O menu \xE9 dividido em empresas e acessos, SOLUTION, financeiro e comunica\xE7\xE3o, e sistema. No topo ficam os bot\xF5es de Manuten\xE7\xE3o, que bloqueia os portais das empresas e o caixa durante uma manuten\xE7\xE3o, e de Chamados t\xE9cnicos, com a quantidade em aberto."
+    ),
+    P4(
+      "m-empresas",
+      "Empresas e assinaturas",
+      "/plataforma/empresas",
+      "texto:Ficha",
+      "Empresas e assinaturas lista todas as empresas, o plano e a situa\xE7\xE3o da assinatura. Na Ficha voc\xEA v\xEA os logins, a matr\xEDcula de cada pessoa e reenvia o acesso. Em Assinatura voc\xEA muda o plano e em Bloquear voc\xEA suspende a empresa, com motivo. O Admin Master n\xE3o v\xEA vendas nem clientes das empresas."
+    ),
+    P4(
+      "m-aprovacoes",
+      "Libera\xE7\xE3o de usu\xE1rios",
+      "/plataforma/aprovacoes",
+      "css:main",
+      "Em Libera\xE7\xE3o de usu\xE1rios chegam os gerentes, vendedores e caixas cadastrados pelas empresas, quando a libera\xE7\xE3o da plataforma est\xE1 ligada. Voc\xEA v\xEA s\xF3 o nome, o perfil e a empresa, e libera ou recusa com motivo."
+    ),
+    P4(
+      "m-planos",
+      "Planos e site de vendas",
+      "/plataforma/planos",
+      "texto:Novo plano",
+      "Em Planos voc\xEA cria e edita os planos com pre\xE7o e recursos. Os planos ativos marcados no site aparecem no site de vendas do DATACON, com o bot\xE3o de contratar. Depois de mudar, toque em Atualizar o site."
+    ),
+    P4(
+      "m-links",
+      "Links e mensagens",
+      "/plataforma/links",
+      "texto:Enviar com explica\xE7\xE3o",
+      "Links e mensagens tem o endere\xE7o de cada portal com a explica\xE7\xE3o pronta: site de vendas, cadastro de empresas, portais das empresas e da equipe DATACON. Copie ou envie com explica\xE7\xE3o pelo WhatsApp ou e-mail."
+    ),
+    P4(
+      "m-metas",
+      "Logins do Minhas Metas",
+      "/plataforma/metas-logins",
+      "css:main",
+      "S\xF3 entra no Minhas Metas quem voc\xEA libera aqui. O administrador da empresa envia a equipe, e voc\xEA aprova e envia, ou recusa com motivo. Na libera\xE7\xE3o vai por e-mail um link, que vale sete dias e funciona uma vez, para a pessoa criar a senha. O login \xE9 a matr\xEDcula do DATACON."
+    ),
+    P4(
+      "m-bloqueios",
+      "Bloqueio de acesso",
+      "/plataforma/bloqueios",
+      "texto:Pedidos de desbloqueio",
+      "Em Bloqueio de acesso voc\xEA bloqueia ou libera a empresa, as vendas, uma loja ou uma pessoa, sempre com motivo e c\xF3digo. Quem \xE9 bloqueado v\xEA o c\xF3digo na tela. Os pedidos de desbloqueio dos administradores chegam na aba Pedidos de desbloqueio."
+    ),
+    P4(
+      "m-contas-teste",
+      "Apagar contas de teste",
+      "/plataforma/contas-teste",
+      "css:main",
+      "Apagar contas de teste mostra todos os logins, empresa por empresa, para tirar os de teste. A sua conta e a equipe SOLUTION nunca aparecem para marcar. Sai s\xF3 o login e o cadastro da pessoa: lojas, vendas, clientes e estoque ficam. Antes de apagar o sistema guarda uma c\xF3pia, e voc\xEA confirma digitando APAGAR e a quantidade."
+    ),
+    P4(
+      "m-equipe",
+      "Equipe SOLUTION",
+      "/plataforma/equipe",
+      "texto:Novo atendente",
+      "Em Equipe SOLUTION voc\xEA cadastra os atendentes. O sistema gera a matr\xEDcula e a senha provis\xF3ria e manda o acesso por e-mail e WhatsApp. No primeiro acesso o atendente troca a senha e ativa o Google Authenticator. Aqui voc\xEA tamb\xE9m desativa, reenvia o acesso e passa o turno."
+    ),
+    P4(
+      "m-suporte",
+      "Chamados do SOLUTION",
+      "/plataforma/suporte",
+      "css:main",
+      "Em Chamados voc\xEA acompanha a fila do SOLUTION como os atendentes veem: fila, meus, em atendimento, assistente e conclu\xEDdos. Voc\xEA pode atender e procurar um chamado pelo n\xFAmero."
+    ),
+    P4(
+      "m-tecnicos",
+      "Chamados t\xE9cnicos",
+      "/plataforma/tecnicos",
+      "texto:TEC-00018",
+      "Chamados t\xE9cnicos s\xE3o as d\xFAvidas que a equipe SOLUTION encaminhou para voc\xEA, com prazo de 72 horas. O m\xF3dulo de suporte t\xE9cnico deste curso explica cada ferramenta t\xE9cnica em detalhe."
+    ),
+    P4(
+      "m-desempenho",
+      "Desempenho do suporte",
+      "/plataforma/desempenho",
+      "css:main",
+      "Desempenho do suporte mostra os chamados do per\xEDodo, quantos o assistente resolveu sozinho, o tempo m\xE9dio da primeira resposta, os que passaram do prazo e a avalia\xE7\xE3o m\xE9dia."
+    ),
+    P4(
+      "m-base",
+      "Base de conhecimento",
+      "/plataforma/base",
+      "texto:Novo artigo",
+      "Na base de conhecimento ficam os passo a passo com imagens. A IA aprende sozinha com os atendimentos conclu\xEDdos, todo dia de madrugada, e marca o que criou para a equipe revisar. Ver como a pessoa v\xEA mostra o artigo do jeito que o cliente enxerga."
+    ),
+    P4(
+      "m-config-suporte",
+      "Configura\xE7\xF5es do SOLUTION",
+      "/plataforma/config-suporte",
+      "",
+      "Configura\xE7\xF5es do SOLUTION define o hor\xE1rio de atendimento, as mensagens autom\xE1ticas, os prazos e como o assistente se comporta antes de passar para um atendente."
+    ),
+    P4(
+      "m-cancelamento",
+      "Cancelamento administrativo",
+      "/plataforma/cancelamento",
+      "css:main",
+      "O cancelamento administrativo cancela uma ordem aberta que a empresa n\xE3o consegue cancelar sozinha, sempre a pedido dela, em quatro passos: empresa, ordem, motivo e confirma\xE7\xE3o. S\xF3 ordem aberta, sem pagamento e sem nota fiscal. Fica tudo na auditoria."
+    ),
+    P4(
+      "m-mensalidades",
+      "Mensalidades",
+      "/plataforma/mensalidades",
+      "texto:Gerar as do m\xEAs",
+      "Mensalidades s\xE3o geradas todo m\xEAs pelo valor da assinatura, com boleto e PIX pelo Asaas e baixa autom\xE1tica. A r\xE9gua de cobran\xE7a avisa, bloqueia as vendas e suspende sozinha, e o pagamento libera na hora."
+    ),
+    P4(
+      "m-avisos",
+      "Avisos gerais",
+      "/plataforma/avisos",
+      "texto:Novo aviso",
+      "Avisos gerais s\xE3o comunicados para todas as empresas: uma faixa no topo dos portais e do caixa, ou uma arte em tela cheia ao entrar. Use para manuten\xE7\xE3o, novidade ou alerta, com data de in\xEDcio e fim."
+    ),
+    P4(
+      "m-status",
+      "Status e comunicados",
+      "/plataforma/status",
+      "texto:Verificar agora",
+      "Status e comunicados mostra a situa\xE7\xE3o de cada servi\xE7o, conferida a cada dois minutos, e os comunicados do SOLUTION para administradores, gerentes, vendedores e caixas."
+    ),
+    P4(
+      "m-nps",
+      "Pesquisa de satisfa\xE7\xE3o",
+      "/plataforma/nps",
+      "css:main",
+      "Uma vez por m\xEAs os administradores e gerentes respondem de zero a dez quanto recomendariam o DATACON. Aqui voc\xEA v\xEA o NPS, os promotores e os detratores. Ligue para os detratores para entender o motivo."
+    ),
+    P4(
+      "m-auditoria",
+      "Auditoria da plataforma",
+      "/plataforma/auditoria",
+      "texto:Verificar integridade",
+      "A auditoria da plataforma registra cadastros, aprova\xE7\xF5es, bloqueios, assinaturas, acessos, treinamentos e libera\xE7\xF5es. Os registros s\xE3o imut\xE1veis e encadeados. Verificar integridade confere a corrente, e Exportar baixa em planilha."
+    ),
+    P4(
+      "m-logs",
+      "Logs t\xE9cnicos",
+      "/plataforma/tecnico",
+      "css:main",
+      "Logs t\xE9cnicos mostra a sa\xFAde t\xE9cnica do sistema: erros do servidor, e-mails, entradas e backups, sem dados de empresa."
+    ),
+    P4(
+      "m-ia",
+      "Provedor de IA",
+      "/plataforma/ia",
+      "",
+      "Provedor de IA define qual intelig\xEAncia artificial o DATACON usa no assistente, no Intelligence e no copiloto. A chave do provedor fica guardada no cofre do servidor, nunca na tela."
+    ),
+    P4(
+      "m-config",
+      "Configura\xE7\xF5es da plataforma",
+      "/plataforma/config",
+      "css:main",
+      "Configura\xE7\xF5es da plataforma tem as aprova\xE7\xF5es autom\xE1ticas de empresas e de usu\xE1rios, as matr\xEDculas e a integra\xE7\xE3o com o Minhas Metas. Com a aprova\xE7\xE3o autom\xE1tica desligada, os pedidos esperam voc\xEA aprovar."
+    ),
+    P4(
+      "m-teste",
+      "Empresa de teste",
+      "/plataforma/teste",
+      "texto:Entrar como Vendedor",
+      "Empresa de teste \xE9 a sua empresa pr\xF3pria para testar e demonstrar os portais. Escolha o ramo e entre como administrador, gerente, vendedor ou caixa. As empresas clientes continuam fora do alcance do Admin Master."
+    ),
+    P4(
+      "m-treinamentos",
+      "Treinamentos",
+      "/plataforma/treinamentos",
+      "css:main",
+      "Em Treinamentos voc\xEA cria os links com senha dos cursos do SOLUTION, do suporte t\xE9cnico e do Admin Master, escolhendo o nome da pessoa e quantos dias o link vale. A senha aparece uma vez s\xF3: mande o link e a senha para a pessoa. Aqui tamb\xE9m fica a libera\xE7\xE3o de emerg\xEAncia: voc\xEA pode liberar a venda de uma empresa por alguns dias sem o treinamento, ou desligar a obrigatoriedade para todos. As duas pedem motivo e ficam na auditoria."
+    ),
+    P4(
+      "m-seguranca",
+      "Minha conta",
+      "/plataforma/seguranca",
+      "css:main",
+      "Em Minha conta voc\xEA troca a sua senha e mant\xE9m o autenticador. A conta do Admin Master controla a plataforma inteira: nunca compartilhe o acesso."
+    )
+  ],
+  quiz: [
+    { p: "O Admin Master v\xEA as vendas e os clientes das empresas?", o: ["Sim", "N\xE3o, os dados comerciais das empresas ficam fora do alcance da plataforma", "S\xF3 no fim do m\xEAs"], c: 1 },
+    { p: "Apagar contas de teste apaga as vendas das empresas?", o: ["Sim", "N\xE3o, sai s\xF3 o login e o cadastro da pessoa", "Apaga tudo"], c: 1 },
+    { p: "Quando a senha do link de treinamento aparece?", o: ["Sempre que abrir a tela", "Uma vez s\xF3, na cria\xE7\xE3o do link", "Nunca"], c: 1 },
+    { p: "O que o cancelamento administrativo pode cancelar?", o: ["Qualquer venda paga", "S\xF3 ordem aberta, sem pagamento e sem nota fiscal, a pedido da empresa", "Notas fiscais"], c: 1 },
+    { p: "A libera\xE7\xE3o de emerg\xEAncia da venda pede o qu\xEA?", o: ["Nada", "Motivo, e fica na auditoria", "S\xF3 a senha do cliente"], c: 1 }
+  ]
+};
+var MODULOS2 = [VENDEDOR, CAIXA, GERENTE, ADMIN, SOLUTION, TECNICO, MASTER];
+
+// ../functions/src/lib/treinamento.ts
+var NOTA_MINIMA_TREINO = 70;
+var MS_MINIMO_POR_PASSO = 3e3;
+var CURSO_PAPEL = {
+  VENDEDOR: ["vendedor", "caixa"],
+  GERENTE: ["gerente", "caixa", "vendedor"],
+  ADMIN: ["admin", "gerente", "vendedor", "caixa"],
+  CAIXA: ["caixa"]
+};
+var CURSO_LINK = {
+  SOLUTION: { nome: "SOLUTION (central de suporte)", modulos: ["solution"] },
+  TECNICO: { nome: "Suporte t\xE9cnico", modulos: ["tecnico", "solution"] },
+  MASTER: { nome: "Admin Master completo", modulos: ["master", "tecnico", "solution"] }
+};
+var MODULOS_EMPRESA = /* @__PURE__ */ new Set(["vendedor", "caixa", "gerente", "admin"]);
+var moduloPorId = (id2) => MODULOS2.find((m) => m.id === id2);
+function moduloPublico(m) {
+  return { id: m.id, titulo: m.titulo, descricao: m.descricao, vitrine: m.vitrine, versao: m.versao, passos: m.passos, quiz: m.quiz.map((q) => ({ p: q.p, o: q.o })) };
+}
+function pendentes(estado, modulos) {
+  return modulos.filter((id2) => !estado?.modulos?.[id2]?.aprovado);
+}
+function corrigir(m, respostas) {
+  const r = Array.isArray(respostas) ? respostas : [];
+  const erradas = [];
+  m.quiz.forEach((q, i) => {
+    if (Number(r[i]) !== q.c) erradas.push(i);
+  });
+  const total2 = m.quiz.length || 1;
+  const nota = Math.round((total2 - erradas.length) / total2 * 100);
+  return { nota, aprovado: nota >= NOTA_MINIMA_TREINO, erradas };
+}
+function telasVistas(m, vistos2, agoraMs) {
+  const v = vistos2 || {};
+  const faltam = m.passos.filter((p) => !v[p.id]).map((p) => p.titulo);
+  if (faltam.length) return { ok: false, motivo: `Veja todas as telas antes da prova. Faltam ${faltam.length}: ${faltam.slice(0, 3).join(", ")}${faltam.length > 3 ? "\u2026" : ""}.` };
+  const primeiro5 = Math.min(...m.passos.map((p) => Number(v[p.id]) || agoraMs));
+  const minimo2 = m.passos.length * MS_MINIMO_POR_PASSO;
+  if (agoraMs - primeiro5 < minimo2) return { ok: false, motivo: "As telas foram passadas r\xE1pido demais. Ou\xE7a a explica\xE7\xE3o de cada tela e tente de novo." };
+  return { ok: true, motivo: "" };
+}
+function senhaLink(bytes) {
+  const A2 = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  return Array.from(bytes.slice(0, 10), (b) => A2[b % A2.length]).join("");
+}
+function codigoLink(bytes) {
+  const A2 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return "TR-" + Array.from(bytes.slice(0, 8), (b) => A2[b % A2.length]).join("");
+}
+
+// ../functions/src/treinamento.ts
+var CFG = db.collection("plataforma").doc("treinamento");
+var LINKS = CFG.collection("links");
+var sha = (s) => createHash4("sha256").update(s).digest("hex");
+var cache2 = { em: 0, obrigatorio: true };
+async function obrigatorio() {
+  if (Date.now() - cache2.em < 3e4) return cache2.obrigatorio;
+  const s = await CFG.get().catch(() => null);
+  cache2 = { em: Date.now(), obrigatorio: s?.get("obrigatorio") !== false };
+  return cache2.obrigatorio;
+}
+function nomesModulos(ids) {
+  return ids.map((id2) => moduloPorId(id2)?.titulo || id2);
+}
+async function situacao(c, t, m) {
+  const curso = CURSO_PAPEL[c.papel] || [];
+  const teste = c.tid.startsWith("DEMO-");
+  const [tt, mm, exigidoGeral] = await Promise.all([t || c.tenantRef.get(), m || c.tenantRef.collection("membros").doc(c.uid).get(), obrigatorio()]);
+  const estado = mm.get("treinamento") || {};
+  const faltam = pendentes(estado, curso);
+  const liberadoAte = Number(tt.get("treinamentoLiberado.ate")) || 0;
+  const empresaLiberada = liberadoAte > agora();
+  const exigido = exigidoGeral && !teste;
+  return {
+    curso,
+    estado,
+    faltam,
+    exigido: exigido && curso.length > 0,
+    empresaLiberada,
+    liberadoAte: empresaLiberada ? liberadoAte : null,
+    vendasLiberadas: !curso.length || !exigido || empresaLiberada || faltam.length === 0
+  };
+}
+async function exigirTreinamento(c, t) {
+  if (!CURSO_PAPEL[c.papel]) return;
+  const s = await situacao(c, t);
+  if (s.vendasLiberadas) return;
+  throw erro("failed-precondition", `Conclua o treinamento do DATACON para registrar vendas. Falta: ${nomesModulos(s.faltam).join(", ")}. Abra "Treinamento" no menu.`);
+}
+var treinamentoStatus = chamada("treinamentoStatus", async (req) => {
+  const c = await exigirEmpresa(req);
+  const s = await situacao(c);
+  return {
+    papel: c.papel,
+    exigido: s.exigido,
+    vendasLiberadas: s.vendasLiberadas,
+    empresaLiberada: s.empresaLiberada,
+    liberadoAte: s.liberadoAte,
+    modulos: s.curso.map((id2) => {
+      const m = moduloPorId(id2), r = s.estado.modulos?.[id2];
+      return { id: id2, titulo: m?.titulo || id2, descricao: m?.descricao || "", passos: m?.passos.length || 0, vistos: Object.keys(s.estado.vistos?.[id2] || {}).length, concluido: !!r?.aprovado, nota: r?.nota ?? null, em: r?.em ?? null };
+    })
+  };
+});
+function exigirModuloDoCurso(c, id2) {
+  const curso = CURSO_PAPEL[c.papel] || [];
+  if (!curso.includes(id2) && !MODULOS_EMPRESA.has(id2)) throw erro("permission-denied", "Este treinamento n\xE3o \xE9 do seu portal.");
+  const m = moduloPorId(id2);
+  if (!m) throw erro("not-found", "Treinamento n\xE3o encontrado.");
+  return m;
+}
+var treinamentoConteudo = chamada("treinamentoConteudo", async (req) => {
+  const c = await exigirEmpresa(req);
+  const m = exigirModuloDoCurso(c, String(req.data?.modulo || ""));
+  const mm = await c.tenantRef.collection("membros").doc(c.uid).get();
+  const e = mm.get("treinamento") || {};
+  return { modulo: moduloPublico(m), vistos: e.vistos?.[m.id] || {}, resultado: e.modulos?.[m.id] || null };
+});
+var treinamentoPasso = chamada("treinamentoPasso", async (req) => {
+  const c = await exigirEmpresa(req);
+  const m = exigirModuloDoCurso(c, String(req.data?.modulo || ""));
+  const p = m.passos.find((x) => x.id === String(req.data?.passo || ""));
+  if (!p) throw erro("invalid-argument", "Tela inv\xE1lida.");
+  const ref = c.tenantRef.collection("membros").doc(c.uid);
+  const s = await ref.get();
+  if (!s.get(`treinamento.vistos.${m.id}.${p.id}`)) await ref.update({ [`treinamento.vistos.${m.id}.${p.id}`]: agora() });
+  return { ok: true };
+});
+var treinamentoConcluir = chamada("treinamentoConcluir", async (req) => {
+  const c = await exigirEmpresa(req);
+  const m = exigirModuloDoCurso(c, String(req.data?.modulo || ""));
+  const ref = c.tenantRef.collection("membros").doc(c.uid);
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const e = s.get("treinamento") || {}, ant = e.modulos?.[m.id];
+    const v = telasVistas(m, e.vistos?.[m.id], agora());
+    if (!v.ok) throw erro("failed-precondition", v.motivo);
+    const r = corrigir(m, req.data?.respostas);
+    const curso = CURSO_PAPEL[c.papel] || [];
+    const jaAprovado = ant?.aprovado === true;
+    const novo = { nota: jaAprovado ? Math.max(r.nota, Number(ant?.nota) || 0) : r.nota, aprovado: jaAprovado || r.aprovado, em: jaAprovado ? Number(ant?.em) || agora() : agora(), versao: m.versao, tentativas: (Number(ant?.tentativas) || 0) + 1 };
+    const depois = { ...e, modulos: { ...e.modulos || {}, [m.id]: novo } };
+    const faltam = pendentes(depois, curso);
+    const fechouCurso = curso.length > 0 && !jaAprovado && r.aprovado && faltam.length === 0;
+    const a = fechouCurso ? await prepararAuditoria(db, tx, `tenants/${c.tid}`) : null;
+    tx.update(ref, { [`treinamento.modulos.${m.id}`]: novo, ...fechouCurso ? { "treinamento.concluidoEm": agora() } : {} });
+    if (a) {
+      a.registrar({ operacao: "Treinamento conclu\xEDdo", uid: c.uid, nome: c.nome, papel: c.papel, alvo: c.uid, depois: { modulos: curso } });
+      a.fechar();
+    }
+    return { nota: r.nota, aprovado: r.aprovado, erradas: r.erradas, faltam, vendasLiberadas: faltam.length === 0 };
+  });
+});
+var treinamentoEquipe = chamada("treinamentoEquipe", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "usuarios.ver");
+  const ms2 = await c.tenantRef.collection("membros").where("status", "==", "ATIVO").limit(500).get();
+  return ms2.docs.filter((d) => c.escopo === "todas" || (d.get("lojas") || []).some((l) => c.lojas.includes(l))).map((d) => {
+    const curso = CURSO_PAPEL[String(d.get("papel"))] || [], e = d.get("treinamento") || {}, f = pendentes(e, curso);
+    return { uid: d.id, nome: String(d.get("nome") || ""), papel: String(d.get("papel") || ""), exigido: curso.length > 0, concluido: curso.length > 0 && f.length === 0, faltam: nomesModulos(f), concluidoEm: e.concluidoEm || null };
+  });
+});
+var treinamentoPlataforma = chamada("treinamentoPlataforma", async (req) => {
+  await exigirPlataforma(req, ["OWNER"]);
+  const [cfg, links2, emp] = await Promise.all([
+    CFG.get(),
+    LINKS.orderBy("criadoEm", "desc").limit(200).get(),
+    db.collection("tenants").where("treinamentoLiberado.ate", ">", agora()).limit(100).get().catch(() => null)
+  ]);
+  return {
+    obrigatorio: cfg.get("obrigatorio") !== false,
+    motivo: cfg.get("motivo") || null,
+    alteradoEm: cfg.get("alteradoEm") || null,
+    cursos: Object.entries(CURSO_LINK).map(([k, v]) => ({ k, nome: v.nome, modulos: nomesModulos(v.modulos) })),
+    empresasLiberadas: (emp?.docs || []).map((d) => ({ tid: d.id, nome: String(d.get("nome") || d.id), ate: Number(d.get("treinamentoLiberado.ate")), motivo: d.get("treinamentoLiberado.motivo") || "" })),
+    links: links2.docs.map((d) => {
+      const x = d.data(), cur = CURSO_LINK[x.curso];
+      const feitos = (cur?.modulos || []).filter((id2) => x.progresso?.modulos?.[id2]?.aprovado);
+      return { codigo: d.id, nome: x.nome, curso: x.curso, cursoNome: cur?.nome || x.curso, criadoEm: x.criadoEm, expiraEm: x.expiraEm, revogado: !!x.revogado, ultimoAcesso: x.ultimoAcesso || null, concluidos: feitos.length, total: cur?.modulos.length || 0, concluidoEm: x.concluidoEm || null };
+    })
+  };
+});
+var treinamentoDefinirObrigatorio = chamada("treinamentoDefinirObrigatorio", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const ativo = req.data?.ativo !== false, motivo = texto(req.data?.motivo, 300);
+  if (!ativo && !motivo) throw erro("invalid-argument", "Escreva o motivo para desligar a exig\xEAncia do treinamento.");
+  await db.runTransaction(async (tx) => {
+    const ant = await tx.get(CFG), a = await prepararAuditoria(db, tx, "plataforma");
+    tx.set(CFG, { obrigatorio: ativo, motivo: motivo || null, alteradoEm: agora(), alteradoPor: p.nome }, { merge: true });
+    a.registrar({ operacao: ativo ? "Treinamento obrigat\xF3rio ligado" : "Treinamento obrigat\xF3rio desligado", uid: p.uid, nome: p.nome, papel: p.papel, motivo: motivo || null, antes: { obrigatorio: ant.get("obrigatorio") !== false }, depois: { obrigatorio: ativo } });
+    a.fechar();
+  });
+  cache2.em = 0;
+  return { ok: true };
+});
+var treinamentoLiberarEmpresa = chamada("treinamentoLiberarEmpresa", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const tid = String(req.data?.tid || "").trim(), dias = Math.max(0, Math.min(30, Math.floor(Number(req.data?.dias) || 0))), motivo = texto(req.data?.motivo, 300);
+  if (!/^[A-Za-z0-9_-]{3,60}$/.test(tid)) throw erro("invalid-argument", "Informe a empresa.");
+  if (dias > 0 && !motivo) throw erro("invalid-argument", "Escreva o motivo da libera\xE7\xE3o.");
+  const ref = db.collection("tenants").doc(tid);
+  const ate = dias > 0 ? agora() + dias * 864e5 : 0;
+  await db.runTransaction(async (tx) => {
+    const t = await tx.get(ref);
+    if (!t.exists) throw erro("not-found", "Empresa n\xE3o encontrada.");
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    tx.update(ref, { treinamentoLiberado: dias > 0 ? { ate, motivo, por: p.nome, em: agora() } : null });
+    a.registrar({ operacao: dias > 0 ? "Vendas liberadas sem treinamento" : "Libera\xE7\xE3o sem treinamento retirada", uid: p.uid, nome: p.nome, papel: p.papel, alvo: tid, motivo: motivo || null, depois: dias > 0 ? { dias, ate } : null });
+    a.fechar();
+  });
+  return { ok: true, ate: ate || null };
+});
+var treinamentoLinkCriar = chamada("treinamentoLinkCriar", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const nome = texto(req.data?.nome, 80), curso = String(req.data?.curso || ""), dias = Math.max(1, Math.min(90, Math.floor(Number(req.data?.dias) || 7)));
+  if (!nome) throw erro("invalid-argument", "Escreva o nome de quem vai fazer o treinamento.");
+  if (!CURSO_LINK[curso]) throw erro("invalid-argument", "Escolha o treinamento.");
+  const codigo3 = codigoLink(randomBytes5(8)), senha = senhaLink(randomBytes5(10)), sal = randomBytes5(12).toString("hex");
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    tx.create(LINKS.doc(codigo3), { nome, curso, sal, senhaHash: sha(sal + senha), criadoEm: agora(), criadoPor: p.nome, expiraEm: agora() + dias * 864e5, revogado: false, erros: 0, bloqueadoAte: 0, progresso: {} });
+    a.registrar({ operacao: "Link de treinamento criado", uid: p.uid, nome: p.nome, papel: p.papel, alvo: codigo3, depois: { nome, curso, dias } });
+    a.fechar();
+  });
+  return { codigo: codigo3, senha, expiraEm: agora() + dias * 864e5 };
+});
+var treinamentoLinkRevogar = chamada("treinamentoLinkRevogar", async (req) => {
+  const p = await exigirPlataforma(req, ["OWNER"]);
+  const codigo3 = String(req.data?.codigo || "");
+  await db.runTransaction(async (tx) => {
+    const ref = LINKS.doc(codigo3), s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Link n\xE3o encontrado.");
+    const a = await prepararAuditoria(db, tx, "plataforma");
+    tx.update(ref, { revogado: true, sessaoHash: null, revogadoEm: agora() });
+    a.registrar({ operacao: "Link de treinamento cancelado", uid: p.uid, nome: p.nome, papel: p.papel, alvo: codigo3 });
+    a.fechar();
+  });
+  return { ok: true };
+});
+function linkValido(s) {
+  if (!s.exists || s.get("revogado") === true || Number(s.get("expiraEm")) < agora()) throw erro("permission-denied", "Link de treinamento inv\xE1lido, vencido ou cancelado. Pe\xE7a um novo ao Admin Master.");
+}
+var treinamentoLinkAbrir = chamada("treinamentoLinkAbrir", async (req) => {
+  const codigo3 = String(req.data?.codigo || "").trim().toUpperCase(), senha = String(req.data?.senha || "").trim();
+  if (!/^TR-[A-Z0-9]{8}$/.test(codigo3) || !senha) throw erro("invalid-argument", "Digite o c\xF3digo e a senha do treinamento.");
+  const ref = LINKS.doc(codigo3);
+  const r = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    linkValido(s);
+    if (Number(s.get("bloqueadoAte")) > agora()) throw erro("resource-exhausted", "Muitas senhas erradas. Tente de novo em 30 minutos.");
+    if (sha(String(s.get("sal")) + senha) !== s.get("senhaHash")) {
+      const erros = (Number(s.get("erros")) || 0) + 1;
+      tx.update(ref, { erros: erros >= 5 ? 0 : erros, bloqueadoAte: erros >= 5 ? agora() + 30 * 6e4 : 0 });
+      return { errada: true };
+    }
+    const token = randomBytes5(24).toString("hex");
+    tx.update(ref, { erros: 0, sessaoHash: sha(token), sessaoExpira: agora() + 12 * 36e5, ultimoAcesso: agora() });
+    return { errada: false, token, nome: String(s.get("nome")), curso: String(s.get("curso")), progresso: s.get("progresso") || {} };
+  });
+  if (r.errada) throw erro("permission-denied", "C\xF3digo ou senha errados.");
+  const cur = CURSO_LINK[r.curso];
+  return { token: r.token, nome: r.nome, curso: r.curso, cursoNome: cur.nome, modulos: cur.modulos.map((id2) => moduloPublico(moduloPorId(id2))), progresso: r.progresso };
+});
+async function sessaoLink(req) {
+  const codigo3 = String(req.data?.codigo || "").toUpperCase(), token = String(req.data?.token || "");
+  if (!/^TR-[A-Z0-9]{8}$/.test(codigo3) || !/^[a-f0-9]{48}$/.test(token)) throw erro("unauthenticated", "Abra o treinamento de novo com o c\xF3digo e a senha.");
+  const ref = LINKS.doc(codigo3), s = await ref.get();
+  linkValido(s);
+  if (s.get("sessaoHash") !== sha(token) || Number(s.get("sessaoExpira")) < agora()) throw erro("unauthenticated", "Sess\xE3o do treinamento vencida. Abra de novo com o c\xF3digo e a senha.");
+  const cur = CURSO_LINK[String(s.get("curso"))];
+  const m = moduloPorId(String(req.data?.modulo || ""));
+  if (!m || !cur?.modulos.includes(m.id)) throw erro("invalid-argument", "M\xF3dulo inv\xE1lido.");
+  return { ref, s, cur, m };
+}
+var treinamentoLinkPasso = chamada("treinamentoLinkPasso", async (req) => {
+  const { ref, s, m } = await sessaoLink(req);
+  const p = m.passos.find((x) => x.id === String(req.data?.passo || ""));
+  if (!p) throw erro("invalid-argument", "Tela inv\xE1lida.");
+  if (!s.get(`progresso.vistos.${m.id}.${p.id}`)) await ref.update({ [`progresso.vistos.${m.id}.${p.id}`]: agora() });
+  return { ok: true };
+});
+var treinamentoLinkConcluir = chamada("treinamentoLinkConcluir", async (req) => {
+  const { ref, cur, m } = await sessaoLink(req);
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref), e = s.get("progresso") || {}, ant = e.modulos?.[m.id];
+    const v = telasVistas(m, e.vistos?.[m.id], agora());
+    if (!v.ok) throw erro("failed-precondition", v.motivo);
+    const r = corrigir(m, req.data?.respostas);
+    const novo = { nota: ant?.aprovado ? Math.max(r.nota, ant.nota) : r.nota, aprovado: !!ant?.aprovado || r.aprovado, em: agora(), versao: m.versao, tentativas: (Number(ant?.tentativas) || 0) + 1 };
+    const faltam = pendentes({ ...e, modulos: { ...e.modulos || {}, [m.id]: novo } }, cur.modulos);
+    tx.update(ref, { [`progresso.modulos.${m.id}`]: novo, ...faltam.length === 0 && !s.get("concluidoEm") ? { concluidoEm: agora() } : {} });
+    return { nota: r.nota, aprovado: r.aprovado, erradas: r.erradas, faltam };
+  });
+});
+
+// ../functions/src/caixa.ts
 var col6 = (c, n) => c.tenantRef.collection(n);
 async function caixaDoOperador(c, caixaId, tx) {
   const ref = col6(c, "caixas").doc(caixaId || "-"), s = tx ? await tx.get(ref) : await ref.get();
@@ -9707,6 +11168,7 @@ var abrirCaixa = chamada("abrirCaixa", async (req) => {
   const c = await exigirEmpresa(req), lojaId = String(req.data?.lojaId || ""), valorInicial = r2(Number(req.data?.valorInicial) || 0);
   exigirPermissao(c, "caixa.cadastrar");
   exigirLoja(c, lojaId);
+  await exigirTreinamento(c);
   if (valorInicial < 0) throw erro("invalid-argument", "Valor inicial inv\xE1lido.");
   const loja = await col6(c, "lojas").doc(lojaId).get();
   if (!loja.exists || loja.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inv\xE1lida.");
@@ -10053,6 +11515,7 @@ async function criarVendaInterna(c, d, extra = {}, interno) {
   const ehOrc = d.tipo === "ORCAMENTO", reservarOrc = ehOrc && d.reservar === true, obs = texto(d.obs, 300);
   const [loja, t] = await Promise.all([c.tenantRef.collection("lojas").doc(lojaId).get(), c.tenantRef.get()]);
   exigirVendasLiberadas(t);
+  await exigirTreinamento(c, t);
   if (!loja.exists || loja.get("situacao") !== "ATIVA") throw erro("invalid-argument", "Loja inv\xE1lida.");
   const cfg = t.get("config") || {};
   const itens = await montarItens(c, lojaId, Array.isArray(d.itens) ? d.itens : [], interno?.precos);
@@ -10153,6 +11616,7 @@ var converterOrcamento = chamada("converterOrcamento", async (req) => {
   const ref = c.tenantRef.collection("vendas").doc(String(d.vendaId || ""));
   const t = await c.tenantRef.get(), cfg = t.get("config") || {};
   exigirVendasLiberadas(t);
+  await exigirTreinamento(c, t);
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) throw erro("not-found", "Or\xE7amento n\xE3o encontrado.");
@@ -11012,7 +12476,7 @@ var executarConciliacao = chamada("executarConciliacao", async (req) => {
   const fiscalAtivo = Boolean((await c.tenantRef.get()).get("config.fiscal.habilitado"));
   const caixasFechados = new Set((await col8(c, "caixas").where("status", "==", "FECHADO").where("fechadoEm", ">=", de - DIA2).get()).docs.map((x) => x.id));
   const recebFin = new Set((await col8(c, "titulos").where("origem", "==", "FINANCIAMENTO").where("status", "==", "RECEBIDO").get()).docs.map((t) => `${t.get("vendaId")}#${t.get("pagamentoId")}`));
-  let conciliadas = 0, pendentes = 0;
+  let conciliadas = 0, pendentes2 = 0;
   for (let i = 0; i < vendas2.length; i += 200) {
     const b = db.batch();
     for (const v of vendas2.slice(i, i + 200)) {
@@ -11033,7 +12497,7 @@ var executarConciliacao = chamada("executarConciliacao", async (req) => {
       etapas.caixa = pags.filter((p) => p.caixaId).every((p) => caixasFechados.has(p.caixaId)) ? "OK" : "PENDENTE";
       etapas.notaFiscal = !fiscalAtivo ? "NAO_APLICAVEL" : v.get("notaFiscal.status") === "AUTORIZADA" ? "OK" : "PENDENTE";
       const ok = Object.values(etapas).every((e) => e === "OK" || e === "NAO_APLICAVEL");
-      ok ? conciliadas++ : pendentes++;
+      ok ? conciliadas++ : pendentes2++;
       b.update(v.ref, { pagamentos: pags, conciliacao: { situacao: ok ? "CONCILIADA" : "PENDENTE", etapas, em: agora() } });
     }
     await b.commit();
@@ -11041,11 +12505,11 @@ var executarConciliacao = chamada("executarConciliacao", async (req) => {
   const ref = col8(c, "conciliacoes").doc();
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    tx.create(ref, { de, ate, vendas: vendas2.length, conciliadas, pendentes, resultados: r.resultados.slice(0, 2e3), duplicados: r.duplicados, semVenda: r.semVenda.slice(0, 500), arquivos: imps.map((i) => i.get("nome")), por: c.nome, em: agora() });
-    a.registrar({ operacao: "Concilia\xE7\xE3o executada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: ref.id, depois: { vendas: vendas2.length, conciliadas, pendentes, duplicados: r.duplicados.length, semVenda: r.semVenda.length } });
+    tx.create(ref, { de, ate, vendas: vendas2.length, conciliadas, pendentes: pendentes2, resultados: r.resultados.slice(0, 2e3), duplicados: r.duplicados, semVenda: r.semVenda.slice(0, 500), arquivos: imps.map((i) => i.get("nome")), por: c.nome, em: agora() });
+    a.registrar({ operacao: "Concilia\xE7\xE3o executada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: ref.id, depois: { vendas: vendas2.length, conciliadas, pendentes: pendentes2, duplicados: r.duplicados.length, semVenda: r.semVenda.length } });
     a.fechar();
   });
-  return { id: ref.id, vendas: vendas2.length, conciliadas, pendentes, duplicados: r.duplicados, semVenda: r.semVenda.length };
+  return { id: ref.id, vendas: vendas2.length, conciliadas, pendentes: pendentes2, duplicados: r.duplicados, semVenda: r.semVenda.length };
 });
 var confirmarConciliacao = chamada("confirmarConciliacao", async (req) => {
   const c = await exigirEmpresa(req), just = texto(req.data?.justificativa, 300);
@@ -11198,10 +12662,10 @@ async function chamarFocus(c, metodo, caminho2, corpo) {
   if (r.status === 401 || r.status === 403) throw erro("failed-precondition", "O provedor fiscal recusou o token da empresa. Confira a configura\xE7\xE3o.");
   return { http: r.status, json: json2, base, ambiente: m.get("ambiente") };
 }
-var situacao = (s) => ({ autorizado: "AUTORIZADA", cancelado: "CANCELADA", erro_autorizacao: "REJEITADA", denegado: "DENEGADA", processando_autorizacao: "PROCESSANDO" })[s] || "PROCESSANDO";
+var situacao2 = (s) => ({ autorizado: "AUTORIZADA", cancelado: "CANCELADA", erro_autorizacao: "REJEITADA", denegado: "DENEGADA", processando_autorizacao: "PROCESSANDO" })[s] || "PROCESSANDO";
 function dadosNota(json2, base, ref) {
   const url = (p) => p ? p.startsWith("http") ? p : base + p : null;
-  return { ref, status: situacao(json2.status), statusProvedor: json2.status || null, statusSefaz: json2.status_sefaz || null, mensagem: json2.mensagem_sefaz || json2.mensagem || null, chave: json2.chave_nfe || null, numero: json2.numero || null, serie: json2.serie || null, xmlUrl: url(json2.caminho_xml_nota_fiscal), danfeUrl: url(json2.caminho_danfe), qrcodeUrl: json2.qrcode_url || null, consultaUrl: json2.url_consulta_nf || null, erros: json2.erros || null, atualizadaEm: agora() };
+  return { ref, status: situacao2(json2.status), statusProvedor: json2.status || null, statusSefaz: json2.status_sefaz || null, mensagem: json2.mensagem_sefaz || json2.mensagem || null, chave: json2.chave_nfe || null, numero: json2.numero || null, serie: json2.serie || null, xmlUrl: url(json2.caminho_xml_nota_fiscal), danfeUrl: url(json2.caminho_danfe), qrcodeUrl: json2.qrcode_url || null, consultaUrl: json2.url_consulta_nf || null, erros: json2.erros || null, atualizadaEm: agora() };
 }
 var emitirNfce = chamada("emitirNfce", async (req) => {
   const c = await exigirEmpresa(req);
@@ -11421,7 +12885,7 @@ init_valida();
 init_vendas();
 init_cifra();
 init_chaves();
-import { createHmac as createHmac3, randomBytes as randomBytes7 } from "node:crypto";
+import { createHmac as createHmac3, randomBytes as randomBytes8 } from "node:crypto";
 
 // ../functions/src/metasLogins.ts
 init_contexto();
@@ -11431,10 +12895,10 @@ init_valida();
 init_email();
 
 // ../functions/src/lib/senhaMetas.ts
-import { pbkdf2Sync, randomBytes as randomBytes5, timingSafeEqual, createHash as createHash4 } from "node:crypto";
+import { pbkdf2Sync, randomBytes as randomBytes6, timingSafeEqual, createHash as createHash5 } from "node:crypto";
 var SENHA_PADRAO = "123456";
 var ITER = 2e4;
-function hashSenha(senha, sal = randomBytes5(16).toString("hex")) {
+function hashSenha(senha, sal = randomBytes6(16).toString("hex")) {
   return { sal, hash: pbkdf2Sync(senha, sal, ITER, 32, "sha256").toString("hex") };
 }
 function senhaConfere(senha, sal, hash) {
@@ -11449,9 +12913,9 @@ function senhaNovaOk(s) {
   return null;
 }
 var PRIMEIRO_DIAS = 7;
-var hashTokenMetas = (t) => createHash4("sha256").update(String(t)).digest("hex");
+var hashTokenMetas = (t) => createHash5("sha256").update(String(t)).digest("hex");
 function novoTokenPrimeiro() {
-  const token = randomBytes5(24).toString("base64url");
+  const token = randomBytes6(24).toString("base64url");
   return { token, hash: hashTokenMetas(token), expira: Date.now() + PRIMEIRO_DIAS * 864e5 };
 }
 function tokenMetasConfere(token, hash) {
@@ -11463,7 +12927,7 @@ function tokenMetasConfere(token, hash) {
 // ../functions/src/metasLogins.ts
 init_matriculas();
 var LOG = db.collection("metasLogins");
-var CFG = db.collection("plataforma").doc("metasLogins");
+var CFG2 = db.collection("plataforma").doc("metasLogins");
 var URL_METAS = () => String(process.env.METAS_URL || "https://nexumrh.github.io/metas/");
 var PAPEIS_METAS = ["ADMIN", "GERENTE", "VENDEDOR"];
 var NOME_PAPEL2 = { ADMIN: "Dono", GERENTE: "Gerente", VENDEDOR: "Vendedor" };
@@ -11501,7 +12965,7 @@ async function avisarAdminEmpresa(s, texto2) {
   await lt.commit();
 }
 async function aprovacaoAutomatica() {
-  return (await CFG.get()).get("auto") === true;
+  return (await CFG2.get()).get("auto") === true;
 }
 async function emailLogin(l) {
   if (!emailValido(l.email)) return { ok: false, erro: "A pessoa n\xE3o tem e-mail v\xE1lido no DATACON." };
@@ -11567,7 +13031,7 @@ var metasLoginsConfig = chamada("metasLoginsConfig", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER"]), auto = req.data?.auto === true;
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, "plataforma");
-    tx.set(CFG, { auto, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
+    tx.set(CFG2, { auto, atualizadoEm: agora(), atualizadoPor: p.nome }, { merge: true });
     a.registrar({ operacao: auto ? "Minhas Metas: aprova\xE7\xE3o autom\xE1tica ligada" : "Minhas Metas: aprova\xE7\xE3o autom\xE1tica desligada", uid: p.uid, nome: p.nome, papel: "OWNER", alvo: "metasLogins" });
     a.fechar();
   });
@@ -11780,7 +13244,7 @@ async function entrarComTokenDatacon(idToken, login) {
 init_contexto();
 init_comum();
 init_valida();
-import { createHmac as createHmac2, randomBytes as randomBytes6 } from "node:crypto";
+import { createHmac as createHmac2, randomBytes as randomBytes7 } from "node:crypto";
 
 // ../functions/src/lib/motorMetas.ts
 var MOTOR_METAS = /* @__PURE__ */ function() {
@@ -12127,7 +13591,7 @@ async function importarDaNexum(tid, forcar = false) {
   }
   try {
     const emp = await T4(tid).get(), cod = idSeguro(codigoMm(tid, emp)), pre = `dc${cod}_`;
-    const corpo = JSON.stringify({ origem: "DATACON", acao: "exportar", empresaCodigo: codigoMm(tid, emp) }), ts = String(agora()), idMsg = randomBytes6(16).toString("hex");
+    const corpo = JSON.stringify({ origem: "DATACON", acao: "exportar", empresaCodigo: codigoMm(tid, emp) }), ts = String(agora()), idMsg = randomBytes7(16).toString("hex");
     const r = await fetch(dest.url, { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": createHmac2("sha256", dest.segredo).update(`${ts}.${corpo}`).digest("hex"), "X-Datacon-Versao": "2", "X-Datacon-Id": idMsg, "X-Datacon-Destino": "datacon-metas", "X-Datacon-Assinatura-V2": createHmac2("sha256", dest.segredo).update(`v2.${ts}.${idMsg}.datacon-metas.${corpo}`).digest("hex") }, body: corpo, signal: AbortSignal.timeout(2e4) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok !== true) throw new Error(j.erro || `HTTP ${r.status}`);
@@ -13269,7 +14733,7 @@ async function enviarMinhasMetas(tid, mes, op = {}) {
   if (dest) {
     const corpo = JSON.stringify(dados), ts = String(agora());
     const assinatura2 = createHmac3("sha256", dest.segredo).update(`${ts}.${corpo}`).digest("hex");
-    const idMsg = randomBytes7(16).toString("hex"), assinaturaV2 = createHmac3("sha256", dest.segredo).update(`v2.${ts}.${idMsg}.datacon-metas.${corpo}`).digest("hex");
+    const idMsg = randomBytes8(16).toString("hex"), assinaturaV2 = createHmac3("sha256", dest.segredo).update(`v2.${ts}.${idMsg}.datacon-metas.${corpo}`).digest("hex");
     let msgN = "";
     try {
       const r = await fetch(dest.url, { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": assinatura2, "X-Datacon-Versao": "2", "X-Datacon-Id": idMsg, "X-Datacon-Destino": "datacon-metas", "X-Datacon-Assinatura-V2": assinaturaV2 }, body: corpo, signal: AbortSignal.timeout(2e4) });
@@ -13371,7 +14835,7 @@ var statusMetasPlataforma = chamada("statusMetasPlataforma", async (req) => {
     const d = await metasPlataforma();
     if (!d) teste = { ok: false, mensagem: "Integra\xE7\xE3o desligada." };
     else try {
-      const corpo = JSON.stringify({ origem: "DATACON", acao: "ping" }), ts = String(agora()), idP = randomBytes7(16).toString("hex");
+      const corpo = JSON.stringify({ origem: "DATACON", acao: "ping" }), ts = String(agora()), idP = randomBytes8(16).toString("hex");
       const r = await fetch(d.url, { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": createHmac3("sha256", d.segredo).update(`${ts}.${corpo}`).digest("hex"), "X-Datacon-Versao": "2", "X-Datacon-Id": idP, "X-Datacon-Destino": "datacon-metas", "X-Datacon-Assinatura-V2": createHmac3("sha256", d.segredo).update(`v2.${ts}.${idP}.datacon-metas.${corpo}`).digest("hex") }, body: corpo, signal: AbortSignal.timeout(15e3) });
       const j = await r.json().catch(() => ({}));
       teste = r.ok ? { ok: true, mensagem: "Conectado ao Minhas Metas da NexumCell." } : { ok: false, mensagem: j.erro || `HTTP ${r.status}` };
@@ -13393,7 +14857,7 @@ var salvarMetasPlataforma = chamada("salvarMetasPlataforma", async (req) => {
   const ativo = d.ativo === true, url = String(d.url || "").trim() || urlMinhasMetas();
   if (!/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) throw erro("invalid-argument", "Informe o endere\xE7o https do servidor da NexumCell (\u2026/api/datacon-metas).");
   let segredo = String(d.segredo || "");
-  if (d.gerar === true) segredo = randomBytes7(32).toString("hex");
+  if (d.gerar === true) segredo = randomBytes8(32).toString("hex");
   if (segredo && segredo.length < 32) throw erro("invalid-argument", "O segredo precisa ter pelo menos 32 caracteres.");
   const ant = await CFG_METAS.get();
   if (ativo && !segredo && !ant.get("segredo")) throw erro("invalid-argument", "Gere ou informe o segredo compartilhado.");
@@ -13774,15 +15238,15 @@ function situacaoGarantia(ap, agoraMs) {
   return dias >= 0 ? { situacao: "EM_GARANTIA", diasRestantes: dias } : { situacao: "VENCIDA", diasRestantes: dias };
 }
 async function acharAparelho(c, d) {
-  const A = c.tenantRef.collection("aparelhos");
+  const A2 = c.tenantRef.collection("aparelhos");
   const imei = soDigitos(d.imei), cod = texto(d.codigo, 20).toUpperCase(), prot = texto(d.protocolo, 30).toUpperCase();
-  if (imei.length === 15) return (await A.where("imei", "==", imei).limit(1).get()).docs[0];
-  if (cod) return (await A.where("codigo", "==", cod).limit(1).get()).docs[0];
+  if (imei.length === 15) return (await A2.where("imei", "==", imei).limit(1).get()).docs[0];
+  if (cod) return (await A2.where("codigo", "==", cod).limit(1).get()).docs[0];
   if (prot) {
     const v = (await c.tenantRef.collection("vendas").where("protocolo", "==", prot).limit(1).get()).docs[0];
     if (!v) return void 0;
     const ids = (v.get("itens") || []).filter((i) => i.itemTipo === "APARELHO").map((i) => i.itemId);
-    return ids.length ? await A.doc(ids[0]).get() : void 0;
+    return ids.length ? await A2.doc(ids[0]).get() : void 0;
   }
   throw erro("invalid-argument", "Informe o IMEI (15 d\xEDgitos), o c\xF3digo do aparelho ou o protocolo da venda.");
 }
@@ -14296,14 +15760,14 @@ var relatorioRelacionamento = chamada("relatorioRelacionamento", async (req) => 
     relCol(c, "contatosAgendados").where("status", "==", "PENDENTE").limit(3e3).get(),
     relCol(c, "reclamacoesConsumidor").where("criadoEm", ">=", de).limit(1e3).get()
   ]);
-  const contatos = ct.docs.map((x) => x.data()).filter(filtro), pendentes = pend.docs.map((x) => x.data()).filter(filtro);
+  const contatos = ct.docs.map((x) => x.data()).filter(filtro), pendentes2 = pend.docs.map((x) => x.data()).filter(filtro);
   const alvo2 = contatos.filter((x) => x.status === "FEITO" && ["RECUPERACAO", "ORCAMENTO"].includes(x.motivo)).slice(0, 300);
   const cls = alvo2.length ? await db.getAll(...[...new Set(alvo2.map((x) => x.clienteId))].map((id2) => relCol(c, "clientes").doc(id2))) : [];
   const ult = Object.fromEntries(cls.filter((x) => x.exists).map((x) => [x.id, Number(x.get("ultimaCompraEm") || 0)]));
   const recuperados = new Set(alvo2.filter((x) => (ult[x.clienteId] || 0) > x.feitoEm).map((x) => x.clienteId)).size;
   return {
     dias,
-    contatos: { ...relResumoContatos(contatos), pendentes: pendentes.length, atrasados: pendentes.filter((x) => x.quando < hoje2).length, tentativasRecuperacao: new Set(alvo2.map((x) => x.clienteId)).size, recuperados },
+    contatos: { ...relResumoContatos(contatos), pendentes: pendentes2.length, atrasados: pendentes2.filter((x) => x.quando < hoje2).length, tentativasRecuperacao: new Set(alvo2.map((x) => x.clienteId)).size, recuperados },
     reclamacoes: relResumoReclamacoes(rc.docs.map((x) => x.data()).filter(filtro), hoje2)
   };
 });
@@ -14811,7 +16275,7 @@ var xmlFiscaisMes = chamada("xmlFiscaisMes", async (req) => {
   const alcance = (lojaId) => c.escopo === "todas" || (lojaId ? c.lojas.includes(lojaId) : false);
   const guardados = (await indCol(c, "xmlFiscais").where("mes", "==", mes).get()).docs.map((s) => ({ id: s.id, ...s.data() })).filter((x) => alcance(x.lojaId)).sort((a, b) => (Number(a.numero) || 0) - (Number(b.numero) || 0));
   const comNota = (await indCol(c, "vendas").where("pagaEm", ">=", f.de).where("pagaEm", "<=", f.ate).get()).docs.filter((s) => indTemXml(s.data()) && alcance(s.get("lojaId")));
-  const ids = new Set(guardados.map((x) => x.id)), pendentes = comNota.filter((s) => !ids.has(s.id));
+  const ids = new Set(guardados.map((x) => x.id)), pendentes2 = comNota.filter((s) => !ids.has(s.id));
   const fatia = guardados.slice(pagina * 100, pagina * 100 + 100);
   if (incluirXml && fatia.length) await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
@@ -14825,8 +16289,8 @@ var xmlFiscaisMes = chamada("xmlFiscaisMes", async (req) => {
     pagina,
     temMais: guardados.length > pagina * 100 + 100,
     itens: fatia.map((x) => ({ vendaId: x.id, protocolo: x.protocolo, lojaNome: x.lojaNome, chave: x.chave, numero: x.numero, serie: x.serie, ambiente: x.ambiente, situacaoNota: x.situacaoNota, tamanho: x.tamanho, sha256: x.sha256, guardadoEm: x.guardadoEm, ...incluirXml ? { xml: x.xml } : {} })),
-    pendentes: pendentes.length,
-    pendentesLista: pendentes.slice(0, 20).map((s) => ({ vendaId: s.id, protocolo: s.get("protocolo"), numero: s.get("notaFiscal")?.numero || null })),
+    pendentes: pendentes2.length,
+    pendentesLista: pendentes2.slice(0, 20).map((s) => ({ vendaId: s.id, protocolo: s.get("protocolo"), numero: s.get("notaFiscal")?.numero || null })),
     ultimaRodada: st.ultimaRodada || null,
     errosRecentes: Array.isArray(st.erros) ? st.erros : []
   };
@@ -14838,7 +16302,7 @@ init_contexto();
 init_comum();
 init_auditoria();
 init_valida();
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 var CATEGORIAS_DOC = {
   NOTA_FISCAL: "Nota fiscal",
   COMPROVANTE: "Comprovante",
@@ -14899,7 +16363,7 @@ var enviarDocumento = chamada("enviarDocumento", async (req) => {
   else if (lojaId) exigirLoja(c, lojaId);
   if (categoria !== "ADMINISTRATIVO" && !lojaId && c.escopo !== "todas") throw erro("invalid-argument", "Escolha a loja do documento.");
   const ref = c.tenantRef.collection("documentos").doc(), caminho2 = `tenants/${c.tid}/documentos/${ref.id}.${EXT[mime]}`;
-  const sha2562 = createHash6("sha256").update(bytes).digest("hex");
+  const sha2562 = createHash7("sha256").update(bytes).digest("hex");
   await getStorage().bucket().file(caminho2).save(bytes, { contentType: mime, resumable: false, metadata: { metadata: { tid: c.tid, enviadoPor: c.uid, sha256: sha2562 } } });
   try {
     await db.runTransaction(async (tx) => {
@@ -14921,7 +16385,7 @@ var baixarDocumento = chamada("baixarDocumento", async (req) => {
   if (!s.exists || s.get("status") !== "ATIVO") throw erro("not-found", "Documento n\xE3o encontrado.");
   if (!podeVerDoc(c, s.data())) throw erro("permission-denied", "Voc\xEA n\xE3o tem acesso a este documento.");
   const [bytes] = await getStorage().bucket().file(s.get("caminho")).download();
-  if (createHash6("sha256").update(bytes).digest("hex") !== s.get("sha256")) throw erro("failed-precondition", "O arquivo guardado n\xE3o confere com o original (SHA-256). Avise o administrador.");
+  if (createHash7("sha256").update(bytes).digest("hex") !== s.get("sha256")) throw erro("failed-precondition", "O arquivo guardado n\xE3o confere com o original (SHA-256). Avise o administrador.");
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     a.registrar({ operacao: "Documento baixado", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: `${CATEGORIAS_DOC[s.get("categoria")]}: ${s.get("nome")}` });
@@ -15296,7 +16760,7 @@ aoRecusar("criarVenda", async (req, e) => {
 // ../functions/src/manutencao.ts
 init_functions();
 init_functions();
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash8 } from "node:crypto";
 
 // compat/gcf.js
 var v1 = { FirestoreAdminClient: class {
@@ -15350,7 +16814,7 @@ async function verificarIntegridade() {
     for (const d of amostra) {
       try {
         const [b] = await getStorage().bucket().file(d.get("caminho")).download();
-        if (createHash7("sha256").update(b).digest("hex") !== d.get("sha256")) {
+        if (createHash8("sha256").update(b).digest("hex") !== d.get("sha256")) {
           docsOk = false;
           motivoDoc = `documento ${d.id} diferente do original`;
         }
@@ -15403,10 +16867,10 @@ init_email();
 init_valida();
 init_cifra();
 init_chaves();
-import { randomBytes as randomBytes10, createHash as createHash8 } from "node:crypto";
+import { randomBytes as randomBytes11, createHash as createHash9 } from "node:crypto";
 
 // ../functions/src/lib/totp.ts
-import { createHmac as createHmac5, randomBytes as randomBytes9 } from "node:crypto";
+import { createHmac as createHmac5, randomBytes as randomBytes10 } from "node:crypto";
 var ALF = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function base32(b) {
   let bits = 0, v = 0, s = "";
@@ -15436,7 +16900,7 @@ function deBase32(s) {
   }
   return Buffer.from(out);
 }
-var novoSegredo = () => base32(randomBytes9(20));
+var novoSegredo = () => base32(randomBytes10(20));
 function codigo2(segredo, passo) {
   const msg = Buffer.alloc(8);
   msg.writeUInt32BE(Math.floor(passo / 2 ** 32), 0);
@@ -15528,7 +16992,7 @@ var desativar2fa = chamada("desativar2fa", async (req) => {
   await auth2.setCustomUserClaims(uid, resto);
   return { ok: true };
 });
-var hashT = (t) => createHash8("sha256").update(t).digest("hex");
+var hashT = (t) => createHash9("sha256").update(t).digest("hex");
 var RAIZ2 = () => {
   try {
     return new URL(APP_URL.value()).origin + "/";
@@ -15571,7 +17035,7 @@ var enviarNovoAutenticador = chamada("enviarNovoAutenticador", async (req) => {
   if (emailDestino && emailDestino !== email) throw erro("permission-denied", `O QR Code novo s\xF3 vai para o e-mail do cadastro (${email.replace(/^(.).*(@.*)$/, "$1***$2")}). Se o e-mail mudou, o administrador da empresa atualiza o cadastro primeiro.`);
   const s = await SEG(uid).get();
   if (!s.get("ativo")) throw erro("failed-precondition", "Esta pessoa n\xE3o usa o autenticador.");
-  const token = randomBytes10(24).toString("base64url"), expira = agora() + 24 * 36e5, sg = novoSegredo();
+  const token = randomBytes11(24).toString("base64url"), expira = agora() + 24 * 36e5, sg = novoSegredo();
   await SEG(uid).update({ pendente: { segredo: cifrar(await chaveDaPlataforma(), sg), tokenHash: hashT(token), expira, criadoEm: agora(), criadoPor: p.nome, motivo, visto: false } });
   const link = `${RAIZ2()}${PORTAL_DO_PAPEL[papel] || "administrador"}/autenticador?t=${token}`;
   const corpo = `<p>Ol\xE1, ${String(u.displayName || "").split(" ")[0] || "tudo bem"}.</p><p>A equipe DATACON gerou um <b>novo QR Code do Google Autenticador</b> para a sua conta, como voc\xEA pediu ao suporte.</p>
@@ -15625,7 +17089,7 @@ init_email();
 var BR5 = 3 * 36e5;
 var MES4 = /^\d{4}-\d{2}$/;
 var T13 = (tid) => db.collection("tenants").doc(tid);
-var CFG5 = (tid) => T13(tid).collection("meta").doc("premiacaoRanking");
+var CFG6 = (tid) => T13(tid).collection("meta").doc("premiacaoRanking");
 var PREM = (tid) => T13(tid).collection("premiacoesRanking");
 var MESES = ["janeiro", "fevereiro", "mar\xE7o", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 var nomeMes = (m) => `${MESES[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)}`;
@@ -15646,7 +17110,7 @@ var PADRAO3 = { ativo: false, criterio: "aparelhos", entidade: "VENDEDOR", minim
 var statusPremiacaoRanking = chamada("statusPremiacaoRanking", async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, "ranking.ver");
-  const [cfg, hist] = await Promise.all([CFG5(c.tid).get(), PREM(c.tid).orderBy("mes", "desc").limit(12).get()]);
+  const [cfg, hist] = await Promise.all([CFG6(c.tid).get(), PREM(c.tid).orderBy("mes", "desc").limit(12).get()]);
   return { config: { ...PADRAO3, ...cfg.data() || {} }, podeEditar: c.papel === "ADMIN", historico: hist.docs.map((d) => ({ id: d.id, ...d.data() })), mesAnterior: mesAnterior2() };
 });
 var salvarPremiacaoRanking = chamada("salvarPremiacaoRanking", async (req) => {
@@ -15656,8 +17120,8 @@ var salvarPremiacaoRanking = chamada("salvarPremiacaoRanking", async (req) => {
   if (d.ativo && !premios.some((p) => p.valor > 0 || p.descricao)) throw erro("invalid-argument", "Informe o pr\xEAmio de pelo menos uma posi\xE7\xE3o.");
   const cfg = { ativo: d.ativo === true, criterio: CRIT_OK.includes(d.criterio) ? d.criterio : "aparelhos", entidade: d.entidade === "GERENTE" ? "GERENTE" : "VENDEDOR", minimo: Math.max(0, Number(d.minimo) || 0), premios, mensagem: texto(d.mensagem, 300), atualizadoEm: agora(), atualizadoPor: c.nome };
   await db.runTransaction(async (tx) => {
-    const ant = await tx.get(CFG5(c.tid)), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
-    tx.set(CFG5(c.tid), cfg);
+    const ant = await tx.get(CFG6(c.tid)), a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(CFG6(c.tid), cfg);
     a.registrar({ operacao: "Premia\xE7\xE3o do ranking do m\xEAs alterada", uid: c.uid, nome: c.nome, papel: c.papel, antes: ant.data() || null, depois: cfg });
     a.fechar();
   });
@@ -15666,7 +17130,7 @@ var salvarPremiacaoRanking = chamada("salvarPremiacaoRanking", async (req) => {
 async function fecharRankingMes(tid, mes, por = "Sistema DATACON") {
   const ref = PREM(tid).doc(mes), ja = await ref.get();
   if (ja.exists) return { ok: true, jaFechado: true, ...ja.data() };
-  const cfgS = await CFG5(tid).get(), cfg = { ...PADRAO3, ...cfgS.data() || {} };
+  const cfgS = await CFG6(tid).get(), cfg = { ...PADRAO3, ...cfgS.data() || {} };
   const { de, ate } = limites(mes), porTipo = await realizados(tid, de, ate);
   const ent = cfg.entidade;
   const lista = Object.entries(porTipo[ent]).map(([id2, i]) => ({ id: id2, nome: i.nome || "", valor: r2(valorCriterio(cfg.criterio, i || zerados())) })).filter((x) => x.valor > 0 && x.valor >= (cfg.minimo || 0));
@@ -15732,7 +17196,7 @@ var premiacaoRankingMensal = onSchedule({ schedule: "15 0 1 * *", region: REGIAO
   const mes = mesAnterior2(), cfgs = await db.collectionGroup("meta").where("ativo", "==", true).get().catch(() => null);
   const tids = cfgs ? cfgs.docs.filter((d) => d.id === "premiacaoRanking").map((d) => d.ref.parent.parent.id) : (await db.collection("tenants").where("situacao", "==", "ATIVA").get()).docs.map((d) => d.id);
   for (const tid of tids) {
-    const [e, cfg] = await Promise.all([T13(tid).get(), CFG5(tid).get()]);
+    const [e, cfg] = await Promise.all([T13(tid).get(), CFG6(tid).get()]);
     if (e.get("situacao") !== "ATIVA" || !cfg.get("ativo")) continue;
     await fecharRankingMes(tid, mes).catch((x) => console.error("premia\xE7\xE3o", tid, x?.message));
   }
@@ -15828,9 +17292,9 @@ init_contexto();
 init_comum();
 init_auditoria();
 init_valida();
-var P6 = db.collection("plataforma");
-var EMPRESAS8 = P6.doc("registro").collection("empresas");
-var EQUIPE5 = P6.doc("equipe").collection("usuarios");
+var P7 = db.collection("plataforma");
+var EMPRESAS8 = P7.doc("registro").collection("empresas");
+var EQUIPE5 = P7.doc("equipe").collection("usuarios");
 var COPIAS = db.collection("contasApagadas");
 var MAX_APAGAR = 300;
 var SITUACAO_PAGA = ["EM_DIA", "PENDENTE", "ATRASADA"];
@@ -16382,9 +17846,9 @@ init_auditoria();
 init_valida();
 init_centralSuporte();
 var CH6 = db.collection("suporteChamados");
-var P7 = db.collection("plataforma");
-var EMPRESAS10 = P7.doc("registro").collection("empresas");
-var ESCALA = P7.doc("suporteEscala");
+var P8 = db.collection("plataforma");
+var EMPRESAS10 = P8.doc("registro").collection("empresas");
+var ESCALA = P8.doc("suporteEscala");
 var T15 = (tid) => db.collection("tenants").doc(tid);
 var DIA9 = 864e5;
 var protFmt5 = (p) => /^\d{10}$/.test(p || "") ? `${p.slice(0, 4)}.${p.slice(4)}` : p || "(sem protocolo)";
@@ -16548,7 +18012,7 @@ init_auditoria();
 init_valida();
 init_cifra();
 init_chaves();
-import { createHmac as createHmac6, randomBytes as randomBytes11 } from "node:crypto";
+import { createHmac as createHmac6, randomBytes as randomBytes12 } from "node:crypto";
 var nxcEnv = (k) => String(process.env[k] || "");
 var nxcErro = (tipo, msg) => erro(tipo, msg);
 var nxcMeta = (c) => c.tenantRef.collection("meta").doc("creditoNexum");
@@ -16582,7 +18046,7 @@ async function nxcDestino() {
 async function nxcChamar(acao, dados) {
   const dest = await nxcDestino();
   if (!dest) throw erro("failed-precondition", "A liga\xE7\xE3o com a NexumCell ainda n\xE3o foi configurada na plataforma DATACON. Fale com o suporte DATACON.");
-  const corpo = JSON.stringify({ origem: "DATACON", ...dados, acao }), ts = String(agora()), idMsg = randomBytes11(16).toString("hex");
+  const corpo = JSON.stringify({ origem: "DATACON", ...dados, acao }), ts = String(agora()), idMsg = randomBytes12(16).toString("hex");
   const v12 = createHmac6("sha256", dest.segredo).update(`${ts}.${corpo}`).digest("hex");
   const v2 = createHmac6("sha256", dest.segredo).update(`v2.${ts}.${idMsg}.datacon-credito.${corpo}`).digest("hex");
   const r = await fetch(dest.url, { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": v12, "X-Datacon-Versao": "2", "X-Datacon-Id": idMsg, "X-Datacon-Destino": "datacon-credito", "X-Datacon-Assinatura-V2": v2 }, body: corpo, signal: AbortSignal.timeout(2e4) }).catch((e) => {
@@ -16889,11 +18353,11 @@ init_auditoria();
 init_valida();
 init_centralSuporte();
 init_email();
-import { createHash as createHash9, randomBytes as randomBytes12, randomInt as randomInt5 } from "node:crypto";
+import { createHash as createHash10, randomBytes as randomBytes13, randomInt as randomInt5 } from "node:crypto";
 var TROCAS = db.collection("trocasEmail");
 var CH7 = db.collection("suporteChamados");
 var T16 = (tid) => db.collection("tenants").doc(tid);
-var sha2 = (x) => createHash9("sha256").update(x).digest("hex");
+var sha3 = (x) => createHash10("sha256").update(x).digest("hex");
 var PORTAL2 = { ADMIN: "administrador", FINANCEIRO: "administrador", SUPORTE_INT: "administrador", GERENTE: "gerente-datacon", VENDEDOR: "vendedor-datacon", CAIXA: "datacon-caixa" };
 var RAIZ3 = () => {
   try {
@@ -16919,7 +18383,7 @@ var linkTrocaEmail = chamada("linkTrocaEmail", async (req) => {
   const m = tid && uid ? await T16(tid).collection("membros").doc(uid).get() : null;
   if (!m?.exists || m.get("removido")) throw erro("failed-precondition", "A pessoa n\xE3o tem mais acesso a esta empresa.");
   if (m.get("status") !== "ATIVO") throw erro("failed-precondition", "O acesso da pessoa est\xE1 bloqueado. Desbloqueie antes de trocar o e-mail.");
-  const token = randomBytes12(24).toString("base64url"), hash = sha2(token);
+  const token = randomBytes13(24).toString("base64url"), hash = sha3(token);
   const url = `${RAIZ3()}${PORTAL2[String(m.get("papel"))] || "administrador"}/trocar-email?t=${token}`;
   const nome = String(m.get("nome") || ""), primeiro5 = nome.split(" ")[0] || "tudo bem";
   await db.runTransaction(async (tx) => {
@@ -16933,7 +18397,7 @@ var linkTrocaEmail = chamada("linkTrocaEmail", async (req) => {
   return { link: url, expiraEm: agora() + DIA10 };
 });
 async function trocaValida(token) {
-  const t = String(token || ""), hash = sha2(t), ref = TROCAS.doc(hash), s = t.length >= 20 ? await ref.get() : null;
+  const t = String(token || ""), hash = sha3(t), ref = TROCAS.doc(hash), s = t.length >= 20 ? await ref.get() : null;
   if (!s?.exists || s.get("usado") || Number(s.get("expiraEm")) < agora()) throw erro("not-found", "Link inv\xE1lido, vencido ou j\xE1 usado. Pe\xE7a um link novo no atendimento.");
   const ultimo = await TROCAS.doc("u_" + String(s.get("uid"))).get();
   if (ultimo.get("hash") !== hash) throw erro("not-found", "Este link foi substitu\xEDdo por um mais novo. Use o \xFAltimo link do atendimento.");
@@ -16954,7 +18418,7 @@ var codigoTrocaEmail = chamada("codigoTrocaEmail", async (req) => {
   if (Number(s.get("codigoEnviadoEm")) > agora() - 6e4) throw erro("resource-exhausted", "Espere um minuto para pedir outro c\xF3digo.");
   if ((Number(s.get("codigosEnviados")) || 0) >= 5) throw erro("resource-exhausted", "Muitos c\xF3digos pedidos. Pe\xE7a um link novo no atendimento.");
   const codigo3 = String(randomInt5(0, 1e6)).padStart(6, "0");
-  await ref.update({ emailNovo: email, codigoHash: sha2(ref.id + ":" + codigo3), codigoExpira: agora() + 15 * 6e4, codigoEnviadoEm: agora(), codigosEnviados: (Number(s.get("codigosEnviados")) || 0) + 1, tentativas: 0 });
+  await ref.update({ emailNovo: email, codigoHash: sha3(ref.id + ":" + codigo3), codigoExpira: agora() + 15 * 6e4, codigoEnviadoEm: agora(), codigosEnviados: (Number(s.get("codigosEnviados")) || 0) + 1, tentativas: 0 });
   const primeiro5 = String(m.get("nome") || "").split(" ")[0];
   const r = await enviarEmail(email, "DATACON \xB7 C\xF3digo para confirmar o seu e-mail", emailSuporte({ ola: `Ol\xE1, ${primeiro5}!`, texto: ["Use o c\xF3digo abaixo para confirmar o seu e-mail novo no DATACON. Ele vale por 15 minutos."], destaque: codigo3, nota: "Se voc\xEA n\xE3o pediu esta troca, ignore este e-mail." }), "troca-email");
   if (!r.ok) throw erro("failed-precondition", "N\xE3o consegui enviar o c\xF3digo para este e-mail. Confira o endere\xE7o.");
@@ -16968,7 +18432,7 @@ var confirmarTrocaEmail = chamada("confirmarTrocaEmail", async (req) => {
     if (!s.get("codigoHash") || s.get("emailNovo") !== email) throw erro("failed-precondition", "Pe\xE7a o c\xF3digo para este e-mail primeiro.");
     if (Number(s.get("codigoExpira")) < agora()) throw erro("failed-precondition", "O c\xF3digo venceu. Pe\xE7a outro.");
     if ((Number(s.get("tentativas")) || 0) >= 5) throw erro("resource-exhausted", "Muitas tentativas. Pe\xE7a um link novo no atendimento.");
-    if (sha2(ref.id + ":" + String(req.data?.codigo || "").replace(/\D/g, "")) !== s.get("codigoHash")) {
+    if (sha3(ref.id + ":" + String(req.data?.codigo || "").replace(/\D/g, "")) !== s.get("codigoHash")) {
       await ref.update({ tentativas: (Number(s.get("tentativas")) || 0) + 1 });
       throw erro("permission-denied", "C\xF3digo incorreto.");
     }
@@ -17134,7 +18598,7 @@ init_comum();
 init_auditoria();
 init_valida();
 init_perms();
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 init_matriculas();
 
 // ../functions/src/lib/rejeicaoNfce.ts
@@ -17291,7 +18755,7 @@ var acaoFerramentaTecnico = chamada("acaoFerramentaTecnico", async (req) => {
     const travas = await destravarEntrada({ matricula: m.get("matricula") || "", cpf, cnpj: papel === "ADMIN" ? soDigitos(emp?.get("cnpj") || t.get("cnpj") || "") : "" });
     await Promise.all([
       db.collection("segredos2fa").doc(c.uid).update({ falhas: 0, bloqueadoAte: 0 }).catch(() => null),
-      cpf ? T18(c.tid).collection("tentativasCaixa").doc(createHash10("sha256").update(cpf).digest("hex")).delete().catch(() => null) : null
+      cpf ? T18(c.tid).collection("tentativasCaixa").doc(createHash11("sha256").update(cpf).digest("hex")).delete().catch(() => null) : null
     ]);
     await registrar(c, "Equipe t\xE9cnica destravou o login", String(m.get("nome")), motivo, `Login de ${m.get("nome")} destravado (trava de senha errada, tentativas do autenticador e do caixa). Motivo: ${motivo}.`);
     await c.ch.ref.update({ msgs: FieldValue.arrayUnion({ de: "atendente", auto: true, t: "Destravamos o seu acesso. Pode entrar de novo com o seu login e a sua senha.", em: agora(), por: "Equipe t\xE9cnica DATACON" }), naoLidoUsuario: true, atualizadoEm: agora() }).catch(() => null);
@@ -17416,8 +18880,8 @@ async function comGatilhos(fn) {
 init_contexto();
 init_suporteMais();
 import { createHmac as createHmac7, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
-var P8 = db.collection("plataforma");
-var EMPRESAS11 = P8.doc("registro").collection("empresas");
+var P9 = db.collection("plataforma");
+var EMPRESAS11 = P9.doc("registro").collection("empresas");
 var COB3 = db.collection("cobrancas");
 var falha = (m, s = 400) => Object.assign(new Error(m), { status: s });
 function conferirNexumPay(ts, ass, corpo) {
@@ -17429,7 +18893,7 @@ function conferirNexumPay(ts, ass, corpo) {
 }
 async function integracaoNexumPay(b) {
   const acao = String(b?.acao || "");
-  if (acao === "teste") return { ok: true, sistema: "DATACON", mensagem: "Servidor do DATACON conectado.", cobrancaPeloNexumPay: (await P8.doc("nexumPay").get()).get("ligado") === true };
+  if (acao === "teste") return { ok: true, sistema: "DATACON", mensagem: "Servidor do DATACON conectado.", cobrancaPeloNexumPay: (await P9.doc("nexumPay").get()).get("ligado") === true };
   if (acao === "clientes") {
     const s = await EMPRESAS11.get();
     return { itens: s.docs.filter((d) => d.get("demo") !== true).map((d) => {
@@ -17460,7 +18924,7 @@ async function integracaoNexumPay(b) {
     return { ok: true };
   }
   if (acao === "modo") {
-    await P8.doc("nexumPay").set({ ligado: !!b.ligado, em: agora() }, { merge: true });
+    await P9.doc("nexumPay").set({ ligado: !!b.ligado, em: agora() }, { merge: true });
     return { ok: true };
   }
   const tid = String(b.id || "");
