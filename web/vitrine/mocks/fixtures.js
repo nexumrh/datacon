@@ -86,3 +86,12 @@ API.presencaSuporte = { status: 'DISPONIVEL' };
 API.treinamentoStatus = { papel: PERFIL.papel, exigido: false, vendasLiberadas: true, empresaLiberada: false, liberadoAte: null, modulos: [] };
 // pesquisa de satisfação já respondida: não abre por cima das telas do treinamento
 DOCS['nps/*'] = { nota: 10 };
+
+// Admin Master > Treinamentos (exemplo)
+API.treinamentoPlataforma = { obrigatorio: true, motivo: null, alteradoEm: null, url: 'https://nexumrh.github.io/TREINAMENTO-DATACON/', emailLigado: true,
+  cursos: [{ k: 'SOLUTION', nome: 'SOLUTION (central de suporte)', modulos: ['SOLUTION'], equipe: true }, { k: 'TECNICO', nome: 'Suporte técnico', modulos: ['Suporte técnico', 'SOLUTION'], equipe: true }, { k: 'MASTER', nome: 'Admin Master completo', modulos: ['Admin Master', 'Suporte técnico', 'SOLUTION'], equipe: true }, { k: 'VENDEDOR', nome: 'Vendedor', modulos: ['Vendedor', 'Caixa'], equipe: false }, { k: 'GERENTE', nome: 'Gerente', modulos: ['Gerente', 'Caixa', 'Vendedor'], equipe: false }],
+  empresasLiberadas: [],
+  links: [{ codigo: 'TR-EXEMPLO1', nome: 'Ana Souza', curso: 'VENDEDOR', cursoNome: 'Vendedor', criadoEm: H - DIA, expiraEm: H + 6 * DIA, revogado: false, ultimoAcesso: H - 3600e3, concluidos: 1, total: 2, concluidoEm: null, link: 'https://nexumrh.github.io/TREINAMENTO-DATACON/?codigo=TR-EXEMPLO1', email: 'ana@exemplo.com.br', empresaNome: 'Loja Exemplo', emailEm: H - DIA, emailErro: null }] };
+API.treinamentoPessoas = (d) => d && d.tid ? { empresaNome: 'Loja Exemplo', pessoas: [{ id: 'u2', nome: 'Carlos Lima', email: 'carlos@exemplo.com.br', papel: 'GERENTE', curso: 'GERENTE', concluido: false }, { id: 'u3', nome: 'Ana Souza', email: 'ana@exemplo.com.br', papel: 'VENDEDOR', curso: 'VENDEDOR', concluido: false }] }
+  : { pessoas: [{ id: 'p1', nome: 'Juliana Prado', email: 'juliana@exemplo.com.br', papel: 'SUPORTE', curso: 'SOLUTION' }, { id: 'p2', nome: 'Marcos Teixeira', email: 'marcos@exemplo.com.br', papel: 'SUPORTE', curso: 'SOLUTION' }] };
+API.treinamentoLinkEnviar = (d) => ({ emailLigado: true, resultado: (d.ids || []).map((id, i) => ({ id, nome: id === 'u2' ? 'Carlos Lima' : id === 'u3' ? 'Ana Souza' : 'Juliana Prado', email: 'pessoa@exemplo.com.br', cursoNome: d.tid ? 'Vendedor' : 'SOLUTION (central de suporte)', codigo: 'TR-EXEMPL' + i, senha: 'Exemplo' + i + 'abc', link: 'https://nexumrh.github.io/TREINAMENTO-DATACON/?codigo=TR-EXEMPL' + i, expiraEm: H + 7 * DIA, emailOk: true, emailErro: null })) });

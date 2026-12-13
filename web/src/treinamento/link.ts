@@ -24,10 +24,11 @@ let S: Sessao | null = null;
 function telaEntrar(msg = '') {
   const q = new URLSearchParams(location.search), cod = q.get('codigo') || '';
   raiz().innerHTML = `<div class="cx"><div class="marca">DATACON <span>Treinamento</span></div>
-    <h1>Entrar no treinamento</h1><p class="mut">Digite o código e a senha que você recebeu do Admin Master.</p>
+    <h1>Entrar no treinamento</h1><p class="mut">Digite o código e a senha que você recebeu por e-mail ou mensagem.</p>
     <form id="f" class="col"><label>Código<input id="cod" autocomplete="off" placeholder="TR-XXXXXXXX" value="${esc(cod)}" required></label>
     <label>Senha<input id="sen" type="password" autocomplete="off" required></label>
     ${msg ? `<div class="erro">${esc(msg)}</div>` : ''}<button class="btn" id="ok">Entrar</button></form></div>`;
+  if (cod) (document.getElementById('sen') as HTMLInputElement).focus();
   (document.getElementById('f') as HTMLFormElement).onsubmit = async (e) => {
     e.preventDefault();
     const b = document.getElementById('ok') as HTMLButtonElement; b.disabled = true; b.textContent = 'Entrando…';

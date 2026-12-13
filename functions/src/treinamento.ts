@@ -10,14 +10,18 @@ import { createHash, randomBytes } from 'node:crypto';
 import { db, erro, exigirEmpresa, exigirPermissao, exigirPlataforma, CtxEmpresa, agora } from './contexto';
 import { chamada } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
-import { texto } from './lib/valida';
+import { texto, emailValido } from './lib/valida';
+import { enviarEmail, emailLigado } from './email';
 import {
-  CURSO_PAPEL, CURSO_LINK, MODULOS_EMPRESA, EstadoTreino, moduloPorId, moduloPublico, pendentes, corrigir, telasVistas, senhaLink, codigoLink,
+  CURSO_PAPEL, CURSO_LINK, CURSOS_EQUIPE, MODULOS_EMPRESA, EstadoTreino, moduloPorId, moduloPublico, pendentes, corrigir, telasVistas, senhaLink, codigoLink,
+  cursoDoPapel, enderecoLink,
 } from './lib/treinamento';
 
 const CFG = db.collection('plataforma').doc('treinamento');
 const LINKS = CFG.collection('links');
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+/** Site do treinamento (variável URL_TREINAMENTO do Worker, se um dia mudar de endereço). */
+const URL_TREINO = () => String(process.env.URL_TREINAMENTO || 'https://nexumrh.github.io/TREINAMENTO-DATACON/');
 
 let cache: { em: number; obrigatorio: boolean } = { em: 0, obrigatorio: true };
 async function obrigatorio(): Promise<boolean> {
@@ -138,12 +142,14 @@ export const treinamentoPlataforma = chamada('treinamentoPlataforma', async (req
   ]);
   return {
     obrigatorio: cfg.get('obrigatorio') !== false, motivo: cfg.get('motivo') || null, alteradoEm: cfg.get('alteradoEm') || null,
-    cursos: Object.entries(CURSO_LINK).map(([k, v]) => ({ k, nome: v.nome, modulos: nomesModulos(v.modulos) })),
+    cursos: Object.entries(CURSO_LINK).map(([k, v]) => ({ k, nome: v.nome, modulos: nomesModulos(v.modulos), equipe: CURSOS_EQUIPE.includes(k) })),
+    url: URL_TREINO(), emailLigado: emailLigado(),
     empresasLiberadas: (emp?.docs || []).map((d) => ({ tid: d.id, nome: String(d.get('nome') || d.id), ate: Number(d.get('treinamentoLiberado.ate')), motivo: d.get('treinamentoLiberado.motivo') || '' })),
     links: links.docs.map((d) => {
       const x = d.data() as any, cur = CURSO_LINK[x.curso];
       const feitos = (cur?.modulos || []).filter((id) => x.progresso?.modulos?.[id]?.aprovado);
-      return { codigo: d.id, nome: x.nome, curso: x.curso, cursoNome: cur?.nome || x.curso, criadoEm: x.criadoEm, expiraEm: x.expiraEm, revogado: !!x.revogado, ultimoAcesso: x.ultimoAcesso || null, concluidos: feitos.length, total: cur?.modulos.length || 0, concluidoEm: x.concluidoEm || null };
+      return { codigo: d.id, nome: x.nome, curso: x.curso, cursoNome: cur?.nome || x.curso, criadoEm: x.criadoEm, expiraEm: x.expiraEm, revogado: !!x.revogado, ultimoAcesso: x.ultimoAcesso || null, concluidos: feitos.length, total: cur?.modulos.length || 0, concluidoEm: x.concluidoEm || null,
+        link: enderecoLink(URL_TREINO(), d.id), email: x.email || null, empresaNome: x.empresaNome || null, emailEm: x.emailEm || null, emailErro: x.emailErro || null };
     }),
   };
 });
@@ -180,19 +186,90 @@ export const treinamentoLiberarEmpresa = chamada('treinamentoLiberarEmpresa', as
   return { ok: true, ate: ate || null };
 });
 
+interface AlvoLink { nome: string; curso: string; dias: number; email?: string | null; tid?: string | null; uid?: string | null; equipeUid?: string | null; empresaNome?: string | null }
+const chaveAlvo = (a: AlvoLink) => (a.tid && a.uid ? `E:${a.tid}:${a.uid}` : a.equipeUid ? `P:${a.equipeUid}` : null);
+
+/** Cria um link com código e senha (a senha só existe na resposta). Um link novo para a mesma pessoa cancela os anteriores dela. */
+async function criarLink(p: { uid: string; nome: string; papel: string }, a: AlvoLink) {
+  const codigo = codigoLink(randomBytes(8)), senha = senhaLink(randomBytes(10)), sal = randomBytes(12).toString('hex');
+  const chave = chaveAlvo(a), expiraEm = agora() + a.dias * 864e5;
+  const antigos = chave ? await LINKS.where('alvoChave', '==', chave).limit(20).get().catch(() => null) : null;
+  await db.runTransaction(async (tx) => {
+    const au = await prepararAuditoria(db, tx, 'plataforma');
+    for (const d of antigos?.docs || []) if (d.get('revogado') !== true) tx.update(d.ref, { revogado: true, sessaoHash: null, revogadoEm: agora(), revogadoMotivo: 'Link novo enviado' });
+    tx.create(LINKS.doc(codigo), {
+      nome: a.nome, curso: a.curso, sal, senhaHash: sha(sal + senha), criadoEm: agora(), criadoPor: p.nome, expiraEm, revogado: false, erros: 0, bloqueadoAte: 0, progresso: {},
+      email: a.email || null, tid: a.tid || null, uid: a.uid || null, equipeUid: a.equipeUid || null, empresaNome: a.empresaNome || null, alvoChave: chave,
+    });
+    au.registrar({ operacao: 'Link de treinamento criado', uid: p.uid, nome: p.nome, papel: p.papel, alvo: codigo, depois: { nome: a.nome, curso: a.curso, dias: a.dias, empresa: a.empresaNome || null } });
+    au.fechar();
+  });
+  return { codigo, senha, expiraEm, link: enderecoLink(URL_TREINO(), codigo) };
+}
+
 export const treinamentoLinkCriar = chamada('treinamentoLinkCriar', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']);
   const nome = texto(req.data?.nome, 80), curso = String(req.data?.curso || ''), dias = Math.max(1, Math.min(90, Math.floor(Number(req.data?.dias) || 7)));
   if (!nome) throw erro('invalid-argument', 'Escreva o nome de quem vai fazer o treinamento.');
   if (!CURSO_LINK[curso]) throw erro('invalid-argument', 'Escolha o treinamento.');
-  const codigo = codigoLink(randomBytes(8)), senha = senhaLink(randomBytes(10)), sal = randomBytes(12).toString('hex');
-  await db.runTransaction(async (tx) => {
-    const a = await prepararAuditoria(db, tx, 'plataforma');
-    tx.create(LINKS.doc(codigo), { nome, curso, sal, senhaHash: sha(sal + senha), criadoEm: agora(), criadoPor: p.nome, expiraEm: agora() + dias * 864e5, revogado: false, erros: 0, bloqueadoAte: 0, progresso: {} });
-    a.registrar({ operacao: 'Link de treinamento criado', uid: p.uid, nome: p.nome, papel: p.papel, alvo: codigo, depois: { nome, curso, dias } });
-    a.fechar();
-  });
-  return { codigo, senha, expiraEm: agora() + dias * 864e5 };
+  return criarLink(p, { nome, curso, dias });
+});
+
+/** Pessoas para mandar o link: a equipe SOLUTION (sem tid) ou a equipe ativa de uma empresa (nome, e-mail e papel). */
+export const treinamentoPessoas = chamada('treinamentoPessoas', async (req) => {
+  await exigirPlataforma(req, ['OWNER']);
+  const tid = String(req.data?.tid || '').trim();
+  if (!tid) {
+    const eq = await db.collection('plataforma').doc('equipe').collection('usuarios').where('ativo', '==', true).limit(300).get();
+    return { pessoas: eq.docs.map((d) => ({ id: d.id, nome: String(d.get('nome') || ''), email: d.get('email') || null, papel: String(d.get('papel') || ''), curso: d.get('papel') === 'OWNER' ? 'MASTER' : 'SOLUTION' })).sort((a, b) => a.nome.localeCompare(b.nome)) };
+  }
+  if (!/^[A-Za-z0-9_-]{3,60}$/.test(tid)) throw erro('invalid-argument', 'Empresa inválida.');
+  const T = db.collection('tenants').doc(tid), [t, ms] = await Promise.all([T.get(), T.collection('membros').where('status', '==', 'ATIVO').limit(500).get()]);
+  if (!t.exists) throw erro('not-found', 'Empresa não encontrada.');
+  return {
+    empresaNome: String(t.get('nome') || tid),
+    pessoas: ms.docs.map((d) => {
+      const e = (d.get('treinamento') || {}) as EstadoTreino, curso = cursoDoPapel(String(d.get('papel') || ''));
+      const faltam = curso ? pendentes(e, CURSO_PAPEL[curso]) : [];
+      return { id: d.id, nome: String(d.get('nome') || ''), email: d.get('email') || null, papel: String(d.get('papel') || ''), curso, concluido: !!curso && faltam.length === 0 };
+    }).sort((a, b) => a.papel.localeCompare(b.papel) || a.nome.localeCompare(b.nome)),
+  };
+});
+
+/** Gera um link com senha para cada pessoa escolhida e manda pelo e-mail cadastrado (quando o e-mail automático está ligado). */
+export const treinamentoLinkEnviar = chamada('treinamentoLinkEnviar', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const tid = String(req.data?.tid || '').trim(), dias = Math.max(1, Math.min(90, Math.floor(Number(req.data?.dias) || 7)));
+  const ids = [...new Set((Array.isArray(req.data?.ids) ? req.data.ids : []).map((x: unknown) => String(x)).filter((x: string) => /^[A-Za-z0-9_-]{6,128}$/.test(x)))].slice(0, 60) as string[];
+  const cursoEquipe = String(req.data?.curso || 'SOLUTION'), mandar = req.data?.enviarEmail !== false;
+  if (!ids.length) throw erro('invalid-argument', 'Escolha ao menos uma pessoa.');
+  if (!tid && !CURSOS_EQUIPE.includes(cursoEquipe)) throw erro('invalid-argument', 'Escolha o treinamento da equipe.');
+  if (tid && !/^[A-Za-z0-9_-]{3,60}$/.test(tid)) throw erro('invalid-argument', 'Empresa inválida.');
+  const T = tid ? db.collection('tenants').doc(tid) : null, t = T ? await T.get() : null;
+  if (T && !t?.exists) throw erro('not-found', 'Empresa não encontrada.');
+  const empresaNome = t ? String(t.get('nome') || tid) : null;
+  const resultado: { id: string; nome: string; email: string | null; cursoNome: string; codigo?: string; senha?: string; link?: string; expiraEm?: number; emailOk?: boolean; emailErro?: string | null; erro?: string }[] = [];
+  for (const id of ids) {
+    const d = T ? await T.collection('membros').doc(id).get() : await db.collection('plataforma').doc('equipe').collection('usuarios').doc(id).get();
+    const nome = String(d.get('nome') || ''), email = emailValido(String(d.get('email') || '')) ? String(d.get('email')) : null;
+    if (!d.exists || (T ? d.get('status') !== 'ATIVO' : d.get('ativo') !== true)) { resultado.push({ id, nome: nome || id, email, cursoNome: '', erro: 'Pessoa não encontrada ou inativa.' }); continue; }
+    const curso = T ? cursoDoPapel(String(d.get('papel') || '')) : cursoEquipe;
+    if (!curso) { resultado.push({ id, nome, email, cursoNome: '', erro: 'Esse papel não tem treinamento de venda.' }); continue; }
+    const cur = CURSO_LINK[curso];
+    const l = await criarLink(p, { nome, curso, dias, email, empresaNome, ...(T ? { tid, uid: id } : { equipeUid: id }) });
+    let emailOk = false, emailErro: string | null = null;
+    if (mandar) {
+      if (!email) emailErro = 'Sem e-mail cadastrado.';
+      else {
+        const corpo = `Olá, ${nome.split(' ')[0] || nome}!\n\nSeu treinamento do DATACON (${cur.nome}${empresaNome ? ' · ' + empresaNome : ''}) está liberado. Ele tem as telas do sistema explicadas com voz e uma prova no fim de cada parte.\n\nAbra: ${l.link}\nCódigo: ${l.codigo}\nSenha: ${l.senha}\n\nO link vale até ${new Date(l.expiraEm).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.${T ? ' O que você concluir aqui também libera as suas vendas no DATACON.' : ''}\n\nEquipe DATACON`;
+        const r = await enviarEmail(email, 'Seu treinamento do DATACON está liberado', corpo, 'treinamento-link');
+        emailOk = r.ok; emailErro = r.ok ? null : (r.erro || 'Não enviado').slice(0, 200);
+      }
+      await LINKS.doc(l.codigo).update({ emailEm: emailOk ? agora() : null, emailErro }).catch(() => null);
+    }
+    resultado.push({ id, nome, email, cursoNome: cur.nome, ...l, emailOk, emailErro });
+  }
+  return { resultado, emailLigado: emailLigado() };
 });
 
 export const treinamentoLinkRevogar = chamada('treinamentoLinkRevogar', async (req) => {
@@ -227,8 +304,17 @@ export const treinamentoLinkAbrir = chamada('treinamentoLinkAbrir', async (req) 
       return { errada: true } as const;
     }
     const token = randomBytes(24).toString('hex');
-    tx.update(ref, { erros: 0, sessaoHash: sha(token), sessaoExpira: agora() + 12 * 36e5, ultimoAcesso: agora() });
-    return { errada: false, token, nome: String(s.get('nome')), curso: String(s.get('curso')), progresso: s.get('progresso') || {} } as const;
+    // link de alguém da empresa: o que a pessoa já concluiu no sistema vale no link (e vice-versa, na conclusão)
+    const progresso = (s.get('progresso') || {}) as EstadoTreino, extra: Record<string, unknown> = {};
+    if (s.get('tid') && s.get('uid')) {
+      const m = await tx.get(db.collection('tenants').doc(String(s.get('tid'))).collection('membros').doc(String(s.get('uid'))));
+      const doSistema = ((m.get('treinamento') || {}) as EstadoTreino).modulos || {};
+      for (const [id, v] of Object.entries(doSistema)) if (v?.aprovado && !progresso.modulos?.[id]?.aprovado) {
+        progresso.modulos = { ...(progresso.modulos || {}), [id]: v }; extra[`progresso.modulos.${id}`] = v;
+      }
+    }
+    tx.update(ref, { erros: 0, sessaoHash: sha(token), sessaoExpira: agora() + 12 * 36e5, ultimoAcesso: agora(), ...extra });
+    return { errada: false, token, nome: String(s.get('nome')), curso: String(s.get('curso')), progresso } as const;
   });
   if (r.errada) throw erro('permission-denied', 'Código ou senha errados.');
   const cur = CURSO_LINK[r.curso];
@@ -261,7 +347,11 @@ export const treinamentoLinkConcluir = chamada('treinamentoLinkConcluir', async 
     const r = corrigir(m, req.data?.respostas);
     const novo = { nota: ant?.aprovado ? Math.max(r.nota, ant.nota) : r.nota, aprovado: !!ant?.aprovado || r.aprovado, em: agora(), versao: m.versao, tentativas: (Number(ant?.tentativas) || 0) + 1 };
     const faltam = pendentes({ ...e, modulos: { ...(e.modulos || {}), [m.id]: novo } }, cur.modulos);
+    const membro = s.get('tid') && s.get('uid') && MODULOS_EMPRESA.has(m.id) ? db.collection('tenants').doc(String(s.get('tid'))).collection('membros').doc(String(s.get('uid'))) : null;
+    const mm = membro ? await tx.get(membro) : null;
     tx.update(ref, { [`progresso.modulos.${m.id}`]: novo, ...(faltam.length === 0 && !s.get('concluidoEm') ? { concluidoEm: agora() } : {}) });
+    // aprovado pelo link libera as vendas da pessoa no sistema, como se tivesse feito pelo portal
+    if (membro && mm?.exists && novo.aprovado && !mm.get(`treinamento.modulos.${m.id}.aprovado`)) tx.update(membro, { [`treinamento.modulos.${m.id}`]: { ...novo, viaLink: s.id } });
     return { nota: r.nota, aprovado: r.aprovado, erradas: r.erradas, faltam };
   });
 });
