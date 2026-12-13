@@ -1733,6 +1733,21 @@ function somarVenda(acc, v, filtro) {
   for (const k of Object.keys(acc)) acc[k] = r2(acc[k]);
   return acc;
 }
+function ehSeguro(i) {
+  return /^SEG/i.test(String(i.codigo || "")) || /\bseguros?\b/i.test(String(i.descricao || ""));
+}
+function somarVendaMetas(acc, v) {
+  if (!VALIDAS.includes(v.status)) return acc;
+  for (const i of itensValidos(v)) {
+    const p = i.categoria === "APARELHO" ? "ap" : i.categoria === "CAPA" ? "cap" : i.categoria === "PELICULA" ? "pel" : ehSeguro(i) ? "seg" : "acs";
+    acc[`${p}Qtd`] += i.qtd;
+    acc[`${p}Rs`] += i.valor;
+    acc.totQtd += i.qtd;
+    acc.totRs += i.valor;
+  }
+  for (const k of Object.keys(acc)) acc[k] = r2(acc[k]);
+  return acc;
+}
 function progressoMeta(itens, real, diasPassados, diasMes, bonusExtra = 0) {
   const ritmo = diasPassados > 0 ? diasMes / diasPassados : 1;
   const linhas = itens.map((m) => {
@@ -1778,7 +1793,7 @@ function premiar(l, premios, minimo2 = 0) {
     return { ...x, premio: p ? { descricao: p.descricao, valor: p.valor } : null };
   });
 }
-var CATEGORIAS, VALIDAS, ABERTAS, vale, valorRegra, INDICADORES, zerados, bonusFaixa, CRITERIOS;
+var CATEGORIAS, VALIDAS, ABERTAS, vale, valorRegra, INDICADORES, zerados, PRODUTOS_METAS, zeradosMetas, indicadoresDeMetas, bonusFaixa, CRITERIOS;
 var init_comissoes = __esm({
   "../functions/src/lib/comissoes.ts"() {
     "use strict";
@@ -1798,6 +1813,18 @@ var init_comissoes = __esm({
       acessoriosValor: { nome: "Capas, pel\xEDculas e acess\xF3rios (R$)", tipo: "rs" }
     };
     zerados = () => ({ faturamento: 0, aparelhos: 0, aparelhosValor: 0, capas: 0, peliculas: 0, acessorios: 0, acessoriosValor: 0, outrosAcessoriosValor: 0 });
+    PRODUTOS_METAS = ["ap", "seg", "cap", "pel", "acs", "tot"];
+    zeradosMetas = () => Object.fromEntries(PRODUTOS_METAS.flatMap((p) => [[p + "Qtd", 0], [p + "Rs", 0]]));
+    indicadoresDeMetas = (m) => ({
+      faturamento: m.totRs,
+      aparelhos: m.apQtd,
+      aparelhosValor: m.apRs,
+      capas: m.capQtd,
+      peliculas: m.pelQtd,
+      acessorios: r2(m.acsQtd + m.segQtd),
+      acessoriosValor: r2(m.capRs + m.pelRs + m.acsRs + m.segRs),
+      outrosAcessoriosValor: r2(m.acsRs + m.segRs)
+    });
     bonusFaixa = (faixas, pct) => (faixas || []).reduce((v, f) => pct >= f.pct && f.valor > v ? f.valor : v, 0);
     CRITERIOS = {
       aparelhos: "Quantidade de aparelhos",
@@ -10789,6 +10816,9 @@ async function liberar2(mat, por, automatico = false) {
   await db.collection("metasPendentes").doc(String(s.get("tid"))).set({ em: agora() }, { merge: true }).catch(() => null);
   return env4;
 }
+async function liberadosMetas(tid) {
+  return new Set((await LOG.where("tid", "==", tid).get()).docs.filter((d) => d.get("situacao") === "APROVADO").map((d) => String(d.get("uid"))));
+}
 async function sincronizarLogins(tid, empresaNome, membros) {
   const atuais = new Map((await LOG.where("tid", "==", tid).get()).docs.map((d) => [String(d.get("uid")), d]));
   const auto = await aprovacaoAutomatica(), liberados = /* @__PURE__ */ new Set();
@@ -11543,22 +11573,40 @@ async function contagemConversao(tid, de, ate) {
   });
   return r;
 }
-async function enviarMinhasMetas(tid, mes) {
+async function realizadosMetas(tid, de, ate) {
+  const vs = (await T4(tid).collection("vendas").where("pagaEm", ">=", de).where("pagaEm", "<=", ate).get()).docs.map((d) => d.data()).filter((v) => VALIDAS.includes(v.status));
+  const r = {};
+  for (const v of vs) {
+    const k = String(v.vendedorUid || "");
+    if (!k) continue;
+    const x = r[k] ??= { total: zeradosMetas(), porLoja: {} };
+    somarVendaMetas(x.total, v);
+    if (v.lojaId) somarVendaMetas(x.porLoja[String(v.lojaId)] ??= zeradosMetas(), v);
+  }
+  return r;
+}
+async function enviarMinhasMetas(tid, mes, op = {}) {
   const dest = await destinoMetas(tid);
   if (!dest) return { ok: false, mensagem: "O envio ao Minhas Metas est\xE1 desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.", pessoas: 0 };
-  const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
+  const { de, ate } = limitesMes(mes), por = await realizadosMetas(tid, de, ate);
   const conv = await contagemConversao(tid, de, ate).catch(() => null);
+  const ant = op.rapido ? null : await (async () => {
+    const [a, m] = mes.split("-").map(Number), mesAnt = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, "0")}`, la = limitesMes(mesAnt);
+    return realizadosMetas(tid, la.de, mes === mesAtual() ? Math.min(la.ate, la.de + (agora() - de)) : la.ate);
+  })().catch(() => null);
   const [emp, lojasSnap, membros] = await Promise.all([T4(tid).get(), T4(tid).collection("lojas").get(), T4(tid).collection("membros").where("status", "==", "ATIVO").get()]);
   const lojas = lojasSnap.docs.filter((l) => l.get("ativa") !== false && l.get("situacao") !== "INATIVA").map((l) => ({ id: l.id, codigo: String(l.get("codigo") || l.id), nome: String(l.get("nome") || l.get("codigo") || "Loja") }));
   const master = (m) => m.get("origem") === "ADMIN_MASTER_TESTE";
-  const liberados = await sincronizarLogins(tid, String(emp.get("nome") || ""), membros.docs).catch(() => /* @__PURE__ */ new Set());
+  const liberados = await (op.rapido ? liberadosMetas(tid) : sincronizarLogins(tid, String(emp.get("nome") || ""), membros.docs)).catch(() => /* @__PURE__ */ new Set());
   const ms2 = membros.docs.filter((m) => !master(m) && ["VENDEDOR", "GERENTE"].includes(m.get("papel")) && m.get("cpf"));
+  const idsLojas = new Set(lojas.map((l) => l.id));
   const pessoas = ms2.map((m) => {
-    const i = por.VENDEDOR[m.id] || zerados();
-    return { uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), aprovado: liberados.has(m.id), lojas: m.get("lojas") || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento, ...conv ? { vendasQtd: conv[m.id]?.vendas || 0, perdidas: conv[m.id]?.perdidas || 0 } : {} };
+    const pm = por[m.id], tot = pm?.total || zeradosMetas(), i = indicadoresDeMetas(tot);
+    const porLoja = Object.fromEntries(Object.entries(pm?.porLoja || {}).filter(([id2]) => idsLojas.has(id2)));
+    return { uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf"), nome: m.get("nome"), papel: m.get("papel"), aprovado: liberados.has(m.id), lojas: m.get("lojas") || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento, ...conv ? { vendasQtd: conv[m.id]?.vendas || 0, perdidas: conv[m.id]?.perdidas || 0 } : {}, produtos: tot, porLoja, ...ant ? { anterior: ant[m.id]?.total || zeradosMetas(), anteriorPorLoja: Object.fromEntries(Object.entries(ant[m.id]?.porLoja || {}).filter(([id2]) => idsLojas.has(id2))) } : {} };
   });
   const donos = membros.docs.filter((m) => m.get("papel") === "ADMIN" || master(m)).map((m) => ({ uid: m.id, matricula: m.get("matricula") || "", cpf: m.get("cpf") || "", nome: m.get("nome") || "", aprovado: liberados.has(m.id) }));
-  const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, empresaCodigo: tid.startsWith("DEMO-") ? tid : emp.get("codigo") || codigoEmpresa(tid), empresaNome: emp.get("nome") || "", mes, enviadoEm: agora(), completo: true, lojas, pessoas, donos }), ts = String(agora());
+  const corpo = JSON.stringify({ origem: "DATACON", acao: "datacon", empresa: tid, empresaCodigo: tid.startsWith("DEMO-") ? tid : emp.get("codigo") || codigoEmpresa(tid), empresaNome: emp.get("nome") || "", mes, enviadoEm: agora(), completo: true, versaoMetas: 2, lojas, pessoas, donos }), ts = String(agora());
   const assinatura2 = createHmac2("sha256", dest.segredo).update(`${ts}.${corpo}`).digest("hex");
   const idMsg = randomBytes6(16).toString("hex"), assinaturaV2 = createHmac2("sha256", dest.segredo).update(`v2.${ts}.${idMsg}.datacon-metas.${corpo}`).digest("hex");
   let ok = false, msg = "";
@@ -11616,15 +11664,30 @@ var integracaoMetasAgendada = onSchedule({ schedule: "every 60 minutes", region:
   }
 });
 var PENDENTES = db.collection("metasPendentes");
+var MARCAS_METAS = db.collection("metasVendaMarca");
+var marcaVendaMetas = (v) => JSON.stringify([v.status, Number(v.total) || 0, v.vendedorUid || "", v.lojaId || "", (v.devolucoes || []).length, Number(v.pagaEm) || 0, (v.itens || []).length]);
 var metasPorVenda = onDocumentWritten({ document: "tenants/{tid}/vendas/{vid}", region: REGIAO }, async (ev2) => {
-  await PENDENTES.doc(String(ev2.params.tid)).set({ em: agora() }, { merge: true });
+  const tid = String(ev2.params.tid), vid = String(ev2.params.vid);
+  const v = ev2.data?.after?.exists ? ev2.data.after.data() : null, pg = Number(v?.pagaEm) || 0;
+  const ref = MARCAS_METAS.doc(`${tid}_${vid}`.replace(/\//g, "_").slice(0, 1400)), ant = await ref.get();
+  if (!pg && !ant.exists) return;
+  const marca = v ? marcaVendaMetas(v) : "";
+  if (ant.exists && ant.get("marca") === marca) return;
+  const mes = pg ? mesDe(pg) : String(ant.get("mes") || "");
+  if (!MES2.test(mes)) return;
+  const marcadaEm = agora();
+  await PENDENTES.doc(tid).set({ em: marcadaEm, meses: FieldValue.arrayUnion(mes) }, { merge: true });
+  const r = await enviarMinhasMetas(tid, mes, { rapido: true }).catch(() => ({ ok: false }));
+  if (!r.ok) return;
+  await ref.set({ marca, mes, tid, em: agora() });
+  const p = await PENDENTES.doc(tid).get();
+  if (p.exists && Number(p.get("em")) === marcadaEm) await p.ref.delete().catch(() => null);
 });
 var metasPendentesAgendada = onSchedule({ schedule: "every 5 minutes", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
-  const mes = mesAtual();
   for (const p of (await PENDENTES.limit(100).get()).docs) {
-    const marcada = Number(p.get("em")) || 0;
+    const marcada = Number(p.get("em")) || 0, meses = (p.get("meses") || []).filter((m) => MES2.test(m));
     const e = await T4(p.id).get();
-    if (e.exists && e.get("situacao") === "ATIVA") await enviarMinhasMetas(p.id, mes).catch(() => null);
+    if (e.exists && e.get("situacao") === "ATIVA") for (const m of meses.length ? [...new Set(meses)].sort() : [mesAtual()]) await enviarMinhasMetas(p.id, m).catch(() => null);
     const agoraP = await p.ref.get();
     if (!agoraP.exists || Number(agoraP.get("em")) <= marcada) await p.ref.delete().catch(() => null);
   }
