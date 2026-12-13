@@ -6,7 +6,7 @@
  * Os logins ficam em metasLogins/{matrícula}, só no servidor (as regras negam leitura e escrita).
  */
 import { db, auth, erro, exigirPlataforma, agora } from './contexto';
-import { chamada } from './comum';
+import { chamada, notificar } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { texto, emailValido } from './lib/valida';
 import { enviarEmail } from './email';
@@ -47,6 +47,17 @@ async function novoLinkPrimeiro(ref: FirebaseFirestore.DocumentReference, mat: s
   return `${URL_METAS()}#primeiro=${mat}.${t.token}`;
 }
 
+/** 13/12: avisa o administrador da empresa que pediu o acesso (ou todos os administradores ativos) quando o Admin Master decide. */
+export async function avisarAdminEmpresa(s: { get(c: string): any }, texto: string) {
+  const tid = String(s.get('tid') || ''); if (!tid || tid.startsWith('DEMO-')) return;
+  let para = [String(s.get('pedidoPorUid') || '')].filter(Boolean);
+  if (!para.length) para = (await db.collection('tenants').doc(tid).collection('membros').where('papel', '==', 'ADMIN').limit(20).get()).docs.filter((d) => d.get('status') === 'ATIVO' && !d.get('removido')).map((d) => d.id);
+  if (!para.length) return;
+  const lt = db.batch();
+  for (const u of para) notificar(lt, tid, u, 'MINHAS_METAS', texto, String(s.get('uid') || ''));
+  await lt.commit();
+}
+
 export async function aprovacaoAutomatica(): Promise<boolean> { return (await CFG.get()).get('auto') === true; }
 
 /** E-mail com o login do Minhas Metas e, enquanto a pessoa não criou a senha, o link do primeiro acesso. */
@@ -62,7 +73,7 @@ async function emailLogin(l: { nome: string; email: string; matricula: string; p
 }
 
 /** Libera o login (a senha anterior deixa de valer) e manda o e-mail com o link do primeiro acesso. */
-async function liberar(mat: string, por: { uid: string; nome: string }, automatico = false) {
+export async function liberar(mat: string, por: { uid: string; nome: string }, automatico = false) {
   const ref = LOG.doc(mat), s = await ref.get();
   if (!s.exists) throw erro('not-found', `Matrícula ${mat} não encontrada nos logins do Minhas Metas.`);
   await ref.update({ situacao: 'APROVADO', falhas: 0, falhasDia: 0, bloqueadoAte: 0, aprovadoEm: agora(), aprovadoPor: por.nome, aprovadoPorUid: por.uid, automatico, atualizadoEm: agora() });
@@ -112,7 +123,7 @@ export async function sincronizarLogins(tid: string, empresaNome: string, membro
 
 export const metasLoginsLista = chamada('metasLoginsLista', async (req) => {
   await exigirPlataforma(req, ['OWNER']);
-  const l = (await LOG.limit(3000).get()).docs.map((d) => ({ matricula: d.id, nome: d.get('nome') || '', email: d.get('email') || '', papel: d.get('papel') || '', empresaNome: d.get('empresaNome') || '', tid: d.get('tid') || '', origem: d.get('origem') || '', situacao: d.get('situacao') || 'PENDENTE', senhaPadrao: d.get('senhaPadrao') === true, aprovadoEm: d.get('aprovadoEm') || null, aprovadoPor: d.get('aprovadoPor') || null, automatico: d.get('automatico') === true, emailEm: d.get('emailEm') || null, emailErro: d.get('emailErro') || null, ultimoAcesso: d.get('ultimoAcesso') || null }));
+  const l = (await LOG.limit(3000).get()).docs.map((d) => ({ matricula: d.id, nome: d.get('nome') || '', email: d.get('email') || '', papel: d.get('papel') || '', empresaNome: d.get('empresaNome') || '', tid: d.get('tid') || '', origem: d.get('origem') || '', situacao: d.get('situacao') || 'PENDENTE', senhaPadrao: d.get('senhaPadrao') === true, aprovadoEm: d.get('aprovadoEm') || null, aprovadoPor: d.get('aprovadoPor') || null, automatico: d.get('automatico') === true, emailEm: d.get('emailEm') || null, emailErro: d.get('emailErro') || null, ultimoAcesso: d.get('ultimoAcesso') || null, pedidoPor: d.get('pedidoPor') || null, pedidoEm: d.get('pedidoEm') || null, motivoRecusa: d.get('motivoRecusa') || null, recusadoEm: d.get('recusadoEm') || null }));
   return { logins: l, auto: await aprovacaoAutomatica() };
 });
 
@@ -127,11 +138,13 @@ export const metasLoginsConfig = chamada('metasLoginsConfig', async (req) => {
   return { ok: true, auto };
 });
 
-/** APROVAR (libera e manda o link), REENVIAR (o e-mail; link novo para quem não criou a senha), SENHA_PADRAO (apaga a senha e manda um link novo) e BLOQUEAR. */
+/** RECUSAR (com motivo; o administrador da empresa é avisado e pode mandar de novo), APROVAR (libera e manda o link), REENVIAR (o e-mail; link novo para quem não criou a senha), SENHA_PADRAO (apaga a senha e manda um link novo) e BLOQUEAR. */
 export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']), acao = String(req.data?.acao || '');
   const mats = [...new Set((Array.isArray(req.data?.matriculas) ? req.data.matriculas : []).map(normMatricula).filter(Boolean))].slice(0, 300) as string[];
-  if (!['APROVAR', 'REENVIAR', 'SENHA_PADRAO', 'BLOQUEAR'].includes(acao)) throw erro('invalid-argument', 'Ação inválida.');
+  if (!['APROVAR', 'REENVIAR', 'SENHA_PADRAO', 'BLOQUEAR', 'RECUSAR'].includes(acao)) throw erro('invalid-argument', 'Ação inválida.');
+  const motivo = texto(req.data?.motivo, 200);
+  if (acao === 'RECUSAR' && motivo.length < 3) throw erro('invalid-argument', 'Escreva o motivo da recusa: o administrador da empresa recebe.');
   if (!mats.length) throw erro('invalid-argument', 'Escolha ao menos um login.');
   let ok = 0; const falhas: string[] = [];
   for (const mat of mats) {
@@ -140,6 +153,12 @@ export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
     if (acao === 'BLOQUEAR') {
       await ref.update({ situacao: 'BLOQUEADO', bloqueadoEm: agora(), bloqueadoPor: p.nome, atualizadoEm: agora() });
       await db.collection('metasPendentes').doc(String(s.get('tid'))).set({ em: agora() }, { merge: true }).catch(() => null);
+      await avisarAdminEmpresa(s, `O acesso de ${s.get('nome') || mat} ao Minhas Metas foi bloqueado pelo Admin Master.`).catch(() => null);
+      ok++;
+    } else if (acao === 'RECUSAR') {
+      if (s.get('situacao') !== 'PENDENTE') { falhas.push(`${s.get('nome') || mat}: só dá para recusar quem está aguardando`); continue; }
+      await ref.update({ situacao: 'RECUSADO', motivoRecusa: motivo, recusadoEm: agora(), recusadoPor: p.nome, atualizadoEm: agora() });
+      await avisarAdminEmpresa(s, `O Admin Master recusou o acesso de ${s.get('nome') || mat} ao Minhas Metas. Motivo: ${motivo}. Corrija e envie de novo em Minhas Metas > Equipe.`).catch(() => null);
       ok++;
     } else if (acao === 'REENVIAR') {
       if (s.get('situacao') !== 'APROVADO') { falhas.push(`${s.get('nome') || mat}: ainda não liberado`); continue; }
@@ -149,13 +168,15 @@ export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
       await ref.update({ emailEm: env.ok ? agora() : s.get('emailEm') || null, emailErro: env.ok ? null : (env.erro || 'Não enviado').slice(0, 200) });
       if (env.ok) ok++; else falhas.push(`${s.get('nome') || mat}: ${env.erro}`);
     } else {
+      if (acao === 'APROVAR' && s.get('situacao') === 'APROVADO') { falhas.push(`${s.get('nome') || mat}: já estava liberado`); continue; }
       const env = await liberar(mat, { uid: p.uid, nome: p.nome });
+      if (acao === 'APROVAR') await avisarAdminEmpresa(s, `O Admin Master liberou ${s.get('nome') || mat} no Minhas Metas. O link para criar a senha ${env.ok ? 'foi para o e-mail da pessoa' : 'não foi por e-mail: confira o e-mail do cadastro'}.`).catch(() => null);
       ok++; if (!env.ok) falhas.push(`${s.get('nome') || mat}: liberado, mas o e-mail não foi (${env.erro})`);
     }
   }
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, 'plataforma');
-    a.registrar({ operacao: `Minhas Metas: ${({ APROVAR: 'logins liberados', REENVIAR: 'e-mail do login reenviado', SENHA_PADRAO: 'novo link de primeiro acesso enviado', BLOQUEAR: 'logins bloqueados' } as Record<string, string>)[acao]}`, uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: mats.join(', ').slice(0, 300), depois: { quantidade: ok } });
+    a.registrar({ operacao: `Minhas Metas: ${({ RECUSAR: 'pedidos recusados', APROVAR: 'logins liberados', REENVIAR: 'e-mail do login reenviado', SENHA_PADRAO: 'novo link de primeiro acesso enviado', BLOQUEAR: 'logins bloqueados' } as Record<string, string>)[acao]}`, uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: mats.join(', ').slice(0, 300), depois: { quantidade: ok, ...(acao === 'RECUSAR' ? { motivo } : {}) } });
     a.fechar();
   });
   return { ok, falhas };
@@ -261,6 +282,7 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
   if (!s) throw falhaLogin('E1');
   const ref = s.ref;
   if (s.get('situacao') === 'BLOQUEADO') throw erro('permission-denied', 'O seu acesso ao Minhas Metas está bloqueado. Fale com o administrador.');
+  if (s.get('situacao') === 'RECUSADO') throw erro('permission-denied', 'O pedido do seu acesso ao Minhas Metas não foi aceito. Fale com o administrador da sua empresa.');
   if (s.get('situacao') !== 'APROVADO') throw erro('permission-denied', 'O seu acesso ao Minhas Metas ainda não foi liberado. Quando for, o login chega no seu e-mail.');
   if (Number(s.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', Number(s.get('bloqueadoAte')) - agora() > 36e5 ? 'Muitas tentativas erradas hoje. Tente de novo amanhã ou peça ao administrador um novo link.' : 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
   // 12/12: a senha pode ser a do Minhas Metas ou a mesma do DATACON (da própria pessoa); o limite de tentativas vale para as duas
