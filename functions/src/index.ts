@@ -57,3 +57,4 @@ export { nexumCreditoStatus, nexumCreditoVincular, nexumCreditoDesligar, nexumEn
 export { concluirPrimeiroAcesso } from './contratacao';
 export { linkTrocaEmail, verTrocaEmail, codigoTrocaEmail, confirmarTrocaEmail } from './trocaEmail';
 export { mmEquipe, mmPedirAcesso } from './metasEquipe';
+export { ferramentaTecnico, acaoFerramentaTecnico, copilotoTecnico } from './tecnicoMais';

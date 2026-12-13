@@ -480,22 +480,85 @@ export const expirarVendas = onSchedule({ schedule: 'every 10 minutes', region: 
       tx.update(d.ref, { status: 'CANCELADA', reservado: false, canceladoPor: sis.nome, canceladoEm: agora(), motivoCancelamento: 'Sem pagamento em até 1 hora', atualizadoEm: agora(), historico: FieldValue.arrayUnion(evento(sis, 'Ordem cancelada', 'Sem pagamento em até 1 hora')) });
     });
   }
-  for (const d of [...venc.docs, ...res.docs]) {
-    const T = d.ref.parent.parent!;
-    await db.runTransaction(async (tx) => {
-      const s = await tx.get(d.ref), v: any = s.data();
+  for (const d of [...venc.docs, ...res.docs]) await expirarVendaAgora(d.ref, sis);
+});
+
+/** Vence uma ordem que passou do prazo (orçamento ou reserva), como a rotina faz. Devolve o que aconteceu, ou '' se não estava vencida. */
+export async function expirarVendaAgora(ref: FirebaseFirestore.DocumentReference, sis: { uid: string; nome: string; papel?: string }): Promise<string> {
+  const T = ref.parent.parent!;
+  let feito = '';
+  await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref), v: any = s.data();
       const orc = v.status === 'ORCAMENTO' && v.validadeEm < agora(), reserva = RESERVAM.includes(v.status) && v.reservaAte < agora();
       if (!orc && !reserva) return;
+      feito = orc ? 'ORCAMENTO_VENCIDO' : (v.pagamentos || []).length ? 'RESERVA_VENCIDA' : 'CANCELADA';
       const L = v.reservado ? await lerItens(tx, T, v) : null;
-      if (L) liberar(tx, T, v, d.id, L, sis, orc ? 'Orçamento vencido' : 'Reserva vencida');
+      if (L) liberar(tx, T, v, ref.id, L, sis, orc ? 'Orçamento vencido' : 'Reserva vencida');
       // sem nenhum pagamento em 1 hora: a ordem é cancelada e some do caixa; com pagamento parcial fica "reserva vencida" para o SOLUTION resolver
       const cancela = reserva && !(v.pagamentos || []).length;
-      tx.update(d.ref, { status: orc ? 'ORCAMENTO_VENCIDO' : cancela ? 'CANCELADA' : 'RESERVA_VENCIDA', reservado: false, atualizadoEm: agora(), ...(cancela ? { canceladoPor: sis.nome, canceladoEm: agora(), motivoCancelamento: 'Sem pagamento em até 1 hora' } : {}),
+      tx.update(ref, { status: orc ? 'ORCAMENTO_VENCIDO' : cancela ? 'CANCELADA' : 'RESERVA_VENCIDA', reservado: false, atualizadoEm: agora(), ...(cancela ? { canceladoPor: sis.nome, canceladoEm: agora(), motivoCancelamento: 'Sem pagamento em até 1 hora' } : {}),
         historico: FieldValue.arrayUnion(evento(sis, orc ? 'Orçamento vencido' : cancela ? 'Ordem cancelada' : 'Reserva vencida: produtos liberados', cancela ? 'Sem pagamento em até 1 hora: produtos de volta ao estoque' : null)) });
-      if (reserva) notificar(tx, T.id, v.vendedorUid, cancela ? 'CANCELAMENTO' : 'RESERVA_VENCIDA', cancela ? `A ordem ${v.protocolo} foi cancelada: sem pagamento em até 1 hora. Os produtos voltaram ao estoque.` : `A reserva da venda ${v.protocolo} venceu com pagamento parcial. Fale com o SOLUTION.`, d.id);
-    });
+      if (reserva) notificar(tx, T.id, v.vendedorUid, cancela ? 'CANCELAMENTO' : 'RESERVA_VENCIDA', cancela ? `A ordem ${v.protocolo} foi cancelada: sem pagamento em até 1 hora. Os produtos voltaram ao estoque.` : `A reserva da venda ${v.protocolo} venceu com pagamento parcial. Fale com o SOLUTION.`, ref.id);
+  });
+  return feito;
+}
+
+/**
+ * Equipe técnica (Admin Master), pelo chamado técnico: destrava uma ordem parada em "aguardando" depois do prazo, ou um
+ * aparelho (IMEI) que ficou reservado por uma ordem que já não está pendente, ou que não saiu do estoque numa venda paga.
+ * Só faz o que a rotina ou o pagamento já fariam; o que muda fica na auditoria da empresa. Não mostra cliente nem valores.
+ */
+export async function destravarVendaTecnica(tid: string, d: { protocolo?: string; imei?: string }, quem: { uid: string; nome: string; papel: string }, motivo: string, executar: boolean) {
+  const T = db.collection('tenants').doc(tid);
+  const sis = { uid: quem.uid, nome: `${quem.nome} (equipe técnica DATACON)`, papel: 'PLATAFORMA' };
+  const auditar = (operacao: string, alvo: string) => db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    a.registrar({ operacao, uid: quem.uid, nome: sis.nome, papel: 'PLATAFORMA', alvo, motivo }); a.fechar();
+  });
+  if (d.protocolo) {
+    const { ref } = await ordemPorProtocolo(tid, d.protocolo), s = await ref.get(), v: any = s.data();
+    if (!v) throw erro('not-found', 'Ordem não encontrada.');
+    const prazo = RESERVAM.includes(v.status) ? Number(v.reservaAte) || 0 : v.status === 'ORCAMENTO' ? Number(v.validadeEm) || 0 : 0;
+    const info = { protocolo: v.protocolo, situacao: STATUS_VENDA[v.status]?.rotulo || v.status, loja: v.lojaNome || '', prazo: prazo || null };
+    if (!prazo) return { ...info, travada: false, explicacao: 'Esta ordem não está parada em "aguardando": não há o que destravar aqui.' };
+    if (prazo > agora()) return { ...info, travada: false, explicacao: `Ainda está no prazo (até ${new Date(prazo).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}). Depois disso ela pode ser destravada.` };
+    if (!executar) return { ...info, travada: true, explicacao: (v.pagamentos || []).length ? 'Passou do prazo com pagamento parcial: os produtos voltam ao estoque e a ordem fica "reserva vencida" para a loja resolver.' : 'Passou do prazo sem pagamento: a ordem é cancelada e os produtos voltam ao estoque, como a rotina faz.' };
+    const r = await expirarVendaAgora(ref, sis);
+    if (r) await auditar(`Equipe técnica destravou a ordem ${v.protocolo} (${r === 'CANCELADA' ? 'cancelada por falta de pagamento' : r === 'RESERVA_VENCIDA' ? 'reserva vencida' : 'orçamento vencido'})`, String(v.protocolo));
+    return { ...info, travada: false, feito: r, explicacao: r ? 'Ordem destravada.' : 'A ordem já tinha sido destravada.' };
   }
-});
+  const imei = String(d.imei || '').replace(/\D/g, '');
+  if (imei.length < 14) throw erro('invalid-argument', 'Informe o número da ordem ou o IMEI (15 números).');
+  const q = await T.collection('aparelhos').where('imei', '==', imei).limit(3).get();
+  if (!q.size) throw erro('not-found', 'Nenhum aparelho com este IMEI nesta empresa.');
+  const ap = q.docs[0], res = ap.get('reserva'), vRef = res?.id ? T.collection('vendas').doc(String(res.id)) : null, vs = vRef ? await vRef.get() : null, v: any = vs?.data();
+  const info = { imei, codigo: ap.get('codigo') || '', aparelho: `${ap.get('marca') || ''} ${ap.get('modelo') || ''}`.trim(), situacao: String(ap.get('status')), ordem: v?.protocolo || res?.protocolo || null, situacaoOrdem: v ? STATUS_VENDA[v.status]?.rotulo || v.status : null };
+  let caso: '' | 'liberar' | 'vencer' | 'baixar' = '', explicacao = '';
+  if (ap.get('status') === 'RESERVADO') {
+    if (!v) { caso = 'liberar'; explicacao = 'Está reservado por uma ordem que não existe mais: volta a ficar disponível.'; }
+    else if (RESERVAM.includes(v.status)) { if ((Number(v.reservaAte) || 0) < agora()) { caso = 'vencer'; explicacao = `Reservado pela ordem ${v.protocolo}, que passou do prazo: a ordem é destravada e o aparelho volta ao estoque.`; } else explicacao = `Reservado pela ordem ${v.protocolo}, que ainda está no prazo de pagamento.`; }
+    else if (v.status === 'PAGA') { caso = 'baixar'; explicacao = `A ordem ${v.protocolo} está paga, mas o aparelho não saiu do estoque: ele é baixado como vendido.`; }
+    else { caso = 'liberar'; explicacao = `Reservado pela ordem ${v.protocolo}, que está "${info.situacaoOrdem}": volta a ficar disponível.`; }
+  } else explicacao = `O aparelho está "${info.situacao}": não está preso por reserva.`;
+  if (!executar || !caso) return { ...info, travada: !!caso, explicacao };
+  if (caso === 'vencer') { const r = await expirarVendaAgora(vRef!, sis); if (r) await auditar(`Equipe técnica destravou a ordem ${v.protocolo} pelo IMEI`, String(v.protocolo)); return { ...info, travada: false, feito: r || 'nada', explicacao: 'Destravado.' }; }
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ap.ref), cfg = caso === 'baixar' ? (await tx.get(T)).get('config') || {} : {};
+    if (s.get('status') !== 'RESERVADO' || (s.get('reserva')?.id || '') !== (res?.id || '')) throw erro('failed-precondition', 'O aparelho mudou enquanto você olhava. Confira de novo.');
+    const a = await prepararAuditoria(db, tx, `tenants/${tid}`), base = { itemTipo: 'APARELHO', itemId: s.id, codigo: s.get('codigo'), imei: s.get('imei'), descricao: `${s.get('marca')} ${s.get('modelo')}`, lojaId: s.get('lojaId'), uid: quem.uid, nome: sis.nome, papel: 'PLATAFORMA', em: agora() };
+    if (caso === 'liberar') {
+      tx.update(s.ref, { status: 'DISPONIVEL', reserva: FieldValue.delete(), ultimaMovEm: agora() });
+      tx.create(T.collection('movimentacoes').doc(), { ...base, tipo: 'RESERVA_LIBERADA', qtd: 0, statusAntes: 'RESERVADO', statusDepois: 'DISPONIVEL', protocolo: info.ordem, motivo: `Equipe técnica: ${motivo}` });
+      a.registrar({ operacao: 'Equipe técnica liberou aparelho preso em reserva', uid: quem.uid, nome: sis.nome, papel: 'PLATAFORMA', loja: s.get('lojaId'), alvo: `${s.get('codigo')} · IMEI ${imei}`, motivo });
+    } else {
+      tx.update(s.ref, { status: 'VENDIDO', reserva: FieldValue.delete(), venda: { id: vRef!.id, protocolo: v.protocolo, clienteId: v.clienteId || null, em: Number(v.pagaEm) || agora() }, garantiaAte: (Number(v.pagaEm) || agora()) + (Number(cfg.garantiaDias) || 90) * DIA, ultimaMovEm: agora() });
+      tx.create(T.collection('movimentacoes').doc(), { ...base, tipo: 'VENDA', qtd: -1, statusAntes: 'RESERVADO', statusDepois: 'VENDIDO', protocolo: v.protocolo, vendedorUid: v.vendedorUid || null, motivo: `Equipe técnica: ${motivo}` });
+      a.registrar({ operacao: 'Equipe técnica baixou aparelho de venda paga que ficou no estoque', uid: quem.uid, nome: sis.nome, papel: 'PLATAFORMA', loja: s.get('lojaId'), alvo: `${s.get('codigo')} · IMEI ${imei}`, protocolo: v.protocolo, motivo });
+    }
+    a.fechar();
+  });
+  return { ...info, travada: false, feito: caso, explicacao: caso === 'liberar' ? 'Aparelho liberado: está disponível de novo.' : 'Aparelho baixado como vendido.' };
+}
 
 // ======================= Cancelamento administrativo pela plataforma (item 6) =======================
 async function ordemPorProtocolo(tid: string, protocolo: string) {

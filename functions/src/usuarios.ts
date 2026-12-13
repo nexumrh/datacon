@@ -400,3 +400,28 @@ export const selecionarEmpresa = chamada('selecionarEmpresa', async (req) => {
   });
   return { ok: true };
 });
+
+/**
+ * Equipe técnica (Admin Master), pelo chamado técnico: gera um link de ativação novo para um cadastro que ainda não foi
+ * ativado e manda só para o e-mail do cadastro (o link nunca volta para a plataforma). O link anterior deixa de valer.
+ */
+export async function reenviarAtivacaoPlataforma(tid: string, conviteId: string, quem: { uid: string; nome: string }, motivo: string) {
+  let dest: { email: string | null; nome: string; papel: string } = { email: null, nome: '', papel: '' }, empresa = '';
+  const res = await db.runTransaction(async (tx) => {
+    const T = db.collection('tenants').doc(tid), ref = T.collection('convites').doc(conviteId), [cv, t] = await Promise.all([tx.get(ref), tx.get(T)]);
+    if (!cv.exists) throw erro('not-found', 'Cadastro não encontrado.');
+    if (cv.get('status') !== 'AGUARDANDO_ATIVACAO') throw erro('failed-precondition', 'Este cadastro não está aguardando ativação.');
+    dest = { email: cv.get('email') || null, nome: String(cv.get('nome')), papel: String(cv.get('papel')) }; empresa = String(t.get('nome') || '');
+    if (!dest.email) throw erro('failed-precondition', 'O cadastro não tem e-mail. O administrador da empresa gera o link na tela de usuários.');
+    const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    if (cv.get('tokenHash')) tx.delete(ATIVACOES.doc(String(cv.get('tokenHash'))));
+    const at = emitirAtivacao(tx, tid, conviteId);
+    tx.update(ref, { tokenHash: at.hash, ativacaoExpira: at.expiraEm, linkPendente: false });
+    a.registrar({ operacao: 'Equipe técnica reenviou o link de cadastro', uid: quem.uid, nome: `${quem.nome} (equipe técnica DATACON)`, papel: 'PLATAFORMA', alvo: dest.nome, motivo });
+    a.fechar();
+    return { link: at.link, expiraEm: at.expiraEm };
+  });
+  const matricula = await reservarMatriculaConvite(tid, conviteId, dest.email || '').catch(() => null);
+  const r = await emailAcesso({ ...dest, empresa, link: res.link, expiraEm: res.expiraEm, matricula });
+  return { emailEnviado: r.emailEnviado, emailErro: r.emailErro || null, email: String(dest.email).replace(/^(.).*(@.*)$/, '$1***$2'), nome: dest.nome, expiraEm: res.expiraEm };
+}

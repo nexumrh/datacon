@@ -224,3 +224,35 @@ export const enviarFechamentoCaixa = chamada('enviarFechamentoCaixa', async (req
   await col(c, 'caixas').doc(cx.id).update({ fechamentoEnviado: FieldValue.arrayUnion({ em: agora(), por: c.nome, para: enviados }) }).catch(() => null);
   return { enviados, falhas };
 });
+
+/** Caixas abertos da empresa para a equipe técnica: só código, loja, operador e quando abriu (sem valores). */
+export async function caixasAbertosTecnico(tid: string) {
+  const q = await db.collection('tenants').doc(tid).collection('caixas').where('status', '==', 'ABERTO').limit(50).get();
+  return q.docs.map((d) => ({ id: d.id, codigo: d.get('codigo') || '', loja: d.get('lojaNome') || '', operador: d.get('operadorNome') || '', abertoEm: Number(d.get('abertoEm') || d.get('criadoEm')) || null }))
+    .sort((a, b) => (a.abertoEm || 0) - (b.abertoEm || 0));
+}
+
+/**
+ * Equipe técnica (Admin Master), pelo chamado técnico: fecha um caixa que ficou ABERTO por problema no fechamento.
+ * Fecha com o valor que o sistema espera em cada forma (a equipe técnica não vê nem digita valores da empresa), marca o
+ * fechamento como feito pela equipe técnica, pede a conferência ao administrador da empresa e registra na auditoria.
+ */
+export async function fecharCaixaTecnico(tid: string, caixaId: string, quem: { uid: string; nome: string }, motivo: string) {
+  const T = db.collection('tenants').doc(tid);
+  const lanc = (await T.collection('lancamentosCaixa').where('caixaId', '==', caixaId).get()).docs.map((x) => x.data() as Lancamento);
+  return db.runTransaction(async (tx) => {
+    const ref = T.collection('caixas').doc(caixaId), cx = await tx.get(ref);
+    if (!cx.exists) throw erro('not-found', 'Caixa não encontrado.');
+    if (cx.get('status') !== 'ABERTO') throw erro('failed-precondition', 'Este caixa já está fechado.');
+    const { esperado, totais } = esperadoCaixa(cx.get('valorInicial'), lanc), contado = { ...esperado }, div = divergenciasCaixa(esperado, contado);
+    const obs = `Fechado pela equipe técnica DATACON (${quem.nome}): ${motivo}. Conferência do dinheiro pendente pela empresa.`;
+    const a = await prepararAuditoria(db, tx, `tenants/${tid}`);
+    tx.update(ref, { status: 'FECHADO', fechadoEm: agora(), fechadoPor: `${quem.nome} (equipe técnica DATACON)`, fechadoUid: quem.uid,
+      fechamento: { esperado, contado, divergencias: div, totais, obs, quantidadeLancamentos: lanc.length, pelaEquipeTecnica: true, conferirPelaEmpresa: true } });
+    notificar(tx, tid, 'ADMIN', 'DIVERGENCIA_CAIXA', `A equipe técnica DATACON fechou o caixa ${cx.get('codigo')} (${cx.get('lojaNome')}, ${cx.get('operadorNome')}) que tinha ficado aberto. Fechou com o valor esperado pelo sistema: confira o dinheiro e registre a diferença, se houver. Motivo: ${motivo}`, ref.id, cx.get('lojaId'));
+    if (cx.get('operadorUid')) notificar(tx, tid, String(cx.get('operadorUid')), 'CAIXA', `A equipe técnica fechou o seu caixa ${cx.get('codigo')} que tinha ficado aberto. Você já pode abrir um caixa novo.`, ref.id, cx.get('lojaId'));
+    a.registrar({ operacao: 'Equipe técnica fechou caixa que ficou aberto', uid: quem.uid, nome: `${quem.nome} (equipe técnica DATACON)`, papel: 'PLATAFORMA', loja: cx.get('lojaId'), alvo: cx.get('codigo'), motivo });
+    a.fechar();
+    return { codigo: String(cx.get('codigo') || ''), loja: String(cx.get('lojaNome') || ''), operador: String(cx.get('operadorNome') || '') };
+  });
+}
