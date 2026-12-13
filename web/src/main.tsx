@@ -6,6 +6,7 @@ import { ProvedorSessao, useSessao } from './sessao';
 import { ProvedorToast } from './ui';
 import Entrar from './paginas/Entrar';
 import Codigo from './paginas/Codigo';
+import PrimeiroAcesso, { primeiroAcessoAberto } from './paginas/PrimeiroAcesso';
 import Cadastro from './paginas/Cadastro';
 import Ativar from './paginas/Ativar';
 import Empresas from './paginas/Empresas';
@@ -42,6 +43,8 @@ function Exige({ children, quem }: { children: JSX.Element; quem: 'logado' | 'pl
   if (quem === 'plataforma' && !s.plat) return <Navigate to="/empresas" replace />;
   if (quem === 'empresa' && s.plat && !s.tid) return portalEmpresa ? <EntrarTesteAuto /> : <Navigate to="/plataforma" replace />;
   if (quem === 'empresa' && !s.tid) return <Navigate to="/empresas" replace />;
+  // dono que contratou pelo site: completa o primeiro acesso (senha nova, endereço, lojas e equipe) antes de usar
+  if (quem === 'empresa' && !s.plat && s.membro?.papel === 'ADMIN' && ((s.membro as any).primeiroAcesso === true || primeiroAcessoAberto())) return <PrimeiroAcesso />;
   if (quem === 'empresa') return <GuardaBloqueio>{children}</GuardaBloqueio>;
   return children;
 }

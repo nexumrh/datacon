@@ -14,6 +14,7 @@ import { TabelaAuditoria } from '../plataforma/paginas';
 import { NOME_PAPEL, PAPEIS_EMPRESA, MODULOS, ACOES, PADRAO, NUNCA, NINGUEM, PapelEmpresa, Chave, podeCadastrarPapel } from '@nucleo/perms';
 import { UFS, cpfValido } from '@nucleo/valida';
 import { MaquininhaIntegrada } from './maquininha';
+import { buscarCep, mascaraCep } from '../cep';
 import { FinanciamentoNexumCell } from './creditoNexum';
 
 const Carregando = () => <p className="mut">Carregando…</p>;
@@ -74,8 +75,21 @@ export function Lojas() {
   const s = useSessao(), lojas = useLojas(), toast = useToast();
   const [f, setF] = useState<any>(null); const [sit, setSit] = useState<any>(null); const [motivo, setMotivo] = useState('');
   const vazio = { nome: '', cnpj: '', logradouro: '', numero: '', bairro: '', cidade: '', uf: 'PR', cep: '', telefone: '', responsavel: '' };
+  const [cepMsg, setCepMsg] = useState('');
+  const editar = (l: any) => setF({ id: l.id, nome: l.nome, cnpj: l.cnpj ? mascaraCnpj(l.cnpj) : '', ...l.endereco, cep: mascaraCep(l.endereco?.cep || ''), telefone: mascaraTel(l.telefone || ''), responsavel: l.responsavel });
+  // CEP completo: busca rua, bairro, cidade e UF sozinho (dá para corrigir à mão)
+  async function mudarCep(v: string) {
+    const cep = mascaraCep(v); setF((x: any) => ({ ...x, cep })); setCepMsg('');
+    if (cep.replace(/\D/g, '').length !== 8) return;
+    setCepMsg('Buscando o endereço…');
+    const r = await buscarCep(cep);
+    if (!r) { setCepMsg('Não achamos este CEP. Preencha o endereço à mão.'); return; }
+    setF((x: any) => ({ ...x, logradouro: r.logradouro || x.logradouro, bairro: r.bairro || x.bairro, cidade: r.cidade || x.cidade, uf: r.uf || x.uf })); setCepMsg('Endereço preenchido pelo CEP. Confira e coloque o número.');
+  }
+  // nome igual ao de uma loja que já existe: completa a loja existente em vez de criar outra igual
+  const igual = f && !f.id && (lojas || []).find((l) => l.nome.trim().toLowerCase() === String(f.nome || '').trim().toLowerCase());
   return <div className="col">
-    <Topo titulo="Lojas" sub="Lojas e filiais da empresa. Cada loja tem os próprios registros operacionais." acoes={s.pode('lojas.cadastrar') && <button className="btn" onClick={() => setF(vazio)}>Nova loja</button>} />
+    <Topo titulo="Lojas" sub="Lojas e filiais da empresa. Cada loja tem os próprios registros operacionais." acoes={s.pode('lojas.cadastrar') && <button className="btn" onClick={() => { setCepMsg(''); setF(vazio); }}>Nova loja</button>} />
     {lojas && <div className="kpis"><Kpi rotulo="Lojas" valor={lojas.length} icone={<Store />} /><Kpi rotulo="Ativas" valor={lojas.filter((l) => l.situacao === 'ATIVA').length} icone={<Store />} tom="ok" /><Kpi rotulo="Desativadas" valor={lojas.filter((l) => l.situacao !== 'ATIVA').length} icone={<Store />} tom="neutro" /></div>}
     {!lojas ? <Carregando /> : !lojas.length ? <div className="card"><Vazio icone={<Store />} titulo="Nenhuma loja">Cadastre a primeira loja em “Nova loja”.</Vazio></div> :
       <div className="grade g3">
@@ -83,12 +97,20 @@ export function Lojas() {
           <div className="linha entre" style={{ alignItems: 'flex-start' }}><div className="linha" style={{ gap: 10 }}><span className="kpi-ic"><Store size={18} /></span><div className="col" style={{ gap: 0 }}><b>{l.nome}</b><span className="peq mut mono">{l.codigo}{l.cnpj ? ` · ${fmtCnpj(l.cnpj)}` : ''}</span></div></div><SeloStatus s={l.situacao} /></div>
           <div className="peq linha" style={{ gap: 6, alignItems: 'flex-start' }}><MapPin size={14} style={{ flexShrink: 0, marginTop: 2 }} /><span>{l.endereco?.logradouro}, {l.endereco?.numero} · {l.endereco?.bairro} · {l.endereco?.cidade}/{l.endereco?.uf}</span></div>
           <div className="peq linha" style={{ gap: 14 }}><span className="linha" style={{ gap: 6 }}><User size={14} />{l.responsavel || 'Sem responsável'}</span>{l.telefone && <span className="linha" style={{ gap: 6 }}><Phone size={14} />{fmtTel(l.telefone)}</span>}</div>
-          <div>{s.pode('lojas.alterar') && <div className="linha fim"><button className="btn sec sm" onClick={() => setF({ id: l.id, nome: l.nome, cnpj: l.cnpj ? mascaraCnpj(l.cnpj) : '', ...l.endereco, telefone: mascaraTel(l.telefone || ''), responsavel: l.responsavel })}>Alterar</button>
+          <div>{s.pode('lojas.alterar') && <div className="linha fim"><button className="btn sec sm" onClick={() => { setCepMsg(''); editar(l); }}>Alterar</button>
             <button className={'btn sm ' + (l.situacao === 'ATIVA' ? 'perigo' : 'sec')} onClick={() => { setSit(l); setMotivo(''); }}>{l.situacao === 'ATIVA' ? 'Desativar' : 'Reativar'}</button></div>}</div></div>)}
       </div>}
-    {f && <Modal larga titulo={f.id ? 'Alterar loja' : 'Nova loja'} aoFechar={() => setF(null)} rodape={<BotaoAcao acao={async () => { await api('salvarLoja', f); toast('Loja salva'); setF(null); }}>Salvar</BotaoAcao>}>
+    {f && <Modal larga titulo={f.id ? 'Alterar loja' : 'Nova loja'} aoFechar={() => setF(null)} rodape={<BotaoAcao desabilitado={!!igual} acao={async () => { await api('salvarLoja', f); toast('Loja salva'); setF(null); }}>Salvar</BotaoAcao>}>
+      {!f.id && !!lojas?.length && <Campo rotulo="Completar uma loja que já existe" dica="As lojas que o administrador já criou aparecem aqui: escolha e preencha o endereço, sem criar outra igual.">
+        <select className="inp" value="" onChange={(e) => { const l = (lojas || []).find((x) => x.id === e.target.value); if (l) { setCepMsg(''); editar(l); } }}>
+          <option value="">Escolha a loja (ou cadastre uma nova abaixo)</option>
+          {(lojas || []).map((l) => <option key={l.id} value={l.id}>{l.nome} · {l.codigo}</option>)}
+        </select></Campo>}
+      {igual && <Aviso tipo="alerta">Já existe a loja <b>{igual.nome}</b> ({igual.codigo}). <button type="button" className="btn sec sm" onClick={() => editar(igual)}>Abrir para completar</button></Aviso>}
       <div className="grade g3">
-        <Campo rotulo="Nome da loja"><input className="inp" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo>
+        <Campo rotulo="Nome da loja"><input className="inp" list="lojas-existentes" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
+          <datalist id="lojas-existentes">{(lojas || []).map((l) => <option key={l.id} value={l.nome} />)}</datalist></Campo>
+        <Campo rotulo="CEP" dica={cepMsg || 'Digite o CEP: rua, bairro e cidade vêm sozinhos.'}><input className="inp" inputMode="numeric" value={f.cep} onChange={(e) => mudarCep(e.target.value)} /></Campo>
         <Campo rotulo="CNPJ (se a loja tiver)"><input className="inp" value={f.cnpj} onChange={(e) => setF({ ...f, cnpj: mascaraCnpj(e.target.value) })} /></Campo>
         <Campo rotulo="Telefone"><input className="inp" value={f.telefone} onChange={(e) => setF({ ...f, telefone: mascaraTel(e.target.value) })} /></Campo>
         <Campo rotulo="Rua"><input className="inp" value={f.logradouro} onChange={(e) => setF({ ...f, logradouro: e.target.value })} /></Campo>
@@ -96,7 +118,6 @@ export function Lojas() {
         <Campo rotulo="Bairro"><input className="inp" value={f.bairro} onChange={(e) => setF({ ...f, bairro: e.target.value })} /></Campo>
         <Campo rotulo="Cidade"><input className="inp" value={f.cidade} onChange={(e) => setF({ ...f, cidade: e.target.value })} /></Campo>
         <Campo rotulo="UF"><select className="inp" value={f.uf} onChange={(e) => setF({ ...f, uf: e.target.value })}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></Campo>
-        <Campo rotulo="CEP"><input className="inp" value={f.cep} onChange={(e) => setF({ ...f, cep: e.target.value })} /></Campo>
         <Campo rotulo="Responsável"><input className="inp" value={f.responsavel} onChange={(e) => setF({ ...f, responsavel: e.target.value })} /></Campo>
       </div>
     </Modal>}
