@@ -11633,11 +11633,13 @@ async function enviarMinhasMetas(tid, mes, op = {}) {
   const assinatura2 = createHmac2("sha256", dest.segredo).update(`${ts}.${corpo}`).digest("hex");
   const idMsg = randomBytes6(16).toString("hex"), assinaturaV2 = createHmac2("sha256", dest.segredo).update(`v2.${ts}.${idMsg}.datacon-metas.${corpo}`).digest("hex");
   let ok = false, msg = "";
+  const semLojaGer = ms2.filter((m) => m.get("papel") === "GERENTE" && !(m.get("lojas") || []).some((id2) => idsLojas.has(id2))).map((m) => String(m.get("nome") || m.get("matricula") || "Gerente").split(" ")[0]);
   try {
     const r = await fetch(dest.url, { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": assinatura2, "X-Datacon-Versao": "2", "X-Datacon-Id": idMsg, "X-Datacon-Destino": "datacon-metas", "X-Datacon-Assinatura-V2": assinaturaV2 }, body: corpo, signal: AbortSignal.timeout(2e4) });
     const j = await r.json().catch(() => ({}));
     ok = r.ok;
     msg = ok ? `${j.gravados ?? 0} pessoa(s) de ${j.escopos ?? lojas.length} loja(s) atualizada(s) no Minhas Metas` : j.erro || `HTTP ${r.status}`;
+    if (ok && semLojaGer.length) msg += `. Gerente sem loja no cadastro: ${semLojaGer.slice(0, 5).join(", ")}${semLojaGer.length > 5 ? ` e mais ${semLojaGer.length - 5}` : ""}. Escolha a loja dele em Usu\xE1rios.`;
   } catch (e) {
     msg = e?.name === "TimeoutError" ? "O servidor do Minhas Metas n\xE3o respondeu." : String(e?.message || e);
   }
