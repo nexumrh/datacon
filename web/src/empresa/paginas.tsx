@@ -111,7 +111,7 @@ export function Lojas() {
         <Campo rotulo="Nome da loja"><input className="inp" list="lojas-existentes" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
           <datalist id="lojas-existentes">{(lojas || []).map((l) => <option key={l.id} value={l.nome} />)}</datalist></Campo>
         <Campo rotulo="CEP" dica={cepMsg || 'Digite o CEP: rua, bairro e cidade vêm sozinhos.'}><input className="inp" inputMode="numeric" value={f.cep} onChange={(e) => mudarCep(e.target.value)} /></Campo>
-        <Campo rotulo="CNPJ (se a loja tiver)"><input className="inp" value={f.cnpj} onChange={(e) => setF({ ...f, cnpj: mascaraCnpj(e.target.value) })} /></Campo>
+        <Campo rotulo="CNPJ da loja" dica="Usado na nota fiscal (NFC-e). Matriz: o CNPJ da empresa. Filial: o CNPJ da filial."><input className="inp" value={f.cnpj} onChange={(e) => setF({ ...f, cnpj: mascaraCnpj(e.target.value) })} /></Campo>
         <Campo rotulo="Telefone"><input className="inp" value={f.telefone} onChange={(e) => setF({ ...f, telefone: mascaraTel(e.target.value) })} /></Campo>
         <Campo rotulo="Rua"><input className="inp" value={f.logradouro} onChange={(e) => setF({ ...f, logradouro: e.target.value })} /></Campo>
         <Campo rotulo="Número"><input className="inp" value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value })} /></Campo>
@@ -351,7 +351,7 @@ function ConfigFiscal() {
   const s = useSessao(), toast = useToast(), fx = s.empresa?.config?.fiscal || {}, cfg = fx.cfg || {};
   const [f, setF] = useState<any>({ habilitado: Boolean(fx.habilitado), ambiente: fx.ambiente || 'homologacao', token: '', regime: cfg.regime || 'SIMPLES', cfopPadrao: cfg.cfopPadrao || '5102', csosnPadrao: cfg.csosnPadrao || '102', cstIcmsPadrao: cfg.cstIcmsPadrao || '00', aliquotaIcms: cfg.aliquotaIcms || '', origem: cfg.origem || '0', ncm: { APARELHO: '85171300', CAPA: '', PELICULA: '', OUTRO: '', ...(cfg.ncm || {}) } });
   return <div className="card col"><div className="linha entre"><h2>Nota fiscal (NFC-e)</h2><BotaoAcao acao={async () => { await api('salvarConfigFiscal', f); toast('Configuração fiscal salva'); setF({ ...f, token: '' }); }}>Salvar</BotaoAcao></div>
-    <Aviso>A emissão usa o provedor fiscal Focus NFe. A empresa contrata a própria conta, cadastra lá o certificado digital A1, o CSC e a inscrição estadual de cada loja, e informa aqui o token. Cada loja emitente precisa ter o CNPJ no cadastro de lojas. Confirme NCM, CFOP e situação tributária com o seu contador.</Aviso>
+    <Aviso>A emissão usa o provedor fiscal Focus NFe. A empresa contrata a própria conta, cadastra lá o certificado digital A1, o CSC e a inscrição estadual de cada loja, e informa aqui o token. O CNPJ de cada loja fica no menu Lojas (Alterar); com uma loja só, a nota usa o CNPJ da empresa. Confirme NCM, CFOP e situação tributária com o seu contador.</Aviso>
     <div className="grade g4">
       <label className="linha"><input type="checkbox" checked={f.habilitado} onChange={(e) => setF({ ...f, habilitado: e.target.checked })} /> Emitir NFC-e</label>
       <Campo rotulo="Ambiente"><select className="inp" value={f.ambiente} onChange={(e) => setF({ ...f, ambiente: e.target.value })}><option value="homologacao">Homologação (testes, sem valor fiscal)</option><option value="producao">Produção</option></select></Campo>

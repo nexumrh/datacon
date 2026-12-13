@@ -9,7 +9,8 @@ import { chamada } from './comum';
 import { prepararAuditoria } from './lib/auditoria';
 import { cifrar, decifrar } from './lib/cifra';
 import { texto, soDigitos } from './lib/valida';
-import { montarNfce, validarNfce, ConfigFiscal } from './lib/nfce';
+import { montarNfce, validarNfce, cnpjEmitenteDe, ConfigFiscal } from './lib/nfce';
+import { REFS } from './plataforma';
 import { chaveDaEmpresa } from './chaves';
 
 const URL_FOCUS = { homologacao: 'https://homologacao.focusnfe.com.br', producao: 'https://api.focusnfe.com.br' } as const;
@@ -63,13 +64,18 @@ export const emitirNfce = chamada('emitirNfce', async (req) => {
   if (!v) throw erro('not-found', 'Venda não encontrada.');
   if (v.status !== 'PAGA') throw erro('failed-precondition', 'A NFC-e é emitida depois da venda paga.');
   if (['AUTORIZADA', 'PROCESSANDO'].includes(v.notaFiscal?.status)) throw erro('failed-precondition', 'Esta venda já tem nota emitida ou em processamento.');
-  const [t, loja, m] = await Promise.all([c.tenantRef.get(), c.tenantRef.collection('lojas').doc(v.lojaId).get(), metaFiscal(c).get()]);
+  const [t, loja, m, emp, ativas] = await Promise.all([c.tenantRef.get(), c.tenantRef.collection('lojas').doc(v.lojaId).get(), metaFiscal(c).get(),
+    REFS.EMPRESAS.doc(c.tid).get().catch(() => null), c.tenantRef.collection('lojas').where('situacao', '==', 'ATIVA').limit(2).get().catch(() => null)]);
   if (!t.get('config.fiscal.habilitado')) throw erro('failed-precondition', 'A emissão de NFC-e está desligada nesta empresa.');
+  if (!m.get('cfg')) throw erro('failed-precondition', 'A configuração da nota fiscal não foi salva. O administrador abre Configurações > Nota fiscal e toca em Salvar.');
+  // 13/12: sem CNPJ na loja, usa o CNPJ da empresa quando ela tem uma loja só; com várias, diz qual loja precisa do CNPJ
+  const emit = cnpjEmitenteDe({ nome: loja.get('nome'), cnpj: loja.get('cnpj') }, ativas?.size ?? 2, emp?.get('cnpj'));
+  if (!emit.cnpj) throw erro('failed-precondition', emit.problema || 'A loja da venda não tem CNPJ cadastrado.');
   const fiscalItens: Record<string, any> = {};
   for (const i of v.itens) { const p = await c.tenantRef.collection(i.itemTipo === 'APARELHO' ? 'aparelhos' : 'acessorios').doc(i.itemId).get(); fiscalItens[i.itemId] = { ncm: p.get('ncm'), cest: p.get('cest'), cfop: p.get('cfop'), tipo: p.get('tipo') }; }
   let cpf: string | null = null;
   if (v.clienteId && req.data?.cpfNaNota !== false) { const cl = await c.tenantRef.collection('clientes').doc(v.clienteId).get(); if (cl.exists && !cl.get('anonimizado')) cpf = decifrar<any>(await chaveDaEmpresa(c.tid), cl.get('dados')).cpf; }
-  const nota = montarNfce(v, String(loja.get('cnpj') || ''), m.get('cfg'), fiscalItens, cpf), inv = validarNfce(nota);
+  const nota = montarNfce(v, emit.cnpj, m.get('cfg'), fiscalItens, cpf), inv = validarNfce(nota);
   if (inv) throw erro('failed-precondition', inv);
   const tentativa = (v.notaFiscal?.tentativas || 0) + 1, ref = `${c.tid}-${v.protocolo}-${tentativa}`;
   await vRef.update({ notaFiscal: { status: 'PROCESSANDO', ref, tentativas: tentativa, atualizadaEm: agora() } });

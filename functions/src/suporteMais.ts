@@ -403,6 +403,8 @@ export const importarArtigosPadrao = chamada('importarArtigosPadrao', async (req
 });
 
 // ================================================================================================= IA do atendente
+/** 13/12: fatos fixos do sistema para a IA do suporte não mandar a pessoa ao lugar errado (caso real: CNPJ da loja na NFC-e). */
+const FATOS_SUPORTE = 'Fatos do sistema: o CNPJ de cada loja fica no menu Lojas (abrir a loja e tocar em Alterar), não em Configurações; com uma loja só, a nota usa o CNPJ da empresa. Provedor fiscal, token e NCMs ficam em Configurações > Nota fiscal. Só o administrador da empresa altera lojas e configurações. Não peça Ctrl+F5 para erro de cadastro ou de configuração, só quando a tela estiver desatualizada.';
 /** Resumo da conversa ou sugestão de resposta, pelo provedor de IA da plataforma. Não manda CPF nem telefone. */
 const semAcento = (t: string) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** Sem provedor de IA (ou com ele fora do ar): resumo e sugestão montados pela base de conhecimento e pelas respostas prontas. */
@@ -447,7 +449,7 @@ export const iaSuporte = chamada('iaSuporte', async (req) => {
   const contexto = `Sistema: DATACON (vendas de celulares, caixa, estoque com IMEI, clientes, notas fiscais, Minhas Metas). Usuário: ${primeiro(s.get('nome'))} (${s.get('papel')}) da empresa ${s.get('empresaNome')}. Assunto: ${s.get('assunto')}.`;
   const sistema = modo === 'resumo'
     ? 'Você ajuda a equipe do SOLUTION. Resuma o atendimento em português do Brasil, em até 6 linhas: 1) o que a pessoa precisa; 2) o que já foi feito; 3) humor da pessoa (calma, impaciente ou irritada) e se falou em cancelar; 4) próximo passo sugerido. Não invente fatos.'
-    : `Você escreve respostas para o atendente do SOLUTION mandar ao usuário. Português do Brasil, educado, direto, no máximo 6 linhas, com passo a passo numerado quando for instrução. Use os artigos da base quando servirem. Não prometa prazos nem devoluções de dinheiro. Não peça senha. Se não souber, sugira encaminhar à equipe técnica. Responda só com o texto da mensagem.\n\nArtigos da base:\n${base || '(nenhum)'}`;
+    : `Você escreve respostas para o atendente do SOLUTION mandar ao usuário. Português do Brasil, educado, direto, no máximo 6 linhas, com passo a passo numerado quando for instrução. Use os artigos da base quando servirem. Não prometa prazos nem devoluções de dinheiro. Não peça senha. Se não souber, sugira encaminhar à equipe técnica. Responda só com o texto da mensagem. ${FATOS_SUPORTE}\n\nArtigos da base:\n${base || '(nenhum)'}`;
   try { const t = (await chat(m, sistema, `${contexto}\n\nConversa:\n${conversa}`)).trim(); if (t) return { texto: t, modo }; } catch (e: any) {
     return { texto: await iaLocal(s, modo), modo, semIA: true, aviso: `A IA não respondeu (${/401|403/.test(String(e?.message)) ? 'chave recusada pelo provedor' : /429/.test(String(e?.message)) ? 'limite de uso atingido' : e?.name === 'TimeoutError' ? 'demorou demais' : String(e?.message || e).slice(0, 80)}): texto montado pela base de conhecimento.` };
   }
@@ -459,7 +461,7 @@ export async function respostaIAChat(pergunta: string): Promise<string | null> {
   if ((await configSuporte()).iaNoChat === false) return null;
   const m = await modelo().catch(() => null); if (!m || pergunta.trim().length < 8) return null;
   const base = (await artigosDaBase()).slice(0, 60).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 400)}`).join('\n');
-  const sis = `Você é o Assistente DATACON, que tira dúvidas de quem usa o sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, Minhas Metas). Responda em português do Brasil, em no máximo 6 linhas, com passo a passo numerado, USANDO SÓ as informações dos artigos abaixo. Se os artigos não respondem, se a pessoa relata erro, bloqueio, cobrança, cancelamento ou pede uma pessoa, responda exatamente NAO_SEI. Nunca peça senha nem dados de clientes.\n\nArtigos:\n${base || '(nenhum)'}`;
+  const sis = `Você é o Assistente DATACON, que tira dúvidas de quem usa o sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, Minhas Metas). Responda em português do Brasil, em no máximo 6 linhas, com passo a passo numerado, USANDO SÓ as informações dos artigos abaixo. ${FATOS_SUPORTE} Se os artigos não respondem, se a pessoa relata erro, bloqueio, cobrança, cancelamento ou pede uma pessoa, responda exatamente NAO_SEI. Nunca peça senha nem dados de clientes.\n\nArtigos:\n${base || '(nenhum)'}`;
   try { const t = (await chat(m, sis, pergunta.slice(0, 800))).trim(); return !t || /NAO_SEI|NÃO_SEI/i.test(t) ? null : t.slice(0, 1500); } catch { return null; }
 }
 
@@ -840,7 +842,7 @@ export const MODELOS_RESPOSTA: { titulo: string; atalho: string; texto: string; 
   { titulo: 'Etiquetas e impressora', atalho: 'etiqueta', texto: 'Em Etiquetas, escolha os itens e gere o PDF para imprimir. Na impressão, deixe a escala em 100% (sem "ajustar à página") e use o tamanho de papel da sua etiqueta.', etiquetas: ['Impressora'] },
   { titulo: 'Leitor de código / câmera', atalho: 'leitor', texto: 'O Leitor QR Code usa a câmera do celular: permita o uso da câmera quando o navegador pedir. O leitor USB funciona como teclado: clique no campo de código antes de ler.', etiquetas: ['Impressora'] },
   // ---- financeiro, fiscal e relatórios
-  { titulo: 'Nota fiscal (NFC-e)', atalho: 'nota', texto: 'A empresa configura o provedor fiscal em Configurações → Nota fiscal. A nota é emitida na venda depois do pagamento. Se a SEFAZ rejeitar, o motivo aparece na tela: corrija o cadastro e emita de novo. Me mande o print da rejeição, se precisar.', etiquetas: ['Fiscal'] },
+  { titulo: 'Nota fiscal (NFC-e)', atalho: 'nota', texto: 'O provedor fiscal e os NCMs ficam em Configurações → Nota fiscal, e o CNPJ de cada loja fica no menu Lojas (abra a loja e toque em Alterar). Com uma loja só, a nota usa o CNPJ da empresa. A nota é emitida na venda depois do pagamento. Se aparecer erro ou rejeição da SEFAZ, o motivo vem na tela: corrija e emita de novo. Me mande o print, se precisar.', etiquetas: ['Fiscal'] },
   { titulo: 'Metas e comissões', atalho: 'metas', texto: 'As metas e o bônus ficam no Minhas Metas (no primeiro acesso você cria a senha pelo link que chega no seu e-mail). As vendas pagas do DATACON entram lá sozinhas de hora em hora. A comissão fica confirmada quando a venda está paga.' },
   { titulo: 'Relatórios e exportar', atalho: 'relatorio', texto: 'Em Relatórios de estoque escolha o tipo e a loja; os números da empresa ficam em Administração empresarial (só administrador). As listas podem ser exportadas em planilha.' },
   { titulo: 'Mensalidade em atraso', atalho: 'mensalidade', texto: 'Identificamos mensalidade em aberto na {empresa}. Assim que o pagamento for confirmado, tudo é liberado na hora. Quer que eu mande os dados para pagamento?', etiquetas: ['Financeiro'] },
