@@ -12,7 +12,7 @@ import { texto, emailValido } from './lib/valida';
 import { enviarEmail } from './email';
 import { hashSenha, senhaConfere, senhaNovaOk, PRIMEIRO_DIAS, hashTokenMetas, novoTokenPrimeiro, tokenMetasConfere } from './lib/senhaMetas';
 import { ehMatricula, normMatricula, garantirMatriculaMembro, garantirMatriculaSuporte } from './matriculas';
-import { garantirMetasNoLogin } from './comissoes';
+import { garantirMetasNoLogin, ligarMetasLocal } from './comissoes';
 import { tidDemo } from './demo';
 
 const LOG = db.collection('metasLogins'), CFG = db.collection('plataforma').doc('metasLogins');
@@ -81,6 +81,8 @@ export async function liberar(mat: string, por: { uid: string; nome: string }, a
   const env = await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: mat, papel: s.get('papel'), empresaNome: s.get('empresaNome'), link }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
   await ref.update({ emailEm: env.ok ? agora() : null, emailErro: env.ok ? null : (env.erro || 'Não enviado').slice(0, 200) });
   await db.collection('metasPendentes').doc(String(s.get('tid'))).set({ em: agora() }, { merge: true }).catch(() => null);
+  // 13/12: com alguém liberado, o Minhas Metas da empresa liga sozinho (sem o administrador marcar a autorização)
+  await ligarMetasLocal(String(s.get('tid') || '')).catch(() => null);
   return env;
 }
 

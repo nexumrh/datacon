@@ -11224,6 +11224,7 @@ async function liberar2(mat, por, automatico = false) {
   const env4 = await emailLogin({ nome: s.get("nome"), email: s.get("email"), matricula: mat, papel: s.get("papel"), empresaNome: s.get("empresaNome"), link }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
   await ref.update({ emailEm: env4.ok ? agora() : null, emailErro: env4.ok ? null : (env4.erro || "N\xE3o enviado").slice(0, 200) });
   await db.collection("metasPendentes").doc(String(s.get("tid"))).set({ em: agora() }, { merge: true }).catch(() => null);
+  await ligarMetasLocal(String(s.get("tid") || "")).catch(() => null);
   return env4;
 }
 async function liberadosMetas(tid) {
@@ -12767,7 +12768,7 @@ var salvarIntegracaoMetas = chamada("salvarIntegracaoMetas", async (req) => {
     const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     const usa = escolheu ? usarPlataforma : ant.get("usarPlataforma") === true;
     tx.set(metaInt(c.tid), { ativo, url, ...k ? { segredo: cifrar(k, segredo) } : {}, ...escolheu ? { usarPlataforma, desligadoPelaEmpresa: !usarPlataforma, consentimento: { usarPlataforma, em: agora(), uid: c.uid, nome: c.nome } } : {}, atualizadoEm: agora(), atualizadoPor: c.nome }, { merge: true });
-    tx.set(db.collection("integracoesAtivas").doc(c.tid), { metas: ativo || usa, em: agora() }, { merge: true });
+    tx.set(db.collection("integracoesAtivas").doc(c.tid), { metas: ativo || usa || ant.get("mmLigado") === true, em: agora() }, { merge: true });
     a2.registrar({ operacao: escolheu && !ativo ? usarPlataforma ? "Empresa autorizou o envio ao Minhas Metas" : "Empresa desligou o envio ao Minhas Metas" : ativo ? "Integra\xE7\xE3o Minhas Metas ligada" : "Integra\xE7\xE3o Minhas Metas desligada", uid: c.uid, nome: c.nome, papel: c.papel, alvo: url || null, depois: { ativo, url, segredoTrocado: !!segredo, usarPlataforma: usa } });
     a2.fechar();
   });
@@ -12782,7 +12783,15 @@ async function destinoMetas(tid) {
 }
 async function metasLigadas(tid, cfg) {
   const m = cfg || await metaInt(tid).get();
-  return tid.startsWith("DEMO-") || m.get("usarPlataforma") === true || m.get("ativo") === true;
+  if (tid.startsWith("DEMO-") || m.get("usarPlataforma") === true || m.get("ativo") === true || m.get("mmLigado") === true) return true;
+  const lib = await db.collection("metasLogins").where("tid", "==", tid).where("situacao", "==", "APROVADO").limit(1).get().catch(() => null);
+  if (!lib || lib.empty) return false;
+  await ligarMetasLocal(tid).catch(() => null);
+  return true;
+}
+async function ligarMetasLocal(tid) {
+  if (!tid) return;
+  await Promise.all([metaInt(tid).set({ mmLigado: true, mmLigadoEm: agora() }, { merge: true }), db.collection("integracoesAtivas").doc(tid).set({ metas: true, em: agora() }, { merge: true })]);
 }
 var FILA_INT = db.collection("integracaoFila");
 var EVENTOS_INT = db.collection("integracaoEventos");
@@ -12834,7 +12843,7 @@ async function realizadosMetas(tid, de, ate) {
   return r;
 }
 async function enviarMinhasMetas(tid, mes, op = {}) {
-  if (!await metasLigadas(tid)) return { ok: false, mensagem: "O Minhas Metas est\xE1 desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.", pessoas: 0 };
+  if (!await metasLigadas(tid)) return { ok: false, mensagem: "Ningu\xE9m desta empresa est\xE1 liberado no Minhas Metas ainda. O administrador envia a equipe em Minhas Metas > Equipe e aprova\xE7\xE3o.", pessoas: 0 };
   const dest = await destinoMetas(tid);
   const { de, ate } = limitesMes(mes), por = await realizadosMetas(tid, de, ate);
   const conv = await contagemConversao(tid, de, ate).catch(() => null);
@@ -12898,7 +12907,7 @@ async function garantirMetasNoLogin(tid, liberadoEm = 0, opcional = false) {
   if (u?.ok === true && Number(u.em) > Math.max(agora() - 30 * 6e4, Number(liberadoEm) || 0)) return;
   if (e.get("situacao") !== "ATIVA") throw erro("failed-precondition", "A empresa deste login n\xE3o est\xE1 ativa no DATACON. Fale com o administrador.");
   const nome = String(e.get("nome") || "").trim(), quem2 = nome ? `A empresa ${nome}` : "A sua empresa";
-  if (!await metasLigadas(tid, cfg)) throw erro("failed-precondition", `${quem2} ainda n\xE3o ligou o Minhas Metas. Quem administra a empresa marca a autoriza\xE7\xE3o no DATACON, em Metas, no quadro do Minhas Metas. Depois \xE9 s\xF3 entrar de novo.`);
+  if (!await metasLigadas(tid, cfg)) throw erro("failed-precondition", `${quem2} ainda n\xE3o tem ningu\xE9m liberado no Minhas Metas. O administrador envia a equipe no DATACON, em Minhas Metas > Equipe e aprova\xE7\xE3o.`);
   const r = await enviarMinhasMetas(tid, mesAtual()).catch((x) => ({ ok: false, mensagem: String(x?.message || x), pessoas: 0 }));
   if (r.ok) return;
   if (u?.ok === true) return;
@@ -12913,6 +12922,7 @@ var statusIntegracaoMetas = chamada("statusIntegracaoMetas", async (req) => {
 var enviarMinhasMetasAgora = chamada("enviarMinhasMetasAgora", async (req) => {
   const c = await exigirEmpresa(req);
   exigirPermissao(c, "configuracoes.alterar");
+  await ligarMetasLocal(c.tid).catch(() => null);
   return enviarMinhasMetas(c.tid, mesAtual());
 });
 var integracaoMetasAgendada = onSchedule({ schedule: "every 60 minutes", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
@@ -16718,6 +16728,7 @@ var mmPedirAcesso = chamada("mmPedirAcesso", async (req) => {
       }).catch(() => null);
     }
   }
+  if (enviados) await ligarMetasLocal(c.tid).catch(() => null);
   if (enviados) await db.runTransaction(async (tx) => {
     const a2 = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     a2.registrar({ operacao: auto ? "Minhas Metas: equipe cadastrada (aprova\xE7\xE3o autom\xE1tica)" : "Minhas Metas: equipe enviada ao Admin Master", uid: c.uid, nome: c.nome, papel: c.papel, alvo: nomes.join(", ").slice(0, 300), depois: { quantidade: enviados, liberados } });

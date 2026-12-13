@@ -429,7 +429,7 @@ export const salvarIntegracaoMetas = chamada('salvarIntegracaoMetas', async (req
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     const usa = escolheu ? usarPlataforma : ant.get('usarPlataforma') === true;
     tx.set(metaInt(c.tid), { ativo, url, ...(k ? { segredo: cifrar(k, segredo) } : {}), ...(escolheu ? { usarPlataforma, desligadoPelaEmpresa: !usarPlataforma, consentimento: { usarPlataforma, em: agora(), uid: c.uid, nome: c.nome } } : {}), atualizadoEm: agora(), atualizadoPor: c.nome }, { merge: true });
-    tx.set(db.collection('integracoesAtivas').doc(c.tid), { metas: ativo || usa, em: agora() }, { merge: true });
+    tx.set(db.collection('integracoesAtivas').doc(c.tid), { metas: ativo || usa || ant.get('mmLigado') === true, em: agora() }, { merge: true });
     a.registrar({ operacao: escolheu && !ativo ? (usarPlataforma ? 'Empresa autorizou o envio ao Minhas Metas' : 'Empresa desligou o envio ao Minhas Metas') : ativo ? 'Integração Minhas Metas ligada' : 'Integração Minhas Metas desligada', uid: c.uid, nome: c.nome, papel: c.papel, alvo: url || null, depois: { ativo, url, segredoTrocado: !!segredo, usarPlataforma: usa } });
     a.fechar();
   });
@@ -454,7 +454,19 @@ export async function destinoMetas(tid: string) {
  */
 export async function metasLigadas(tid: string, cfg?: { get(c: string): any }) {
   const m = cfg || (await metaInt(tid).get());
-  return tid.startsWith('DEMO-') || m.get('usarPlataforma') === true || m.get('ativo') === true;
+  if (tid.startsWith('DEMO-') || m.get('usarPlataforma') === true || m.get('ativo') === true || m.get('mmLigado') === true) return true;
+  // 13/12 (pedido dela): o Minhas Metas fica dentro do DATACON, então não depende da autorização de envio. Basta a empresa ter
+  // alguém liberado no Minhas Metas (o administrador enviou e o Admin Master aprovou, ou a aprovação automática). A autorização
+  // continua valendo só para a cópia que sai para o app antigo da NexumCell (destinoMetas).
+  const lib = await db.collection('metasLogins').where('tid', '==', tid).where('situacao', '==', 'APROVADO').limit(1).get().catch(() => null);
+  if (!lib || lib.empty) return false;
+  await ligarMetasLocal(tid).catch(() => null);
+  return true;
+}
+/** 13/12: liga o Minhas Metas da empresa sozinho (gravação dentro do próprio DATACON e o envio de hora em hora), sem a marcação do administrador. */
+export async function ligarMetasLocal(tid: string) {
+  if (!tid) return;
+  await Promise.all([metaInt(tid).set({ mmLigado: true, mmLigadoEm: agora() }, { merge: true }), db.collection('integracoesAtivas').doc(tid).set({ metas: true, em: agora() }, { merge: true })]);
 }
 
 // ---------- Fase 5: registro dos envios ao Minhas Metas e fila de novas tentativas ----------
@@ -508,7 +520,7 @@ export async function realizadosMetas(tid: string, de: number, ate: number) {
  * rapido (13/12, envio na hora da baixa no caixa): só lê quem já tem o login liberado, sem acertar os logins (isso fica para o envio completo).
  */
 export async function enviarMinhasMetas(tid: string, mes: string, op: { rapido?: boolean } = {}) {
-  if (!(await metasLigadas(tid))) return { ok: false, mensagem: 'O Minhas Metas está desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.', pessoas: 0 };
+  if (!(await metasLigadas(tid))) return { ok: false, mensagem: 'Ninguém desta empresa está liberado no Minhas Metas ainda. O administrador envia a equipe em Minhas Metas > Equipe e aprovação.', pessoas: 0 };
   const dest = await destinoMetas(tid);
   const { de, ate } = limitesMes(mes), por = await realizadosMetas(tid, de, ate);
   // Fase 12: sem a contagem (falha na leitura), o envio segue sem os campos da conversão, e o Minhas Metas mantém os de antes
@@ -578,7 +590,7 @@ export async function garantirMetasNoLogin(tid: string, liberadoEm = 0, opcional
   if (u?.ok === true && Number(u.em) > Math.max(agora() - 30 * 60e3, Number(liberadoEm) || 0)) return;
   if (e.get('situacao') !== 'ATIVA') throw erro('failed-precondition', 'A empresa deste login não está ativa no DATACON. Fale com o administrador.');
   const nome = String(e.get('nome') || '').trim(), quem = nome ? `A empresa ${nome}` : 'A sua empresa';
-  if (!(await metasLigadas(tid, cfg))) throw erro('failed-precondition', `${quem} ainda não ligou o Minhas Metas. Quem administra a empresa marca a autorização no DATACON, em Metas, no quadro do Minhas Metas. Depois é só entrar de novo.`);
+  if (!(await metasLigadas(tid, cfg))) throw erro('failed-precondition', `${quem} ainda não tem ninguém liberado no Minhas Metas. O administrador envia a equipe no DATACON, em Minhas Metas > Equipe e aprovação.`);
   const r = await enviarMinhasMetas(tid, mesAtual()).catch((x: any) => ({ ok: false, mensagem: String(x?.message || x), pessoas: 0 }));
   if (r.ok) return;
   // o Minhas Metas já tem esta empresa de antes: deixa seguir com o que já está lá
@@ -594,6 +606,7 @@ export const statusIntegracaoMetas = chamada('statusIntegracaoMetas', async (req
 
 export const enviarMinhasMetasAgora = chamada('enviarMinhasMetasAgora', async (req) => {
   const c = await exigirEmpresa(req); exigirPermissao(c, 'configuracoes.alterar');
+  await ligarMetasLocal(c.tid).catch(() => null); // 13/12: o pedido do administrador já liga o Minhas Metas da empresa
   return enviarMinhasMetas(c.tid, mesAtual());
 });
 

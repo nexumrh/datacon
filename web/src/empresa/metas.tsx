@@ -163,7 +163,7 @@ function FormMeta({ f, setF, aoSalvar }: { f: any; setF: (x: any) => void; aoSal
     </div></Modal>;
 }
 
-/** Endereço do app Minhas Metas (o mesmo da NexumCell). */
+/** Endereço do app Minhas Metas. */
 export const URL_MINHAS_METAS = (import.meta as any).env?.VITE_URL_MINHAS_METAS || 'https://nexumrh.github.io/metas/';
 
 /** As metas ficam no app Minhas Metas: o DATACON manda as vendas de cada vendedor e gerente para lá, de hora em hora. */
@@ -197,12 +197,13 @@ export function IntegracaoMinhasMetas() {
   useEffect(() => { api('statusIntegracaoMetas').then((x) => { setSt(x); setF({ ativo: x.ativo, url: x.url, segredo: '' }); }).catch(() => setSt(false)); }, [n]);
   if (!st || !f) return null;
   // Fase 3 (regra do SaaS): o envio pelo servidor da plataforma só acontece se a empresa marcar que quer enviar
-  if (st.plataforma && !st.ativo) return <div className="card col"><b>Envio ao Minhas Metas</b>
-    <span className="peq mut">Quando ligado, o DATACON envia de hora em hora para o app Minhas Metas (da NexumCell) o realizado do mês de cada vendedor e gerente das lojas da empresa: nome, CPF, matrícula, loja e as quantidades e valores vendidos. Só vendas válidas e pagas. Nada é enviado sem esta autorização.</span>
-    <label className="linha"><input type="checkbox" checked={!!st.usarPlataforma} onChange={async (e) => { const v = e.target.checked; try { await api('salvarIntegracaoMetas', { ativo: false, url: st.url || '', segredo: '', usarPlataforma: v }); toast(v ? 'Envio ao Minhas Metas autorizado' : 'Envio ao Minhas Metas desligado'); } catch (er: any) { toast(er.message, true); } setN(n + 1); }} /> Autorizo enviar os números da equipe ao Minhas Metas</label>
+  if (st.plataforma && !st.ativo) return <div className="card col"><b>Minhas Metas</b>
+    <span className="peq mut">O Minhas Metas fica dentro do DATACON: as vendas pagas da equipe entram lá sozinhas, e quem o Admin Master libera já entra, sem precisar desta marcação.</span>
+    <span className="peq mut">A marcação abaixo é só para mandar também uma cópia para o app antigo do Minhas Metas, na NexumCell: nome, CPF, matrícula, loja e as quantidades e valores vendidos de cada vendedor e gerente. Nada sai do DATACON sem ela.</span>
+    <label className="linha"><input type="checkbox" checked={!!st.usarPlataforma} onChange={async (e) => { const v = e.target.checked; try { await api('salvarIntegracaoMetas', { ativo: false, url: st.url || '', segredo: '', usarPlataforma: v }); toast(v ? 'Cópia para o app antigo autorizada' : 'Cópia para o app antigo desligada'); } catch (er: any) { toast(er.message, true); } setN(n + 1); }} /> Autorizo mandar a cópia para o app antigo (NexumCell)</label>
     {st.consentimento && <span className="peq mut">{st.consentimento.usarPlataforma ? 'Autorizado' : 'Desligado'} por {st.consentimento.nome} em {fmtData(st.consentimento.em)}.</span>}
     {st.ultimoEnvio ? <Aviso tipo={st.ultimoEnvio.ok ? 'ok' : 'erro'}>Último envio {fmtData(st.ultimoEnvio.em)} ({st.ultimoEnvio.mes}): {st.ultimoEnvio.mensagem}</Aviso> : <span className="peq mut">Ainda não houve envio.</span>}
-    {st.usarPlataforma && <div><BotaoAcao classe="btn sec" acao={async () => { const r = await api('enviarMinhasMetasAgora'); toast(r.mensagem, !r.ok); setN(n + 1); }}>Enviar agora</BotaoAcao></div>}</div>;
+    <div><BotaoAcao classe="btn sec" acao={async () => { const r = await api('enviarMinhasMetasAgora'); toast(r.mensagem, !r.ok); setN(n + 1); }}>Atualizar o Minhas Metas agora</BotaoAcao></div></div>;
   return <div className="card col"><b>Integração com o app Minhas Metas</b>
     {!st.plataforma && <Aviso tipo="alerta">O envio automático para todas as empresas ainda não foi ligado pela plataforma DATACON. Enquanto isso, dá para configurar aqui.</Aviso>}
     <span className="peq mut">Envia de hora em hora, assinado, o realizado do mês de cada vendedor e gerente (por CPF): aparelhos, capas, películas, acessórios e faturamento, só de vendas válidas e pagas. As pessoas precisam estar cadastradas no Minhas Metas com o mesmo CPF.</span>
