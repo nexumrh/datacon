@@ -501,7 +501,8 @@ export async function enviarMinhasMetas(tid: string, mes: string, op: { rapido?:
   if (!dest) return { ok: false, mensagem: 'O envio ao Minhas Metas está desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.', pessoas: 0 };
   const { de, ate } = limitesMes(mes), por = await realizadosMetas(tid, de, ate);
   // Fase 12: sem a contagem (falha na leitura), o envio segue sem os campos da conversão, e o Minhas Metas mantém os de antes
-  const conv = op.rapido ? null : await contagemConversao(tid, de, ate).catch(() => null);
+  // a conversão vai também no envio rápido: o Minhas Metas troca o realizado da pessoa inteiro a cada envio
+  const conv = await contagemConversao(tid, de, ate).catch(() => null);
   // 13/12: o mesmo período do mês anterior (do dia 1 até o mesmo ponto do mês), para a variação do mês no Minhas Metas. No envio rápido não vai, e o Minhas Metas guarda o último.
   const ant = op.rapido ? null : await (async () => { const [a, m] = mes.split('-').map(Number), mesAnt = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`, la = limitesMes(mesAnt);
     return realizadosMetas(tid, la.de, mes === mesAtual() ? Math.min(la.ate, la.de + (agora() - de)) : la.ate); })().catch(() => null);
