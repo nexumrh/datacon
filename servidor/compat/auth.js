@@ -42,6 +42,18 @@ const auth = {
   async createUser(d) { const j = await it('/accounts', { email: d.email, password: d.password, displayName: d.displayName, disabled: d.disabled, emailVerified: d.emailVerified }); return auth.getUser(j.localId); },
   async updateUser(uid, d) { await it('/accounts:update', { localId: uid, ...(d.password ? { password: d.password } : {}), ...(d.email ? { email: d.email } : {}), ...(d.displayName !== undefined ? { displayName: d.displayName } : {}), ...(d.disabled !== undefined ? { disableUser: !!d.disabled } : {}), ...(d.emailVerified !== undefined ? { emailVerified: d.emailVerified } : {}) }); return auth.getUser(uid); },
   async setCustomUserClaims(uid, claims) { await it('/accounts:update', { localId: uid, customAttributes: JSON.stringify(claims || {}) }); },
+  async listUsers(max = 1000, pageToken) {
+    const q = new URLSearchParams({ maxResults: String(max) }); if (pageToken) q.set('nextPageToken', pageToken);
+    const r = await fetch(`${IT()}/accounts:batchGet?${q}`, { headers: { Authorization: 'Bearer ' + (await tokenAcesso()) } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error('Auth: ' + String(j.error?.message || r.status)), { code: 'auth/internal-error' });
+    return { users: (j.users || []).map(usuario), pageToken: j.nextPageToken || undefined };
+  },
+  async deleteUsers(uids) {
+    const j = await it('/accounts:batchDelete', { localIds: uids, force: true });
+    const errors = (j.errors || []).map((e) => ({ index: Number(e.index) || 0, error: { message: String(e.message || '') } }));
+    return { successCount: uids.length - errors.length, failureCount: errors.length, errors };
+  },
   async revokeRefreshTokens(uid) { await it('/accounts:update', { localId: uid, validSince: String(Math.floor(Date.now() / 1000)) }); },
   async generatePasswordResetLink(email) { const j = await it('/accounts:sendOobCode', { requestType: 'PASSWORD_RESET', email, returnOobLink: true }); return j.oobLink; },
   async createCustomToken(uid, claims) {
