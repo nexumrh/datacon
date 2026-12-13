@@ -158,7 +158,7 @@ export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
 
 // ----------------------------------------------------------------------------- entrada no app Minhas Metas
 
-const falhaLogin = () => erro('permission-denied', 'Matrícula ou senha incorretas.');
+const falhaLogin = (passo = '') => { if (passo) console.warn('[minhas-metas] entrada recusada no passo', passo); return erro('permission-denied', 'Matrícula ou senha incorretas.'); };
 const MATS_METAS = db.collection('matriculas');
 /** A conta da plataforma (Admin Master ou equipe do suporte) por trás da matrícula ou do e-mail digitado, se houver. */
 async function contaPlataformaMetas(mat: string, email: string) {
@@ -174,12 +174,32 @@ async function contaPlataformaMetas(mat: string, email: string) {
   }
   return null;
 }
-/** Confere a senha do DATACON da própria pessoa (a mesma conta), sem abrir sessão no DATACON. */
-async function senhaDoDatacon(email: string, senha: string, d: any): Promise<boolean> {
+/** Confere a senha do DATACON da própria pessoa (a mesma conta), sem abrir sessão no DATACON. Diz por que recusou. */
+type ConfSenha = 'ok' | 'errada' | 'limite' | 'desativada' | 'indisponivel';
+async function conferirSenhaDatacon(email: string, senha: string, d: any): Promise<ConfSenha> {
   const chave = String(process.env.FIREBASE_API_KEY || d.chaveWeb || '');
-  if (!email || !senha || !/^[A-Za-z0-9_-]{20,60}$/.test(chave)) return false;
+  if (!email || !senha) return 'errada';
+  if (!/^[A-Za-z0-9_-]{20,60}$/.test(chave)) return 'indisponivel';
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: senha, returnSecureToken: false }) }).catch(() => null);
-  return !!r && r.ok;
+  if (!r) return 'indisponivel';
+  if (r.ok) return 'ok';
+  const j: any = await r.json().catch(() => ({})), c = String(j?.error?.message || '');
+  // 13/12: registra o motivo (só o código do Google, sem e-mail nem senha) para achar falhas no painel do servidor
+  console.warn('[minhas-metas] senha do DATACON recusada:', (c || String(r.status)).slice(0, 60));
+  if (/TOO_MANY/.test(c)) return 'limite';
+  if (/USER_DISABLED/.test(c)) return 'desativada';
+  if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL|MISSING_PASSWORD|USER_NOT_FOUND/.test(c)) return 'errada';
+  return 'indisponivel';
+}
+async function senhaDoDatacon(email: string, senha: string, d: any): Promise<boolean> { return (await conferirSenhaDatacon(email, senha, d)) === 'ok'; }
+/** Confere a senha em cada e-mail da pessoa: entra se um conferir; um bloqueio do Google ou falha do serviço vira mensagem própria (não conta como senha errada). */
+async function senhaDoDataconEm(emails: string[], senha: string, d: any): Promise<boolean> {
+  const res: ConfSenha[] = [];
+  for (const e of emails) { const r = await conferirSenhaDatacon(e, senha, d); if (r === 'ok') return true; res.push(r); }
+  if (res.includes('limite')) throw erro('resource-exhausted', 'O DATACON travou por um tempo as entradas desta conta, por causa de muitas tentativas de senha. Espere uns 15 minutos e tente de novo, ou troque a senha em "Esqueci a senha" na tela de entrada do DATACON.');
+  if (res.includes('desativada')) throw erro('permission-denied', 'Esta conta está desativada no DATACON. Fale com o suporte DATACON.');
+  if (res.length && res.every((x) => x === 'indisponivel')) throw erro('failed-precondition', 'Não foi possível conferir a senha com o DATACON agora. Tente de novo em alguns minutos.');
+  return false;
 }
 
 /**
@@ -205,6 +225,7 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
     await garantirMetasNoLogin(String(s.get('tid') || ''), Number(s.get('aprovadoEm')) || 0);
     return { token: await tokenMetas(String(s.get('uid')), claimsEmpresa(s)) };
   }
+  if (d.idTokenDc != null) return entrarComTokenDatacon(String(d.idTokenDc), login);
   if (!login || !senha) throw erro('invalid-argument', 'Preencha a matrícula e a senha.');
   let docs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
   const mat = normMatricula(login), email = /@/.test(login) ? login.toLowerCase() : '', cpf = !mat && !email ? login.replace(/\D/g, '') : '';
@@ -220,11 +241,10 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
     if (m && Number(m.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
     const meu = docs.find((x) => x.get('situacao') === 'APROVADO' && String(x.get('uid')) === u.uid);
     const okM = !!meu && meu.get('senhaPadrao') !== true && senhaConfere(senha, meu.get('senhaSal'), meu.get('senhaHash'));
-    let okD = false;
-    if (!okM) for (const e of [...new Set([u.email, m?.get('email'), meu?.get('email')].map((x) => String(x || '').toLowerCase().trim()).filter(Boolean))]) if (await senhaDoDatacon(e, senha, d)) { okD = true; break; }
+    const okD = !okM && await senhaDoDataconEm([...new Set([u.email, m?.get('email'), meu?.get('email')].map((x) => String(x || '').toLowerCase().trim()).filter(Boolean))], senha, d);
     if (!okM && !okD) {
       if (m) { const f = (Number(m.get('falhas')) || 0) + 1; await m.ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 60e3 } : { falhas: f }).catch(() => null); }
-      throw falhaLogin();
+      throw falhaLogin('A2');
     }
     if (m?.get('falhas')) await m.ref.update({ falhas: 0 }).catch(() => null);
     // a Empresa de teste vai ao Minhas Metas na hora; se o envio falhar, a entrada segue e o Minhas Metas explica o que falta
@@ -234,14 +254,14 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
   if (docs.length > 1) docs = docs.filter((x) => x.get('situacao') === 'APROVADO');
   if (docs.length > 1) throw erro('failed-precondition', 'Esse login está em mais de uma empresa. Entre com a sua matrícula.');
   const s = docs[0];
-  if (!s) throw falhaLogin();
+  if (!s) throw falhaLogin('E1');
   const ref = s.ref;
   if (s.get('situacao') === 'BLOQUEADO') throw erro('permission-denied', 'O seu acesso ao Minhas Metas está bloqueado. Fale com o administrador.');
   if (s.get('situacao') !== 'APROVADO') throw erro('permission-denied', 'O seu acesso ao Minhas Metas ainda não foi liberado. Quando for, o login chega no seu e-mail.');
   if (Number(s.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', Number(s.get('bloqueadoAte')) - agora() > 36e5 ? 'Muitas tentativas erradas hoje. Tente de novo amanhã ou peça ao administrador um novo link.' : 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
   // 12/12: a senha pode ser a do Minhas Metas ou a mesma do DATACON (da própria pessoa); o limite de tentativas vale para as duas
   const okMetas = s.get('senhaPadrao') !== true && senhaConfere(senha, s.get('senhaSal'), s.get('senhaHash'));
-  const okDatacon = !okMetas && await senhaDoDatacon(String((await auth.getUser(String(s.get('uid') || '')).catch(() => null))?.email || ''), senha, d);
+  const okDatacon = !okMetas && await senhaDoDataconEm([String((await auth.getUser(String(s.get('uid') || '')).catch(() => null))?.email || '')].filter(Boolean), senha, d);
   if (!okMetas && !okDatacon) {
     // 5 erros seguidos: espera 15 minutos; 15 erros no dia: espera 24 horas
     const dia = new Date(agora() - 3 * 36e5).toISOString().slice(0, 10), f = (Number(s.get('falhas')) || 0) + 1;
@@ -255,9 +275,40 @@ export const entrarMinhasMetas = chamada('entrarMinhasMetas', async (req) => {
       }
       throw erro('permission-denied', 'Matrícula ou senha incorretas. Use a mesma senha do DATACON, ou crie a senha do Minhas Metas pelo link que chegou no seu e-mail.');
     }
-    throw falhaLogin();
+    throw falhaLogin('E2');
   }
   await ref.update({ falhas: 0, ultimoAcesso: agora() });
   await garantirMetasNoLogin(String(s.get('tid') || ''), Number(s.get('aprovadoEm')) || 0);
   return { token: await tokenMetas(String(s.get('uid')), claimsEmpresa(s)) };
 });
+
+/**
+ * 13/12: entrada com o login do DATACON feito no próprio aparelho (e-mail e senha no Firebase do DATACON, igual ao site do DATACON).
+ * O app manda o token desse login; aqui conferimos o token e devolvemos o token do Minhas Metas (conta mm_, que não abre o DATACON).
+ * Só vale um login feito há no máximo 15 minutos. Admin Master entra na Empresa de teste; a equipe das empresas, só com login liberado.
+ */
+async function entrarComTokenDatacon(idToken: string, login: string) {
+  let t: any;
+  try { t = await auth.verifyIdToken(idToken); } catch { throw erro('unauthenticated', 'Não foi possível confirmar o seu login do DATACON. Tente de novo.'); }
+  const uid = String(t?.uid || '');
+  if (!uid || uid.startsWith('mm_') || t.metasOk === true) throw erro('permission-denied', 'Login do DATACON inválido.');
+  if (!(Number(t.auth_time) * 1000 > agora() - 15 * 60e3)) throw erro('unauthenticated', 'O login do DATACON venceu. Entre de novo.');
+  if (t.plat === 'OWNER' || t.plat === 'SUPORTE') {
+    await garantirMetasNoLogin(tidDemo(uid), 0, true).catch(() => null);
+    return { token: await tokenMetas(uid, { metasMaster: true }), master: true };
+  }
+  const mat = normMatricula(login);
+  let lst = (await LOG.where('uid', '==', uid).limit(10).get()).docs;
+  if (mat) lst = lst.filter((x) => x.id === mat);
+  const aprov = lst.filter((x) => x.get('situacao') === 'APROVADO');
+  if (!aprov.length) {
+    if (lst.some((x) => x.get('situacao') === 'BLOQUEADO')) throw erro('permission-denied', 'O seu acesso ao Minhas Metas está bloqueado. Fale com o administrador.');
+    throw erro('permission-denied', 'O seu acesso ao Minhas Metas ainda não foi liberado. Quando for, o login chega no seu e-mail.');
+  }
+  if (aprov.length > 1) throw erro('failed-precondition', 'Esse login está em mais de uma empresa. Entre com a sua matrícula.');
+  const s = aprov[0];
+  if (Number(s.get('bloqueadoAte')) > agora()) throw erro('resource-exhausted', 'Muitas tentativas erradas. Tente de novo em alguns minutos.');
+  await s.ref.update({ falhas: 0, ultimoAcesso: agora() });
+  await garantirMetasNoLogin(String(s.get('tid') || ''), Number(s.get('aprovadoEm')) || 0);
+  return { token: await tokenMetas(String(s.get('uid')), claimsEmpresa(s)) };
+}
