@@ -39,7 +39,7 @@ export { testarProvedorIA } from './ia';
 export { lerConfigSuporte, salvarConfigSuporte, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, salvarArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, excluirArtigoBase, iaSuporte, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, salvarAvisoPlataforma, excluirAvisoPlataforma, salvarStatusSistema, verificarStatusSistema, pingSistema, responderNps, resultadoNps, exportarDados, responderIncidente, fecharIncidente, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte } from './suporteMais';
 export { statusPagamentoIntegrado, salvarPagamentoIntegrado, listarTerminaisPagamento, ativarTerminalPdv, integracaoDoCaixa, cobrarNaMaquininha, consultarCobrancaPos, cancelarCobrancaPos } from './pagamentoIntegrado';
 export { procurarChamados, ordemSuporte, abrirChamadoSuporte, prioridadeChamado, enviarTranscricao, encaminharRespostaTecnico, enviarCobrancaPessoa, listarEmpresasSuporte } from './suporteExtra';
-export { minhaMatricula, gerarMatriculasTodas, entrarComMatricula } from './matriculas';
+export { minhaMatricula, gerarMatriculasTodas, entrarComMatricula, pedirNovaSenha } from './matriculas';
 export { fichaEmpresaPlataforma, reenviarAcessoMembro, publicarSite, listarModelosIA } from './masterExtra';
 export { contasTesteListar, contasTesteApagar } from './contasTeste';
 export { enviarFormularioChamado, iaTecnico, emailRetornoTecnico } from './centralSuporte';

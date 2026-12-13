@@ -991,173 +991,6 @@ var init_idEmpresa2 = __esm({
   }
 });
 
-// ../functions/src/matriculas.ts
-import { randomInt as randomInt2 } from "node:crypto";
-async function novaMatricula(dados) {
-  for (let i = 0; i < 12; i++) {
-    const m = `M${randomInt2(1e6, 1e7)}`;
-    const ok = await db.runTransaction(async (tx) => {
-      const s = await tx.get(MAT.doc(m));
-      if (s.exists) return false;
-      tx.create(MAT.doc(m), { ...dados, tid: dados.tid || null, criadoEm: agora() });
-      return true;
-    }).catch(() => false);
-    if (ok) return m;
-  }
-  throw erro("resource-exhausted", "N\xE3o foi poss\xEDvel gerar a matr\xEDcula. Tente de novo.");
-}
-async function reservarMatriculaConvite(tid, conviteId, email) {
-  const ref = T(tid).collection("convites").doc(conviteId), c = await ref.get();
-  if (ehMatricula(c.get("matricula"))) return c.get("matricula");
-  const mat = await novaMatricula({ tipo: "MEMBRO", uid: "", tid, email });
-  await Promise.all([ref.update({ matricula: mat }), MAT.doc(mat).update({ conviteId })]);
-  return mat;
-}
-async function vincularMatriculaReservada(tid, uid, mat) {
-  if (!ehMatricula(mat)) return;
-  await Promise.all([MAT.doc(mat).set({ uid }, { merge: true }), T(tid).collection("membros").doc(uid).update({ matricula: mat })]);
-}
-async function garantirMatriculaMembro(tid, uid) {
-  const ref = T(tid).collection("membros").doc(uid), m = await ref.get();
-  if (!m.exists) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
-  if (ehMatricula(m.get("matricula"))) return m.get("matricula");
-  const u = await auth2.getUser(uid);
-  const mat = await novaMatricula({ tipo: "MEMBRO", uid, tid, email: String(u.email || "") });
-  await ref.update({ matricula: mat, ...m.get("matricula") ? { matriculaAntiga: m.get("matricula") } : {} });
-  return mat;
-}
-async function garantirMatriculaSuporte(uid) {
-  const ref = EQUIPE.doc(uid), s = await ref.get();
-  if (!s.exists) throw erro("not-found", "Atendente n\xE3o encontrado.");
-  if (ehMatricula(s.get("matricula"))) return s.get("matricula");
-  const u = await auth2.getUser(uid);
-  const mat = await novaMatricula({ tipo: "SUPORTE", uid, email: String(u.email || "") });
-  await ref.update({ matricula: mat, ...s.get("matricula") ? { matriculaAntiga: s.get("matricula") } : {} });
-  return mat;
-}
-var MAT, T, EQUIPE, ehMatricula, normMatricula, minhaMatricula, gerarMatriculasTodas, entrarComMatricula;
-var init_matriculas = __esm({
-  "../functions/src/matriculas.ts"() {
-    "use strict";
-    init_contexto();
-    init_comum();
-    init_idEmpresa2();
-    MAT = db.collection("matriculas");
-    T = (tid) => db.collection("tenants").doc(tid);
-    EQUIPE = db.collection("plataforma").doc("equipe").collection("usuarios");
-    ehMatricula = (m) => /^M\d{7,8}$/.test(String(m || ""));
-    normMatricula = (x) => {
-      const d = String(x || "").toUpperCase().replace(/[^M0-9]/g, "").replace(/^M?/, "");
-      return /^\d{7,8}$/.test(d) ? `M${d}` : "";
-    };
-    minhaMatricula = chamada("minhaMatricula", async (req) => {
-      const uid = req.auth?.uid;
-      if (!uid) throw erro("unauthenticated", "Entre para continuar.");
-      if (req.auth.token.plat) return { matricula: await garantirMatriculaSuporte(uid) };
-      const tid = String(req.data?.tid || "");
-      if (!tid) throw erro("invalid-argument", "Empresa n\xE3o informada.");
-      return { matricula: await garantirMatriculaMembro(tid, uid) };
-    });
-    gerarMatriculasTodas = chamada("gerarMatriculasTodas", async (req) => {
-      await exigirPlataforma(req, ["OWNER"]);
-      let n = 0;
-      for (const u of (await EQUIPE.get()).docs) if (!ehMatricula(u.get("matricula"))) {
-        await garantirMatriculaSuporte(u.id).catch(() => null);
-        n++;
-      }
-      for (const t of (await db.collection("tenants").limit(500).get()).docs) await garantirIdEmpresa(t.id).catch(() => null);
-      for (const t of (await db.collection("tenants").limit(500).get()).docs)
-        for (const m of (await t.ref.collection("membros").get()).docs) if (!ehMatricula(m.get("matricula")) && !m.get("removido")) {
-          await garantirMatriculaMembro(t.id, m.id).catch(() => null);
-          n++;
-        }
-      return { geradas: n };
-    });
-    entrarComMatricula = chamada("entrarComMatricula", async (req) => {
-      const d = req.data || {}, mat = normMatricula(d.matricula), senha = String(d.senha || ""), chave = String(process.env.FIREBASE_API_KEY || d.chaveWeb || "");
-      if (!mat) throw erro("invalid-argument", "Matr\xEDcula inv\xE1lida: s\xE3o 7 n\xFAmeros (o M \xE9 opcional).");
-      if (!senha) throw erro("invalid-argument", "Digite a senha.");
-      if (!/^[A-Za-z0-9_-]{20,60}$/.test(chave)) throw erro("failed-precondition", "Entrada por matr\xEDcula indispon\xEDvel neste aplicativo.");
-      const ref = MAT.doc(mat), s = await ref.get();
-      if (Number(s.get("bloqueadoAte")) > agora()) throw erro("resource-exhausted", "Muitas tentativas erradas. Tente de novo em alguns minutos.");
-      const falha2 = async () => {
-        if (s.exists) {
-          const f = (Number(s.get("falhas")) || 0) + 1;
-          await ref.update(f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 6e4 } : { falhas: f }).catch(() => null);
-        }
-        throw erro("permission-denied", "Matr\xEDcula ou senha incorreta.");
-      };
-      if (!s.exists || !s.get("email")) return falha2();
-      if (d.portal === "metas") {
-        if (!["MEMBRO", "SUPORTE"].includes(s.get("tipo"))) return falha2();
-      } else if (d.portal === "suporte" || d.portal === "master") {
-        if (s.get("tipo") !== "SUPORTE") return falha2();
-      } else if (s.get("tipo") !== "MEMBRO") return falha2();
-      const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: s.get("email"), password: senha, returnSecureToken: false }) });
-      if (!r.ok) {
-        const j = await r.json().catch(() => ({}));
-        if (/USER_DISABLED/.test(j?.error?.message || "")) throw erro("permission-denied", "Acesso bloqueado. Fale com o administrador.");
-        if (/TOO_MANY/.test(j?.error?.message || "")) throw erro("resource-exhausted", "Muitas tentativas. Tente de novo em alguns minutos.");
-        return falha2();
-      }
-      if (s.get("falhas")) await ref.update({ falhas: 0 }).catch(() => null);
-      const token = await auth2.createCustomToken(String(s.get("uid")));
-      return { token, tid: s.get("tid") || null };
-    });
-  }
-});
-
-// ../functions/src/lib/auditoria.ts
-async function prepararAuditoria(db2, tx, escopo) {
-  const base = escopo === "plataforma" ? db2.collection("plataforma").doc("auditoria") : db2.doc(escopo);
-  const meta = escopo === "plataforma" ? db2.collection("plataforma").doc("auditoriaMeta") : base.collection("meta").doc("auditoria");
-  const col13 = escopo === "plataforma" ? db2.collection("plataforma").doc("auditoria").collection("registros") : base.collection("auditoria");
-  const snap = await tx.get(meta);
-  let seq = snap.exists ? Number(snap.get("seq")) || 0 : 0;
-  let prev = snap.exists ? String(snap.get("ultimoHash") || GENESE) : GENESE;
-  let usado = false;
-  return {
-    registrar(d) {
-      seq += 1;
-      const r = {
-        seq,
-        em: Date.now(),
-        escopo,
-        operacao: d.operacao,
-        uid: d.uid,
-        nome: d.nome ?? "",
-        papel: d.papel ?? "",
-        loja: d.loja ?? null,
-        alvo: d.alvo ?? null,
-        motivo: d.motivo ?? null,
-        protocolo: d.protocolo ?? null,
-        autorizacao: d.autorizacao ?? null,
-        antes: d.antes ?? null,
-        depois: d.depois ?? null,
-        prevHash: prev
-      };
-      r.hash = hashDo(r);
-      prev = r.hash;
-      tx.create(col13.doc(String(seq).padStart(10, "0")), r);
-      usado = true;
-      return r;
-    },
-    /** Grava o ponteiro da cadeia. Chamar uma vez, no fim da transação. */
-    fechar() {
-      if (usado) tx.set(meta, { seq, ultimoHash: prev, atualizadoEm: Date.now() });
-    }
-  };
-}
-function colecaoAuditoria(db2, escopo) {
-  return escopo === "plataforma" ? db2.collection("plataforma").doc("auditoria").collection("registros") : db2.doc(escopo).collection("auditoria");
-}
-var init_auditoria = __esm({
-  "../functions/src/lib/auditoria.ts"() {
-    "use strict";
-    init_cadeia();
-  }
-});
-
 // ../functions/src/lib/valida.ts
 function cpfValido(v) {
   const c = soDigitos(v);
@@ -1196,6 +1029,26 @@ var init_valida = __esm({
       const n = Number(String(tid || "").split("-")[1]);
       return Number.isFinite(n) && n > 0 ? String(1e3 + n) : String(tid || "");
     };
+  }
+});
+
+// ../functions/src/lib/login.ts
+function tipoDeLogin(x) {
+  const t = String(x ?? "").trim();
+  if (!t) return INVALIDO;
+  if (t.includes("@")) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? { tipo: "EMAIL", valor: t.toLowerCase() } : INVALIDO;
+  const dig = soDigitos(t);
+  if (dig.length === 11) return cpfValido(dig) ? { tipo: "CPF", valor: dig } : INVALIDO;
+  if (dig.length === 14) return cnpjValido(dig) ? { tipo: "CNPJ", valor: dig } : INVALIDO;
+  if (/^m?[\d.\-\s]+$/i.test(t) && /^\d{7,8}$/.test(dig)) return { tipo: "MATRICULA", valor: "M" + dig };
+  return INVALIDO;
+}
+var INVALIDO;
+var init_login = __esm({
+  "../functions/src/lib/login.ts"() {
+    "use strict";
+    init_valida();
+    INVALIDO = { tipo: "INVALIDO", valor: "" };
   }
 });
 
@@ -1361,6 +1214,282 @@ var init_email = __esm({
       if (!r.ok) throw erro("failed-precondition", "N\xE3o foi poss\xEDvel enviar: " + r.erro);
       return { ok: true };
     });
+  }
+});
+
+// ../functions/src/matriculas.ts
+import { randomInt as randomInt2, createHash as createHash2 } from "node:crypto";
+async function novaMatricula(dados) {
+  for (let i = 0; i < 12; i++) {
+    const m = `M${randomInt2(1e6, 1e7)}`;
+    const ok = await db.runTransaction(async (tx) => {
+      const s = await tx.get(MAT.doc(m));
+      if (s.exists) return false;
+      tx.create(MAT.doc(m), { ...dados, tid: dados.tid || null, criadoEm: agora() });
+      return true;
+    }).catch(() => false);
+    if (ok) return m;
+  }
+  throw erro("resource-exhausted", "N\xE3o foi poss\xEDvel gerar a matr\xEDcula. Tente de novo.");
+}
+async function reservarMatriculaConvite(tid, conviteId, email) {
+  const ref = T(tid).collection("convites").doc(conviteId), c = await ref.get();
+  if (ehMatricula(c.get("matricula"))) return c.get("matricula");
+  const mat = await novaMatricula({ tipo: "MEMBRO", uid: "", tid, email });
+  await Promise.all([ref.update({ matricula: mat }), MAT.doc(mat).update({ conviteId })]);
+  return mat;
+}
+async function vincularMatriculaReservada(tid, uid, mat) {
+  if (!ehMatricula(mat)) return;
+  const email = await auth2.getUser(uid).then((u) => String(u.email || "")).catch(() => "");
+  await Promise.all([MAT.doc(mat).set({ uid, ...email ? { email } : {} }, { merge: true }), T(tid).collection("membros").doc(uid).update({ matricula: mat })]);
+}
+async function garantirMatriculaMembro(tid, uid) {
+  const ref = T(tid).collection("membros").doc(uid), m = await ref.get();
+  if (!m.exists) throw erro("not-found", "Usu\xE1rio n\xE3o encontrado.");
+  if (ehMatricula(m.get("matricula"))) {
+    const mat2 = String(m.get("matricula")), ix = await MAT.doc(mat2).get().catch(() => null);
+    if (ix && (!ix.exists || !ix.get("uid"))) {
+      const em = await auth2.getUser(uid).then((u2) => String(u2.email || "")).catch(() => "");
+      await MAT.doc(mat2).set({ tipo: "MEMBRO", uid, tid, ...em ? { email: em } : {}, ...ix.exists ? {} : { criadoEm: agora() } }, { merge: true }).catch(() => null);
+    }
+    return mat2;
+  }
+  const u = await auth2.getUser(uid);
+  const mat = await novaMatricula({ tipo: "MEMBRO", uid, tid, email: String(u.email || "") });
+  await ref.update({ matricula: mat, ...m.get("matricula") ? { matriculaAntiga: m.get("matricula") } : {} });
+  return mat;
+}
+async function garantirMatriculaSuporte(uid) {
+  const ref = EQUIPE.doc(uid), s = await ref.get();
+  if (!s.exists) throw erro("not-found", "Atendente n\xE3o encontrado.");
+  if (ehMatricula(s.get("matricula"))) return s.get("matricula");
+  const u = await auth2.getUser(uid);
+  const mat = await novaMatricula({ tipo: "SUPORTE", uid, email: String(u.email || "") });
+  await ref.update({ matricula: mat, ...s.get("matricula") ? { matriculaAntiga: s.get("matricula") } : {} });
+  return mat;
+}
+async function uidDoCpf(cpf) {
+  const g = await db.collection("cpfs").doc(cpf).get().catch(() => null);
+  if (g?.exists && g.get("uid")) return String(g.get("uid"));
+  try {
+    return (await auth2.getUserByEmail(emailDoCpf(cpf))).uid;
+  } catch {
+  }
+  const c = await db.collection("contas").where("cpf", "==", cpf).limit(3).get().catch(() => null);
+  if (c?.size === 1) return c.docs[0].id;
+  const m = await db.collectionGroup("membros").where("cpf", "==", cpf).limit(10).get().catch(() => null);
+  const uids = [...new Set((m?.docs || []).filter((d) => !d.get("removido")).map((d) => String(d.id)))];
+  return uids.length === 1 ? uids[0] : "";
+}
+async function uidDoCnpj(cnpj) {
+  const c = await REGISTRO.collection("cnpjs").doc(cnpj).get().catch(() => null), tid = String(c?.get("tenantId") || "");
+  if (!tid) return { uid: "", tid: "" };
+  const e = await REGISTRO.collection("empresas").doc(tid).get().catch(() => null), principal = String(e?.get("adminUid") || "");
+  if (principal) {
+    const m = await T(tid).collection("membros").doc(principal).get().catch(() => null);
+    if (m?.exists && m.get("papel") === "ADMIN" && m.get("status") === "ATIVO" && !m.get("removido")) return { uid: principal, tid };
+  }
+  const adm = await T(tid).collection("membros").where("papel", "==", "ADMIN").limit(20).get().catch(() => null);
+  const ativos = (adm?.docs || []).filter((d) => d.get("status") === "ATIVO" && !d.get("removido"));
+  return ativos.length === 1 ? { uid: ativos[0].id, tid } : { uid: "", tid };
+}
+var MAT, T, EQUIPE, ehMatricula, normMatricula, minhaMatricula, gerarMatriculasTodas, FALHAS, REGISTRO, PEDIDOS, hashLogin, entrarComMatricula, pedirNovaSenha;
+var init_matriculas = __esm({
+  "../functions/src/matriculas.ts"() {
+    "use strict";
+    init_contexto();
+    init_comum();
+    init_idEmpresa2();
+    init_valida();
+    init_login();
+    init_email();
+    MAT = db.collection("matriculas");
+    T = (tid) => db.collection("tenants").doc(tid);
+    EQUIPE = db.collection("plataforma").doc("equipe").collection("usuarios");
+    ehMatricula = (m) => /^M\d{7,8}$/.test(String(m || ""));
+    normMatricula = (x) => {
+      const d = String(x || "").toUpperCase().replace(/[^M0-9]/g, "").replace(/^M?/, "");
+      return /^\d{7,8}$/.test(d) ? `M${d}` : "";
+    };
+    minhaMatricula = chamada("minhaMatricula", async (req) => {
+      const uid = req.auth?.uid;
+      if (!uid) throw erro("unauthenticated", "Entre para continuar.");
+      if (req.auth.token.plat) return { matricula: await garantirMatriculaSuporte(uid) };
+      const tid = String(req.data?.tid || "");
+      if (!tid) throw erro("invalid-argument", "Empresa n\xE3o informada.");
+      return { matricula: await garantirMatriculaMembro(tid, uid) };
+    });
+    gerarMatriculasTodas = chamada("gerarMatriculasTodas", async (req) => {
+      await exigirPlataforma(req, ["OWNER"]);
+      let n = 0;
+      for (const u of (await EQUIPE.get()).docs) if (!ehMatricula(u.get("matricula"))) {
+        await garantirMatriculaSuporte(u.id).catch(() => null);
+        n++;
+      }
+      for (const t of (await db.collection("tenants").limit(500).get()).docs) await garantirIdEmpresa(t.id).catch(() => null);
+      for (const t of (await db.collection("tenants").limit(500).get()).docs)
+        for (const m of (await t.ref.collection("membros").get()).docs) if (!ehMatricula(m.get("matricula")) && !m.get("removido")) {
+          await garantirMatriculaMembro(t.id, m.id).catch(() => null);
+          n++;
+        }
+      return { geradas: n };
+    });
+    FALHAS = db.collection("entradaFalhas");
+    REGISTRO = db.collection("plataforma").doc("registro");
+    PEDIDOS = db.collection("pedidosSenha");
+    hashLogin = (x) => createHash2("sha256").update("login:" + x).digest("hex").slice(0, 40);
+    entrarComMatricula = chamada("entrarComMatricula", async (req) => {
+      const d = req.data || {}, senha = String(d.senha || ""), chave = String(process.env.FIREBASE_API_KEY || d.chaveWeb || "");
+      const l = tipoDeLogin(d.login ?? d.matricula ?? d.cpf);
+      if (l.tipo !== "CPF" && l.tipo !== "CNPJ" && l.tipo !== "MATRICULA") throw erro("invalid-argument", "Digite o CNPJ da empresa (administrador), o CPF ou a matr\xEDcula (7 n\xFAmeros, o M \xE9 opcional).");
+      if (!senha) throw erro("invalid-argument", "Digite a senha.");
+      if (!/^[A-Za-z0-9_-]{20,60}$/.test(chave)) throw erro("failed-precondition", "Entrada por CPF ou matr\xEDcula indispon\xEDvel neste aplicativo.");
+      const plat = d.portal === "suporte" || d.portal === "master", porMat = l.tipo === "MATRICULA";
+      const ref = porMat ? MAT.doc(l.valor) : FALHAS.doc(hashLogin(l.valor)), s = await ref.get();
+      if (Number(s.get("bloqueadoAte")) > agora()) throw erro("resource-exhausted", `Muitas tentativas com a senha errada. Tente de novo daqui a ${Math.max(1, Math.ceil((Number(s.get("bloqueadoAte")) - agora()) / 6e4))} minuto(s).`);
+      const falha2 = async (contar = false) => {
+        const f = (Number(s.get("falhas")) || 0) + 1, dados = f >= 5 ? { falhas: 0, bloqueadoAte: agora() + 15 * 6e4 } : { falhas: f };
+        if (contar) {
+          if (porMat) {
+            if (s.exists) await ref.update(dados).catch(() => null);
+          } else await ref.set({ ...dados, em: agora() }, { merge: true }).catch(() => null);
+        }
+        throw erro("permission-denied", porMat ? "Matr\xEDcula ou senha incorreta." : l.tipo === "CNPJ" ? "CNPJ ou senha incorretos." : "CPF ou senha incorretos.");
+      };
+      let uid = "", email = "", tidLogin = "";
+      if (porMat) {
+        if (!s.exists) return falha2();
+        const tipo = s.get("tipo");
+        if (d.portal === "metas") {
+          if (!["MEMBRO", "SUPORTE"].includes(tipo)) return falha2();
+        } else if (plat) {
+          if (tipo !== "SUPORTE") return falha2();
+        } else if (tipo !== "MEMBRO") return falha2();
+        uid = String(s.get("uid") || "");
+        if (!uid && s.get("conviteId") && s.get("tid")) uid = String((await T(String(s.get("tid"))).collection("convites").doc(String(s.get("conviteId"))).get()).get("uid") || "");
+        email = String(s.get("email") || "");
+      } else if (l.tipo === "CNPJ") {
+        if (plat) return falha2();
+        ({ uid, tid: tidLogin } = await uidDoCnpj(l.valor));
+        if (!uid) return falha2();
+      } else {
+        if (plat) return falha2();
+        uid = await uidDoCpf(l.valor);
+      }
+      if (uid) {
+        const u = await auth2.getUser(uid).catch(() => null);
+        if (!u) return falha2();
+        if (u.disabled) throw erro("permission-denied", "Acesso bloqueado. Fale com o administrador da sua empresa.");
+        if (!porMat && u.customClaims?.plat) return falha2();
+        email = String(u.email || "");
+        if (porMat && email && (s.get("uid") !== uid || s.get("email") !== email)) await ref.set({ uid, email }, { merge: true }).catch(() => null);
+      }
+      if (!email) return falha2();
+      const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(chave)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: senha, returnSecureToken: false }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        if (/USER_DISABLED/.test(j?.error?.message || "")) throw erro("permission-denied", "Acesso bloqueado. Fale com o administrador.");
+        if (/TOO_MANY/.test(j?.error?.message || "")) throw erro("resource-exhausted", "Muitas tentativas. Tente de novo em alguns minutos.");
+        if (!/INVALID_PASSWORD|INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND/.test(j?.error?.message || "")) {
+          console.error("entrar: confer\xEAncia da senha falhou", r.status, String(j?.error?.message || "").slice(0, 120));
+          throw erro("failed-precondition", "N\xE3o foi poss\xEDvel conferir a senha agora. Tente de novo em instantes.");
+        }
+        return falha2(true);
+      }
+      if (s.get("falhas")) await ref.update({ falhas: 0 }).catch(() => null);
+      const token = await auth2.createCustomToken(String(uid || j.localId));
+      return { token, tid: s.get("tid") || tidLogin || null };
+    });
+    pedirNovaSenha = chamada("pedirNovaSenha", async (req) => {
+      const l = tipoDeLogin(req.data?.login);
+      if (l.tipo === "INVALIDO") throw erro("invalid-argument", 'Digite o CNPJ, o CPF, a matr\xEDcula ou o e-mail e toque de novo em "Esqueci a senha".');
+      const hora = new Date(agora()).toISOString().slice(0, 13).replace(/\D/g, "");
+      const lim = PEDIDOS.doc("l_" + hashLogin(l.valor) + "_" + hora), n = Number((await lim.get()).get("n")) || 0;
+      if (n >= 5) throw erro("resource-exhausted", "Muitos pedidos para este login. Tente de novo daqui a uma hora.");
+      await lim.set({ n: n + 1, em: agora(), expiraEm: agora() + 2 * 36e5 }, { merge: true });
+      let uid = "";
+      if (l.tipo === "EMAIL") uid = await auth2.getUserByEmail(l.valor).then((u2) => u2.uid).catch(() => "");
+      else if (l.tipo === "MATRICULA") uid = String((await MAT.doc(l.valor).get()).get("uid") || "");
+      else if (l.tipo === "CNPJ") uid = (await uidDoCnpj(l.valor)).uid;
+      else uid = await uidDoCpf(l.valor);
+      const u = uid ? await auth2.getUser(uid).catch(() => null) : null;
+      if (!u || u.disabled) return { ok: true };
+      const em = String(u.email || "");
+      if (em && !em.endsWith("@" + DOMINIO_CPF)) {
+        const a = auth2;
+        if (typeof a.enviarLinkSenha === "function") await a.enviarLinkSenha(em, links().sistema + "entrar").catch(() => null);
+        else await a.generatePasswordResetLink?.(em).catch(() => null);
+        return { ok: true };
+      }
+      const ultimo = PEDIDOS.doc("u_" + uid), ult = await ultimo.get();
+      if (Number(ult.get("em")) > agora() - 30 * 6e4) return { ok: true };
+      await ultimo.set({ em: agora() }, { merge: true });
+      const tids = ((await db.collection("contas").doc(uid).get()).get("tenants") || []).slice(0, 3);
+      for (const tid of tids) {
+        const m = await T(tid).collection("membros").doc(uid).get();
+        if (!m.exists || m.get("removido") || m.get("status") !== "ATIVO" || m.get("papel") === "ADMIN") continue;
+        const lojas = m.get("lojas") || [], vendedor = m.get("papel") === "VENDEDOR";
+        const g = await T(tid).collection("membros").where("papel", "in", ["ADMIN", "GERENTE"]).limit(60).get();
+        const para = g.docs.filter((x) => x.id !== uid && x.get("status") === "ATIVO" && !x.get("removido") && (x.get("papel") === "ADMIN" || vendedor && (x.get("lojas") || []).some((y) => lojas.includes(y)))).map((x) => x.id).slice(0, 15);
+        if (!para.length) continue;
+        const b = db.batch();
+        for (const p of para) notificar(b, tid, p, "PEDIDO_SENHA", `${m.get("nome") || "Uma pessoa da equipe"} pediu um link de nova senha. Gere em Gerentes e vendedores, no bot\xE3o "Link de nova senha", e entregue a ela.`, uid);
+        await b.commit();
+      }
+      return { ok: true };
+    });
+  }
+});
+
+// ../functions/src/lib/auditoria.ts
+async function prepararAuditoria(db2, tx, escopo) {
+  const base = escopo === "plataforma" ? db2.collection("plataforma").doc("auditoria") : db2.doc(escopo);
+  const meta = escopo === "plataforma" ? db2.collection("plataforma").doc("auditoriaMeta") : base.collection("meta").doc("auditoria");
+  const col13 = escopo === "plataforma" ? db2.collection("plataforma").doc("auditoria").collection("registros") : base.collection("auditoria");
+  const snap = await tx.get(meta);
+  let seq = snap.exists ? Number(snap.get("seq")) || 0 : 0;
+  let prev = snap.exists ? String(snap.get("ultimoHash") || GENESE) : GENESE;
+  let usado = false;
+  return {
+    registrar(d) {
+      seq += 1;
+      const r = {
+        seq,
+        em: Date.now(),
+        escopo,
+        operacao: d.operacao,
+        uid: d.uid,
+        nome: d.nome ?? "",
+        papel: d.papel ?? "",
+        loja: d.loja ?? null,
+        alvo: d.alvo ?? null,
+        motivo: d.motivo ?? null,
+        protocolo: d.protocolo ?? null,
+        autorizacao: d.autorizacao ?? null,
+        antes: d.antes ?? null,
+        depois: d.depois ?? null,
+        prevHash: prev
+      };
+      r.hash = hashDo(r);
+      prev = r.hash;
+      tx.create(col13.doc(String(seq).padStart(10, "0")), r);
+      usado = true;
+      return r;
+    },
+    /** Grava o ponteiro da cadeia. Chamar uma vez, no fim da transação. */
+    fechar() {
+      if (usado) tx.set(meta, { seq, ultimoHash: prev, atualizadoEm: Date.now() });
+    }
+  };
+}
+function colecaoAuditoria(db2, escopo) {
+  return escopo === "plataforma" ? db2.collection("plataforma").doc("auditoria").collection("registros") : db2.doc(escopo).collection("auditoria");
+}
+var init_auditoria = __esm({
+  "../functions/src/lib/auditoria.ts"() {
+    "use strict";
+    init_cadeia();
   }
 });
 
@@ -1907,7 +2036,7 @@ var init_ajuda = __esm({
         id: "senha",
         titulo: "Esqueci ou quero trocar a senha",
         palavras: ["senha", "esqueci", "trocar senha", "redefinir", "nova senha"],
-        texto: '1. Na tela de entrada, toque em "Esqueci a senha" e informe o e-mail ou CPF.\n2. Abra o link enviado (vale por 1 hora) e crie a nova senha: 6 n\xFAmerosn\xFAmeros.\n3. J\xE1 dentro do sistema, a troca fica em Seguran\xE7a.'
+        texto: '1. Na tela de entrada, digite o seu login (administrador: CNPJ da empresa ou e-mail; equipe: CPF ou matr\xEDcula) e toque em "Esqueci a senha".\n2. Administrador: abra o link que chega no seu e-mail (vale por 1 hora) e crie a nova senha de 6 n\xFAmeros.\n3. Gerente, vendedor e caixa: o administrador da empresa \xE9 avisado e gera o seu Link de nova senha em Gerentes e vendedores.\n4. J\xE1 dentro do sistema, a troca fica em Seguran\xE7a.'
       },
       {
         id: "doisfatores",
@@ -2177,7 +2306,7 @@ var init_treinoSuporte = __esm({
         titulo: "4. Problemas comuns do DATACON",
         min: 8,
         secoes: [
-          { t: "Acesso", texto: 'Vendedor, gerente e caixa entram com o CPF. Esqueceu a senha: o administrador da empresa gera um link de nova senha. Administrador: "Esqueci a senha" com o e-mail. Quem ativou o autenticador precisa do c\xF3digo. Acesso bloqueado: confira na ficha se foi a empresa ou o suporte.' },
+          { t: "Acesso", texto: 'Administrador entra com o CNPJ da empresa (ou e-mail, CPF, matr\xEDcula). Vendedor, gerente e caixa entram com o CPF ou a matr\xEDcula. Esqueceu a senha: o administrador da empresa gera o Link de nova senha em Gerentes e vendedores. Administrador: "Esqueci a senha" com o CNPJ ou o e-mail. Quem ativou o autenticador precisa do c\xF3digo. Acesso bloqueado: confira na ficha se foi a empresa ou o suporte.' },
           { t: "Caixa", texto: "O caixa abre com o CPF da pessoa e a senha do caixa (padr\xE3o datacon123, ou a definida pelo administrador). No primeiro acesso do computador pede o c\xF3digo da empresa (ex.: 1001). O caixa s\xF3 recebe vendas: quem lan\xE7a a venda \xE9 o vendedor. Comprovante ou NFC-e saem sozinhos depois do recebimento." },
           { t: "Venda", texto: '"Loja inv\xE1lida": a pessoa n\xE3o est\xE1 ligada \xE0 loja ou a loja est\xE1 inativa/suspensa. Desconto acima do limite pede autoriza\xE7\xE3o do gerente. Venda bloqueada: confira se as vendas da empresa est\xE3o bloqueadas (falta de pagamento).' },
           { t: "Impressora e nota fiscal", texto: "Etiqueta cortada: ajuste o tamanho do papel e a margem 0 nas prefer\xEAncias da impressora. NFC-e rejeitada: a mensagem da SEFAZ diz o motivo (normalmente cadastro do produto ou do cliente). Lentid\xE3o geral da SEFAZ: atualize o Status do sistema." },
@@ -4782,7 +4911,7 @@ __export(tecnicoFerramentas_exports, {
   diagnosticoParaIA: () => diagnosticoParaIA,
   salvarModeloTecnico: () => salvarModeloTecnico
 });
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 async function alvo(chamadoId) {
   const ch = await CH3.doc(String(chamadoId || "")).get();
   if (!ch.exists) throw erro("not-found", "Atendimento n\xE3o encontrado.");
@@ -4897,7 +5026,7 @@ var init_tecnicoFerramentas = __esm({
         return "https://nexumrh.github.io/";
       }
     };
-    sha = (x) => createHash4("sha256").update(x).digest("hex");
+    sha = (x) => createHash5("sha256").update(x).digest("hex");
     protFmt3 = (p) => /^\d{10}$/.test(p || "") ? `${p.slice(0, 4)}.${p.slice(4)}` : p || "";
     quando = (v) => {
       if (!v) return "nunca entrou";
@@ -5811,7 +5940,7 @@ Sem o c\xF3digo do Google Authenticator o portal n\xE3o abre. N\xE3o compartilhe
       return { ok: true };
     });
     FATOS_DATACON = [
-      "Login: CPF ou matr\xEDcula (M + 7 n\xFAmeros) e senha; administrador pode entrar com e-mail. Senha esquecida: o administrador da empresa manda um link de nova senha.",
+      "Login (um campo s\xF3): administrador entra com o CNPJ da empresa, o e-mail, o CPF ou a matr\xEDcula; gerente, vendedor e caixa com o CPF ou a matr\xEDcula (M + 7 n\xFAmeros). A loja s\xF3 \xE9 perguntada depois da senha, quando a pessoa tem mais de uma. Senha esquecida: o administrador toca em Esqueci a senha com o CNPJ ou o e-mail e recebe o link no e-mail; gerente, vendedor e caixa tocam em Esqueci a senha com o CPF ou a matr\xEDcula, o administrador \xE9 avisado e gera o Link de nova senha em Gerentes e vendedores.",
       'Google Autenticador: se a pessoa perdeu o celular ou o aplicativo, o atendente do SOLUTION pergunta no chat o e-mail onde ela quer receber e usa "Pedir QR Code novo" na ficha; o pedido chega \xE0 equipe t\xE9cnica com esse e-mail e o Admin Master toca em "Enviar QR Code". Vai um link por e-mail, v\xE1lido por 24 horas; o c\xF3digo antigo vale at\xE9 o novo ser usado. N\xE3o existem c\xF3digos de backup. Nunca sugira outro e-mail: use o que o SOLUTION mandou.',
       "Resetar o sistema da pessoa (SOLUTION e Admin Master, na ficha do atendimento): desconecta todos os aparelhos, limpa os dados guardados no navegador/app, destrava tentativas erradas de senha do caixa e do autenticador. A pessoa entra de novo com login e senha.",
       "Cancelamento de venda: s\xF3 o SOLUTION faz, a pedido do gerente ou do administrador da loja; estorno sempre em dinheiro, descontado do caixa da loja. Ordem sem pagamento em 1 hora \xE9 cancelada sozinha.",
@@ -5970,9 +6099,9 @@ ${casos}` : ""}`, false, 1800)).trim();
         await auth2.setCustomUserClaims(uid, resto).catch(() => null);
       }
       const cpf = String(m.get("cpf") || "").replace(/\D/g, "");
-      const { createHash: createHash8 } = await import("node:crypto");
+      const { createHash: createHash9 } = await import("node:crypto");
       await Promise.all([
-        cpf ? T10(tid).collection("tentativasCaixa").doc(createHash8("sha256").update(cpf).digest("hex")).delete().catch(() => null) : null,
+        cpf ? T10(tid).collection("tentativasCaixa").doc(createHash9("sha256").update(cpf).digest("hex")).delete().catch(() => null) : null,
         db.collection("segredos2fa").doc(uid).update({ falhas: 0, bloqueadoAte: 0 }).catch(() => null),
         mRef.update({ resetSistemaEm: agora(), resetSistemaPor: `${a.nome} (SOLUTION)` })
       ]);
@@ -6223,6 +6352,7 @@ __export(src_exports, {
   painelMetas: () => painelMetas,
   pedirAtendente: () => pedirAtendente,
   pedirDesbloqueio: () => pedirDesbloqueio,
+  pedirNovaSenha: () => pedirNovaSenha,
   perguntarIA: () => perguntarIA,
   pingSistema: () => pingSistema,
   premiacaoRankingMensal: () => premiacaoRankingMensal,
@@ -6340,7 +6470,7 @@ __export(src_exports, {
 });
 
 // ../functions/src/plataforma.ts
-import { createHash as createHash2 } from "crypto";
+import { createHash as createHash3 } from "crypto";
 
 // ../functions/src/lib/ramos.ts
 var RAMOS = {
@@ -6730,7 +6860,7 @@ async function limiteIpContratacao(req, max = 5) {
   const ip = String(req.rawRequest?.ip || req.rawRequest?.headers?.["cf-connecting-ip"] || "").trim();
   if (!ip) return;
   const hora = new Date(agora()).toISOString().slice(0, 13).replace(/\D/g, "");
-  const ref = db.collection("contratacaoIp").doc(createHash2("sha256").update("ip:" + ip).digest("hex").slice(0, 32) + "_" + hora);
+  const ref = db.collection("contratacaoIp").doc(createHash3("sha256").update("ip:" + ip).digest("hex").slice(0, 32) + "_" + hora);
   const n = Number((await ref.get()).get("n")) || 0;
   if (n >= max) throw erro("resource-exhausted", "Muitos pedidos a partir desta conex\xE3o. Tente de novo daqui a uma hora.");
   await ref.set({ n: n + 1, em: agora(), expiraEm: agora() + 2 * 36e5 }, { merge: true });
@@ -10970,7 +11100,7 @@ init_valida();
 init_email();
 
 // ../functions/src/lib/senhaMetas.ts
-import { pbkdf2Sync, randomBytes as randomBytes5, timingSafeEqual, createHash as createHash3 } from "node:crypto";
+import { pbkdf2Sync, randomBytes as randomBytes5, timingSafeEqual, createHash as createHash4 } from "node:crypto";
 var SENHA_PADRAO = "123456";
 var ITER = 2e4;
 function hashSenha(senha, sal = randomBytes5(16).toString("hex")) {
@@ -10988,7 +11118,7 @@ function senhaNovaOk(s) {
   return null;
 }
 var PRIMEIRO_DIAS = 7;
-var hashTokenMetas = (t) => createHash3("sha256").update(String(t)).digest("hex");
+var hashTokenMetas = (t) => createHash4("sha256").update(String(t)).digest("hex");
 function novoTokenPrimeiro() {
   const token = randomBytes5(24).toString("base64url");
   return { token, hash: hashTokenMetas(token), expira: Date.now() + PRIMEIRO_DIAS * 864e5 };
@@ -14252,7 +14382,7 @@ init_contexto();
 init_comum();
 init_auditoria();
 init_valida();
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 var CATEGORIAS_DOC = {
   NOTA_FISCAL: "Nota fiscal",
   COMPROVANTE: "Comprovante",
@@ -14313,7 +14443,7 @@ var enviarDocumento = chamada("enviarDocumento", async (req) => {
   else if (lojaId) exigirLoja(c, lojaId);
   if (categoria !== "ADMINISTRATIVO" && !lojaId && c.escopo !== "todas") throw erro("invalid-argument", "Escolha a loja do documento.");
   const ref = c.tenantRef.collection("documentos").doc(), caminho2 = `tenants/${c.tid}/documentos/${ref.id}.${EXT[mime]}`;
-  const sha2562 = createHash5("sha256").update(bytes).digest("hex");
+  const sha2562 = createHash6("sha256").update(bytes).digest("hex");
   await getStorage().bucket().file(caminho2).save(bytes, { contentType: mime, resumable: false, metadata: { metadata: { tid: c.tid, enviadoPor: c.uid, sha256: sha2562 } } });
   try {
     await db.runTransaction(async (tx) => {
@@ -14335,7 +14465,7 @@ var baixarDocumento = chamada("baixarDocumento", async (req) => {
   if (!s.exists || s.get("status") !== "ATIVO") throw erro("not-found", "Documento n\xE3o encontrado.");
   if (!podeVerDoc(c, s.data())) throw erro("permission-denied", "Voc\xEA n\xE3o tem acesso a este documento.");
   const [bytes] = await getStorage().bucket().file(s.get("caminho")).download();
-  if (createHash5("sha256").update(bytes).digest("hex") !== s.get("sha256")) throw erro("failed-precondition", "O arquivo guardado n\xE3o confere com o original (SHA-256). Avise o administrador.");
+  if (createHash6("sha256").update(bytes).digest("hex") !== s.get("sha256")) throw erro("failed-precondition", "O arquivo guardado n\xE3o confere com o original (SHA-256). Avise o administrador.");
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     a.registrar({ operacao: "Documento baixado", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: `${CATEGORIAS_DOC[s.get("categoria")]}: ${s.get("nome")}` });
@@ -14710,7 +14840,7 @@ aoRecusar("criarVenda", async (req, e) => {
 // ../functions/src/manutencao.ts
 init_functions();
 init_functions();
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 
 // compat/gcf.js
 var v1 = { FirestoreAdminClient: class {
@@ -14764,7 +14894,7 @@ async function verificarIntegridade() {
     for (const d of amostra) {
       try {
         const [b] = await getStorage().bucket().file(d.get("caminho")).download();
-        if (createHash6("sha256").update(b).digest("hex") !== d.get("sha256")) {
+        if (createHash7("sha256").update(b).digest("hex") !== d.get("sha256")) {
           docsOk = false;
           motivoDoc = `documento ${d.id} diferente do original`;
         }
@@ -14817,7 +14947,7 @@ init_email();
 init_valida();
 init_cifra();
 init_chaves();
-import { randomBytes as randomBytes10, createHash as createHash7 } from "node:crypto";
+import { randomBytes as randomBytes10, createHash as createHash8 } from "node:crypto";
 
 // ../functions/src/lib/totp.ts
 import { createHmac as createHmac5, randomBytes as randomBytes9 } from "node:crypto";
@@ -14942,7 +15072,7 @@ var desativar2fa = chamada("desativar2fa", async (req) => {
   await auth2.setCustomUserClaims(uid, resto);
   return { ok: true };
 });
-var hashT = (t) => createHash7("sha256").update(t).digest("hex");
+var hashT = (t) => createHash8("sha256").update(t).digest("hex");
 var RAIZ2 = () => {
   try {
     return new URL(APP_URL.value()).origin + "/";
@@ -15699,7 +15829,7 @@ init_bloqueio();
 init_suporteMais();
 var T14 = (tid) => db.collection("tenants").doc(tid);
 var EMPRESAS9 = db.collection("plataforma").doc("registro").collection("empresas");
-var PEDIDOS = db.collection("pedidosDesbloqueio");
+var PEDIDOS2 = db.collection("pedidosDesbloqueio");
 var ESCOPO_TODAS = ["ADMIN", "FINANCEIRO", "SUPORTE_INT"];
 var info = (cat, codigo3, alvo2) => {
   const c = categoriaBloqueio(cat);
@@ -15713,7 +15843,7 @@ var meuBloqueio = chamada("meuBloqueio", async (req) => {
   const papel = String(m.get("papel") || ""), admin = papel === "ADMIN";
   const contato = { whatsapp: soDigitos(cfg?.contatoWhatsapp || ""), email: cfg?.contatoEmail || "", mensagem: cfg?.mensagemBloqueio || "" };
   const base = { papel, admin, empresa: String(t.get("nome") || ""), nome: String(m.get("nome") || ""), contato };
-  const pedido = admin ? (await PEDIDOS.where("tid", "==", tid).where("situacao", "==", "ABERTO").limit(1).get()).docs[0] : null;
+  const pedido = admin ? (await PEDIDOS2.where("tid", "==", tid).where("situacao", "==", "ABERTO").limit(1).get()).docs[0] : null;
   const pedidoAberto = pedido ? { em: pedido.get("em"), protocolo: pedido.id.slice(0, 8).toUpperCase() } : null;
   if (t.get("situacao") !== "ATIVA") {
     const b = t.get("bloqueio") || {};
@@ -15742,10 +15872,10 @@ var pedirDesbloqueio = chamada("pedirDesbloqueio", async (req) => {
   if (msg.length < 10) throw erro("invalid-argument", "Explique o pedido em poucas palavras (m\xEDnimo 10 letras).");
   const tel = soDigitos(d.telefone);
   if (tel && tel.length < 10) throw erro("invalid-argument", "Telefone com DDD.");
-  const aberto = await PEDIDOS.where("tid", "==", tid).where("situacao", "==", "ABERTO").limit(1).get();
+  const aberto = await PEDIDOS2.where("tid", "==", tid).where("situacao", "==", "ABERTO").limit(1).get();
   if (!aberto.empty) throw erro("already-exists", "J\xE1 existe um pedido aberto. O suporte vai responder por e-mail ou WhatsApp.");
   const b = t.get("situacao") !== "ATIVA" ? t.get("bloqueio") || {} : {};
-  const ref = PEDIDOS.doc(), email = m.get("email") || (await auth2.getUser(uid)).email || "";
+  const ref = PEDIDOS2.doc(), email = m.get("email") || (await auth2.getUser(uid)).email || "";
   await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, "plataforma");
     tx.create(ref, {
@@ -15768,12 +15898,12 @@ var pedirDesbloqueio = chamada("pedirDesbloqueio", async (req) => {
 });
 var listarPedidosDesbloqueio = chamada("listarPedidosDesbloqueio", async (req) => {
   await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
-  const s = await PEDIDOS.orderBy("em", "desc").limit(100).get();
+  const s = await PEDIDOS2.orderBy("em", "desc").limit(100).get();
   return { itens: s.docs.map((d) => ({ id: d.id, protocolo: d.id.slice(0, 8).toUpperCase(), ...d.data() })) };
 });
 var concluirPedidoDesbloqueio = chamada("concluirPedidoDesbloqueio", async (req) => {
   const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
-  const ref = PEDIDOS.doc(String(req.data?.id || "")), resposta = texto(req.data?.resposta, 500);
+  const ref = PEDIDOS2.doc(String(req.data?.id || "")), resposta = texto(req.data?.resposta, 500);
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) throw erro("not-found", "Pedido n\xE3o encontrado.");
@@ -16288,7 +16418,7 @@ var concluirPrimeiroAcesso = chamada("concluirPrimeiroAcesso", async (req) => {
     if (v.cpf && !ix?.exists) tx.create(c.tenantRef.collection("cpfs").doc(v.cpf), { uid: c.uid });
     tx.update(c.tenantRef, { endereco: end, cadastroInicial: { qtdLojas: v.qtdLojas, qtdFuncionarios: v.qtdFuncionarios, em: agora() } });
     if (emp.exists) tx.update(REFS.EMPRESAS.doc(c.tid), { qtdLojas: (Number(emp.get("qtdLojas")) || 0) + lojas.length, responsavelNome: v.nome, cidade: v.endereco.cidade, uf: v.endereco.uf });
-    tx.set(db.collection("contas").doc(c.uid), { nome: v.nome }, { merge: true });
+    tx.set(db.collection("contas").doc(c.uid), { nome: v.nome, ...v.cpf ? { cpf: v.cpf } : {} }, { merge: true });
     a.registrar({ operacao: "Primeiro acesso do administrador conclu\xEDdo", uid: c.uid, nome: v.nome, papel: c.papel, alvo: c.uid, depois: { lojas: lojas.map((l) => l.nome), qtdLojas: v.qtdLojas, qtdFuncionarios: v.qtdFuncionarios } });
     a.fechar();
     return { ok: true, jaConcluido: false, lojas, faltamLojas: Math.max(0, v.qtdLojas - lojas.length) };
