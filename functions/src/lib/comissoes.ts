@@ -160,6 +160,27 @@ export function somarVenda(acc: Indicadores, v: any, filtro?: { categoria?: stri
   return acc;
 }
 
+// ------------------------------------------------------------------ Minhas Metas (13/12): cada produto em quantidade e em R$
+/** Seguro: produto cadastrado em Outros acessórios com o código começando em SEG ou com "seguro" no nome. */
+export function ehSeguro(i: { codigo?: string; descricao?: string }) { return /^SEG/i.test(String(i.codigo || '')) || /\bseguros?\b/i.test(String(i.descricao || '')); }
+/** ap = aparelhos, seg = seguros, cap = capas, pel = películas, acs = outros acessórios, tot = tudo. */
+export const PRODUTOS_METAS = ['ap', 'seg', 'cap', 'pel', 'acs', 'tot'] as const;
+export type IndMetas = Record<`${typeof PRODUTOS_METAS[number]}${'Qtd' | 'Rs'}`, number>;
+export const zeradosMetas = (): IndMetas => Object.fromEntries(PRODUTOS_METAS.flatMap((p) => [[p + 'Qtd', 0], [p + 'Rs', 0]])) as IndMetas;
+/** Soma uma venda paga (baixa de recebido no caixa) nos produtos do Minhas Metas. Venda aberta, cancelada ou estornada não conta; devolução sai. */
+export function somarVendaMetas(acc: IndMetas, v: any) {
+  if (!VALIDAS.includes(v.status)) return acc;
+  for (const i of itensValidos(v)) {
+    const p = i.categoria === 'APARELHO' ? 'ap' : i.categoria === 'CAPA' ? 'cap' : i.categoria === 'PELICULA' ? 'pel' : ehSeguro(i) ? 'seg' : 'acs';
+    acc[`${p}Qtd`] += i.qtd; acc[`${p}Rs`] += i.valor; acc.totQtd += i.qtd; acc.totRs += i.valor;
+  }
+  for (const k of Object.keys(acc) as (keyof IndMetas)[]) acc[k] = r2(acc[k]);
+  return acc;
+}
+/** Os campos antigos do envio (iguais aos de somarVenda sem filtro), tirados dos produtos do Minhas Metas. */
+export const indicadoresDeMetas = (m: IndMetas): Indicadores => ({ faturamento: m.totRs, aparelhos: m.apQtd, aparelhosValor: m.apRs, capas: m.capQtd, peliculas: m.pelQtd,
+  acessorios: r2(m.acsQtd + m.segQtd), acessoriosValor: r2(m.capRs + m.pelRs + m.acsRs + m.segRs), outrosAcessoriosValor: r2(m.acsRs + m.segRs) });
+
 export interface ItemMeta { indicador: string; alvo: number; faixas: { pct: number; valor: number }[] }
 
 /** Bônus da faixa mais alta atingida (ex.: 80% = R$ 20, 100% = R$ 60, 120% = R$ 100). */

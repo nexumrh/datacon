@@ -77,6 +77,11 @@ async function liberar(mat: string, por: { uid: string; nome: string }, automati
  * Chamado no envio ao Minhas Metas: mantém um login (PENDENTE na primeira vez) para cada dono, gerente e vendedor ativo,
  * com a matrícula do DATACON, e devolve quem está liberado. Só grava o que mudou.
  */
+/** 13/12: quem já tem o login do Minhas Metas liberado nesta empresa, só lendo (para o envio rápido na hora da baixa no caixa). */
+export async function liberadosMetas(tid: string): Promise<Set<string>> {
+  return new Set((await LOG.where('tid', '==', tid).get()).docs.filter((d) => d.get('situacao') === 'APROVADO').map((d) => String(d.get('uid'))));
+}
+
 export async function sincronizarLogins(tid: string, empresaNome: string, membros: { id: string; get(c: string): any }[]): Promise<Set<string>> {
   const atuais = new Map((await LOG.where('tid', '==', tid).get()).docs.map((d) => [String(d.get('uid')), d]));
   const auto = await aprovacaoAutomatica(), liberados = new Set<string>();
