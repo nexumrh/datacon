@@ -229,7 +229,7 @@ export const salvarModeloTecnico = chamada('salvarModeloTecnico', async (req) =>
   const titulo = texto(d.titulo, 80), corpo = String(d.texto || '').slice(0, 3000).trim();
   if (titulo.length < 3 || corpo.length < 10) throw erro('invalid-argument', 'Escreva o título e o texto do modelo.');
   const ref = d.id ? MODELOS.doc(String(d.id)) : MODELOS.doc();
-  await ref.set({ titulo, texto: corpo, atualizadoEm: agora(), por: a.nome, usos: FieldValue.increment(0) }, { merge: true });
+  await ref.set({ titulo, texto: corpo, categoria: texto(d.categoria, 30), atualizadoEm: agora(), por: a.nome, usos: FieldValue.increment(0) }, { merge: true });
   return { id: ref.id };
 });
 
