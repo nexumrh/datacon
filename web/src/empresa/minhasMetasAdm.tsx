@@ -42,7 +42,6 @@ export function MinhasMetasAdm() {
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
     {aba === 'equipe' && <>
       {d && !d.envioLigado && <Aviso tipo="alerta">As vendas da empresa ainda não vão para o Minhas Metas. Na aba <b>Metas, campanhas e bônus</b>, marque a autorização de envio para os números aparecerem lá.</Aviso>}
-      {d?.auto && <Aviso tipo="info">O Admin Master ligou a aprovação automática: quem você enviar é liberado na hora.</Aviso>}
       {falhas.length > 0 && <Aviso tipo="alerta"><b>Não foi possível enviar:</b><br />{falhas.map((f, i) => <span key={i}>{f}<br /></span>)}</Aviso>}
       <div className="grade g4">
         <Kpi rotulo="Não enviados" valor={n('NAO_ENVIADO')} icone={<Users size={18} />} tom={n('NAO_ENVIADO') ? 'alerta' : 'neutro'} />
