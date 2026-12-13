@@ -83,6 +83,8 @@ const VENDEDOR: ModuloTreino = {
       'Em Garantias você consulta a garantia pelo IMEI, pelo código do aparelho ou pelo protocolo da venda. O Guia de garantia explica as regras para o cliente. A assistência registra o defeito, gera o termo e controla o prazo legal de 30 dias.'),
     P('campanhas', 'Campanhas', '/app/campanhas', 'css:main',
       'Em Campanhas você acompanha os desafios de vendas da empresa: o período, as regras, o prêmio e a sua posição. A classificação é apurada ao vivo, e só contam vendas válidas e pagas dentro do período. Fique de olho nas que terminam em até três dias.'),
+    P('metas-app', 'Minhas Metas no celular', '/app/campanhas', 'css:main',
+      'Além do DATACON existe o aplicativo Minhas Metas, onde você acompanha a sua meta do mês. Quem libera o seu acesso é o administrador da empresa, e você recebe por e-mail um link para criar a senha. Depois é só entrar com a sua matrícula ou o seu CPF. No aplicativo aparecem o quanto você já vendeu, a meta, a barra de progresso, quanto falta e o bônus de cada faixa. Contam só as vendas do DATACON, e a venda entra quando o caixa dá a baixa de recebido. Devolução e cancelamento descontam. Quando sair uma campanha nova, ela aparece com imagem e um aviso, e você toca em Entendido. Na campanha a cada quantidade, por exemplo a cada três celulares vendidos, o aplicativo mostra quanto você já ganhou e quanto falta para o próximo prêmio.'),
     P('solution', 'SOLUTION, o suporte', '/app/suporte', 'texto:Conversar agora',
       'O SOLUTION é o suporte do DATACON. Em Conversar agora o assistente responde na hora pela base de ajuda. Se não resolver, toque em Falar com um atendente. Dá para mandar prints e arquivos pelo clipe. Abrir chamado detalhado serve para problemas que precisam de mais explicação. As perguntas frequentes ficam logo abaixo.', []),
     P('atividades', 'Minhas atividades', '/app/atividades', 'css:main',
@@ -99,6 +101,7 @@ const VENDEDOR: ModuloTreino = {
     { p: 'O que é o orçamento?', o: ['Uma venda que já baixa o estoque', 'Uma proposta salva que pode virar venda depois', 'Um tipo de pagamento'], c: 1 },
     { p: 'Onde o cliente paga depois que você envia a venda?', o: ['No DATACON CAIXA da loja, informando o protocolo', 'Direto com o vendedor', 'No site da empresa'], c: 0 },
     { p: 'Alguém do suporte pede o código do seu autenticador. O que fazer?', o: ['Passar o código', 'Nunca passar a senha nem o código para ninguém', 'Mandar por e-mail'], c: 1 },
+    { p: 'Quando uma venda entra na sua meta do Minhas Metas?', o: ['Quando o vendedor envia ao caixa', 'Quando o caixa dá a baixa de recebido', 'No fim do mês'], c: 1 },
   ],
 };
 
@@ -112,6 +115,8 @@ const CAIXA: ModuloTreino = {
       'Agora o DATACON CAIXA, a frente de caixa da loja. Ele é um portal separado, que você abre no computador do caixa. No menu da esquerda ficam a frente de caixa, o caixa do turno, a gestão e as preferências. Alguns itens têm tecla de atalho: F9 para receber vendas, F3 para consulta de preço e F10 para sangria e suprimento.'),
     P('caixa-abrir', 'Abrir o caixa', A('resumo'), '',
       'Todo turno começa com a abertura do caixa. Você escolhe a loja, conta o troco inicial que está na gaveta, nota por nota e moeda por moeda, e confirma. O caixa fica aberto no seu nome até o fechamento. Sem caixa aberto não dá para receber venda. Este é o resumo do turno, que mostra o troco inicial, o que foi recebido, as sangrias e os suprimentos.'),
+    P('caixa-resumo', 'Resumo do turno', A('resumo'), 'texto:Leitura X (bobina)',
+      'O Resumo do turno mostra, ao vivo, o operador, a loja, a hora em que o caixa abriu, o troco inicial, o total recebido, o ticket médio e os valores por forma de pagamento, por hora e por vendedor. Leitura X imprime o resumo parcial na impressora de cupom, e Relatório parcial gera o PDF, sem fechar o caixa.'),
     P('caixa-fila', 'Receber vendas: a fila', A('receber'), 'texto:VEN-000311',
       'Em Receber vendas fica a fila das vendas que os vendedores enviaram para este caixa, da mais antiga para a mais nova. Cada venda mostra o protocolo, o cliente, o vendedor e o total. Peça ao cliente o número do protocolo e procure na fila. Venda com desconto aguardando autorização aparece marcada e só pode ser recebida depois que o gerente autorizar.'),
     P('caixa-receber', 'Janela: receber a venda', A('receber'), 'css:.modal',
@@ -130,6 +135,8 @@ const CAIXA: ModuloTreino = {
       'No fim do turno você fecha o caixa. Conte o dinheiro da gaveta e informe o valor contado de cada forma de pagamento. O sistema calcula o esperado: troco inicial, mais vendas em dinheiro, mais suprimentos, menos sangrias e estornos em dinheiro. A diferença é a quebra de caixa. Se houver quebra, é obrigatório escrever uma observação, e o administrador é avisado. Na conferência cega o esperado fica escondido até você informar o contado.'),
     P('caixa-relatorio', 'Relatório de caixas', A('relatorio'), '',
       'O relatório de caixas, para quem tem permissão, mostra os fechamentos por operador, por loja e por período, com o esperado, o contado e as diferenças. Dá para imprimir ou salvar em PDF.'),
+    P('caixa-gestao', 'Lojas, equipe e liberações', A('config'), 'css:.lateral',
+      'Para o gerente e o administrador, o menu do caixa mostra ainda o grupo Administração. Em Lojas ficam as lojas e os dados da nota. Em Equipe e acessos você libera quem pode usar o caixa, e em Liberações do caixa ficam as permissões especiais, como desconto e estorno. O operador de caixa comum não vê esse grupo.'),
     P('caixa-config', 'Preferências', A('config'), '',
       'Em Preferências você ajusta o caixa neste computador, como a impressora do comprovante e o jeito de imprimir. Se a tela do caixa travar ou der erro, use o chat do SOLUTION no canto da tela e mande o print.'),
     P('caixa-fim', 'Fim do módulo do caixa', A('receber'), '',
@@ -141,6 +148,7 @@ const CAIXA: ModuloTreino = {
     { p: 'Houve diferença no fechamento. O que é obrigatório?', o: ['Escrever uma observação; o administrador é avisado', 'Nada', 'Apagar a venda com diferença'], c: 0 },
     { p: 'Na maquininha comum, quando confirmar o recebimento?', o: ['Antes de passar o cartão', 'Depois que a maquininha aprovar', 'Só no fim do dia'], c: 1 },
     { p: 'Pode emitir uma NFC-e para teste?', o: ['Sim, sempre que quiser', 'Não, o ambiente é de produção e a nota vale de verdade', 'Só no sábado'], c: 1 },
+    { p: 'O que a Leitura X faz?', o: ['Fecha o caixa', 'Imprime o resumo parcial do turno sem fechar o caixa', 'Apaga as vendas do dia'], c: 1 },
   ],
 };
 
@@ -185,6 +193,8 @@ const GERENTE: ModuloTreino = {
       'Em Documentos ficam as notas fiscais, comprovantes, documentos de fornecedores, pedidos, termos e transferências. Cada download fica registrado na auditoria.'),
     P('g-ranking', 'Ranking', '/app/ranking', 'css:main',
       'O ranking mostra a classificação do dia, da semana e do mês, por quantidade de aparelhos, faturamento ou acessórios, entre vendedores, gerentes ou lojas. Só contam vendas válidas e pagas. O ranking é visto só pelo administrador e pelos gerentes.'),
+    P('g-metas', 'Meta do gerente', '/app/ranking', 'css:main',
+      'No aplicativo Minhas Metas, a meta do gerente é a soma das metas dos vendedores da loja dele, e o realizado é o total vendido pela loja. Quem define as metas, os bônus e as campanhas é só o administrador da empresa. O gerente acompanha a loja e ajuda cada vendedor a chegar lá.'),
     P('g-intelligence', 'DATACON Intelligence', '/app/intelligence', 'texto:Perguntar',
       'O DATACON Intelligence responde perguntas sobre a sua loja como se fosse uma pessoa. Toque em uma das perguntas prontas, como qual vendedor vendeu mais no mês, ou escreva a sua e toque em Perguntar. A IA só consulta: ela não cancela, não exclui e não mexe no financeiro.'),
     P('g-indicadores', 'Indicadores da empresa', '/app/indicadores', 'css:main',
@@ -200,6 +210,7 @@ const GERENTE: ModuloTreino = {
     { p: 'Na transferência entre lojas, quando o estoque chega ao destino?', o: ['Quando a origem cria a transferência', 'Quando a loja de destino confirma o recebimento bipando os itens', 'No fim do mês'], c: 1 },
     { p: 'O que o DATACON Intelligence pode fazer?', o: ['Cancelar vendas', 'Só consultar e responder perguntas', 'Mexer no financeiro'], c: 1 },
     { p: 'Um vendedor novo foi cadastrado. O que precisa acontecer antes de ele vender?', o: ['Nada', 'Concluir o treinamento', 'Fazer uma venda de teste'], c: 1 },
+    { p: 'No Minhas Metas, qual é a meta do gerente?', o: ['Uma meta que ele mesmo escolhe', 'A soma das metas dos vendedores da loja dele', 'A meta da empresa inteira'], c: 1 },
   ],
 };
 
@@ -210,12 +221,16 @@ const ADMIN: ModuloTreino = {
   passos: [
     P('a-inicio', 'Tela inicial do administrador', '/app', '',
       'Olá! Este é o treinamento do portal do administrador da empresa. Você tem acesso a tudo da empresa: todas as lojas, a equipe, as configurações e os números. Por isso o seu curso tem também os módulos do gerente, do vendedor e do caixa. Na tela inicial ficam os atalhos e as campanhas da loja.'),
+    P('a-entrada', 'Como o administrador entra', '/app', '',
+      'O administrador entra no DATACON com o CNPJ da empresa e a senha. Os gerentes, vendedores e caixas entram com o CPF ou a matrícula. Se a empresa contratou pelo site, a primeira senha é provisória, com oito caracteres, e vai só para o e-mail informado na contratação. No primeiro acesso você informa o seu nome, o endereço, quantas lojas e quantos funcionários a empresa tem, e cria a sua senha nova. As lojas são criadas nesse momento, e depois você cadastra a equipe.'),
     P('a-menu', 'Menu do administrador', '/app', 'css:aside',
       'No menu do administrador aparecem, além do que o gerente tem: DATACON CAIXA, Campanhas, Minhas Metas, Prevenção de fraudes, Administração empresarial, Auditoria, Exportar dados e Configurações.'),
     P('a-lojas', 'Lojas', '/app/lojas', 'texto:Nova loja',
       'Em Lojas você cadastra e altera as lojas e filiais. Cada loja tem os próprios registros. Para a nota fiscal, quando a empresa tem mais de uma loja ativa, cada loja precisa ter o próprio CNPJ, que você informa em Alterar. Desativar tira a loja de uso sem apagar o histórico.'),
     P('a-loja-nova', 'Janela: nova loja', '/app/lojas', 'css:.modal',
       'Na janela da loja você preenche o nome, o código, o CNPJ, o endereço, o telefone e o responsável. Confira o CNPJ com atenção, porque ele vai nas notas fiscais.', ['texto:Nova loja']),
+    P('a-loja-cnpj', 'CNPJ da loja para a nota fiscal', '/app/lojas', 'texto:Alterar',
+      'O CNPJ da nota fiscal segue uma regra simples. Se a empresa tem uma loja ativa só e ela está sem CNPJ, a nota sai com o CNPJ da empresa. Se tem duas lojas ativas ou mais, cada loja precisa do próprio CNPJ: toque em Alterar na linha da loja e informe. Sem isso o caixa daquela loja não emite a NFC-e.'),
     P('a-usuarios', 'Equipe e treinamento', '/app/usuarios', 'texto:Cadastrar usuário',
       'Em Gerentes e vendedores você cadastra e gerencia toda a equipe. Ao lado de cada pessoa aparece a situação do treinamento: concluído ou pendente. Ninguém vende sem concluir o próprio treinamento. Os cadastros em andamento mostram quem ainda não ativou o acesso.'),
     P('a-usuario-perfil', 'Janela: perfil e lojas', '/app/usuarios', 'css:.modal',
@@ -228,8 +243,12 @@ const ADMIN: ModuloTreino = {
       'Esta é a janela da campanha. Confira o período e as regras antes de salvar, porque a classificação é apurada ao vivo e o vendedor acompanha quanto falta para o próximo prêmio.', ['texto:Nova campanha']),
     P('a-ranking', 'Ranking e premiação', '/app/ranking', 'texto:Configurar',
       'No ranking, o administrador também configura a premiação do mês: o critério, quem disputa e o prêmio do primeiro, do segundo e do terceiro lugar. No dia primeiro o DATACON fecha o ranking do mês anterior e manda os parabéns. Depois de pagar, toque em Marcar como pago.'),
-    P('a-metas', 'Minhas Metas', '/app/minhas-metas', 'css:main',
-      'Em Minhas Metas você escolhe, entre os gerentes e vendedores já cadastrados, quem entra no aplicativo de metas, e envia para aprovação. Também define as metas, os bônus e as campanhas do mês, em reais ou em unidades. Só as vendas do DATACON contam, e entram quando o caixa dá baixa.'),
+    P('a-metas', 'Minhas Metas: equipe e aprovação', '/app/minhas-metas', 'texto:Não enviados',
+      'Em Minhas Metas, na aba Equipe e aprovação, aparecem os gerentes e vendedores já cadastrados no DATACON. Os números mostram quantos ainda não foram enviados, quantos aguardam o Admin Master, quantos já foram liberados e quantos foram recusados. Não precisa cadastrar ninguém de novo.'),
+    P('a-metas-envio', 'Enviar a equipe para o Admin Master', '/app/minhas-metas', 'texto:Corrigir e reenviar',
+      'Marque as pessoas e toque em Enviar para o Admin Master aprovar, ou use Enviar na linha de cada uma. A pessoa precisa ter um e-mail de verdade no cadastro, porque é para lá que vai o link de criar a senha. Quando o Admin Master recusa, o motivo aparece na linha: corrija em Gerentes e vendedores e toque em Corrigir e reenviar. Liberada a pessoa, ela entra com a matrícula ou o CPF.'),
+    P('a-metas-config', 'Metas, campanhas e bônus', '/app/minhas-metas', 'texto:Definir metas no Minhas Metas',
+      'Na aba Metas, campanhas e bônus, o botão Definir metas no Minhas Metas abre o aplicativo. Só você, administrador, define as metas de cada loja, em reais ou em unidades, por categoria: aparelhos, seguros, capas, películas e acessórios. O bônus tem faixas de oitenta, cem e cento e vinte por cento da meta. A meta do gerente é a soma das metas dos vendedores da loja. Na campanha você escolhe o período, o produto e o prêmio, que pode ser por alvo alcançado ou a cada quantidade, por exemplo cem reais a cada três celulares, com limite por vendedor se quiser. O total a pagar entra no fechamento do mês. Contam só as vendas do DATACON com a baixa do caixa.', ['texto:Metas, campanhas e bônus']),
     P('a-intelligence', 'DATACON Intelligence', '/app/intelligence', 'texto:Perguntar',
       'O DATACON Intelligence mostra os alertas do dia e responde perguntas sobre a empresa toda, como o lucro estimado do mês, os aparelhos parados e a previsão de vendas. As respostas usam só o que o seu perfil pode ver.'),
     P('a-indicadores', 'Indicadores da empresa', '/app/indicadores', 'css:main',
@@ -255,11 +274,14 @@ const ADMIN: ModuloTreino = {
     { p: 'A prevenção de fraudes bloqueia a venda sozinha?', o: ['Sim', 'Não, ela gera alertas para você analisar', 'Só de noite'], c: 1 },
     { p: 'Na campanha a cada quantidade, como funciona o prêmio?', o: ['Paga a cada quantidade vendida, com limite opcional por vendedor', 'Só o primeiro colocado ganha', 'Não tem prêmio'], c: 0 },
     { p: 'Onde você vê se a equipe concluiu o treinamento?', o: ['Em Gerentes e vendedores, ao lado de cada pessoa', 'No caixa', 'Em Documentos'], c: 0 },
+    { p: 'A empresa tem uma loja ativa só, sem CNPJ cadastrado. Com qual CNPJ sai a nota?', o: ['Com o CNPJ da empresa', 'Não sai nota', 'Com o CPF do administrador'], c: 0 },
+    { p: 'O Admin Master recusou uma pessoa no Minhas Metas. O que fazer?', o: ['Cadastrar de novo do zero', 'Ver o motivo, corrigir em Gerentes e vendedores e tocar em Corrigir e reenviar', 'Nada'], c: 1 },
   ],
 };
 
 // ============================================================ SOLUTION (equipe de atendimento)
 const SOL = (botao: string) => ['texto:' + botao];
+const TC_SOL = ['texto:Meus atendimentos', 'texto:Bruno Costa'];
 const SOLUTION: ModuloTreino = {
   id: 'solution', titulo: 'SOLUTION, a central de suporte', vitrine: 'suporte', versao: 1,
   descricao: 'O portal do atendente do SOLUTION: fila, atendimentos, assistente, chamados técnicos, base de conhecimento, empresas e a equipe.',
@@ -270,6 +292,16 @@ const SOLUTION: ModuloTreino = {
       'A caixa de entrada mostra quem está esperando um atendente, do mais antigo para o mais novo. Atenda sempre na ordem. Quando você assume um chamado, a sua saudação com o seu nome vai sozinha para a pessoa, e o tempo da primeira resposta conta desde que ela pediu um atendente.', SOL('Caixa de entrada')),
     P('s-meus', 'Meus atendimentos', '/plataforma', 'texto:Meus atendimentos',
       'Em Meus atendimentos ficam as conversas que estão com você. Responda pela caixa de texto, mande prints e use as respostas prontas. A Nota interna é só para a equipe: a pessoa não vê. Conclua o atendimento quando o problema estiver resolvido, escolhendo a causa.', SOL('Meus atendimentos')),
+    P('s-conversa', 'Dentro do atendimento', '/plataforma', 'texto:Sugerir resposta',
+      'Dentro do atendimento você vê a conversa, o protocolo, a prioridade e o botão Concluir. Abaixo da conversa ficam as ferramentas: Responder, Nota interna, Respostas prontas, Artigos, Formulário, Tutorial guiado, Sugerir resposta e Resumir. Sugerir resposta pede um rascunho para a IA, e Revisar com IA corrige o português, deixa mais curta ou mais acolhedora. Leia sempre antes de enviar.', ['texto:Meus atendimentos', 'texto:Bruno Costa']),
+    P('s-respostas', 'Janela: respostas prontas', '/plataforma', 'texto:Carregar modelos',
+      'Em Respostas prontas ficam as mensagens da equipe, separadas por categoria, como atendimento e acesso e senha. As variáveis entre chaves, como nome, protocolo e empresa, são preenchidas sozinhas. Carregar modelos traz as respostas prontas de fábrica, por categoria. Use, edite ou crie uma nova. As respostas de mensalidade só aparecem quando quem chamou é o administrador ou o gerente.', [...TC_SOL, 'texto:Respostas prontas']),
+    P('s-ficha', 'Ficha da pessoa', '/plataforma', 'texto:Dados do usuário',
+      'Do lado direito fica a ficha da pessoa: nome, matrícula, perfil, telefone, e-mail, situação, último acesso e a loja do chamado. Toda consulta a esses dados fica registrada na auditoria, por causa da LGPD: use só para o atendimento. Aqui ficam também o Pedir QR Code novo do autenticador, o Resetar o sistema e o Robô de diagnóstico, que confere a conta, o acesso, a empresa, as lojas, o caixa e os erros, e mostra o que dá para corrigir.', TC_SOL),
+    P('s-trocar-email', 'Trocar o e-mail da pessoa', '/plataforma', 'texto:Trocar e-mail',
+      'Quando a pessoa perdeu o acesso ao e-mail antigo, use Trocar e-mail. O sistema manda no chat deste atendimento um link para ela cadastrar o e-mail novo. O link vale vinte e quatro horas e funciona uma vez só. Você nunca digita o e-mail novo por ela, e o acesso dela precisa estar ativo.', TC_SOL),
+    P('s-ordem', 'Aba Ordem', '/plataforma', 'texto:Ordem do atendimento',
+      'Na aba Ordem você consulta a ordem de venda pelo número, ou ela é ligada sozinha quando a pessoa escreve o número no chat. Você vê a situação e os pagamentos. Cancelar ordem só aparece para ordem ainda não paga, e só quando o atendimento foi aberto pelo gerente ou pelo administrador da loja. Se for vendedor ou caixa, oriente a pedir ao gerente. Venda paga é cancelada pela própria loja, na devolução do caixa.', [...TC_SOL, 'texto:Ordem']),
     P('s-todos', 'Todos em atendimento', '/plataforma', 'texto:Todos em atendimento',
       'Todos em atendimento mostra as conversas abertas da equipe inteira. Serve para ajudar um colega ou assumir quando alguém sai do turno, pelo Passar o turno.', SOL('Todos em atendimento')),
     P('s-assistente', 'Com o assistente', '/plataforma', 'texto:Com o assistente',
@@ -303,6 +335,8 @@ const SOLUTION: ModuloTreino = {
     { p: 'Qual o prazo da equipe técnica?', o: ['72 horas', '5 minutos', '30 dias'], c: 0 },
     { p: 'O SOLUTION pode ver as vendas e os clientes da empresa?', o: ['Sim', 'Não, o SOLUTION não vê dados comerciais das empresas', 'Só os de valor alto'], c: 1 },
     { p: 'Quem pode pedir o desbloqueio da empresa?', o: ['Qualquer vendedor', 'Só o administrador da empresa', 'O atendente, sozinho'], c: 1 },
+    { p: 'Por quanto tempo vale o link de troca de e-mail?', o: ['Vinte e quatro horas, uma vez só', 'Para sempre', 'Uma semana'], c: 0 },
+    { p: 'Um vendedor pede para cancelar uma ordem aberta. O que fazer?', o: ['Cancelar na hora', 'Orientar a pedir ao gerente ou ao administrador da loja', 'Apagar a ordem'], c: 1 },
   ],
 };
 
@@ -337,6 +371,8 @@ const TECNICO: ModuloTreino = {
       'A linha do tempo da pessoa mostra o que ela fez e o que fizeram no cadastro dela, pela auditoria da empresa: login, troca de senha, bloqueio, mudança de perfil. Ajuda a entender o que aconteceu antes do problema.', TEC_MENU),
     P('t-copiloto', 'Copiloto de mensagens', '/plataforma/tecnicos', 'css:.mf-menu',
       'O copiloto de mensagens escreve a resposta com a IA. Você revisa, corrige e envia, com até quatro imagens mostrando onde tocar. Os modelos de resposta são as respostas prontas da equipe técnica, que você pode personalizar.', TEC_MENU),
+    P('t-modelos', 'Janela: modelos de resposta', '/plataforma/tecnicos', 'css:.modal',
+      'Em Modelos de resposta ficam as respostas prontas da equipe técnica, separadas por categoria: atendimento, acesso e senha, autenticador, matrícula e cadastro, caixa, nota fiscal, vendas e ordens, estoque e IMEI, Minhas Metas, campanhas, lojas e empresa, impressão e sistema. Toque numa categoria ou procure pelo texto. Os modelos já vêm com o nome da pessoa, o protocolo e a empresa do chamado. Use como está, ou toque em Personalizar para salvar a sua versão.', [...TEC_MENU, 'texto:Modelos de resposta']),
     P('t-conhecimento', 'Artigo, comunicado e retorno', '/plataforma/tecnicos', 'css:.mf-menu',
       'Criar artigo com a solução transforma a resposta em passo a passo na base de conhecimento. Avisar todas as empresas publica um comunicado nos portais quando o problema é do sistema. Retorno por e-mail manda a resposta para o atendente, e Copiar resumo copia o caso inteiro.', TEC_MENU),
     P('t-concluir', 'Concluir o chamado técnico', '/plataforma/tecnicos', 'css:main',
@@ -350,6 +386,7 @@ const TECNICO: ModuloTreino = {
     { p: 'Conferir a nota fiscal reemite a nota?', o: ['Sim', 'Não, é só leitura', 'Só de noite'], c: 1 },
     { p: 'Quando usar Fechar caixa aberto?', o: ['Sempre no fim do dia', 'Só quando o fechamento normal falhar; a empresa confere depois', 'Para ver as vendas'], c: 1 },
     { p: 'O que acontece com toda ação técnica?', o: ['Pede motivo e fica na auditoria', 'Não fica registrada', 'Apaga o histórico'], c: 0 },
+    { p: 'Como achar rápido um modelo de resposta sobre nota fiscal?', o: ['Tocar na categoria Nota fiscal ou procurar pelo texto', 'Escrever tudo do zero', 'Pedir ao Admin Master'], c: 0 },
   ],
 };
 
@@ -360,6 +397,8 @@ const MASTER: ModuloTreino = {
   passos: [
     P('m-inicio', 'Solicitações de empresas', '/plataforma', 'texto:Analisar',
       'Olá! Este é o treinamento completo do Admin Master, o painel da plataforma DATACON. A primeira tela é Solicitações de empresas: as empresas que pediram para usar o DATACON. Confira a identificação e aprove, que o sistema cria a empresa e manda as boas-vindas, ou reprove com o motivo. Copiar e Enviar link de cadastro mandam o endereço de cadastro para um interessado.'),
+    P('m-contratacao', 'Contratação pelo site', '/plataforma', 'texto:Aprovadas',
+      'Quem contrata pelo site de vendas informa só o CNPJ, o nome da empresa, o telefone e o e-mail. O pedido aparece em Solicitações de empresas. Com a aprovação automática ligada, a empresa já é criada, e a senha provisória, com oito caracteres, vai só para o e-mail informado: ela nunca aparece para você. Se o e-mail falhar, use Reenviar acesso na empresa aprovada, que gera uma senha provisória nova. No primeiro acesso o administrador entra com o CNPJ e cria a senha dele.'),
     P('m-menu', 'Menu do Admin Master', '/plataforma', 'css:aside',
       'O menu é dividido em empresas e acessos, SOLUTION, financeiro e comunicação, e sistema. No topo ficam os botões de Manutenção, que bloqueia os portais das empresas e o caixa durante uma manutenção, e de Chamados técnicos, com a quantidade em aberto.'),
     P('m-empresas', 'Empresas e assinaturas', '/plataforma/empresas', 'texto:Ficha',
@@ -419,6 +458,7 @@ const MASTER: ModuloTreino = {
     { p: 'Quando a senha do link de treinamento aparece?', o: ['Sempre que abrir a tela', 'Uma vez só, na criação do link', 'Nunca'], c: 1 },
     { p: 'O que o cancelamento administrativo pode cancelar?', o: ['Qualquer venda paga', 'Só ordem aberta, sem pagamento e sem nota fiscal, a pedido da empresa', 'Notas fiscais'], c: 1 },
     { p: 'A liberação de emergência da venda pede o quê?', o: ['Nada', 'Motivo, e fica na auditoria', 'Só a senha do cliente'], c: 1 },
+    { p: 'Na contratação pelo site, para onde vai a senha provisória?', o: ['Para o Admin Master', 'Só para o e-mail informado na contratação', 'Para o WhatsApp do vendedor'], c: 1 },
   ],
 };
 
