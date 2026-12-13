@@ -10841,7 +10841,7 @@ var MASTER = {
       "Treinamentos",
       "/plataforma/treinamentos",
       "css:main",
-      "Em Treinamentos voc\xEA cria os links com senha dos cursos do SOLUTION, do suporte t\xE9cnico e do Admin Master, escolhendo o nome da pessoa e quantos dias o link vale. A senha aparece uma vez s\xF3: mande o link e a senha para a pessoa. Aqui tamb\xE9m fica a libera\xE7\xE3o de emerg\xEAncia: voc\xEA pode liberar a venda de uma empresa por alguns dias sem o treinamento, ou desligar a obrigatoriedade para todos. As duas pedem motivo e ficam na auditoria."
+      "Em Treinamentos, no bloco Enviar o treinamento para a equipe, voc\xEA escolhe a equipe SOLUTION ou uma empresa, marca as pessoas, como gerentes e vendedores, e clica em Gerar links e enviar por e-mail. Cada pessoa recebe um link com c\xF3digo e senha no e-mail cadastrado, e o que ela concluir pelo link tamb\xE9m libera as vendas dela. Quem n\xE3o tem e-mail recebe pela mensagem que voc\xEA copia. A senha aparece uma vez s\xF3. Para algu\xE9m sem cadastro, use o Link avulso. Aqui tamb\xE9m fica a libera\xE7\xE3o de emerg\xEAncia: voc\xEA pode liberar a venda de uma empresa por alguns dias sem o treinamento, ou desligar a obrigatoriedade para todos. As duas pedem motivo e ficam na auditoria."
     ),
     P4(
       "m-seguranca",
