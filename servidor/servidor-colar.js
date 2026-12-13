@@ -2137,8 +2137,8 @@ var init_ajuda = __esm({
       {
         id: "nota",
         titulo: "Nota fiscal (NFC-e)",
-        palavras: ["nota fiscal", "nfce", "nfc-e", "nota", "cupom", "sefaz", "rejeicao"],
-        texto: "1. A empresa configura o provedor fiscal em Configura\xE7\xF5es > Nota fiscal.\n2. Depois do pagamento, emita a nota na venda.\n3. Rejei\xE7\xE3o da SEFAZ mostra o motivo; corrija o cadastro e emita de novo."
+        palavras: ["nota fiscal", "nfce", "nfc-e", "nota", "cupom", "sefaz", "rejeicao", "cnpj de emitente", "cnpj da loja"],
+        texto: "1. O administrador configura o provedor fiscal e os NCMs em Configura\xE7\xF5es > Nota fiscal.\n2. O CNPJ de cada loja fica no menu Lojas (abra a loja e toque em Alterar). Com uma loja s\xF3, a nota usa o CNPJ da empresa.\n3. Depois do pagamento, emita a nota na venda. A mensagem de erro ou da SEFAZ diz o que corrigir; corrija e emita de novo."
       },
       {
         id: "compras",
@@ -2309,7 +2309,7 @@ var init_treinoSuporte = __esm({
           { t: "Acesso", texto: 'Administrador entra com o CNPJ da empresa (ou e-mail, CPF, matr\xEDcula). Vendedor, gerente e caixa entram com o CPF ou a matr\xEDcula. Esqueceu a senha: o administrador da empresa gera o Link de nova senha em Gerentes e vendedores. Administrador: "Esqueci a senha" com o CNPJ ou o e-mail. Quem ativou o autenticador precisa do c\xF3digo. Acesso bloqueado: confira na ficha se foi a empresa ou o suporte.' },
           { t: "Caixa", texto: "O caixa abre com o CPF da pessoa e a senha do caixa (padr\xE3o datacon123, ou a definida pelo administrador). No primeiro acesso do computador pede o c\xF3digo da empresa (ex.: 1001). O caixa s\xF3 recebe vendas: quem lan\xE7a a venda \xE9 o vendedor. Comprovante ou NFC-e saem sozinhos depois do recebimento." },
           { t: "Venda", texto: '"Loja inv\xE1lida": a pessoa n\xE3o est\xE1 ligada \xE0 loja ou a loja est\xE1 inativa/suspensa. Desconto acima do limite pede autoriza\xE7\xE3o do gerente. Venda bloqueada: confira se as vendas da empresa est\xE3o bloqueadas (falta de pagamento).' },
-          { t: "Impressora e nota fiscal", texto: "Etiqueta cortada: ajuste o tamanho do papel e a margem 0 nas prefer\xEAncias da impressora. NFC-e rejeitada: a mensagem da SEFAZ diz o motivo (normalmente cadastro do produto ou do cliente). Lentid\xE3o geral da SEFAZ: atualize o Status do sistema." },
+          { t: "Impressora e nota fiscal", texto: "Etiqueta cortada: ajuste o tamanho do papel e a margem 0 nas prefer\xEAncias da impressora. NFC-e rejeitada: a mensagem da SEFAZ diz o motivo (normalmente cadastro do produto ou do cliente). Loja sem CNPJ: o administrador preenche o CNPJ no menu Lojas (Alterar); com uma loja s\xF3, vale o CNPJ da empresa. NCM faltando: Configura\xE7\xF5es > Nota fiscal. Erro de cadastro n\xE3o se resolve com Ctrl+F5. Lentid\xE3o geral da SEFAZ: atualize o Status do sistema." },
           { t: "Minhas Metas", texto: "As metas ficam no app Minhas Metas da NexumCell. No primeiro acesso a pessoa cria a senha pelo link que chega no e-mail (n\xE3o existe senha padr\xE3o). As vendas pagas do DATACON v\xE3o para l\xE1 de hora em hora." }
         ],
         quiz: [
@@ -3512,7 +3512,7 @@ async function respostaIAChat(pergunta) {
   const m = await modeloPlataforma().catch(() => null);
   if (!m || pergunta.trim().length < 8) return null;
   const base = (await artigosDaBase()).slice(0, 60).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 400)}`).join("\n");
-  const sis = `Voc\xEA \xE9 o Assistente DATACON, que tira d\xFAvidas de quem usa o sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, Minhas Metas). Responda em portugu\xEAs do Brasil, em no m\xE1ximo 6 linhas, com passo a passo numerado, USANDO S\xD3 as informa\xE7\xF5es dos artigos abaixo. Se os artigos n\xE3o respondem, se a pessoa relata erro, bloqueio, cobran\xE7a, cancelamento ou pede uma pessoa, responda exatamente NAO_SEI. Nunca pe\xE7a senha nem dados de clientes.
+  const sis = `Voc\xEA \xE9 o Assistente DATACON, que tira d\xFAvidas de quem usa o sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, Minhas Metas). Responda em portugu\xEAs do Brasil, em no m\xE1ximo 6 linhas, com passo a passo numerado, USANDO S\xD3 as informa\xE7\xF5es dos artigos abaixo. ${FATOS_SUPORTE} Se os artigos n\xE3o respondem, se a pessoa relata erro, bloqueio, cobran\xE7a, cancelamento ou pede uma pessoa, responda exatamente NAO_SEI. Nunca pe\xE7a senha nem dados de clientes.
 
 Artigos:
 ${base || "(nenhum)"}`;
@@ -3821,7 +3821,7 @@ ${conversa}`, true)).replace(/^```json|```$/g, "").trim());
   cacheBase = null;
   return res;
 }
-var CH, P4, EQUIPE3, EMPRESAS6, CFG4, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T7, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte, APRENDIZADO, normA, aprendizadoSuporte, aprenderAgora, statusAprendizado;
+var CH, P4, EQUIPE3, EMPRESAS6, CFG4, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T7, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, FATOS_SUPORTE, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte, APRENDIZADO, normA, aprendizadoSuporte, aprenderAgora, statusAprendizado;
 var init_suporteMais = __esm({
   "../functions/src/suporteMais.ts"() {
     "use strict";
@@ -4056,6 +4056,7 @@ var init_suporteMais = __esm({
       cacheBase = null;
       return { criados: novos.length };
     });
+    FATOS_SUPORTE = "Fatos do sistema: o CNPJ de cada loja fica no menu Lojas (abrir a loja e tocar em Alterar), n\xE3o em Configura\xE7\xF5es; com uma loja s\xF3, a nota usa o CNPJ da empresa. Provedor fiscal, token e NCMs ficam em Configura\xE7\xF5es > Nota fiscal. S\xF3 o administrador da empresa altera lojas e configura\xE7\xF5es. N\xE3o pe\xE7a Ctrl+F5 para erro de cadastro ou de configura\xE7\xE3o, s\xF3 quando a tela estiver desatualizada.";
     semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     iaSuporte = chamada("iaSuporte", async (req) => {
       await exigirPlataforma(req, ["OWNER", "SUPORTE"]);
@@ -4083,7 +4084,7 @@ var init_suporteMais = __esm({
       const conversa = (s.get("msgs") || []).filter((x) => !x.aviso).slice(-40).map((x) => `${x.de === "user" ? "USU\xC1RIO" : x.de === "bot" ? "ASSISTENTE" : "ATENDENTE"}: ${limpa2(x.t)}`).join("\n");
       const base = (await artigosDaBase()).slice(0, 40).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 300)}`).join("\n");
       const contexto3 = `Sistema: DATACON (vendas de celulares, caixa, estoque com IMEI, clientes, notas fiscais, Minhas Metas). Usu\xE1rio: ${primeiro2(s.get("nome"))} (${s.get("papel")}) da empresa ${s.get("empresaNome")}. Assunto: ${s.get("assunto")}.`;
-      const sistema = modo === "resumo" ? "Voc\xEA ajuda a equipe do SOLUTION. Resuma o atendimento em portugu\xEAs do Brasil, em at\xE9 6 linhas: 1) o que a pessoa precisa; 2) o que j\xE1 foi feito; 3) humor da pessoa (calma, impaciente ou irritada) e se falou em cancelar; 4) pr\xF3ximo passo sugerido. N\xE3o invente fatos." : `Voc\xEA escreve respostas para o atendente do SOLUTION mandar ao usu\xE1rio. Portugu\xEAs do Brasil, educado, direto, no m\xE1ximo 6 linhas, com passo a passo numerado quando for instru\xE7\xE3o. Use os artigos da base quando servirem. N\xE3o prometa prazos nem devolu\xE7\xF5es de dinheiro. N\xE3o pe\xE7a senha. Se n\xE3o souber, sugira encaminhar \xE0 equipe t\xE9cnica. Responda s\xF3 com o texto da mensagem.
+      const sistema = modo === "resumo" ? "Voc\xEA ajuda a equipe do SOLUTION. Resuma o atendimento em portugu\xEAs do Brasil, em at\xE9 6 linhas: 1) o que a pessoa precisa; 2) o que j\xE1 foi feito; 3) humor da pessoa (calma, impaciente ou irritada) e se falou em cancelar; 4) pr\xF3ximo passo sugerido. N\xE3o invente fatos." : `Voc\xEA escreve respostas para o atendente do SOLUTION mandar ao usu\xE1rio. Portugu\xEAs do Brasil, educado, direto, no m\xE1ximo 6 linhas, com passo a passo numerado quando for instru\xE7\xE3o. Use os artigos da base quando servirem. N\xE3o prometa prazos nem devolu\xE7\xF5es de dinheiro. N\xE3o pe\xE7a senha. Se n\xE3o souber, sugira encaminhar \xE0 equipe t\xE9cnica. Responda s\xF3 com o texto da mensagem. ${FATOS_SUPORTE}
 
 Artigos da base:
 ${base || "(nenhum)"}`;
@@ -4371,7 +4372,7 @@ ${conversa}`)).trim();
       { titulo: "Etiquetas e impressora", atalho: "etiqueta", texto: 'Em Etiquetas, escolha os itens e gere o PDF para imprimir. Na impress\xE3o, deixe a escala em 100% (sem "ajustar \xE0 p\xE1gina") e use o tamanho de papel da sua etiqueta.', etiquetas: ["Impressora"] },
       { titulo: "Leitor de c\xF3digo / c\xE2mera", atalho: "leitor", texto: "O Leitor QR Code usa a c\xE2mera do celular: permita o uso da c\xE2mera quando o navegador pedir. O leitor USB funciona como teclado: clique no campo de c\xF3digo antes de ler.", etiquetas: ["Impressora"] },
       // ---- financeiro, fiscal e relatórios
-      { titulo: "Nota fiscal (NFC-e)", atalho: "nota", texto: "A empresa configura o provedor fiscal em Configura\xE7\xF5es \u2192 Nota fiscal. A nota \xE9 emitida na venda depois do pagamento. Se a SEFAZ rejeitar, o motivo aparece na tela: corrija o cadastro e emita de novo. Me mande o print da rejei\xE7\xE3o, se precisar.", etiquetas: ["Fiscal"] },
+      { titulo: "Nota fiscal (NFC-e)", atalho: "nota", texto: "O provedor fiscal e os NCMs ficam em Configura\xE7\xF5es \u2192 Nota fiscal, e o CNPJ de cada loja fica no menu Lojas (abra a loja e toque em Alterar). Com uma loja s\xF3, a nota usa o CNPJ da empresa. A nota \xE9 emitida na venda depois do pagamento. Se aparecer erro ou rejei\xE7\xE3o da SEFAZ, o motivo vem na tela: corrija e emita de novo. Me mande o print, se precisar.", etiquetas: ["Fiscal"] },
       { titulo: "Metas e comiss\xF5es", atalho: "metas", texto: "As metas e o b\xF4nus ficam no Minhas Metas (no primeiro acesso voc\xEA cria a senha pelo link que chega no seu e-mail). As vendas pagas do DATACON entram l\xE1 sozinhas de hora em hora. A comiss\xE3o fica confirmada quando a venda est\xE1 paga." },
       { titulo: "Relat\xF3rios e exportar", atalho: "relatorio", texto: "Em Relat\xF3rios de estoque escolha o tipo e a loja; os n\xFAmeros da empresa ficam em Administra\xE7\xE3o empresarial (s\xF3 administrador). As listas podem ser exportadas em planilha." },
       { titulo: "Mensalidade em atraso", atalho: "mensalidade", texto: "Identificamos mensalidade em aberto na {empresa}. Assim que o pagamento for confirmado, tudo \xE9 liberado na hora. Quer que eu mande os dados para pagamento?", etiquetas: ["Financeiro"] },
@@ -10768,10 +10769,11 @@ init_valida();
 
 // ../functions/src/lib/nfce.ts
 init_vendas();
+init_valida();
 var FORMA = { DINHEIRO: "01", CREDITO: "03", DEBITO: "04", PIX: "17", FINANCIAMENTO: "99", CREDITO_TROCA: "99", CASHBACK: "05" };
 function montarNfce(v, cnpjEmitente, cfg, fiscalItens, cpfDestinatario) {
   const itens = v.itens.map((i, n) => {
-    const fx = fiscalItens[i.itemId] || {}, tipo = i.itemTipo === "APARELHO" ? "APARELHO" : fx.tipo || "OUTRO";
+    const fx = fiscalItens[i.itemId] || {}, t0 = i.itemTipo === "APARELHO" ? "APARELHO" : fx.tipo || "OUTRO", tipo = ["APARELHO", "CAPA", "PELICULA"].includes(t0) ? t0 : "OUTRO";
     const bruto = r2(i.precoUnit * i.qtd);
     const rateio = v.descontoGeral ? r2(v.descontoGeral * (bruto - (i.desconto || 0)) / Math.max(0.01, v.subtotal - v.itens.reduce((s, x) => s + (x.desconto || 0), 0))) : 0;
     const item = {
@@ -10826,13 +10828,23 @@ function montarNfce(v, cnpjEmitente, cfg, fiscalItens, cpfDestinatario) {
   };
 }
 function validarNfce(n) {
+  if (!/^\d{14}$/.test(n.cnpj_emitente)) return "A loja da venda n\xE3o tem CNPJ cadastrado. O administrador da empresa preenche no menu Lojas: abra a loja, toque em Alterar e informe o CNPJ.";
   for (const i of n.items) {
-    if (!/^\d{8}$/.test(i.codigo_ncm)) return `Item ${i.numero_item}: NCM n\xE3o configurado (8 d\xEDgitos).`;
-    if (!/^\d{4}$/.test(i.cfop)) return `Item ${i.numero_item}: CFOP inv\xE1lido.`;
+    const nome = String(i.descricao || "").replace(/ IMEI \d+$/, "").slice(0, 40);
+    if (!/^\d{8}$/.test(i.codigo_ncm)) return `Item ${i.numero_item} (${nome}): falta o NCM. O administrador preenche em Configura\xE7\xF5es > Nota fiscal, no NCM do tipo do produto (aparelhos, capas, pel\xEDculas ou outros acess\xF3rios).`;
+    if (!/^\d{4}$/.test(i.cfop)) return `Item ${i.numero_item} (${nome}): CFOP inv\xE1lido. Confira o CFOP padr\xE3o em Configura\xE7\xF5es > Nota fiscal.`;
   }
   if (!n.formas_pagamento.length) return "Venda sem pagamento confirmado.";
-  if (!/^\d{14}$/.test(n.cnpj_emitente)) return "A loja n\xE3o tem CNPJ de emitente configurado.";
   return null;
+}
+var fmtCnpj = (c) => soDigitos(c).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+function cnpjEmitenteDe(loja, lojasAtivas, cnpjEmpresa) {
+  const daLoja = soDigitos(loja.cnpj), daEmpresa = soDigitos(cnpjEmpresa), nome = String(loja.nome || "da venda").slice(0, 60);
+  if (cnpjValido(daLoja)) return { cnpj: daLoja, origem: "LOJA", problema: null };
+  if (cnpjValido(daEmpresa) && lojasAtivas <= 1) return { cnpj: daEmpresa, origem: "EMPRESA", problema: null };
+  const onde = `O administrador da empresa preenche no menu Lojas: abra a loja ${nome}, toque em Alterar e informe o CNPJ.`;
+  if (daLoja) return { cnpj: null, origem: null, problema: `O CNPJ cadastrado na loja ${nome} n\xE3o \xE9 v\xE1lido. ${onde}` };
+  return { cnpj: null, origem: null, problema: `A loja ${nome} n\xE3o tem CNPJ cadastrado e a empresa tem mais de uma loja, ent\xE3o cada loja emite com o pr\xF3prio CNPJ. ${onde}${cnpjValido(daEmpresa) ? ` Se esta loja for a matriz, use o CNPJ da empresa: ${fmtCnpj(daEmpresa)}.` : ""}` };
 }
 
 // ../functions/src/fiscal.ts
@@ -10894,8 +10906,17 @@ var emitirNfce = chamada("emitirNfce", async (req) => {
   if (!v) throw erro("not-found", "Venda n\xE3o encontrada.");
   if (v.status !== "PAGA") throw erro("failed-precondition", "A NFC-e \xE9 emitida depois da venda paga.");
   if (["AUTORIZADA", "PROCESSANDO"].includes(v.notaFiscal?.status)) throw erro("failed-precondition", "Esta venda j\xE1 tem nota emitida ou em processamento.");
-  const [t, loja, m] = await Promise.all([c.tenantRef.get(), c.tenantRef.collection("lojas").doc(v.lojaId).get(), metaFiscal(c).get()]);
+  const [t, loja, m, emp, ativas] = await Promise.all([
+    c.tenantRef.get(),
+    c.tenantRef.collection("lojas").doc(v.lojaId).get(),
+    metaFiscal(c).get(),
+    REFS.EMPRESAS.doc(c.tid).get().catch(() => null),
+    c.tenantRef.collection("lojas").where("situacao", "==", "ATIVA").limit(2).get().catch(() => null)
+  ]);
   if (!t.get("config.fiscal.habilitado")) throw erro("failed-precondition", "A emiss\xE3o de NFC-e est\xE1 desligada nesta empresa.");
+  if (!m.get("cfg")) throw erro("failed-precondition", "A configura\xE7\xE3o da nota fiscal n\xE3o foi salva. O administrador abre Configura\xE7\xF5es > Nota fiscal e toca em Salvar.");
+  const emit = cnpjEmitenteDe({ nome: loja.get("nome"), cnpj: loja.get("cnpj") }, ativas?.size ?? 2, emp?.get("cnpj"));
+  if (!emit.cnpj) throw erro("failed-precondition", emit.problema || "A loja da venda n\xE3o tem CNPJ cadastrado.");
   const fiscalItens = {};
   for (const i of v.itens) {
     const p = await c.tenantRef.collection(i.itemTipo === "APARELHO" ? "aparelhos" : "acessorios").doc(i.itemId).get();
@@ -10906,7 +10927,7 @@ var emitirNfce = chamada("emitirNfce", async (req) => {
     const cl = await c.tenantRef.collection("clientes").doc(v.clienteId).get();
     if (cl.exists && !cl.get("anonimizado")) cpf = decifrar(await chaveDaEmpresa(c.tid), cl.get("dados")).cpf;
   }
-  const nota = montarNfce(v, String(loja.get("cnpj") || ""), m.get("cfg"), fiscalItens, cpf), inv = validarNfce(nota);
+  const nota = montarNfce(v, emit.cnpj, m.get("cfg"), fiscalItens, cpf), inv = validarNfce(nota);
   if (inv) throw erro("failed-precondition", inv);
   const tentativa = (v.notaFiscal?.tentativas || 0) + 1, ref = `${c.tid}-${v.protocolo}-${tentativa}`;
   await vRef.update({ notaFiscal: { status: "PROCESSANDO", ref, tentativas: tentativa, atualizadaEm: agora() } });
