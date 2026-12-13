@@ -372,7 +372,11 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .kp{background:#fff;border:1px solid var(--linha);border-radius:14px;padding:15px 16px;box-shadow:var(--sh);display:flex;gap:12px;align-items:flex-start;min-width:0}
 .kp .ki{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:#EEF3FF;color:var(--pri);flex:none}.kp .ki svg{width:18px;height:18px}
 .kp.ok .ki{background:var(--okf);color:var(--ok)}.kp.alerta .ki{background:var(--alertaf);color:var(--alerta)}.kp.erro .ki{background:var(--errof);color:var(--erro)}.kp.neutro .ki{background:var(--linha2);color:#334155}
-.kp .kr{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}.kp .kv{font-size:23px;font-weight:700;letter-spacing:-.02em;line-height:1.2;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kp .kd{font-size:12px;color:var(--mut)}
+.kp .kr{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}
+.kp .kv{font-size:23px;font-weight:700;letter-spacing:-.02em;line-height:1.2;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kp .kd{font-size:12px;color:var(--mut)}
+/* cartão estreito: o ícone desce para cima do texto e o rótulo fica dentro do cartão, sem quebrar palavra no meio */
+.kp{flex-wrap:wrap;row-gap:8px}.kp .kt{flex:1 1 90px;min-width:0;container-type:inline-size}.kp .kr{overflow-wrap:break-word;word-break:normal;hyphens:none}
+@container (max-width:150px){.kp .kr{text-transform:none;letter-spacing:0;font-size:12px;line-height:1.25}.kp .kv{font-size:21px}}
 .abas{display:inline-flex;gap:4px;background:var(--linha2);padding:4px;border-radius:11px;flex-wrap:wrap}
 .abas button{border:0;background:none;padding:7px 13px;border-radius:8px;font:inherit;font-size:13.5px;font-weight:600;color:var(--mut);cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .abas button.on{background:#fff;color:var(--texto);box-shadow:0 1px 3px rgba(15,23,42,.12)}.abas button i{font-style:normal;background:#E2E8F0;color:#334155;border-radius:99px;padding:0 7px;font-size:11.5px}.abas button.on i{background:#EEF3FF;color:var(--pri)}
@@ -507,7 +511,7 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .cs-tec.compacto{grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:14px}
 .cs-tec-res{display:flex;gap:6px;flex-wrap:wrap}.cs-tec-res span{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:99px;background:#F1F5F9;color:#475569;font-size:12.5px}
 .cs-tec-res b{color:#0F172A}.cs-tec-res .al{background:#FFFBEB;color:#B45309}.cs-tec-res .er{background:#FEF2F2;color:#B91C1C}.cs-tec-res .okk{background:#ECFDF3;color:#15803D}
-.cs-tec .kpis .kpi-t,.cs-tec .kpis span{overflow-wrap:anywhere}
+.cs-tec .kpis .kpi-t{overflow-wrap:anywhere}.cs-tec .kpis{gap:8px}.cs-tec .kpis .kp{padding:12px}
 /* ===== ferramentas técnicas: robô de diagnóstico e ações por e-mail ===== */
 .ft{gap:8px}.ft-cab{display:flex;align-items:center;gap:10px}.ft-cab b{display:block;font-size:14px}.ft-cab small{display:block;color:var(--mut);font-size:12px;line-height:1.35}
 .ft-ic{width:34px;height:34px;border-radius:10px;background:#F5F3FF;color:#7C3AED;display:grid;place-items:center;flex:none}.ft-ic.az{background:#EEF3FF;color:#1D4ED8}

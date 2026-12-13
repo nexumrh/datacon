@@ -82,7 +82,7 @@ export function BotoesRelatorio({ gerar, desabilitado }: { gerar: (modo: 'imprim
 
 /** Indicador (KPI) com ícone. */
 export function Kpi({ rotulo, valor, det, icone, tom }: { rotulo: string; valor: ReactNode; det?: ReactNode; icone?: ReactNode; tom?: 'ok' | 'alerta' | 'erro' | 'neutro' }) {
-  return <div className={'kp ' + (tom || '')}>{icone && <span className="ki">{icone}</span>}<div style={{ minWidth: 0 }}><div className="kr">{rotulo}</div><div className="kv">{valor}</div>{det && <div className="kd">{det}</div>}</div></div>;
+  return <div className={'kp ' + (tom || '')}>{icone && <span className="ki">{icone}</span>}<div className="kt"><div className="kr">{rotulo}</div><div className="kv">{valor}</div>{det && <div className="kd">{det}</div>}</div></div>;
 }
 /** Abas com contador opcional. */
 export function Abas<T extends string>({ valor, opcoes, aoMudar }: { valor: T; opcoes: { k: T; t: string; n?: number }[]; aoMudar: (k: T) => void }) {
