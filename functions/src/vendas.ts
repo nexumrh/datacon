@@ -19,6 +19,7 @@ import { totais, limiteDesconto, validarPagamentos, FORMAS, RESERVAM, STATUS_VEN
 import { disponivel, DIA } from './lib/analise';
 import { recebiveis } from './lib/financeiro';
 import { caixaDoOperador } from './caixa';
+import { exigirTreinamento } from './treinamento';
 
 type Tx = FirebaseFirestore.Transaction;
 type Ref = FirebaseFirestore.DocumentReference;
@@ -117,6 +118,7 @@ export async function criarVendaInterna(c: CtxEmpresa, d: any, extra: Record<str
   const ehOrc = d.tipo === 'ORCAMENTO', reservarOrc = ehOrc && d.reservar === true, obs = texto(d.obs, 300);
   const [loja, t] = await Promise.all([c.tenantRef.collection('lojas').doc(lojaId).get(), c.tenantRef.get()]);
   exigirVendasLiberadas(t);
+  await exigirTreinamento(c, t);
   if (!loja.exists || loja.get('situacao') !== 'ATIVA') throw erro('invalid-argument', 'Loja inválida.');
   const cfg = t.get('config') || {};
   const itens = await montarItens(c, lojaId, Array.isArray(d.itens) ? d.itens : [], interno?.precos);
@@ -186,6 +188,7 @@ export const converterOrcamento = chamada('converterOrcamento', async (req) => {
   const ref = c.tenantRef.collection('vendas').doc(String(d.vendaId || ''));
   const t = await c.tenantRef.get(), cfg = t.get('config') || {};
   exigirVendasLiberadas(t);
+  await exigirTreinamento(c, t);
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref); if (!s.exists) throw erro('not-found', 'Orçamento não encontrado.');
     const v: any = s.data(); exigirLoja(c, v.lojaId);

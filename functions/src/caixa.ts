@@ -11,6 +11,7 @@ import { esperadoCaixa, divergenciasCaixa, Lancamento } from './lib/financeiro';
 import { r2 } from './lib/vendas';
 import { pode } from './lib/perms';
 import { enviarEmail, emailLigado } from './email';
+import { exigirTreinamento } from './treinamento';
 
 const col = (c: CtxEmpresa, n: string) => c.tenantRef.collection(n);
 
@@ -26,6 +27,7 @@ export async function caixaDoOperador(c: CtxEmpresa, caixaId: string, tx?: Fireb
 export const abrirCaixa = chamada('abrirCaixa', async (req) => {
   const c = await exigirEmpresa(req), lojaId = String(req.data?.lojaId || ''), valorInicial = r2(Number(req.data?.valorInicial) || 0);
   exigirPermissao(c, 'caixa.cadastrar'); exigirLoja(c, lojaId);
+  await exigirTreinamento(c);
   if (valorInicial < 0) throw erro('invalid-argument', 'Valor inicial inválido.');
   const loja = await col(c, 'lojas').doc(lojaId).get();
   if (!loja.exists || loja.get('situacao') !== 'ATIVA') throw erro('invalid-argument', 'Loja inválida.');
