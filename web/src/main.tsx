@@ -9,6 +9,7 @@ import Codigo from './paginas/Codigo';
 import PrimeiroAcesso, { primeiroAcessoAberto } from './paginas/PrimeiroAcesso';
 import Cadastro from './paginas/Cadastro';
 import Ativar from './paginas/Ativar';
+import TrocarEmail from './paginas/TrocarEmail';
 import Empresas from './paginas/Empresas';
 import Painel from './plataforma/Painel';
 import CentralSuporte from './plataforma/central';
@@ -72,6 +73,7 @@ ReactDOM.createRoot(document.getElementById('raiz')!).render(
     <Route path="/entrar" element={<Entrar />} />
     {(!PORTAL || PORTAL === 'admin') && <Route path="/cadastro" element={<Cadastro />} />}
     <Route path="/ativar" element={<Ativar />} />
+    <Route path="/trocar-email" element={<TrocarEmail />} />
     <Route path="/autenticador" element={<Autenticador />} />
     <Route path="/empresas" element={<Exige quem="logado"><Empresas /></Exige>} />
     <Route path="/plataforma/*" element={<Exige quem="plataforma"><PortalCerto>{PORTAL === 'suporte' ? <CentralSuporte /> : <Painel />}</PortalCerto></Exige>} />

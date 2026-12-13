@@ -15,7 +15,7 @@ import { Clock, Inbox, UserRound, Layers, Bot, CheckCircle2, Wrench, Building2, 
 import { db, api, auth } from '../fb';
 import { pdfConversa, entregarPdf } from '../documentos';
 import { TOURS } from '../tours';
-import { RefreshCw, Cpu, CircleCheck, CircleAlert, CircleX, Wand2, Mail as MailI, Link2, ImagePlus, LockKeyhole } from 'lucide-react';
+import { RefreshCw, Cpu, CircleCheck, CircleAlert, CircleX, Wand2, Mail as MailI, Link2, ImagePlus, LockKeyhole, AtSign } from 'lucide-react';
 import { Settings2, FileDown, AlarmClock, HeartPulse, Smartphone, Lightbulb, MousePointerClick, CalendarClock, Megaphone as MegaphoneI, ShieldAlert } from 'lucide-react';
 import { UserPlus, Undo2 } from 'lucide-react';
 import { useSessao } from '../sessao';
@@ -568,6 +568,7 @@ export function FerramentasTecnicas({ c, emailCadastro = '', compacto = false, t
       {owner && <BotaoAcao classe="btn sec sm" desabilitado={!emailOk} confirmar={'Enviar o QR Code novo do Google Autenticador para o e-mail do cadastro da pessoa?'} acao={() => api('enviarNovoAutenticador', { tecnicoId, email: email.trim(), motivo: 'Equipe técnica, pelo chamado técnico; e-mail informado pela pessoa' }).then((r: any) => toast(`QR Code enviado para ${r.email}`))}><KeyRound size={14} />QR Code do autenticador</BotaoAcao>}
       {owner && <BotaoAcao classe="btn sec sm" desabilitado={!emailOk} acao={() => acao('links')}><Link2 size={14} />Links de acesso</BotaoAcao>}
       <BotaoAcao classe="btn sec sm" desabilitado={!emailOk} acao={() => acao('evidencias')}><ImagePlus size={14} />Pedir prints</BotaoAcao>
+      <BotaoAcao classe="btn sec sm" confirmar={`Mandar para ${c.nome || 'a pessoa'}, no chat deste atendimento, o link para cadastrar um e-mail novo? Vale 24 horas e uma vez só.`} acao={async () => { const r: any = await api('linkTrocaEmail', { chamadoId: c.id }); await navigator.clipboard?.writeText(r.link).catch(() => null); toast('Link enviado no chat do atendimento e copiado'); }}><AtSign size={14} />Trocar e-mail</BotaoAcao>
     </div>
   </div>;
 }

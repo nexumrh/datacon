@@ -55,3 +55,4 @@ export { resetarSistemaUsuario } from './centralSuporte';
 export { diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, salvarModeloTecnico, artigoDaSolucao, definirManutencao } from './tecnicoFerramentas';
 export { nexumCreditoStatus, nexumCreditoVincular, nexumCreditoDesligar, nexumEnviarProposta, nexumReenviarProposta, nexumPropostas, nexumDesistirProposta } from './creditoNexum';
 export { concluirPrimeiroAcesso } from './contratacao';
+export { linkTrocaEmail, verTrocaEmail, codigoTrocaEmail, confirmarTrocaEmail } from './trocaEmail';
