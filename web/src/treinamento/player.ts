@@ -47,6 +47,20 @@ export async function escolherVoz(): Promise<SpeechSynthesisVoice | null> {
 }
 export const vozEhFeminina = (v: SpeechSynthesisVoice | null) => !!v && !MASCULINAS.test(v.name);
 
+/* ------------------------------------------------------------ voz gravada
+ * A mesma voz humana do treinamento da NexumCell: voz neural feminina (Thalita) gravada em mp3 pelo site do treinamento
+ * (audio/<modulo>-<passo>.mp3 e audio/versao.json, gerados no GitHub sem custo). Sem o áudio, fala a voz do aparelho. */
+type ListaAudios = Record<string, { h: string; texto: string }>;
+const _audios: Record<string, Promise<ListaAudios>> = {};
+export function carregarAudios(base: string): Promise<ListaAudios> {
+  return (_audios[base] ||= fetch(base + 'versao.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
+}
+/** Texto lido em cada passo (o mesmo que gera o áudio gravado). */
+export const textoFalado = (ps: { titulo: string; texto: string }) => ps.titulo + '. ' + ps.texto;
+export const FRASE_PROVA = 'Hora da prova. Leia cada pergunta e escolha a resposta certa.';
+export const FRASE_APROVADO = 'Parabéns! Você foi aprovado. Você concluiu o treinamento. A venda está liberada para você.';
+export const FRASE_MODULO = 'Parabéns! Você foi aprovado. Módulo concluído.';
+
 /* ------------------------------------------------------------ estilo */
 
 const CSS = `
@@ -126,14 +140,19 @@ export function abrirPlayer(o: OpcoesPlayer) {
   const m = o.modulo, vistos = { ...(o.vistos || {}) };
   let i = Math.max(0, m.passos.findIndex((p) => !vistos[p.id])); if (i < 0) i = 0;
   let falando = false, pausado = false, mudo = false, encerrado = false, liberaEm = 0, ticket = 0;
+  // avança sozinho quando a voz termina (dá para desligar); com Pausar, não avança
+  let automatico = true, fala = 0, audio: HTMLAudioElement | null = null, tAuto: ReturnType<typeof setTimeout> | undefined, tVigia: ReturnType<typeof setTimeout> | undefined;
+  let aoTerminar: (() => void) | null = null, avancarAtual: (() => void) | null = null;
+  const AUDIO = o.baseVitrine + 'audio/'; void carregarAudios(AUDIO);
 
   const raiz = el('div', 'trn'); raiz.setAttribute('role', 'dialog'); raiz.setAttribute('aria-label', 'Treinamento ' + m.titulo);
   const topo = el('div', 'trn-topo');
   const titulo = el('div', '', `<b>${esc(m.titulo)}</b><br><span></span>`);
   const barra = el('div', 'trn-barra', '<i></i>');
   const bMudo = el('button', 'trn-x', 'Som ligado') as HTMLButtonElement;
+  const bAuto = el('button', 'trn-x', 'Passar sozinho: ligado') as HTMLButtonElement;
   const bSair = el('button', 'trn-x', 'Sair do treinamento') as HTMLButtonElement;
-  topo.append(titulo, barra, bMudo, bSair);
+  topo.append(titulo, barra, bAuto, bMudo, bSair);
   const palco = el('div', 'trn-palco'), tela = el('div', 'trn-tela'), frame = document.createElement('iframe');
   frame.title = 'Tela do sistema (demonstração)'; frame.setAttribute('tabindex', '-1'); frame.setAttribute('aria-hidden', 'true');
   const camada = el('div', 'trn-camada'), caixa = el('div', 'trn-caixa'), seta = el('div', 'trn-seta');
@@ -152,7 +171,7 @@ export function abrirPlayer(o: OpcoesPlayer) {
   const ajustar = () => { const r = palco.getBoundingClientRect(); const k = Math.min((r.width - 16) / W, (r.height - 16) / H, 1); tela.style.transform = `translate(-50%,-50%) scale(${Math.max(k, 0.1)})`; };
   ajustar(); const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(ajustar) : null; ro?.observe(palco); addEventListener('resize', ajustar);
 
-  void escolherVoz().then((v) => { if (!v) aviso.textContent = 'Este aparelho não tem voz em português: leia o texto ou abra no Edge ou no Chrome.'; else if (!vozEhFeminina(v)) aviso.textContent = 'Sem voz feminina neste aparelho: no Edge ou no Chrome a voz é feminina.'; });
+  void Promise.all([escolherVoz(), carregarAudios(AUDIO)]).then(([v, a]) => { if (m.passos.some((x) => a[m.id + '-' + x.id]?.texto === textoFalado(x))) return; if (!v) aviso.textContent = 'Este aparelho não tem voz em português: leia o texto ou abra no Edge ou no Chrome.'; else if (!vozEhFeminina(v)) aviso.textContent = 'Sem voz feminina neste aparelho: no Edge ou no Chrome a voz é feminina.'; });
 
   /* ---- vitrine ---- */
   const caixaVit = m.vitrine === 'caixa', base = o.baseVitrine + 'vitrine/' + m.vitrine + '/';
@@ -222,14 +241,49 @@ export function abrirPlayer(o: OpcoesPlayer) {
   }
 
   /* ---- voz ---- */
-  function calar() { try { speechSynthesis.cancel(); } catch { /* sem voz */ } falando = false; }
-  async function falar(t: string) {
-    calar(); if (mudo || typeof speechSynthesis === 'undefined') return;
-    const v = await escolherVoz(); const u = new SpeechSynthesisUtterance(t);
-    u.lang = 'pt-BR'; if (v) u.voice = v; u.rate = 1; u.pitch = 1.05;
-    u.onend = () => { falando = false; bPausa.textContent = 'Pausar'; }; falando = true; pausado = false; bPausa.textContent = 'Pausar';
-    speechSynthesis.speak(u);
+  function calar() {
+    fala++; clearTimeout(tVigia); aoTerminar = null;
+    try { speechSynthesis.cancel(); } catch { /* sem voz */ }
+    if (audio) { audio.onended = null; audio.onerror = null; try { audio.pause(); } catch { /* ok */ } audio = null; }
+    falando = false;
   }
+  /** Fala o texto (áudio gravado quando existe, senão a voz do aparelho) e chama aoFim quando termina. */
+  async function falar(t: string, id: string | null, aoFim?: () => void) {
+    calar(); const meu = fala;
+    const fim = () => { if (meu !== fala) return; clearTimeout(tVigia); audio = null; falando = false; aoTerminar = null; bPausa.textContent = 'Pausar'; aoFim?.(); };
+    aoTerminar = aoFim || null; pausado = false; bPausa.textContent = 'Pausar';
+    const leitura = Math.max(5000, t.length * 65);
+    // sem som (ou a voz não avisa que terminou): conta o tempo de leitura; pausado, espera
+    const vigiar = (ms: number) => { clearTimeout(tVigia); tVigia = setTimeout(() => { if (meu !== fala) return; if (pausado) vigiar(1000); else fim(); }, ms); };
+    if (mudo) { falando = true; vigiar(leitura); return; }
+    falando = true;
+    const lista = id ? await carregarAudios(AUDIO) : {};
+    if (meu !== fala) return;
+    const tts = async () => {
+      if (meu !== fala) return;
+      if (typeof speechSynthesis === 'undefined') { vigiar(leitura); return; }
+      const v = await escolherVoz(); if (meu !== fala) return;
+      const u = new SpeechSynthesisUtterance(t); u.lang = 'pt-BR'; if (v) u.voice = v; u.rate = 1; u.pitch = 1.05;
+      u.onend = fim; u.onerror = fim; speechSynthesis.speak(u); vigiar(leitura * 2);
+    };
+    const a = id ? lista[id] : undefined;
+    if (a && a.texto === t) {
+      const au = new Audio(AUDIO + id + '.mp3?h=' + a.h); au.preload = 'auto'; audio = au;
+      const falhou = () => { if (audio === au) { audio = null; void tts(); } };
+      au.onended = fim; au.onerror = falhou; if (!pausado) au.play().catch(falhou); return;
+    }
+    void tts();
+  }
+  function pausar() {
+    pausado = true; bPausa.textContent = 'Continuar'; clearTimeout(tAuto);
+    if (audio) audio.pause(); else try { speechSynthesis.pause(); } catch { /* ok */ }
+  }
+  function continuar() {
+    pausado = false; bPausa.textContent = 'Pausar';
+    if (audio) void audio.play().catch(() => null); else try { speechSynthesis.resume(); } catch { /* ok */ }
+    if (!falando && avancoPendente) avancoPendente();
+  }
+  let avancoPendente: (() => void) | null = null;
 
   /* ---- passos ---- */
   function travaProximo() {
@@ -245,22 +299,40 @@ export function abrirPlayer(o: OpcoesPlayer) {
     bVoltar.disabled = i === 0; bProx.textContent = i === m.passos.length - 1 ? 'Ir para a prova' : 'Próximo';
     liberaEm = Date.now() + (vistos[ps.id] ? 800 : 3200); travaProximo();
     caixa.style.display = 'none'; seta.style.display = 'none'; carregando.style.display = 'flex';
-    void falar(ps.titulo + '. ' + ps.texto);
+    clearTimeout(tAuto); avancoPendente = null;
+    const t0 = Date.now(), txt = textoFalado(ps); let falou = false, montou = false;
+    const avancar = () => {
+      if (meu !== ticket || encerrado || !falou || !montou) return;
+      avancoPendente = avancar; if (!automatico || pausado) return;
+      clearTimeout(tAuto);
+      tAuto = setTimeout(() => {
+        if (meu !== ticket || encerrado || !automatico || pausado) return;
+        avancoPendente = null;
+        if (i < m.passos.length - 1) void mostrar(i + 1); else prova();
+      }, Math.max(1500, liberaEm - Date.now(), t0 + txt.length * 45 - Date.now()));
+    };
+    avancarAtual = () => { falou = true; avancar(); };
+    void falar(txt, m.id + '-' + ps.id, avancarAtual);
     if (!vistos[ps.id]) { vistos[ps.id] = Date.now(); o.marcarPasso(ps.id).catch(() => { delete vistos[ps.id]; }); }
-    try { await montarTela(ps, meu); } catch { /* a tela de exemplo falhou: a explicação continua */ }
+    try { await Promise.race([montarTela(ps, meu), espera(20000)]); } catch { /* a tela de exemplo falhou: a explicação continua */ }
     if (meu !== ticket) return;
     carregando.style.display = 'none'; apontar(ps);
+    montou = true; avancar();
   }
   bVoltar.onclick = () => { if (i > 0) void mostrar(i - 1); };
   bProx.onclick = () => { if (bProx.disabled) return; if (i < m.passos.length - 1) void mostrar(i + 1); else prova(); };
-  bOuvir.onclick = () => { const ps = m.passos[i]; void falar(ps.titulo + '. ' + ps.texto); };
-  bPausa.onclick = () => {
-    if (!falando) return;
-    if (pausado) { speechSynthesis.resume(); pausado = false; bPausa.textContent = 'Pausar'; } else { speechSynthesis.pause(); pausado = true; bPausa.textContent = 'Continuar'; }
+  bOuvir.onclick = () => { const ps = m.passos[i], volta = avancarAtual; clearTimeout(tAuto); void falar(textoFalado(ps), m.id + '-' + ps.id, () => { volta?.(); }); };
+  bPausa.onclick = () => { if (pausado) continuar(); else pausar(); };
+  bMudo.onclick = () => {
+    mudo = !mudo; bMudo.textContent = mudo ? 'Som desligado' : 'Som ligado';
+    if (mudo && falando) { const f = aoTerminar; calar(); if (f) setTimeout(f, 2500); }
   };
-  bMudo.onclick = () => { mudo = !mudo; bMudo.textContent = mudo ? 'Som desligado' : 'Som ligado'; if (mudo) calar(); };
+  bAuto.onclick = () => {
+    automatico = !automatico; bAuto.textContent = 'Passar sozinho: ' + (automatico ? 'ligado' : 'desligado');
+    if (!automatico) clearTimeout(tAuto); else if (!falando && avancoPendente) avancoPendente();
+  };
   const fechar = (r?: ResultadoProva) => {
-    if (encerrado) return; encerrado = true; ticket++; calar(); ro?.disconnect(); removeEventListener('resize', ajustar);
+    if (encerrado) return; encerrado = true; ticket++; clearTimeout(tAuto); calar(); ro?.disconnect(); removeEventListener('resize', ajustar);
     removeEventListener('keydown', teclas); raiz.remove(); document.body.style.overflow = antesOverflow; o.aoFechar(r);
   };
   bSair.onclick = () => fechar();
@@ -269,7 +341,7 @@ export function abrirPlayer(o: OpcoesPlayer) {
 
   /* ---- prova ---- */
   function prova(erradas: number[] = [], escolhidas: number[] = []) {
-    ticket++; calar();
+    ticket++; clearTimeout(tAuto); avancoPendente = null; calar();
     palco.style.display = 'none'; cartao.style.display = 'none';
     (barra.firstElementChild as HTMLElement).style.width = '100%';
     (titulo.querySelector('span') as HTMLElement).textContent = 'Prova do módulo';
@@ -285,7 +357,7 @@ export function abrirPlayer(o: OpcoesPlayer) {
     const msg = el('div', 'trn-erro'); if (erradas.length) msg.textContent = `Você errou ${erradas.length} pergunta(s), marcadas em vermelho. Reveja as telas ou tente de novo.`;
     const bt = el('div', 'trn-botoes'), bRever = el('button', 'trn-b', 'Rever as telas') as HTMLButtonElement, bEnviar = el('button', 'trn-b pri', 'Enviar respostas') as HTMLButtonElement;
     bt.append(bRever, bEnviar); caixaP.append(msg, bt); area.append(caixaP); raiz.insertBefore(area, cartao);
-    void falar('Hora da prova. Leia cada pergunta e escolha a resposta certa.');
+    void falar(FRASE_PROVA, 'frase-prova');
     bRever.onclick = () => { area.remove(); palco.style.display = ''; cartao.style.display = ''; ajustar(); void mostrar(0); };
     bEnviar.onclick = async () => {
       if (m.quiz.some((_, k) => resp[k] === undefined)) { msg.textContent = 'Responda todas as perguntas.'; return; }
@@ -305,7 +377,7 @@ export function abrirPlayer(o: OpcoesPlayer) {
     c.innerHTML = `<div class="trn-res" style="color:#15803D">Aprovado com nota ${r.nota}</div><p style="margin:0">${esc(fim)}</p>`;
     const bt = el('div', 'trn-botoes'), b = el('button', 'trn-b ok', esc(o.rotuloFim || 'Concluir')) as HTMLButtonElement;
     b.onclick = () => fechar(r); bt.append(b); c.append(bt); area.append(c); raiz.insertBefore(area, cartao);
-    void falar('Parabéns! Você foi aprovado com nota ' + r.nota + '. ' + fim);
+    void falar(r.vendasLiberadas ? FRASE_APROVADO : FRASE_MODULO, r.vendasLiberadas ? 'frase-aprovado' : 'frase-modulo');
   }
 
   void mostrar(i);

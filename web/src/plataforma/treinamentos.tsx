@@ -24,6 +24,18 @@ const NOME_PAPEL: Record<string, string> = { ADMIN: 'Administrador', GERENTE: 'G
 
 const copiar = async (t: string, toast: (m: string, e?: boolean) => void) => { try { await navigator.clipboard.writeText(t); toast('Copiado'); } catch { toast('Não deu para copiar: selecione e copie à mão.', true); } };
 
+/** Endereço da página do treinamento (o mesmo para todos; cada pessoa entra com o próprio código e senha). */
+function LinkFixo() {
+  const toast = useToast();
+  return <div className="card col" style={{ gap: 8 }}>
+    <b><Link2 size={16} style={{ verticalAlign: -3 }} /> Link do treinamento</b>
+    <span className="peq mut">É a página onde gerente, vendedor, SOLUTION, suporte técnico e Admin Master fazem o curso. Cada pessoa entra com o código e a senha que você gera aqui embaixo.</span>
+    <span className="mono" style={{ wordBreak: 'break-all', color: 'var(--pri)' }}>{URL_TREINAMENTO}</span>
+    <div className="linha" style={{ gap: 6 }}><button className="btn sec sm" onClick={() => navigator.clipboard.writeText(URL_TREINAMENTO).then(() => toast('Link copiado'))}><Copy size={14} />Copiar link</button>
+      <a className="btn sec sm" href={URL_TREINAMENTO} target="_blank" rel="noopener"><GraduationCap size={14} />Abrir</a></div>
+  </div>;
+}
+
 export function Treinamentos() {
   const toast = useToast();
   const [d, setD] = useState<Plat | null>(null), [erro, setErro] = useState('');
@@ -44,7 +56,9 @@ export function Treinamentos() {
   }, [toast]);
   const empresas = useLista(query(collection(db, 'plataforma', 'registro', 'empresas'), orderBy('criadoEm', 'desc'), limit(500))).itens || [];
 
-  if (erro) return <div className="col"><Topo titulo="Treinamentos" /><Aviso tipo="erro">{erro}</Aviso></div>;
+  if (erro) return <div className="col"><Topo titulo="Treinamentos" />
+    <Aviso tipo="erro">{/não encontrada/i.test(erro) ? 'O servidor do DATACON ainda é o antigo. Cole o servidor novo no Cloudflare (worker datacon) para gerar e enviar os links com senha.' : erro}</Aviso>
+    <LinkFixo /></div>;
   if (!d) return <Carregando />;
   const msg = (c: { codigo: string; senha: string; nome: string; cursoNome: string; expiraEm: number; link?: string }) =>
     `Olá, ${c.nome}! Seu treinamento do DATACON (${c.cursoNome}) está liberado.\nLink: ${c.link || URL_TREINAMENTO}\nCódigo: ${c.codigo}\nSenha: ${c.senha}\nVale até ${fmtData(c.expiraEm)}.`;
@@ -54,6 +68,7 @@ export function Treinamentos() {
 
   return <div className="col" style={{ maxWidth: 1000 }}>
     <Topo titulo="Treinamentos" sub="Cursos com voz, imagens do sistema e prova. Nas empresas o treinamento é obrigatório para vender; Gerente, vendedor, SOLUTION, suporte técnico e Admin Master também podem receber por link com senha." />
+    <LinkFixo />
 
 
     <div className="card col">

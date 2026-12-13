@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { MessageCircle, Mail, Copy, Globe, FileSignature, BadgeCheck, Building2, UserCog, ShoppingBag, Receipt, Target, Headphones, ShieldCheck, LayoutGrid, ExternalLink, Send, Search } from 'lucide-react';
+import { MessageCircle, Mail, Copy, Globe, FileSignature, BadgeCheck, Building2, UserCog, ShoppingBag, Receipt, Target, Headphones, ShieldCheck, LayoutGrid, ExternalLink, Send, Search, GraduationCap } from 'lucide-react';
+import { Link as LinkRota } from 'react-router-dom';
+import { URL_TREINAMENTO } from '../treinamento/Treinamento';
 import { PORTAIS } from '../portal';
 import { useEffect } from 'react';
 import { Topo, Modal, Campo, useToast, mascaraTel, Aviso, BotaoAcao } from '../ui';
@@ -67,6 +69,8 @@ function portais(): Portal[] {
     { id: 'metas', grupo: 'Portais das empresas', titulo: 'Minhas Metas', url: `${raiz}/metas/`, icone: <Target />, para: 'Vendedores e gerentes', resumo: 'Metas, comissões e ranking da equipe, atualizados com as vendas pagas.', recursos: ['Meta do mês e quanto falta', 'Comissão acumulada', 'Ranking da loja'], entrada: 'Matrícula do DATACON (ou CPF ou e-mail) e a senha do Minhas Metas, depois que o Admin Master libera.' },
     { id: 'solution', grupo: 'Equipe DATACON', titulo: 'SOLUTION (portal do suporte)', url: `${raiz}/suporte-datacon/`, icone: <Headphones />, para: 'Atendentes da equipe SOLUTION', resumo: 'Central de atendimento: chamados das empresas, bloqueios, base de conhecimento e chamados técnicos.', recursos: ['Fila e distribuição automática', 'Ficha da empresa e bloqueios com código', 'Respostas prontas e base de conhecimento'], entrada: 'Matrícula ou e-mail, senha e Google Authenticator.' },
     { id: 'master', grupo: 'Equipe DATACON', titulo: 'Admin Master', url: `${raiz}/admin-master/`, icone: <ShieldCheck />, para: 'Proprietário da plataforma', resumo: 'Administração da plataforma: empresas, assinaturas, mensalidades, bloqueios, SOLUTION e auditoria.', recursos: ['Empresas, planos e mensalidades', 'Bloqueios e auditoria', 'Status e saúde do sistema'], entrada: 'E-mail ou matrícula, senha e Google Authenticator.' },
+    { id: 'treino', grupo: 'Treinamentos', titulo: 'Treinamento por link com senha', url: URL_TREINAMENTO, icone: <GraduationCap />, para: 'Gerentes, vendedores, equipe SOLUTION, suporte técnico e Admin Master', resumo: 'Página do treinamento com as telas do sistema explicadas com voz e prova no fim. A pessoa entra com o código e a senha que você gera em Treinamentos.', recursos: ['Curso do gerente, do vendedor, do SOLUTION, do suporte técnico e do Admin Master', 'Telas do sistema com seta e explicação falada', 'Prova no fim; o que a pessoa concluir libera as vendas dela'], entrada: 'Código e senha gerados em Admin Master > Treinamentos (o código e a senha vão junto na mensagem).' },
+    { id: 'treino-empresa', grupo: 'Treinamentos', titulo: 'Treinamento dentro do sistema', url: PORTAIS.admin.url, icone: <GraduationCap />, para: 'Administrador, gerente, vendedor e caixa das empresas', resumo: 'Dentro do DATACON o treinamento abre sozinho no primeiro acesso e precisa ser concluído para vender ou abrir o caixa.', recursos: ['Vendedor: vendedor e caixa', 'Gerente: gerente, caixa e vendedor', 'Administrador: os três'], entrada: 'O próprio login do sistema; não precisa de código.' },
     { id: 'hub', grupo: 'Equipe DATACON', titulo: 'NEXUM HUB', url: `${raiz}/nexum-hub/`, icone: <LayoutGrid />, para: 'Equipe NEXUM', resumo: 'Página central com os links de todos os sistemas NEXUM.', recursos: ['NEXUM RH, NexumCell e DATACON', 'Acesso rápido aos portais'], entrada: 'Login da equipe.' },
   ];
 }
@@ -108,6 +112,9 @@ export function LinksDatacon() {
   return <div className="col">
     <Topo titulo="Links e mensagens" sub="Endereço de cada portal, com a explicação do que ele faz, pronta para mandar pelo WhatsApp ou por e-mail." acoes={<label className="m2-busca"><Search size={16} /><input placeholder="Procurar portal" value={q} onChange={(e) => setQ(e.target.value)} /></label>} />
     <StatusEmail />
+    <div className="card linha" style={{ gap: 12, alignItems: 'center' }}><span className="m2-link-ic" style={{ display: 'grid', placeItems: 'center', color: 'var(--pri)' }}><GraduationCap /></span>
+      <div style={{ flex: 1, minWidth: 200 }}><b>Links de treinamento</b><div className="peq mut">O endereço do treinamento está no grupo Treinamentos, abaixo. Para gerar o código e a senha de cada pessoa e mandar por e-mail ou WhatsApp, abra Treinamentos.</div></div>
+      <LinkRota className="btn sm" to="/plataforma/treinamentos"><GraduationCap size={14} />Abrir Treinamentos</LinkRota></div>
     {grupos.map((g) => <div key={g} className="col" style={{ gap: 10 }}><div className="secao"><h2>{g}</h2></div>
       <div className="grade g3">{todos.filter((p) => p.grupo === g).map((p) => <div key={p.id} className="card col" style={{ gap: 10 }}>
         <div className="linha" style={{ gap: 12, flexWrap: 'nowrap', alignItems: 'flex-start' }}><span className="m2-link-ic" style={{ display: 'grid', placeItems: 'center', color: 'var(--pri)' }}>{p.icone}</span>
