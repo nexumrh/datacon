@@ -9890,6 +9890,13 @@ var VENDEDOR = {
       "Em Campanhas voc\xEA acompanha os desafios de vendas da empresa: o per\xEDodo, as regras, o pr\xEAmio e a sua posi\xE7\xE3o. A classifica\xE7\xE3o \xE9 apurada ao vivo, e s\xF3 contam vendas v\xE1lidas e pagas dentro do per\xEDodo. Fique de olho nas que terminam em at\xE9 tr\xEAs dias."
     ),
     P4(
+      "metas-app",
+      "Minhas Metas no celular",
+      "/app/campanhas",
+      "css:main",
+      "Al\xE9m do DATACON existe o aplicativo Minhas Metas, onde voc\xEA acompanha a sua meta do m\xEAs. Quem libera o seu acesso \xE9 o administrador da empresa, e voc\xEA recebe por e-mail um link para criar a senha. Depois \xE9 s\xF3 entrar com a sua matr\xEDcula ou o seu CPF. No aplicativo aparecem o quanto voc\xEA j\xE1 vendeu, a meta, a barra de progresso, quanto falta e o b\xF4nus de cada faixa. Contam s\xF3 as vendas do DATACON, e a venda entra quando o caixa d\xE1 a baixa de recebido. Devolu\xE7\xE3o e cancelamento descontam. Quando sair uma campanha nova, ela aparece com imagem e um aviso, e voc\xEA toca em Entendido. Na campanha a cada quantidade, por exemplo a cada tr\xEAs celulares vendidos, o aplicativo mostra quanto voc\xEA j\xE1 ganhou e quanto falta para o pr\xF3ximo pr\xEAmio."
+    ),
+    P4(
       "solution",
       "SOLUTION, o suporte",
       "/app/suporte",
@@ -9925,7 +9932,8 @@ var VENDEDOR = {
     { p: "Como cancelar uma venda feita por voc\xEA?", o: ["Apagando a venda em Minhas vendas", "Pelo bot\xE3o Cancelar pelo SOLUTION, que vira um chamado ao suporte t\xE9cnico", "Pedindo para o caixa estornar sem registro"], c: 1 },
     { p: "O que \xE9 o or\xE7amento?", o: ["Uma venda que j\xE1 baixa o estoque", "Uma proposta salva que pode virar venda depois", "Um tipo de pagamento"], c: 1 },
     { p: "Onde o cliente paga depois que voc\xEA envia a venda?", o: ["No DATACON CAIXA da loja, informando o protocolo", "Direto com o vendedor", "No site da empresa"], c: 0 },
-    { p: "Algu\xE9m do suporte pede o c\xF3digo do seu autenticador. O que fazer?", o: ["Passar o c\xF3digo", "Nunca passar a senha nem o c\xF3digo para ningu\xE9m", "Mandar por e-mail"], c: 1 }
+    { p: "Algu\xE9m do suporte pede o c\xF3digo do seu autenticador. O que fazer?", o: ["Passar o c\xF3digo", "Nunca passar a senha nem o c\xF3digo para ningu\xE9m", "Mandar por e-mail"], c: 1 },
+    { p: "Quando uma venda entra na sua meta do Minhas Metas?", o: ["Quando o vendedor envia ao caixa", "Quando o caixa d\xE1 a baixa de recebido", "No fim do m\xEAs"], c: 1 }
   ]
 };
 var A = (k) => "aba:" + k;
@@ -9949,6 +9957,13 @@ var CAIXA = {
       A("resumo"),
       "",
       "Todo turno come\xE7a com a abertura do caixa. Voc\xEA escolhe a loja, conta o troco inicial que est\xE1 na gaveta, nota por nota e moeda por moeda, e confirma. O caixa fica aberto no seu nome at\xE9 o fechamento. Sem caixa aberto n\xE3o d\xE1 para receber venda. Este \xE9 o resumo do turno, que mostra o troco inicial, o que foi recebido, as sangrias e os suprimentos."
+    ),
+    P4(
+      "caixa-resumo",
+      "Resumo do turno",
+      A("resumo"),
+      "texto:Leitura X (bobina)",
+      "O Resumo do turno mostra, ao vivo, o operador, a loja, a hora em que o caixa abriu, o troco inicial, o total recebido, o ticket m\xE9dio e os valores por forma de pagamento, por hora e por vendedor. Leitura X imprime o resumo parcial na impressora de cupom, e Relat\xF3rio parcial gera o PDF, sem fechar o caixa."
     ),
     P4(
       "caixa-fila",
@@ -10015,6 +10030,13 @@ var CAIXA = {
       "O relat\xF3rio de caixas, para quem tem permiss\xE3o, mostra os fechamentos por operador, por loja e por per\xEDodo, com o esperado, o contado e as diferen\xE7as. D\xE1 para imprimir ou salvar em PDF."
     ),
     P4(
+      "caixa-gestao",
+      "Lojas, equipe e libera\xE7\xF5es",
+      A("config"),
+      "css:.lateral",
+      "Para o gerente e o administrador, o menu do caixa mostra ainda o grupo Administra\xE7\xE3o. Em Lojas ficam as lojas e os dados da nota. Em Equipe e acessos voc\xEA libera quem pode usar o caixa, e em Libera\xE7\xF5es do caixa ficam as permiss\xF5es especiais, como desconto e estorno. O operador de caixa comum n\xE3o v\xEA esse grupo."
+    ),
+    P4(
       "caixa-config",
       "Prefer\xEAncias",
       A("config"),
@@ -10034,7 +10056,8 @@ var CAIXA = {
     { p: "Como o sistema calcula o dinheiro esperado no fechamento?", o: ["S\xF3 pelas vendas do dia", "Troco inicial, mais vendas em dinheiro e suprimentos, menos sangrias e estornos em dinheiro", "Pelo valor que o caixa informar"], c: 1 },
     { p: "Houve diferen\xE7a no fechamento. O que \xE9 obrigat\xF3rio?", o: ["Escrever uma observa\xE7\xE3o; o administrador \xE9 avisado", "Nada", "Apagar a venda com diferen\xE7a"], c: 0 },
     { p: "Na maquininha comum, quando confirmar o recebimento?", o: ["Antes de passar o cart\xE3o", "Depois que a maquininha aprovar", "S\xF3 no fim do dia"], c: 1 },
-    { p: "Pode emitir uma NFC-e para teste?", o: ["Sim, sempre que quiser", "N\xE3o, o ambiente \xE9 de produ\xE7\xE3o e a nota vale de verdade", "S\xF3 no s\xE1bado"], c: 1 }
+    { p: "Pode emitir uma NFC-e para teste?", o: ["Sim, sempre que quiser", "N\xE3o, o ambiente \xE9 de produ\xE7\xE3o e a nota vale de verdade", "S\xF3 no s\xE1bado"], c: 1 },
+    { p: "O que a Leitura X faz?", o: ["Fecha o caixa", "Imprime o resumo parcial do turno sem fechar o caixa", "Apaga as vendas do dia"], c: 1 }
   ]
 };
 var GERENTE = {
@@ -10179,6 +10202,13 @@ var GERENTE = {
       "O ranking mostra a classifica\xE7\xE3o do dia, da semana e do m\xEAs, por quantidade de aparelhos, faturamento ou acess\xF3rios, entre vendedores, gerentes ou lojas. S\xF3 contam vendas v\xE1lidas e pagas. O ranking \xE9 visto s\xF3 pelo administrador e pelos gerentes."
     ),
     P4(
+      "g-metas",
+      "Meta do gerente",
+      "/app/ranking",
+      "css:main",
+      "No aplicativo Minhas Metas, a meta do gerente \xE9 a soma das metas dos vendedores da loja dele, e o realizado \xE9 o total vendido pela loja. Quem define as metas, os b\xF4nus e as campanhas \xE9 s\xF3 o administrador da empresa. O gerente acompanha a loja e ajuda cada vendedor a chegar l\xE1."
+    ),
+    P4(
       "g-intelligence",
       "DATACON Intelligence",
       "/app/intelligence",
@@ -10212,7 +10242,8 @@ var GERENTE = {
     { p: "Depois de autorizado o desconto, o que acontece?", o: ["O vendedor precisa refazer a venda", "A venda vai sozinha para a fila do caixa", "A venda \xE9 cancelada"], c: 1 },
     { p: "Na transfer\xEAncia entre lojas, quando o estoque chega ao destino?", o: ["Quando a origem cria a transfer\xEAncia", "Quando a loja de destino confirma o recebimento bipando os itens", "No fim do m\xEAs"], c: 1 },
     { p: "O que o DATACON Intelligence pode fazer?", o: ["Cancelar vendas", "S\xF3 consultar e responder perguntas", "Mexer no financeiro"], c: 1 },
-    { p: "Um vendedor novo foi cadastrado. O que precisa acontecer antes de ele vender?", o: ["Nada", "Concluir o treinamento", "Fazer uma venda de teste"], c: 1 }
+    { p: "Um vendedor novo foi cadastrado. O que precisa acontecer antes de ele vender?", o: ["Nada", "Concluir o treinamento", "Fazer uma venda de teste"], c: 1 },
+    { p: "No Minhas Metas, qual \xE9 a meta do gerente?", o: ["Uma meta que ele mesmo escolhe", "A soma das metas dos vendedores da loja dele", "A meta da empresa inteira"], c: 1 }
   ]
 };
 var ADMIN = {
@@ -10228,6 +10259,13 @@ var ADMIN = {
       "/app",
       "",
       "Ol\xE1! Este \xE9 o treinamento do portal do administrador da empresa. Voc\xEA tem acesso a tudo da empresa: todas as lojas, a equipe, as configura\xE7\xF5es e os n\xFAmeros. Por isso o seu curso tem tamb\xE9m os m\xF3dulos do gerente, do vendedor e do caixa. Na tela inicial ficam os atalhos e as campanhas da loja."
+    ),
+    P4(
+      "a-entrada",
+      "Como o administrador entra",
+      "/app",
+      "",
+      "O administrador entra no DATACON com o CNPJ da empresa e a senha. Os gerentes, vendedores e caixas entram com o CPF ou a matr\xEDcula. Se a empresa contratou pelo site, a primeira senha \xE9 provis\xF3ria, com oito caracteres, e vai s\xF3 para o e-mail informado na contrata\xE7\xE3o. No primeiro acesso voc\xEA informa o seu nome, o endere\xE7o, quantas lojas e quantos funcion\xE1rios a empresa tem, e cria a sua senha nova. As lojas s\xE3o criadas nesse momento, e depois voc\xEA cadastra a equipe."
     ),
     P4(
       "a-menu",
@@ -10250,6 +10288,13 @@ var ADMIN = {
       "css:.modal",
       "Na janela da loja voc\xEA preenche o nome, o c\xF3digo, o CNPJ, o endere\xE7o, o telefone e o respons\xE1vel. Confira o CNPJ com aten\xE7\xE3o, porque ele vai nas notas fiscais.",
       ["texto:Nova loja"]
+    ),
+    P4(
+      "a-loja-cnpj",
+      "CNPJ da loja para a nota fiscal",
+      "/app/lojas",
+      "texto:Alterar",
+      "O CNPJ da nota fiscal segue uma regra simples. Se a empresa tem uma loja ativa s\xF3 e ela est\xE1 sem CNPJ, a nota sai com o CNPJ da empresa. Se tem duas lojas ativas ou mais, cada loja precisa do pr\xF3prio CNPJ: toque em Alterar na linha da loja e informe. Sem isso o caixa daquela loja n\xE3o emite a NFC-e."
     ),
     P4(
       "a-usuarios",
@@ -10298,10 +10343,25 @@ var ADMIN = {
     ),
     P4(
       "a-metas",
-      "Minhas Metas",
+      "Minhas Metas: equipe e aprova\xE7\xE3o",
       "/app/minhas-metas",
-      "css:main",
-      "Em Minhas Metas voc\xEA escolhe, entre os gerentes e vendedores j\xE1 cadastrados, quem entra no aplicativo de metas, e envia para aprova\xE7\xE3o. Tamb\xE9m define as metas, os b\xF4nus e as campanhas do m\xEAs, em reais ou em unidades. S\xF3 as vendas do DATACON contam, e entram quando o caixa d\xE1 baixa."
+      "texto:N\xE3o enviados",
+      "Em Minhas Metas, na aba Equipe e aprova\xE7\xE3o, aparecem os gerentes e vendedores j\xE1 cadastrados no DATACON. Os n\xFAmeros mostram quantos ainda n\xE3o foram enviados, quantos aguardam o Admin Master, quantos j\xE1 foram liberados e quantos foram recusados. N\xE3o precisa cadastrar ningu\xE9m de novo."
+    ),
+    P4(
+      "a-metas-envio",
+      "Enviar a equipe para o Admin Master",
+      "/app/minhas-metas",
+      "texto:Corrigir e reenviar",
+      "Marque as pessoas e toque em Enviar para o Admin Master aprovar, ou use Enviar na linha de cada uma. A pessoa precisa ter um e-mail de verdade no cadastro, porque \xE9 para l\xE1 que vai o link de criar a senha. Quando o Admin Master recusa, o motivo aparece na linha: corrija em Gerentes e vendedores e toque em Corrigir e reenviar. Liberada a pessoa, ela entra com a matr\xEDcula ou o CPF."
+    ),
+    P4(
+      "a-metas-config",
+      "Metas, campanhas e b\xF4nus",
+      "/app/minhas-metas",
+      "texto:Definir metas no Minhas Metas",
+      "Na aba Metas, campanhas e b\xF4nus, o bot\xE3o Definir metas no Minhas Metas abre o aplicativo. S\xF3 voc\xEA, administrador, define as metas de cada loja, em reais ou em unidades, por categoria: aparelhos, seguros, capas, pel\xEDculas e acess\xF3rios. O b\xF4nus tem faixas de oitenta, cem e cento e vinte por cento da meta. A meta do gerente \xE9 a soma das metas dos vendedores da loja. Na campanha voc\xEA escolhe o per\xEDodo, o produto e o pr\xEAmio, que pode ser por alvo alcan\xE7ado ou a cada quantidade, por exemplo cem reais a cada tr\xEAs celulares, com limite por vendedor se quiser. O total a pagar entra no fechamento do m\xEAs. Contam s\xF3 as vendas do DATACON com a baixa do caixa.",
+      ["texto:Metas, campanhas e b\xF4nus"]
     ),
     P4(
       "a-intelligence",
@@ -10372,10 +10432,13 @@ var ADMIN = {
     { p: "Um registro da auditoria pode ser apagado?", o: ["Sim, pelo administrador", "N\xE3o, os registros n\xE3o podem ser alterados nem apagados", "S\xF3 no fim do m\xEAs"], c: 1 },
     { p: "A preven\xE7\xE3o de fraudes bloqueia a venda sozinha?", o: ["Sim", "N\xE3o, ela gera alertas para voc\xEA analisar", "S\xF3 de noite"], c: 1 },
     { p: "Na campanha a cada quantidade, como funciona o pr\xEAmio?", o: ["Paga a cada quantidade vendida, com limite opcional por vendedor", "S\xF3 o primeiro colocado ganha", "N\xE3o tem pr\xEAmio"], c: 0 },
-    { p: "Onde voc\xEA v\xEA se a equipe concluiu o treinamento?", o: ["Em Gerentes e vendedores, ao lado de cada pessoa", "No caixa", "Em Documentos"], c: 0 }
+    { p: "Onde voc\xEA v\xEA se a equipe concluiu o treinamento?", o: ["Em Gerentes e vendedores, ao lado de cada pessoa", "No caixa", "Em Documentos"], c: 0 },
+    { p: "A empresa tem uma loja ativa s\xF3, sem CNPJ cadastrado. Com qual CNPJ sai a nota?", o: ["Com o CNPJ da empresa", "N\xE3o sai nota", "Com o CPF do administrador"], c: 0 },
+    { p: "O Admin Master recusou uma pessoa no Minhas Metas. O que fazer?", o: ["Cadastrar de novo do zero", "Ver o motivo, corrigir em Gerentes e vendedores e tocar em Corrigir e reenviar", "Nada"], c: 1 }
   ]
 };
 var SOL = (botao) => ["texto:" + botao];
+var TC_SOL = ["texto:Meus atendimentos", "texto:Bruno Costa"];
 var SOLUTION = {
   id: "solution",
   titulo: "SOLUTION, a central de suporte",
@@ -10405,6 +10468,46 @@ var SOLUTION = {
       "texto:Meus atendimentos",
       "Em Meus atendimentos ficam as conversas que est\xE3o com voc\xEA. Responda pela caixa de texto, mande prints e use as respostas prontas. A Nota interna \xE9 s\xF3 para a equipe: a pessoa n\xE3o v\xEA. Conclua o atendimento quando o problema estiver resolvido, escolhendo a causa.",
       SOL("Meus atendimentos")
+    ),
+    P4(
+      "s-conversa",
+      "Dentro do atendimento",
+      "/plataforma",
+      "texto:Sugerir resposta",
+      "Dentro do atendimento voc\xEA v\xEA a conversa, o protocolo, a prioridade e o bot\xE3o Concluir. Abaixo da conversa ficam as ferramentas: Responder, Nota interna, Respostas prontas, Artigos, Formul\xE1rio, Tutorial guiado, Sugerir resposta e Resumir. Sugerir resposta pede um rascunho para a IA, e Revisar com IA corrige o portugu\xEAs, deixa mais curta ou mais acolhedora. Leia sempre antes de enviar.",
+      ["texto:Meus atendimentos", "texto:Bruno Costa"]
+    ),
+    P4(
+      "s-respostas",
+      "Janela: respostas prontas",
+      "/plataforma",
+      "texto:Carregar modelos",
+      "Em Respostas prontas ficam as mensagens da equipe, separadas por categoria, como atendimento e acesso e senha. As vari\xE1veis entre chaves, como nome, protocolo e empresa, s\xE3o preenchidas sozinhas. Carregar modelos traz as respostas prontas de f\xE1brica, por categoria. Use, edite ou crie uma nova. As respostas de mensalidade s\xF3 aparecem quando quem chamou \xE9 o administrador ou o gerente.",
+      [...TC_SOL, "texto:Respostas prontas"]
+    ),
+    P4(
+      "s-ficha",
+      "Ficha da pessoa",
+      "/plataforma",
+      "texto:Dados do usu\xE1rio",
+      "Do lado direito fica a ficha da pessoa: nome, matr\xEDcula, perfil, telefone, e-mail, situa\xE7\xE3o, \xFAltimo acesso e a loja do chamado. Toda consulta a esses dados fica registrada na auditoria, por causa da LGPD: use s\xF3 para o atendimento. Aqui ficam tamb\xE9m o Pedir QR Code novo do autenticador, o Resetar o sistema e o Rob\xF4 de diagn\xF3stico, que confere a conta, o acesso, a empresa, as lojas, o caixa e os erros, e mostra o que d\xE1 para corrigir.",
+      TC_SOL
+    ),
+    P4(
+      "s-trocar-email",
+      "Trocar o e-mail da pessoa",
+      "/plataforma",
+      "texto:Trocar e-mail",
+      "Quando a pessoa perdeu o acesso ao e-mail antigo, use Trocar e-mail. O sistema manda no chat deste atendimento um link para ela cadastrar o e-mail novo. O link vale vinte e quatro horas e funciona uma vez s\xF3. Voc\xEA nunca digita o e-mail novo por ela, e o acesso dela precisa estar ativo.",
+      TC_SOL
+    ),
+    P4(
+      "s-ordem",
+      "Aba Ordem",
+      "/plataforma",
+      "texto:Ordem do atendimento",
+      "Na aba Ordem voc\xEA consulta a ordem de venda pelo n\xFAmero, ou ela \xE9 ligada sozinha quando a pessoa escreve o n\xFAmero no chat. Voc\xEA v\xEA a situa\xE7\xE3o e os pagamentos. Cancelar ordem s\xF3 aparece para ordem ainda n\xE3o paga, e s\xF3 quando o atendimento foi aberto pelo gerente ou pelo administrador da loja. Se for vendedor ou caixa, oriente a pedir ao gerente. Venda paga \xE9 cancelada pela pr\xF3pria loja, na devolu\xE7\xE3o do caixa.",
+      [...TC_SOL, "texto:Ordem"]
     ),
     P4(
       "s-todos",
@@ -10515,7 +10618,9 @@ var SOLUTION = {
     { p: "Quem v\xEA a Nota interna?", o: ["A pessoa atendida", "S\xF3 a equipe", "Todos os clientes"], c: 1 },
     { p: "Qual o prazo da equipe t\xE9cnica?", o: ["72 horas", "5 minutos", "30 dias"], c: 0 },
     { p: "O SOLUTION pode ver as vendas e os clientes da empresa?", o: ["Sim", "N\xE3o, o SOLUTION n\xE3o v\xEA dados comerciais das empresas", "S\xF3 os de valor alto"], c: 1 },
-    { p: "Quem pode pedir o desbloqueio da empresa?", o: ["Qualquer vendedor", "S\xF3 o administrador da empresa", "O atendente, sozinho"], c: 1 }
+    { p: "Quem pode pedir o desbloqueio da empresa?", o: ["Qualquer vendedor", "S\xF3 o administrador da empresa", "O atendente, sozinho"], c: 1 },
+    { p: "Por quanto tempo vale o link de troca de e-mail?", o: ["Vinte e quatro horas, uma vez s\xF3", "Para sempre", "Uma semana"], c: 0 },
+    { p: "Um vendedor pede para cancelar uma ordem aberta. O que fazer?", o: ["Cancelar na hora", "Orientar a pedir ao gerente ou ao administrador da loja", "Apagar a ordem"], c: 1 }
   ]
 };
 var TEC_CHAMADO = ["texto:TEC-00018"];
@@ -10623,6 +10728,14 @@ var TECNICO = {
       TEC_MENU
     ),
     P4(
+      "t-modelos",
+      "Janela: modelos de resposta",
+      "/plataforma/tecnicos",
+      "css:.modal",
+      "Em Modelos de resposta ficam as respostas prontas da equipe t\xE9cnica, separadas por categoria: atendimento, acesso e senha, autenticador, matr\xEDcula e cadastro, caixa, nota fiscal, vendas e ordens, estoque e IMEI, Minhas Metas, campanhas, lojas e empresa, impress\xE3o e sistema. Toque numa categoria ou procure pelo texto. Os modelos j\xE1 v\xEAm com o nome da pessoa, o protocolo e a empresa do chamado. Use como est\xE1, ou toque em Personalizar para salvar a sua vers\xE3o.",
+      [...TEC_MENU, "texto:Modelos de resposta"]
+    ),
+    P4(
       "t-conhecimento",
       "Artigo, comunicado e retorno",
       "/plataforma/tecnicos",
@@ -10651,7 +10764,8 @@ var TECNICO = {
     { p: "O link de cadastro pode ir para um e-mail que a pessoa passou na conversa?", o: ["Sim", "N\xE3o, vai s\xF3 para o e-mail do cadastro", "S\xF3 se ela pedir muito"], c: 1 },
     { p: "Conferir a nota fiscal reemite a nota?", o: ["Sim", "N\xE3o, \xE9 s\xF3 leitura", "S\xF3 de noite"], c: 1 },
     { p: "Quando usar Fechar caixa aberto?", o: ["Sempre no fim do dia", "S\xF3 quando o fechamento normal falhar; a empresa confere depois", "Para ver as vendas"], c: 1 },
-    { p: "O que acontece com toda a\xE7\xE3o t\xE9cnica?", o: ["Pede motivo e fica na auditoria", "N\xE3o fica registrada", "Apaga o hist\xF3rico"], c: 0 }
+    { p: "O que acontece com toda a\xE7\xE3o t\xE9cnica?", o: ["Pede motivo e fica na auditoria", "N\xE3o fica registrada", "Apaga o hist\xF3rico"], c: 0 },
+    { p: "Como achar r\xE1pido um modelo de resposta sobre nota fiscal?", o: ["Tocar na categoria Nota fiscal ou procurar pelo texto", "Escrever tudo do zero", "Pedir ao Admin Master"], c: 0 }
   ]
 };
 var MASTER = {
@@ -10667,6 +10781,13 @@ var MASTER = {
       "/plataforma",
       "texto:Analisar",
       "Ol\xE1! Este \xE9 o treinamento completo do Admin Master, o painel da plataforma DATACON. A primeira tela \xE9 Solicita\xE7\xF5es de empresas: as empresas que pediram para usar o DATACON. Confira a identifica\xE7\xE3o e aprove, que o sistema cria a empresa e manda as boas-vindas, ou reprove com o motivo. Copiar e Enviar link de cadastro mandam o endere\xE7o de cadastro para um interessado."
+    ),
+    P4(
+      "m-contratacao",
+      "Contrata\xE7\xE3o pelo site",
+      "/plataforma",
+      "texto:Aprovadas",
+      "Quem contrata pelo site de vendas informa s\xF3 o CNPJ, o nome da empresa, o telefone e o e-mail. O pedido aparece em Solicita\xE7\xF5es de empresas. Com a aprova\xE7\xE3o autom\xE1tica ligada, a empresa j\xE1 \xE9 criada, e a senha provis\xF3ria, com oito caracteres, vai s\xF3 para o e-mail informado: ela nunca aparece para voc\xEA. Se o e-mail falhar, use Reenviar acesso na empresa aprovada, que gera uma senha provis\xF3ria nova. No primeiro acesso o administrador entra com o CNPJ e cria a senha dele."
     ),
     P4(
       "m-menu",
@@ -10856,7 +10977,8 @@ var MASTER = {
     { p: "Apagar contas de teste apaga as vendas das empresas?", o: ["Sim", "N\xE3o, sai s\xF3 o login e o cadastro da pessoa", "Apaga tudo"], c: 1 },
     { p: "Quando a senha do link de treinamento aparece?", o: ["Sempre que abrir a tela", "Uma vez s\xF3, na cria\xE7\xE3o do link", "Nunca"], c: 1 },
     { p: "O que o cancelamento administrativo pode cancelar?", o: ["Qualquer venda paga", "S\xF3 ordem aberta, sem pagamento e sem nota fiscal, a pedido da empresa", "Notas fiscais"], c: 1 },
-    { p: "A libera\xE7\xE3o de emerg\xEAncia da venda pede o qu\xEA?", o: ["Nada", "Motivo, e fica na auditoria", "S\xF3 a senha do cliente"], c: 1 }
+    { p: "A libera\xE7\xE3o de emerg\xEAncia da venda pede o qu\xEA?", o: ["Nada", "Motivo, e fica na auditoria", "S\xF3 a senha do cliente"], c: 1 },
+    { p: "Na contrata\xE7\xE3o pelo site, para onde vai a senha provis\xF3ria?", o: ["Para o Admin Master", "S\xF3 para o e-mail informado na contrata\xE7\xE3o", "Para o WhatsApp do vendedor"], c: 1 }
   ]
 };
 var MODULOS2 = [VENDEDOR, CAIXA, GERENTE, ADMIN, SOLUTION, TECNICO, MASTER];
