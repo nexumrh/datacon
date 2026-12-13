@@ -191,7 +191,6 @@ async function conferirSenhaDatacon(email: string, senha: string, d: any): Promi
   if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL|MISSING_PASSWORD|USER_NOT_FOUND/.test(c)) return 'errada';
   return 'indisponivel';
 }
-async function senhaDoDatacon(email: string, senha: string, d: any): Promise<boolean> { return (await conferirSenhaDatacon(email, senha, d)) === 'ok'; }
 /** Confere a senha em cada e-mail da pessoa: entra se um conferir; um bloqueio do Google ou falha do serviço vira mensagem própria (não conta como senha errada). */
 async function senhaDoDataconEm(emails: string[], senha: string, d: any): Promise<boolean> {
   const res: ConfSenha[] = [];
