@@ -2994,6 +2994,160 @@ Fatos: ${JSON.stringify(r.fatos).slice(0, 6e3)}`);
   }
 });
 
+// ../functions/src/lib/modelosProntos.ts
+function comCategoria(lista) {
+  return lista.map((m) => ({ ...m, categoria: m.categoria || CATEGORIA_POR_ATALHO[m.atalho] || "Atendimento" }));
+}
+var MODELOS_EXTRA, CATEGORIA_POR_ATALHO;
+var init_modelosProntos = __esm({
+  "../functions/src/lib/modelosProntos.ts"() {
+    "use strict";
+    MODELOS_EXTRA = [
+      // Acesso e senha
+      { categoria: "Acesso e senha", titulo: "Login destravado", atalho: "destravado", texto: '{nome}, liberamos o seu acesso. Pode entrar de novo agora com a sua matr\xEDcula ou o seu CPF e a sua senha. Se n\xE3o lembrar a senha, use "Esqueci a senha" na tela de entrada.', etiquetas: ["Acesso"] },
+      { categoria: "Acesso e senha", titulo: "Entrar com matr\xEDcula ou CPF", atalho: "entrar", texto: "Na tela de entrada, {nome}, voc\xEA pode usar a sua matr\xEDcula ou o seu CPF (s\xF3 n\xFAmeros) e a sua senha de 6 n\xFAmeros. O administrador da empresa entra com o CNPJ.", etiquetas: ["Acesso"] },
+      { categoria: "Acesso e senha", titulo: "Administrador entra com o CNPJ", atalho: "cnpj", texto: "O administrador da empresa entra com o CNPJ (s\xF3 n\xFAmeros) e a senha. Na primeira entrada ele troca a senha provis\xF3ria que chegou no e-mail da contrata\xE7\xE3o.", etiquetas: ["Acesso"] },
+      { categoria: "Acesso e senha", titulo: "Senha provis\xF3ria", atalho: "provisoria", texto: "A senha provis\xF3ria chega no e-mail cadastrado, {nome}. Na primeira entrada o sistema pede para voc\xEA criar a sua senha. Confira tamb\xE9m a caixa de spam.", etiquetas: ["Acesso"] },
+      { categoria: "Acesso e senha", titulo: "Link de senha vencido", atalho: "linkvencido", texto: "O link para criar a senha vale por pouco tempo e s\xF3 uma vez, {nome}. J\xE1 pedimos um link novo: ele chega no e-mail do seu cadastro. Use sempre o link mais novo.", etiquetas: ["Acesso"] },
+      { categoria: "Acesso e senha", titulo: "E-mail n\xE3o chegou", atalho: "naochegou", texto: "{nome}, confira a caixa de spam e as abas Promo\xE7\xF5es e Atualiza\xE7\xF5es. O e-mail sai em nome do DATACON. Se n\xE3o estiver l\xE1, me confirme o e-mail do seu cadastro (sem precisar mandar senha).", etiquetas: ["Acesso"] },
+      { categoria: "Acesso e senha", titulo: "Desconectado de todos os aparelhos", atalho: "desconectado", texto: "{nome}, desconectamos o seu acesso de todos os aparelhos por seguran\xE7a. Entre de novo s\xF3 no aparelho que voc\xEA usa. Se acha que algu\xE9m sabe a sua senha, troque a senha depois de entrar.", etiquetas: ["Acesso"] },
+      { categoria: "Acesso e senha", titulo: "Nunca passar a senha", atalho: "naosenha", texto: "{nome}, por seguran\xE7a nunca mande a sua senha nem o c\xF3digo do autenticador no chat, nem para n\xF3s. A equipe DATACON nunca pede esses dados.", etiquetas: ["Acesso"] },
+      { categoria: "Acesso e senha", titulo: "Trocar o e-mail do cadastro", atalho: "trocaremail", texto: "{nome}, para trocar o e-mail do cadastro mandamos um link \xFAnico para o e-mail novo. Ele vale por 24 horas e s\xF3 funciona uma vez. Abra o link e confirme a troca.", etiquetas: ["Acesso"] },
+      // Autenticador
+      { categoria: "Autenticador", titulo: "C\xF3digo do autenticador n\xE3o aceita", atalho: "codigoerrado", texto: "O c\xF3digo muda a cada 30 segundos, {nome}. Use o c\xF3digo que est\xE1 na tela na hora e confira se a data e a hora do celular est\xE3o no autom\xE1tico (Configura\xE7\xF5es do celular > Data e hora). Depois tente de novo.", etiquetas: ["Acesso"] },
+      { categoria: "Autenticador", titulo: "Trocou de celular", atalho: "novocelular", texto: "{nome}, quem troca de celular precisa de um QR Code novo do Google Authenticator. \xC9 s\xF3 pedir aqui no chat: eu pe\xE7o o QR Code e o link chega no e-mail que voc\xEA informar. O link vale por 24 horas.", etiquetas: ["Acesso"] },
+      { categoria: "Autenticador", titulo: "Como ler o QR Code", atalho: "lerqr", texto: 'Abra o Google Authenticator, toque no + e em "Ler c\xF3digo QR". Aponte a c\xE2mera para o QR Code do e-mail (aberto no computador ou em outro aparelho). Depois digite o c\xF3digo de 6 n\xFAmeros que aparecer.', etiquetas: ["Acesso"] },
+      // Matrícula e cadastro
+      { categoria: "Matr\xEDcula e cadastro", titulo: "Onde ver a matr\xEDcula", atalho: "matricula", texto: "{nome}, a sua matr\xEDcula chega no e-mail do cadastro junto com o link para criar a senha. O administrador da empresa tamb\xE9m v\xEA a matr\xEDcula em Gerentes e vendedores.", etiquetas: ["Acesso"] },
+      { categoria: "Matr\xEDcula e cadastro", titulo: "Cadastro aguardando ativa\xE7\xE3o", atalho: "ativacao", texto: "O seu cadastro est\xE1 aguardando ativa\xE7\xE3o, {nome}. Abra o link que chegou no seu e-mail para criar a senha. Se o link venceu, avise que mandamos outro.", etiquetas: ["Acesso"] },
+      { categoria: "Matr\xEDcula e cadastro", titulo: "Contratar pelo site", atalho: "contratar", texto: "Para contratar o DATACON pelo site basta informar o CNPJ, o nome da empresa, o telefone e o e-mail. A senha provis\xF3ria chega nesse e-mail e o administrador entra com o CNPJ." },
+      // Caixa
+      { categoria: "Caixa", titulo: "Caixa ficou aberto", atalho: "caixaaberto", texto: "{nome}, o caixa que tinha ficado aberto foi fechado pela equipe t\xE9cnica com o valor que o sistema esperava. O administrador da empresa confere o dinheiro e registra a diferen\xE7a, se houver. Voc\xEA j\xE1 pode abrir um caixa novo.", etiquetas: ["Caixa"] },
+      { categoria: "Caixa", titulo: "Diferen\xE7a no fechamento", atalho: "quebra", texto: "Quando o valor contado \xE9 diferente do esperado, o sistema pede a observa\xE7\xE3o e avisa o administrador, {nome}. Confira sangrias, suprimentos, estornos e o troco do dia antes de fechar.", etiquetas: ["Caixa"] },
+      { categoria: "Caixa", titulo: "Caixa em outra loja", atalho: "caixaloja", texto: "O caixa recebe s\xF3 as vendas da mesma loja, {nome}. Confira a loja no topo da tela do caixa. Se estiver errada, feche e abra o caixa na loja da venda.", etiquetas: ["Caixa"] },
+      { categoria: "Caixa", titulo: "Pagamento em mais de uma forma", atalho: "variasformas", texto: "D\xE1 para receber a mesma venda em mais de uma forma (por exemplo, parte em dinheiro e parte no cart\xE3o), {nome}. Informe cada valor na sua forma at\xE9 fechar o total da venda.", etiquetas: ["Caixa"] },
+      // Nota fiscal
+      { categoria: "Nota fiscal", titulo: "Nota recusada: NCM", atalho: "ncm", texto: "A SEFAZ recusou a nota por causa do NCM, {nome}. Em Configura\xE7\xF5es \u2192 Nota fiscal, preencha o NCM padr\xE3o (8 n\xFAmeros) de aparelhos, capas, pel\xEDculas e outros, ou corrija o NCM no cadastro do produto. Depois emita a nota de novo pelo caixa.", etiquetas: ["Fiscal"] },
+      { categoria: "Nota fiscal", titulo: "Nota recusada: CNPJ", atalho: "notacnpj", texto: "A nota foi recusada pelo CNPJ do emitente, {nome}. Confira o CNPJ da loja no menu Lojas (abra a loja e toque em Alterar). Com v\xE1rias lojas, cada uma precisa do seu CNPJ. Depois emita de novo pelo caixa.", etiquetas: ["Fiscal"] },
+      { categoria: "Nota fiscal", titulo: "Nota recusada: inscri\xE7\xE3o estadual", atalho: "notaie", texto: "A SEFAZ recusou a inscri\xE7\xE3o estadual, {nome}. A inscri\xE7\xE3o fica no cadastro da empresa no provedor fiscal (Focus NFe), junto com o certificado. Corrija l\xE1 e emita a nota de novo pelo caixa.", etiquetas: ["Fiscal"] },
+      { categoria: "Nota fiscal", titulo: "Nota recusada: CSC ou certificado", atalho: "notacsc", texto: "A nota foi recusada pelo CSC (c\xF3digo de seguran\xE7a do contribuinte) ou pelo certificado digital A1, {nome}. A empresa confere e atualiza os dois no provedor fiscal (Focus NFe). Depois \xE9 s\xF3 emitir de novo pelo caixa.", etiquetas: ["Fiscal"] },
+      { categoria: "Nota fiscal", titulo: "Nota em duplicidade", atalho: "duplicidade", texto: "A SEFAZ avisou duplicidade: a nota dessa venda j\xE1 foi recebida, {nome}. N\xE3o emita de novo. Confira a nota j\xE1 emitida na ordem antes de qualquer coisa.", etiquetas: ["Fiscal"] },
+      { categoria: "Nota fiscal", titulo: "Nota com CPF do cliente", atalho: "notacpf", texto: "Se a SEFAZ recusar o CPF do consumidor, {nome}, confira os n\xFAmeros ou emita a nota sem CPF. O CPF na nota \xE9 opcional para o cliente.", etiquetas: ["Fiscal"] },
+      // Vendas e ordens
+      { categoria: "Vendas e ordens", titulo: "Ordem destravada", atalho: "ordemok", texto: "{nome}, a ordem {ordem} passou do prazo e foi destravada: os produtos voltaram ao estoque. Se o cliente ainda quer comprar, fa\xE7a a venda de novo e receba no caixa logo em seguida.", etiquetas: ["Vendas"] },
+      { categoria: "Vendas e ordens", titulo: "Cancelar pelo suporte t\xE9cnico", atalho: "cancelartec", texto: "{nome}, o pedido de cancelamento foi enviado para a equipe t\xE9cnica. Ela confere, cancela e avisa o vendedor. Voc\xEA recebe a resposta aqui e no e-mail.", etiquetas: ["Vendas"] },
+      { categoria: "Vendas e ordens", titulo: "Venda sem pagamento cancelada", atalho: "semopagamento", texto: "Por seguran\xE7a, a venda que fica muito tempo sem pagamento \xE9 cancelada sozinha e os produtos voltam ao estoque, {nome}. \xC9 s\xF3 lan\xE7ar a venda de novo e receber no caixa em seguida.", etiquetas: ["Vendas"] },
+      // Estoque e IMEI
+      { categoria: "Estoque e IMEI", titulo: "Aparelho liberado da reserva", atalho: "liberado", texto: "{nome}, o aparelho estava preso numa reserva que n\xE3o valia mais. J\xE1 est\xE1 dispon\xEDvel no estoque: busque pelo IMEI e fa\xE7a a venda normalmente.", etiquetas: ["Estoque"] },
+      { categoria: "Estoque e IMEI", titulo: "Onde est\xE1 o aparelho", atalho: "ondeesta", texto: "Procure pelo IMEI em Estoque de aparelhos, {nome}: aparece a loja e a situa\xE7\xE3o do aparelho. Se ele estiver em outra loja, fa\xE7a a transfer\xEAncia entre lojas.", etiquetas: ["Estoque"] },
+      // Minhas Metas
+      { categoria: "Minhas Metas", titulo: "Como entrar no Minhas Metas", atalho: "entrarmetas", texto: "{nome}, no Minhas Metas voc\xEA entra com a sua matr\xEDcula ou o seu CPF e a sua senha. O seu acesso \xE9 liberado depois que o administrador da empresa envia a equipe e o acesso \xE9 aprovado.", etiquetas: ["Metas"] },
+      { categoria: "Minhas Metas", titulo: "Venda n\xE3o entrou na meta", atalho: "naoentrou", texto: "S\xF3 entram na meta as vendas do DATACON que o caixa j\xE1 deu baixa como recebidas, {nome}. Servi\xE7os como p\xF3s, controle e fibra n\xE3o contam. Se a venda j\xE1 foi recebida, aguarde a pr\xF3xima atualiza\xE7\xE3o.", etiquetas: ["Metas"] },
+      { categoria: "Minhas Metas", titulo: "Quem define as metas", atalho: "quemdefine", texto: "Quem define as metas, os b\xF4nus e as campanhas \xE9 o administrador da empresa, {nome}. A meta do gerente \xE9 a soma das metas dos vendedores da loja dele.", etiquetas: ["Metas"] },
+      { categoria: "Minhas Metas", titulo: "Liberar a equipe no Minhas Metas", atalho: "liberarequipe", texto: "O administrador da empresa abre o menu Minhas Metas, seleciona as pessoas que j\xE1 est\xE3o cadastradas e envia. Depois de aprovado, cada pessoa entra com a matr\xEDcula ou o CPF. Cada pessoa precisa de um e-mail real no cadastro.", etiquetas: ["Metas"] },
+      // Campanhas
+      { categoria: "Campanhas", titulo: "Campanha a cada quantidade", atalho: "campanha", texto: "Na campanha a cada quantidade, o vendedor ganha o pr\xEAmio a cada n\xFAmero de vendas (por exemplo, a cada 3 celulares). No Minhas Metas ele v\xEA quanto j\xE1 ganhou e quanto falta para o pr\xF3ximo. O pagamento \xE9 feito pela empresa.", etiquetas: ["Metas"] },
+      { categoria: "Campanhas", titulo: "Aviso da campanha", atalho: "avisocampanha", texto: "Quando a empresa cria uma campanha, o aviso com a imagem aparece no Minhas Metas at\xE9 a pessoa tocar em Entendido, {nome}.", etiquetas: ["Metas"] },
+      // Lojas e empresa
+      { categoria: "Lojas e empresa", titulo: "Cadastrar loja", atalho: "novaloja", texto: "O administrador cadastra a loja no menu Lojas, com nome, endere\xE7o (pelo CEP) e CNPJ. Para alterar depois, abra a loja e toque em Alterar." },
+      { categoria: "Lojas e empresa", titulo: "Liberar loja para a pessoa", atalho: "lojapessoa", texto: "Para a pessoa ver uma loja, o administrador marca essa loja no cadastro dela em Gerentes e vendedores, {nome}. Depois ela sai e entra de novo." },
+      { categoria: "Lojas e empresa", titulo: "Perfil sem permiss\xE3o", atalho: "permissao", texto: "O seu perfil n\xE3o tem permiss\xE3o para essa tela, {nome}. Quem libera \xE9 o administrador da sua empresa, nas permiss\xF5es dos perfis. Depois de liberar, saia e entre de novo." },
+      // Impressão
+      { categoria: "Impress\xE3o", titulo: "Comprovante n\xE3o imprime", atalho: "imprimir", texto: "Na janela de impress\xE3o, {nome}, escolha a impressora certa, deixe a escala em 100% e o tamanho do papel da sua impressora. Se a impressora n\xE3o aparecer, confira se est\xE1 ligada e instalada no computador." },
+      // Sistema lento
+      { categoria: "Sistema lento", titulo: "Sistema lento", atalho: "lento", texto: "{nome}, para eu entender: a lentid\xE3o \xE9 em todas as telas ou s\xF3 em uma? Acontece em outro aparelho ou outra internet? Me diga tamb\xE9m o hor\xE1rio que come\xE7ou." },
+      { categoria: "Sistema lento", titulo: "Vers\xE3o nova do sistema", atalho: "versaonova", texto: "Publicamos uma melhoria, {nome}. Aperte Ctrl + F5 no computador, ou feche e abra o aplicativo no celular, para carregar a vers\xE3o nova." },
+      // Atendimento
+      { categoria: "Atendimento", titulo: "Resposta da equipe t\xE9cnica", atalho: "respostatec", texto: "{nome}, a equipe t\xE9cnica respondeu o seu caso (protocolo {protocolo}). A solu\xE7\xE3o tamb\xE9m foi para o seu e-mail cadastrado. Pode testar e me contar se resolveu?" },
+      { categoria: "Atendimento", titulo: "Seguir passo a passo", atalho: "passoapasso", texto: "Vou te mandar o passo a passo com as imagens de onde tocar, {nome}. Fa\xE7a um passo de cada vez e me avise em qual parou, se travar." }
+    ];
+    CATEGORIA_POR_ATALHO = {
+      detalhes: "Atendimento",
+      print: "Atendimento",
+      ordem: "Vendas e ordens",
+      loja: "Atendimento",
+      imei: "Estoque e IMEI",
+      verificando: "Atendimento",
+      aguarde: "Atendimento",
+      conseguiu: "Atendimento",
+      mais: "Atendimento",
+      f5: "Sistema lento",
+      cache: "Sistema lento",
+      internet: "Sistema lento",
+      instalar: "Sistema lento",
+      senha: "Acesso e senha",
+      esqueci: "Acesso e senha",
+      bloqueado: "Acesso e senha",
+      aprovacao: "Matr\xEDcula e cadastro",
+      "2fa": "Autenticador",
+      usuario: "Matr\xEDcula e cadastro",
+      suspenso: "Acesso e senha",
+      empresa: "Lojas e empresa",
+      venda: "Vendas e ordens",
+      orcamento: "Vendas e ordens",
+      desconto: "Vendas e ordens",
+      reservado: "Estoque e IMEI",
+      cancelar: "Vendas e ordens",
+      troca: "Vendas e ordens",
+      garantia: "Vendas e ordens",
+      cliente: "Vendas e ordens",
+      vendasbloq: "Vendas e ordens",
+      caixa: "Caixa",
+      abrircaixa: "Caixa",
+      sangria: "Caixa",
+      pagamento: "Caixa",
+      maquininha: "Caixa",
+      caixafechado: "Caixa",
+      entrada: "Estoque e IMEI",
+      imeidup: "Estoque e IMEI",
+      acessorios: "Estoque e IMEI",
+      transferencia: "Estoque e IMEI",
+      inventario: "Estoque e IMEI",
+      etiqueta: "Impress\xE3o",
+      leitor: "Impress\xE3o",
+      nota: "Nota fiscal",
+      metas: "Minhas Metas",
+      relatorio: "Lojas e empresa",
+      mensalidade: "Mensalidade",
+      pago: "Mensalidade",
+      tecnica: "Atendimento",
+      instabilidade: "Sistema lento",
+      corrigido: "Sistema lento",
+      escopo: "Atendimento",
+      admin: "Atendimento",
+      resolvido: "Atendimento",
+      senhaok: "Acesso e senha",
+      caixaok: "Caixa",
+      semresposta: "Atendimento",
+      ola: "Atendimento",
+      obrigado: "Atendimento",
+      desculpa: "Atendimento",
+      transferir: "Atendimento",
+      amanha: "Atendimento",
+      horario: "Atendimento",
+      confirmar: "Atendimento",
+      cancelapaga: "Vendas e ordens",
+      canceladaok: "Vendas e ordens",
+      estornocaixa: "Caixa",
+      comprovante: "Impress\xE3o",
+      guiagarantia: "Vendas e ordens",
+      naoaparece: "Caixa",
+      romaneio: "Estoque e IMEI",
+      outraloja: "Estoque e IMEI",
+      novoacessorio: "Estoque e IMEI",
+      soadmin: "Matr\xEDcula e cadastro",
+      email: "Matr\xEDcula e cadastro",
+      sininho: "Atendimento",
+      pdfemail: "Atendimento",
+      avaliar: "Atendimento",
+      liberadook: "Acesso e senha",
+      qrcode: "Autenticador",
+      qrpedido: "Autenticador",
+      tecnicaok: "Atendimento"
+    };
+  }
+});
+
 // ../functions/src/asaas.ts
 var asaas_exports = {};
 __export(asaas_exports, {
@@ -3867,7 +4021,7 @@ ${conversa}`, true)).replace(/^```json|```$/g, "").trim());
   cacheBase = null;
   return res;
 }
-var CH, P4, EQUIPE3, EMPRESAS6, CFG4, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T7, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, FATOS_SUPORTE, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte, APRENDIZADO, normA, aprendizadoSuporte, aprenderAgora, statusAprendizado;
+var CH, P4, EQUIPE3, EMPRESAS6, CFG4, MOTOR, BASE, COB2, AVISOS, STATUS2, NPS, T7, MAX_MSGS, DIA6, MIN, protFmt, primeiro2, brl2, dataBR, MOTIVOS_PADRAO, DIAS_PADRAO, PADRAO2, cacheCfg, NOMES_DIA, CURTO, hm, br, lerConfigSuporte, salvarConfigSuporte, CONTADORES2, modeloSaudacao, saudacao, saudacaoPadrao, assinatura, disponivel2, ultimaDoUsuario, limiteEncerrarMin, ultimaReal, avisoBot, suporteMotorAgendado, rodarMotorSuporte, etiquetarChamado, cacheBase, CAT_BASE, salvarArtigoBase, excluirArtigoBase, enviarImagemBase, imagemBase, avaliarArtigoBase, importarArtigosPadrao, FATOS_SUPORTE, semAcento, iaSuporte, competenciaDe, gerarMensalidades, salvarCobranca, baixarCobranca, listarCobrancas, TIPOS_AVISO, PORTAIS, salvarAvisoPlataforma, excluirAvisoPlataforma, COMP, NOME_COMP, NIVEL, salvarStatusSistema, verificarStatusSistema, pingSistema, mesAtual2, responderNps, resultadoNps, TIPOS_EXPORT, exportarDados, INC, TEMAS, normT, temasDoChamado, responderIncidente, fecharIncidente, RP, MODELOS_BASE, MODELOS_RESPOSTA, salvarRespostaPronta, excluirRespostaPronta, carregarModelosRespostas, usoRespostaPronta, concluirModuloSuporte, APRENDIZADO, normA, aprendizadoSuporte, aprenderAgora, statusAprendizado;
 var init_suporteMais = __esm({
   "../functions/src/suporteMais.ts"() {
     "use strict";
@@ -3884,6 +4038,7 @@ var init_suporteMais = __esm({
     init_email();
     init_chaves();
     init_cifra();
+    init_modelosProntos();
     CH = db.collection("suporteChamados");
     P4 = db.collection("plataforma");
     EQUIPE3 = P4.doc("equipe").collection("usuarios");
@@ -4368,7 +4523,7 @@ ${conversa}`)).trim();
       return { ok: true };
     });
     RP = db.collection("respostasProntas");
-    MODELOS_RESPOSTA = [
+    MODELOS_BASE = [
       // ---- conversa
       { titulo: "Pedir detalhes", atalho: "detalhes", texto: "Pode me contar com mais detalhes o que aconteceu, {nome}? Em qual tela voc\xEA estava e qual mensagem apareceu?" },
       { titulo: "Pedir print", atalho: "print", texto: "Pode me mandar um print da tela com a mensagem? Use o clipe aqui do chat. (N\xE3o mande dados de clientes.)" },
@@ -4464,6 +4619,7 @@ ${conversa}`)).trim();
       { titulo: "QR Code do autenticador pedido", atalho: "qrpedido", texto: "Obrigado, {nome}! J\xE1 pedi o QR Code novo para a equipe t\xE9cnica. Voc\xEA recebe no e-mail informado um link: abra, escaneie o QR Code no Google Autenticador e entre com a sua senha e o c\xF3digo novo.", etiquetas: ["Acesso"] },
       { titulo: "Encaminhado \xE0 equipe t\xE9cnica (macro)", atalho: "tecnicaok", texto: "Encaminhei para a equipe t\xE9cnica, {nome}. Voc\xEA recebe a resposta por e-mail em at\xE9 72 horas, com o protocolo {protocolo}. Vou concluir este chat por aqui.", concluir: true, motivo: "Outro" }
     ];
+    MODELOS_RESPOSTA = comCategoria([...MODELOS_BASE, ...MODELOS_EXTRA]);
     salvarRespostaPronta = chamada("salvarRespostaPronta", async (req) => {
       const p = await exigirPlataforma(req, ["OWNER", "SUPORTE"]), d = req.data || {};
       const r = {
@@ -4473,6 +4629,7 @@ ${conversa}`)).trim();
         etiquetas: (Array.isArray(d.etiquetas) ? d.etiquetas : String(d.etiquetas || "").split(",")).map((x) => texto(x, 30)).filter(Boolean).slice(0, 5),
         concluir: d.concluir === true,
         motivo: texto(d.motivo, 60),
+        categoria: texto(d.categoria, 30),
         ativo: d.ativo !== false,
         atualizadoEm: agora(),
         atualizadoPor: p.nome
@@ -5210,7 +5367,7 @@ var init_tecnicoFerramentas = __esm({
       const titulo = texto(d.titulo, 80), corpo = String(d.texto || "").slice(0, 3e3).trim();
       if (titulo.length < 3 || corpo.length < 10) throw erro("invalid-argument", "Escreva o t\xEDtulo e o texto do modelo.");
       const ref = d.id ? MODELOS.doc(String(d.id)) : MODELOS.doc();
-      await ref.set({ titulo, texto: corpo, atualizadoEm: agora(), por: a2.nome, usos: FieldValue.increment(0) }, { merge: true });
+      await ref.set({ titulo, texto: corpo, categoria: texto(d.categoria, 30), atualizadoEm: agora(), por: a2.nome, usos: FieldValue.increment(0) }, { merge: true });
       return { id: ref.id };
     });
     artigoDaSolucao = chamada("artigoDaSolucao", async (req) => {
