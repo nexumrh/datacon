@@ -527,10 +527,13 @@ export async function enviarMinhasMetas(tid: string, mes: string, op: { rapido?:
   // Fase 5: assinatura v2 com identificador unico e destino dentro do texto assinado (a v1 segue junto para servidores antigos)
   const idMsg = randomBytes(16).toString('hex'), assinaturaV2 = createHmac('sha256', dest.segredo).update(`v2.${ts}.${idMsg}.datacon-metas.${corpo}`).digest('hex');
   let ok = false, msg = '';
+  const semLojaGer = ms.filter((m) => m.get('papel') === 'GERENTE' && !((m.get('lojas') as string[]) || []).some((id) => idsLojas.has(id))).map((m) => String(m.get('nome') || m.get('matricula') || 'Gerente').split(' ')[0]);
   try {
     const r = await fetch(dest.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Datacon-Ts': ts, 'X-Datacon-Assinatura': assinatura, 'X-Datacon-Versao': '2', 'X-Datacon-Id': idMsg, 'X-Datacon-Destino': 'datacon-metas', 'X-Datacon-Assinatura-V2': assinaturaV2 }, body: corpo, signal: AbortSignal.timeout(20000) });
     const j: any = await r.json().catch(() => ({}));
     ok = r.ok; msg = ok ? `${j.gravados ?? 0} pessoa(s) de ${j.escopos ?? lojas.length} loja(s) atualizada(s) no Minhas Metas` : (j.erro || `HTTP ${r.status}`);
+    // 13/12: a meta do gerente é a da loja dele; gerente sem loja ativa no cadastro não entra como gerente em nenhuma loja
+    if (ok && semLojaGer.length) msg += `. Gerente sem loja no cadastro: ${semLojaGer.slice(0, 5).join(', ')}${semLojaGer.length > 5 ? ` e mais ${semLojaGer.length - 5}` : ''}. Escolha a loja dele em Usuários.`;
   } catch (e: any) { msg = e?.name === 'TimeoutError' ? 'O servidor do Minhas Metas não respondeu.' : String(e?.message || e); }
   await metaInt(tid).set({ ultimoEnvio: { em: agora(), mes, ok, mensagem: msg.slice(0, 300), pessoas: pessoas.length, origem: dest.origem } }, { merge: true });
   await registrarEnvioMetas(tid, mes, ok, msg).catch(() => null);
