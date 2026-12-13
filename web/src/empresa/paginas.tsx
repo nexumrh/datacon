@@ -178,10 +178,10 @@ export function Usuarios() {
     <div className="abas" style={{ maxWidth: 420 }}><button className={aba === 'ativos' ? 'on' : ''} onClick={() => setAba('ativos')}>Usuários</button><button className={aba === 'cadastros' ? 'on' : ''} onClick={() => setAba('cadastros')}>Cadastros em andamento ({abertos.length})</button></div>
     {aba === 'ativos' && <div className="card rolagem">{!membros ? <Carregando /> : !membros.length ? <div className="vazio">Nenhum usuário.</div> :
       <table className="tab"><thead><tr><th>Nome</th><th>Perfil</th><th>Lojas</th><th>Situação</th><th></th></tr></thead><tbody>
-        {membros.map((m: any) => <tr key={m.id}><td><b>{m.nome}</b>{m.cpf && <div className="peq mut">{fmtCpf(m.cpf)}</div>}</td><td>{NOME_PAPEL[m.papel as PapelEmpresa]}</td><td className="peq">{m.lojas?.length ? m.lojas.map((l: string) => nomeLoja[l] || l).join(', ') : 'Todas'}</td><td><SeloStatus s={m.status} /></td>
+        {membros.map((m: any) => <tr key={m.id}><td><b>{m.nome}</b>{(m.cpf || m.matricula) && <div className="peq mut">{m.cpf ? fmtCpf(m.cpf) : ''}{m.cpf && m.matricula ? ' · ' : ''}{m.matricula ? <>matrícula <span className="mono">{m.matricula}</span></> : ''}</div>}</td><td>{NOME_PAPEL[m.papel as PapelEmpresa]}</td><td className="peq">{m.lojas?.length ? m.lojas.map((l: string) => nomeLoja[l] || l).join(', ') : 'Todas'}</td><td><SeloStatus s={m.status} /></td>
           <td>{m.id !== s.user!.uid && <div className="linha fim">
             {s.pode('usuarios.alterar') && <button className="btn sec sm" onClick={() => setAlt({ uid: m.id, nome: m.nome, papel: m.papel, lojas: m.lojas || [] })}>Perfil e lojas</button>}
-            {m.status === 'ATIVO' && s.pode('usuarios.cadastrar') && m.papel !== 'ADMIN' && <BotaoAcao classe="btn sec sm" acao={async () => { const r = await api('linkNovaSenha', { uid: m.id }); setLink({ nome: m.nome, link: r.link, tel: m.telefone }); }}>Nova senha</BotaoAcao>}
+            {m.status === 'ATIVO' && s.pode('usuarios.cadastrar') && m.papel !== 'ADMIN' && <BotaoAcao classe="btn sec sm" acao={async () => { const r = await api('linkNovaSenha', { uid: m.id }); setLink({ nome: m.nome, link: r.link, tel: m.telefone }); }}>Link de nova senha</BotaoAcao>}
             {s.pode('usuarios.aprovar') && <button className={'btn sm ' + (m.status === 'ATIVO' ? 'perigo' : 'sec')} onClick={() => { setBloq(m); setMotivo(''); }}>{m.status === 'ATIVO' ? 'Bloquear' : 'Desbloquear'}</button>}
           </div>}</td></tr>)}
       </tbody></table>}</div>}

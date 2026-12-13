@@ -55,7 +55,7 @@ export const MODULOS_SUPORTE: ModuloTreino[] = [
   {
     id: 'st4', titulo: '4. Problemas comuns do DATACON', min: 8,
     secoes: [
-      { t: 'Acesso', texto: 'Vendedor, gerente e caixa entram com o CPF. Esqueceu a senha: o administrador da empresa gera um link de nova senha. Administrador: "Esqueci a senha" com o e-mail. Quem ativou o autenticador precisa do código. Acesso bloqueado: confira na ficha se foi a empresa ou o suporte.' },
+      { t: 'Acesso', texto: 'Administrador entra com o CNPJ da empresa (ou e-mail, CPF, matrícula). Vendedor, gerente e caixa entram com o CPF ou a matrícula. Esqueceu a senha: o administrador da empresa gera o Link de nova senha em Gerentes e vendedores. Administrador: "Esqueci a senha" com o CNPJ ou o e-mail. Quem ativou o autenticador precisa do código. Acesso bloqueado: confira na ficha se foi a empresa ou o suporte.' },
       { t: 'Caixa', texto: 'O caixa abre com o CPF da pessoa e a senha do caixa (padrão datacon123, ou a definida pelo administrador). No primeiro acesso do computador pede o código da empresa (ex.: 1001). O caixa só recebe vendas: quem lança a venda é o vendedor. Comprovante ou NFC-e saem sozinhos depois do recebimento.' },
       { t: 'Venda', texto: '"Loja inválida": a pessoa não está ligada à loja ou a loja está inativa/suspensa. Desconto acima do limite pede autorização do gerente. Venda bloqueada: confira se as vendas da empresa estão bloqueadas (falta de pagamento).' },
       { t: 'Impressora e nota fiscal', texto: 'Etiqueta cortada: ajuste o tamanho do papel e a margem 0 nas preferências da impressora. NFC-e rejeitada: a mensagem da SEFAZ diz o motivo (normalmente cadastro do produto ou do cliente). Lentidão geral da SEFAZ: atualize o Status do sistema.' },

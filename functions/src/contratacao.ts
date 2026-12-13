@@ -42,7 +42,7 @@ export const concluirPrimeiroAcesso = chamada('concluirPrimeiroAcesso', async (r
     tx.update(c.tenantRef, { endereco: end, cadastroInicial: { qtdLojas: v.qtdLojas, qtdFuncionarios: v.qtdFuncionarios, em: agora() } });
     // registro da plataforma: só identificação (cidade/UF e nome do responsável), nada comercial
     if (emp.exists) tx.update(REFS.EMPRESAS.doc(c.tid), { qtdLojas: (Number(emp.get('qtdLojas')) || 0) + lojas.length, responsavelNome: v.nome, cidade: v.endereco.cidade, uf: v.endereco.uf });
-    tx.set(db.collection('contas').doc(c.uid), { nome: v.nome }, { merge: true });
+    tx.set(db.collection('contas').doc(c.uid), { nome: v.nome, ...(v.cpf ? { cpf: v.cpf } : {}) }, { merge: true });
     a.registrar({ operacao: 'Primeiro acesso do administrador concluído', uid: c.uid, nome: v.nome, papel: c.papel, alvo: c.uid, depois: { lojas: lojas.map((l) => l.nome), qtdLojas: v.qtdLojas, qtdFuncionarios: v.qtdFuncionarios } });
     a.fechar();
     return { ok: true, jaConcluido: false, lojas, faltamLojas: Math.max(0, v.qtdLojas - lojas.length) };

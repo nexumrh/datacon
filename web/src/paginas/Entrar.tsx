@@ -4,8 +4,9 @@ import { signInWithEmailAndPassword, sendPasswordResetEmail, signInWithCustomTok
 import { User, Lock, Eye, EyeOff, IdCard, ChevronDown, ArrowRight, ShieldCheck, Handshake, ChartNoAxesColumnIncreasing, Calculator, KeyRound } from 'lucide-react';
 import { auth, msgAuth, configurado, api, CHAVE_WEB } from '../fb';
 import { useSessao } from '../sessao';
-import { emailDoCpf, cpfValido } from '@nucleo/valida';
-import { mascaraCpf } from '../ui';
+import { emailDoCpf } from '@nucleo/valida';
+import { tipoDeLogin } from '@nucleo/login';
+import { mascaraCpf, mascaraCnpj } from '../ui';
 import { PORTAL, NOME_PORTAL } from '../portal';
 import fundoPadrao from '../assets/entrada-fundo.jpg';
 import fundoSuporte from '../assets/entrada-suporte.jpg';
@@ -22,10 +23,15 @@ const lerCaixa = (): Loja | null => { try { return JSON.parse(localStorage.getIt
 const nomeLoja = (l: Loja, varias: boolean) => (l.codigo ? `${l.codigo} · ` : '') + l.nome + (varias ? ` — ${l.empresa}` : '');
 
 /**
- * Tela de entrada. Sistema: CPF (ou e-mail do administrador), senha e credencial (a loja de trabalho).
+ * Tela de entrada: um campo só para o login e a senha. Administrador: CNPJ da empresa (ou e-mail, CPF, matrícula).
+ * Gerente, vendedor e caixa: CPF ou matrícula. O perfil vem do cadastro da pessoa.
+ * A loja de trabalho só é perguntada depois da senha, e só quando a pessoa tem mais de uma loja.
  * Portal do caixa (caixa=true): a loja vem primeiro e fica lembrada no aparelho do caixa.
- * A lista de lojas só existe depois da senha conferida: antes disso o campo fica travado.
  */
+/** Máscara do campo de login: até 8 números é matrícula, 11 é CPF, 14 é CNPJ. */
+const mascaraLogin = (v: string) => { const d = v.replace(/\D/g, ''); return d.length <= 8 ? d : d.length <= 11 ? mascaraCpf(d) : mascaraCnpj(d); };
+/** Erros do Firebase que querem dizer "não achei com esse e-mail técnico": tenta de novo pelo servidor. */
+const naoAchou = (e: any) => ['auth/invalid-credential', 'auth/user-not-found', 'auth/wrong-password', 'auth/invalid-login-credentials'].includes(String(e?.code || ''));
 export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false, caixa = false }: { sub?: string; semCadastro?: boolean; caixa?: boolean } = {}) {
   const nav = useNavigate(), s = useSessao();
   const [login, setLogin] = useState(''), [senha, setSenha] = useState(''), [ver, setVer] = useState(false);
@@ -65,13 +71,15 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
     e.preventDefault(); setErro(''); setInfo(''); setOcupado(true);
     try {
       if (etapa === 'senha') {
-        const mat = !email && /^M?\d{7,8}$/i.test(login.replace(/[\s.\-]/g, ''));
-        if (mat) { const r = await api<{ token: string }>('entrarComMatricula', { matricula: login, senha, chaveWeb: CHAVE_WEB, portal: PORTAL }); await signInWithCustomToken(auth, r.token); }
-        else {
-          if (SO_EMAIL && !email) throw new Error('Entre com o seu e-mail ou a sua matrícula.');
-          if (!email && !cpfValido(login)) throw new Error('CPF inválido. Entre com o CPF, a matrícula (só os números) ou o e-mail.');
-          try { await signInWithEmailAndPassword(auth, email ? login.trim() : emailDoCpf(login), senha); } catch (er) { throw new Error(msgAuth(er)); }
-        }
+        const t = tipoDeLogin(login);
+        const peloServidor = async () => { const r = await api<{ token: string }>('entrarComMatricula', { login: t.valor, matricula: t.valor, senha, chaveWeb: CHAVE_WEB, portal: PORTAL }); await signInWithCustomToken(auth, r.token); };
+        if (t.tipo === 'INVALIDO') throw new Error(SO_EMAIL ? 'Entre com o seu e-mail ou a sua matrícula.' : /^\d{11}$/.test(login.replace(/\D/g, '')) ? 'CPF inválido. Confira os números.' : /^\d{14}$/.test(login.replace(/\D/g, '')) ? 'CNPJ inválido. Confira os números.' : 'Digite o CNPJ da empresa, o CPF, a matrícula ou o e-mail.');
+        if (SO_EMAIL && (t.tipo === 'CPF' || t.tipo === 'CNPJ')) throw new Error('Entre com o seu e-mail ou a sua matrícula.');
+        if (t.tipo === 'EMAIL') { try { await signInWithEmailAndPassword(auth, t.valor, senha); } catch (er) { throw new Error(msgAuth(er)); } }
+        else if (t.tipo === 'CPF') {
+          // quem entra por CPF (equipe) tem a conta no e-mail técnico do CPF; o administrador é achado pelo servidor
+          try { await signInWithEmailAndPassword(auth, emailDoCpf(t.valor), senha); } catch (er) { if (!naoAchou(er)) throw new Error(msgAuth(er)); await peloServidor(); }
+        } else await peloServidor();
         await aposLogin();
       } else if (etapa === 'codigo') {
         await api('verificar2fa', { codigo }); await auth.currentUser!.getIdToken(true); setCodigo(''); await aposLogin();
@@ -84,9 +92,15 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
   }
   async function esqueci() {
     setErro(''); setInfo('');
-    if (!email && SO_EMAIL) return setInfo('Digite o seu e-mail e toque de novo em "Esqueci a senha".');
-    if (!email) return setInfo('Gerente, vendedor e caixa: peça ao administrador da empresa ou ao seu gerente um link de nova senha. Administrador: digite o e-mail e toque de novo em "Esqueci a senha".');
-    try { await sendPasswordResetEmail(auth, login.trim()); setInfo('Se o e-mail tiver conta, enviamos um link para criar uma nova senha.'); } catch (er) { setErro(msgAuth(er)); }
+    const t = tipoDeLogin(login);
+    if (SO_EMAIL && t.tipo !== 'EMAIL') return setInfo('Digite o seu e-mail e toque de novo em "Esqueci a senha".');
+    if (t.tipo === 'INVALIDO') return setInfo('Administrador da empresa: digite o CNPJ da empresa (ou o seu e-mail) e toque de novo em "Esqueci a senha". O link de nova senha chega no seu e-mail.\nGerente, vendedor e caixa: digite o seu CPF ou a sua matrícula e toque de novo em "Esqueci a senha". O administrador da sua empresa é avisado e gera o seu link de nova senha no sistema.');
+    if (t.tipo === 'EMAIL') { try { await sendPasswordResetEmail(auth, t.valor); setInfo('Se o e-mail tiver conta, enviamos um link para criar uma nova senha.'); } catch (er) { setErro(msgAuth(er)); } return; }
+    setOcupado(true);
+    try {
+      await api('pedirNovaSenha', { login: t.valor });
+      setInfo(t.tipo === 'CNPJ' ? 'Pronto. Se o CNPJ tiver cadastro, o link de nova senha foi para o e-mail do administrador da empresa.' : 'Pronto. Administrador: o link de nova senha vai para o seu e-mail.\nGerente, vendedor e caixa: o administrador da sua empresa foi avisado e gera o seu link de nova senha no sistema.');
+    } catch (er: any) { setErro(er.message || 'Não foi possível pedir a nova senha.'); } finally { setOcupado(false); }
   }
   async function voltar() { await auth.signOut().catch(() => null); setEtapa('senha'); setLojas([]); setSenha(''); setErro(''); setInfo(''); }
 
@@ -110,7 +124,7 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
         {caixa && campoLoja}
         {etapa !== 'codigo' ? <>
           <label className="en-campo"><User size={22} />
-            <input value={login} onChange={(e) => { const v = e.target.value; setLogin(v.includes('@') || /[a-ln-z]/i.test(v) ? v.trim() : /^m/i.test(v.trim()) ? 'M' + v.replace(/\D/g, '').slice(0, 8) : v.replace(/\D/g, '').length <= 8 ? v.replace(/\D/g, '') : mascaraCpf(v)); }} placeholder={SO_EMAIL ? 'E-mail ou matrícula' : 'CPF ou matrícula'} autoComplete="username" inputMode={email ? 'email' : 'text'} disabled={travado} required aria-label="CPF ou e-mail do administrador" />
+            <input value={login} onChange={(e) => { const v = e.target.value; setLogin(v.includes('@') || /[a-ln-z]/i.test(v) ? v.trim() : /^m/i.test(v.trim()) ? 'M' + v.replace(/\D/g, '').slice(0, 8) : mascaraLogin(v)); }} placeholder={SO_EMAIL ? 'E-mail ou matrícula' : caixa ? 'CPF ou matrícula' : PORTAL === 'admin' ? 'CNPJ da empresa, CPF ou matrícula' : 'CPF, matrícula ou CNPJ'} autoComplete="username" inputMode={email ? 'email' : 'text'} disabled={travado} required aria-label="Login: CNPJ da empresa, CPF, matrícula ou e-mail" />
           </label>
           <label className="en-campo"><Lock size={22} />
             <input type={ver ? 'text' : 'password'} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="Senha" autoComplete="current-password" disabled={travado} required aria-label="Senha" />
@@ -119,9 +133,9 @@ export default function Entrar({ sub = 'Acesso ao sistema', semCadastro = false,
         </> : <label className="en-campo en-ativo"><KeyRound size={22} />
           <input value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Código do autenticador (6 números)" inputMode="numeric" autoComplete="one-time-code" autoFocus required aria-label="Código do aplicativo autenticador" />
         </label>}
-        {!caixa && !SO_EMAIL && campoLoja}
+        {!caixa && !SO_EMAIL && etapa === 'loja' && campoLoja}
         {erro && <div className="en-msg erro" role="alert">{erro}</div>}
-        {info && <div className="en-msg">{info}</div>}
+        {info && <div className="en-msg" style={{ whiteSpace: 'pre-line' }}>{info}</div>}
         <button className="en-entrar" disabled={ocupado}>{ocupado ? 'ENTRANDO…' : 'ENTRAR'} {!ocupado && <ArrowRight size={22} />}</button>
         <div className="en-links">
           {travado ? <button type="button" onClick={voltar}>Entrar com outra conta</button> : <button type="button" onClick={esqueci}>Esqueci a senha</button>}
