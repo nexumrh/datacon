@@ -51,3 +51,4 @@ export { agendarRetorno, retornosSuporte, consultarImeiSuporte, salvarEscala, sa
 export { enviarNovoAutenticador, lerNovoAutenticador } from './doisfatores';
 export { resetarSistemaUsuario } from './centralSuporte';
 export { diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, salvarModeloTecnico, artigoDaSolucao, definirManutencao } from './tecnicoFerramentas';
+export { nexumCreditoStatus, nexumCreditoVincular, nexumCreditoDesligar, nexumEnviarProposta, nexumReenviarProposta, nexumPropostas, nexumDesistirProposta } from './creditoNexum';

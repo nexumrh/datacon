@@ -14,6 +14,7 @@ import { TabelaAuditoria } from '../plataforma/paginas';
 import { NOME_PAPEL, PAPEIS_EMPRESA, MODULOS, ACOES, PADRAO, NUNCA, NINGUEM, PapelEmpresa, Chave, podeCadastrarPapel } from '@nucleo/perms';
 import { UFS, cpfValido } from '@nucleo/valida';
 import { MaquininhaIntegrada } from './maquininha';
+import { FinanciamentoNexumCell } from './creditoNexum';
 
 const Carregando = () => <p className="mut">Carregando…</p>;
 const T = (tid: string, c: string) => collection(db, 'tenants', tid, c);
@@ -269,6 +270,7 @@ export function Configuracoes() {
     </div>
     </>}
     {sec === 'integracoes' && <>{RAMOS[ramoDe(c.ramo)].imei && <IntegracaoMinhasMetas />}
+    {RAMOS[ramoDe(c.ramo)].imei && <FinanciamentoNexumCell />}
     <MaquininhaIntegrada /></>}
     {sec === 'vendas' && <div className="card col">
       <h2>Fluxo de cadastro</h2>
