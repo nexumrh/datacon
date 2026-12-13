@@ -22,6 +22,7 @@ import { modeloPlataforma as modelo, chat } from './ia';
 import { enviarEmail, emailLigado, links } from './email';
 import { chaveDaEmpresa } from './chaves';
 import { decifrar } from './lib/cifra';
+import { MODELOS_EXTRA, comCategoria, ModeloResposta } from './lib/modelosProntos';
 
 const CH = db.collection('suporteChamados');
 const P = db.collection('plataforma');
@@ -792,7 +793,7 @@ export const fecharIncidente = chamada('fecharIncidente', async (req) => {
 
 // ================================================================================================= respostas prontas e macros
 const RP = db.collection('respostasProntas');
-export const MODELOS_RESPOSTA: { titulo: string; atalho: string; texto: string; etiquetas?: string[]; concluir?: boolean; motivo?: string }[] = [
+const MODELOS_BASE: ModeloResposta[] = [
   // ---- conversa
   { titulo: 'Pedir detalhes', atalho: 'detalhes', texto: 'Pode me contar com mais detalhes o que aconteceu, {nome}? Em qual tela você estava e qual mensagem apareceu?' },
   { titulo: 'Pedir print', atalho: 'print', texto: 'Pode me mandar um print da tela com a mensagem? Use o clipe aqui do chat. (Não mande dados de clientes.)' },
@@ -888,10 +889,11 @@ export const MODELOS_RESPOSTA: { titulo: string; atalho: string; texto: string; 
   { titulo: 'QR Code do autenticador pedido', atalho: 'qrpedido', texto: 'Obrigado, {nome}! Já pedi o QR Code novo para a equipe técnica. Você recebe no e-mail informado um link: abra, escaneie o QR Code no Google Autenticador e entre com a sua senha e o código novo.', etiquetas: ['Acesso'] },
   { titulo: 'Encaminhado à equipe técnica (macro)', atalho: 'tecnicaok', texto: 'Encaminhei para a equipe técnica, {nome}. Você recebe a resposta por e-mail em até 72 horas, com o protocolo {protocolo}. Vou concluir este chat por aqui.', concluir: true, motivo: 'Outro' },
 ];
+export const MODELOS_RESPOSTA = comCategoria([...MODELOS_BASE, ...MODELOS_EXTRA]);
 export const salvarRespostaPronta = chamada('salvarRespostaPronta', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER', 'SUPORTE']), d = req.data || {};
   const r = { titulo: texto(d.titulo, 60), atalho: texto(d.atalho, 20).toLowerCase().replace(/[^a-z0-9-]/g, ''), texto: String(d.texto || '').slice(0, 3000).trim(), etiquetas: (Array.isArray(d.etiquetas) ? d.etiquetas : String(d.etiquetas || '').split(',')).map((x: any) => texto(x, 30)).filter(Boolean).slice(0, 5),
-    concluir: d.concluir === true, motivo: texto(d.motivo, 60), ativo: d.ativo !== false, atualizadoEm: agora(), atualizadoPor: p.nome };
+    concluir: d.concluir === true, motivo: texto(d.motivo, 60), categoria: texto(d.categoria, 30), ativo: d.ativo !== false, atualizadoEm: agora(), atualizadoPor: p.nome };
   if (r.titulo.length < 2 || r.texto.length < 3) throw erro('invalid-argument', 'Escreva o título e o texto.');
   if (r.concluir && !(await configSuporte()).motivos.includes(r.motivo)) throw erro('invalid-argument', 'Macro que conclui precisa de um motivo da lista.');
   const ref = d.id ? RP.doc(String(d.id)) : RP.doc();
