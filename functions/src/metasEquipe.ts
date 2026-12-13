@@ -13,6 +13,7 @@ import { prepararAuditoria } from './lib/auditoria';
 import { texto, emailValido, DOMINIO_CPF } from './lib/valida';
 import { ehMatricula, garantirMatriculaMembro } from './matriculas';
 import { aprovacaoAutomatica, liberar } from './metasLogins';
+import { ligarMetasLocal } from './comissoes';
 
 const LOG = db.collection('metasLogins');
 const PAPEIS = ['ADMIN', 'GERENTE', 'VENDEDOR'];
@@ -86,6 +87,8 @@ export const mmPedirAcesso = chamada('mmPedirAcesso', async (req) => {
     enviados++; nomes.push(nome);
     if (auto) { await liberar(mat, { uid: 'automatico', nome: 'Aprovação automática' }, true).then(() => { liberados++; }).catch(() => null); }
   }
+  // 13/12: o primeiro envio já liga o Minhas Metas da empresa (sem a marcação da autorização)
+  if (enviados) await ligarMetasLocal(c.tid).catch(() => null);
   if (enviados) await db.runTransaction(async (tx) => {
     const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
     a.registrar({ operacao: auto ? 'Minhas Metas: equipe cadastrada (aprovação automática)' : 'Minhas Metas: equipe enviada ao Admin Master', uid: c.uid, nome: c.nome, papel: c.papel, alvo: nomes.join(', ').slice(0, 300), depois: { quantidade: enviados, liberados } });
