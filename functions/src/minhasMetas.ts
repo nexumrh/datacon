@@ -299,6 +299,26 @@ async function acRanking(q: QuemNo, b: any) {
   return { ok: true, fechado: !!fech, total: rank.length, eu: meu ? { posicao: meu.posicao, pontos: meu.pontos, nAt: meu.nAt, nTot: meu.nTot } : null, topo: visibilidade === 'top3' ? rank.filter((x) => x.posicao <= 3).map((x) => ({ posicao: x.posicao, nome: String(x.nome).split(' ')[0] })) : [] };
 }
 
+/**
+ * 13/12 (pedido dela): como a campanha paga. ALVO (o de antes): prêmio único para quem bater o alvo.
+ * CADA: a cada N vendidos (ou R$ N vendidos), paga R$ X; com limite opcional por vendedor. Fica à parte do bônus das metas.
+ * Devolve quanto a pessoa já ganhou, quantos pagamentos completou e quanto falta para o próximo (0 quando bateu o alvo ou o limite).
+ */
+export function ganhoCampanha(c: Doc, valor: unknown) {
+  const v = Math.max(0, Number(valor) || 0);
+  if (c.tipoPremio === 'CADA') {
+    const cada = Number(c.cada) || 0, pago = Number(c.valorCada) || 0, teto = Number(c.teto) || 0;
+    if (!(cada > 0)) return { ganho: 0, pagamentos: 0, falta: 0, noLimite: false, atingiu: false };
+    const pagamentos = Math.floor((v + 1e-9) / cada);
+    let ganho = r2(pagamentos * pago), noLimite = false;
+    if (teto > 0 && ganho >= teto) { ganho = r2(teto); noLimite = true; }
+    const falta = noLimite ? 0 : r2(cada - (v - pagamentos * cada));
+    return { ganho, pagamentos, falta: noLimite ? 0 : falta > 0 ? falta : r2(cada), noLimite, atingiu: pagamentos > 0 };
+  }
+  const alvo = Number(c.alvo) || 0, atingiu = alvo > 0 && v >= alvo;
+  return { ganho: atingiu ? r2(Number(c.premio) || 0) : 0, pagamentos: atingiu ? 1 : 0, falta: Math.max(0, r2(alvo - v)), noLimite: false, atingiu };
+}
+const regraCampanha = (c: Doc) => ({ tipoPremio: c.tipoPremio === 'CADA' ? 'CADA' : 'ALVO', cada: Number(c.cada) || 0, valorCada: Number(c.valorCada) || 0, teto: Number(c.teto) || 0 });
 function situacaoCampanha(c: Doc, hj: string) { return c.situacao === 'CANCELADA' ? 'CANCELADA' : hj < c.inicio ? 'AGENDADA' : hj > c.fim ? 'ENCERRADA' : 'EM_ANDAMENTO'; }
 async function progressoCampanha(tid: string, ref: FirebaseFirestore.DocumentReference | null, c: Doc, hj: string) {
   const sit = situacaoCampanha(c, hj), campo = FONTES_CAMPANHA[c.fonte];
@@ -326,9 +346,13 @@ async function acCampanhas(q: QuemNo, b: any) {
   const pessoas = q.leitor ? (await pessoasDe(q.tid, escopo)).filter((p) => p.ativo !== false && p.cargo !== 'GERENTE') : [];
   const out = [];
   for (const c of lista) {
-    const pr: any = await progressoCampanha(q.tid, c.ref, c, hj), base: Doc = { id: c.id, nome: c.nome, fonte: c.fonte, inicio: c.inicio, fim: c.fim, alvo: c.alvo, premio: c.premio, situacao: pr.situacao, semBase: !!pr.semBase, semDados: !!pr.semDados, motivoCancelamento: c.motivoCancelamento || '', temImagem: c.temImagem === true };
-    if (q.leitor) base.pessoas = pessoas.map((p) => { const v = Number(pr.valores[p.cpf]) || 0; return { nome: p.nome, valor: v, atingiu: !pr.semBase && !pr.semDados && v >= c.alvo }; }).sort((a, c2) => c2.valor - a.valor || String(a.nome).localeCompare(String(c2.nome)));
-    else { const v = Number(pr.valores[q.cpf]) || 0; base.eu = { valor: v, atingiu: !pr.semBase && !pr.semDados && pr.situacao !== 'AGENDADA' && v >= c.alvo, falta: Math.max(0, r2(c.alvo - v)) }; }
+    const pr: any = await progressoCampanha(q.tid, c.ref, c, hj), base: Doc = { id: c.id, nome: c.nome, fonte: c.fonte, inicio: c.inicio, fim: c.fim, alvo: c.alvo, premio: c.premio, situacao: pr.situacao, semBase: !!pr.semBase, semDados: !!pr.semDados, motivoCancelamento: c.motivoCancelamento || '', temImagem: c.temImagem === true, ...regraCampanha(c) };
+    const conta = !pr.semBase && !pr.semDados && pr.situacao !== 'AGENDADA' && pr.situacao !== 'CANCELADA';
+    const daPessoa = (v: number) => { const g = ganhoCampanha(c, v); return conta ? g : { ...g, ganho: 0, pagamentos: 0, atingiu: false }; };
+    if (q.leitor) {
+      base.pessoas = pessoas.map((p) => { const v = Number(pr.valores[p.cpf]) || 0, g = daPessoa(v); return { nome: p.nome, valor: v, atingiu: g.atingiu, ganho: g.ganho, pagamentos: g.pagamentos, falta: g.falta, noLimite: g.noLimite }; }).sort((a, c2) => c2.valor - a.valor || String(a.nome).localeCompare(String(c2.nome)));
+      base.totalGanho = r2(base.pessoas.reduce((s: number, p: Doc) => s + p.ganho, 0));
+    } else { const v = Number(pr.valores[q.cpf]) || 0, g = daPessoa(v); base.eu = { valor: v, atingiu: g.atingiu, falta: g.falta, ganho: g.ganho, pagamentos: g.pagamentos, noLimite: g.noLimite }; }
     out.push(base);
   }
   return { ok: true, gestor: q.gestor, adm: q.adm, campanhas: out };
@@ -345,12 +369,24 @@ async function acCampanhaSalvar(q: QuemNo, b: any) {
   // o progresso é a diferença entre as vendas de agora e as do dia anterior ao início, guardadas uma vez por dia
   if (inicio < hj && inicio.slice(8) !== '01') throw erro('invalid-argument', 'A campanha começa hoje ou depois. Para contar desde o começo do mês, escolha o dia 1º.');
   if (inicio.slice(8) === '01' && inicio.slice(0, 7) < hj.slice(0, 7)) throw erro('invalid-argument', 'Esse mês já passou.');
-  if (!(alvo > 0 && alvo <= 1e7)) throw erro('invalid-argument', 'Informe o alvo da campanha (maior que zero).');
-  if (!(premio >= 0 && premio <= 1e5)) throw erro('invalid-argument', 'Prêmio inválido.');
+  const tipoPremio = b.tipoPremio === 'CADA' ? 'CADA' : 'ALVO', cada = Number(b.cada), valorCada = Number(b.valorCada), teto = b.teto === undefined || b.teto === null || b.teto === '' ? 0 : Number(b.teto);
+  if (tipoPremio === 'CADA') {
+    if (!(cada > 0 && cada <= 1e7)) throw erro('invalid-argument', 'Informe a cada quanto vendido a campanha paga (maior que zero).');
+    if (!(valorCada > 0 && valorCada <= 1e5)) throw erro('invalid-argument', 'Informe quanto a campanha paga a cada vez (maior que zero).');
+    if (!(teto >= 0 && teto <= 1e6)) throw erro('invalid-argument', 'Limite por vendedor inválido.');
+    if (teto > 0 && teto < valorCada) throw erro('invalid-argument', 'O limite por vendedor precisa ser pelo menos o valor de um pagamento.');
+  } else {
+    if (!(alvo > 0 && alvo <= 1e7)) throw erro('invalid-argument', 'Informe o alvo da campanha (maior que zero).');
+    if (!(premio >= 0 && premio <= 1e5)) throw erro('invalid-argument', 'Prêmio inválido.');
+  }
   if ((await campanhasDe(q.tid, escopo)).filter((c) => c.situacao !== 'CANCELADA' && c.fim >= hj).length >= 10) throw erro('failed-precondition', 'Já há 10 campanhas abertas nesta loja.');
   const ref = C(q.tid, 'mmCampanhas').doc(), unidade = fonte === 'sis_rs' || fonte === 'sis_acess' || fonte === 'sis_fat' || /_rs$/.test(fonte) ? 'rs' : 'qtd';
   const img = b.imagem ? imagemOk(b.imagem) : null;
-  await ref.set({ escopo, mes: inicio.slice(0, 7), nome, fonte, unidade, inicio, fim, alvo: unidade === 'rs' ? r2(alvo) : Math.round(alvo), premio: r2(premio), situacao: 'ATIVA', temImagem: !!img, criadoPor: { uid: q.uid, nome: q.nome }, criadoEm: agora() });
+  const arred = (x: number) => (unidade === 'rs' ? r2(x) : Math.round(x));
+  if (tipoPremio === 'CADA' && !(arred(cada) > 0)) throw erro('invalid-argument', 'Para quantidade, a cada quanto precisa ser 1 ou mais.');
+  // em CADA, alvo = a cada quanto (o app antigo mostra a barra até o próximo pagamento) e prêmio = o valor de cada pagamento
+  const regra = tipoPremio === 'CADA' ? { tipoPremio, cada: arred(cada), valorCada: r2(valorCada), teto: r2(teto), alvo: arred(cada), premio: r2(valorCada) } : { tipoPremio, alvo: arred(alvo), premio: r2(premio) };
+  await ref.set({ escopo, mes: inicio.slice(0, 7), nome, fonte, unidade, inicio, fim, ...regra, situacao: 'ATIVA', temImagem: !!img, criadoPor: { uid: q.uid, nome: q.nome }, criadoEm: agora() });
   if (img) await C(q.tid, 'mmCampanhaImg').doc(ref.id).set({ escopo, imagem: img, em: agora(), por: { uid: q.uid, nome: q.nome } });
   return { ok: true, id: ref.id };
 }
@@ -390,7 +426,7 @@ async function acCampanhasNovas(q: QuemNo, b: any) {
   for (const c of abertas) {
     if ((await C(q.tid, 'mmCampanhaVisto').doc(`${c.id}_${q.uid}`.slice(0, 200)).get()).exists) continue;
     const img = c.temImagem ? await doc(q.tid, 'mmCampanhaImg', c.id) : null;
-    out.push({ id: c.id, nome: c.nome, fonte: c.fonte, inicio: c.inicio, fim: c.fim, alvo: c.alvo, premio: c.premio, situacao: situacaoCampanha(c, hj), imagem: img ? String(img.imagem || '') : '' });
+    out.push({ id: c.id, nome: c.nome, fonte: c.fonte, inicio: c.inicio, fim: c.fim, alvo: c.alvo, premio: c.premio, ...regraCampanha(c), situacao: situacaoCampanha(c, hj), imagem: img ? String(img.imagem || '') : '' });
   }
   return { ok: true, campanhas: out };
 }
@@ -425,10 +461,11 @@ async function acFechar(q: QuemNo, b: any) {
   const camps: Doc[] = [];
   for (const c of (await campanhasDe(q.tid, escopo)).filter((c2) => c2.mes === mes && c2.situacao !== 'CANCELADA')) {
     const pr: any = await progressoCampanha(q.tid, c.ref, c, hj);
-    camps.push({ id: c.id, nome: c.nome, alvo: c.alvo, premio: c.premio, semBase: !!pr.semBase, semDados: !!pr.semDados, valores: pr.valores });
+    camps.push({ id: c.id, nome: c.nome, alvo: c.alvo, premio: c.premio, ...regraCampanha(c), semBase: !!pr.semBase, semDados: !!pr.semDados, valores: pr.valores });
   }
   const pessoas = todos.map((r: any) => {
-    const ganhou = camps.filter((c) => !c.semBase && !c.semDados && (Number(c.valores[r.cpf]) || 0) >= c.alvo && r.cargo !== 'GERENTE').map((c) => ({ id: c.id, nome: c.nome, premio: c.premio }));
+    // o que cada campanha paga à pessoa (prêmio do alvo, ou a cada N vendidos); "premio" aqui é o valor ganho
+    const ganhou = camps.filter((c) => !c.semBase && !c.semDados && r.cargo !== 'GERENTE').map((c) => { const g = ganhoCampanha(c, c.valores[r.cpf]); return { id: c.id, nome: c.nome, premio: g.ganho, pagamentos: g.pagamentos, tipoPremio: c.tipoPremio }; }).filter((c) => c.premio > 0);
     const bonus = r2(r.bAt), ex = r2(r.exAt), camp = r2(ganhou.reduce((s: number, c: Doc) => s + c.premio, 0));
     return { cpf: r.cpf, nome: r.nome, cargo: r.cargo, ind: r.ind.map(linhaInd), nAt: r.nAt, nTot: r.nTot, pontos: r.pontos, posicao: pos[r.cpf] || null, conversao: r.conversao, bonus, extra: ex, campanhas: ganhou, campanhasValor: camp, ajustes: 0, total: r2(bonus + ex + camp) };
   });
@@ -484,7 +521,7 @@ async function acAjuste(q: QuemNo, b: any) {
   return { ok: true, total: r.total };
 }
 
-const MEDALHAS: Record<string, [string, string]> = { TODAS: ['Todas as metas', 'Bateu todas as metas do mês'], SUPERMETA: ['Supermeta', 'Chegou a 120% ou mais em alguma categoria'], TOP1: ['Primeiro lugar', 'Terminou o mês em 1º no ranking'], SEQUENCIA: ['Três seguidos', 'Bateu todas as metas três meses seguidos'], CAMPANHA: ['Campanha', 'Bateu o alvo de uma campanha'] };
+const MEDALHAS: Record<string, [string, string]> = { TODAS: ['Todas as metas', 'Bateu todas as metas do mês'], SUPERMETA: ['Supermeta', 'Chegou a 120% ou mais em alguma categoria'], TOP1: ['Primeiro lugar', 'Terminou o mês em 1º no ranking'], SEQUENCIA: ['Três seguidos', 'Bateu todas as metas três meses seguidos'], CAMPANHA: ['Campanha', 'Ganhou prêmio de uma campanha'] };
 export function conquistas(fechs: Doc[], cpf: string) {
   const meses = fechs.map((f) => ({ mes: f.mes, p: (f.pessoas || []).find((x: any) => x.cpf === cpf) })).filter((x) => x.p).sort((a, b) => (a.mes < b.mes ? -1 : 1));
   const vezes: Record<string, string[]> = { TODAS: [], SUPERMETA: [], TOP1: [], SEQUENCIA: [], CAMPANHA: [] };

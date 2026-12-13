@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoDeProdutos, escopoDc, idSeguro, conquistas, mesAnterior, FONTES_CAMPANHA, codigoMm } from '../minhasMetas';
+import { autoDeProdutos, escopoDc, idSeguro, conquistas, mesAnterior, FONTES_CAMPANHA, codigoMm, ganhoCampanha } from '../minhasMetas';
 import { MOTOR_METAS } from '../lib/motorMetas';
 
 test('Minhas Metas no DATACON: nomes das lojas iguais aos da NexumCell (os dados antigos entram um a um)', () => {
@@ -28,4 +28,21 @@ test('Minhas Metas no DATACON: conquistas e mês anterior', () => {
   assert.equal(c.medalhas.find((x) => x.id === 'SEQUENCIA')!.vezes, 1);
   assert.equal(c.medalhas.find((x) => x.id === 'TODAS')!.vezes, 3);
   assert.equal(mesAnterior('2026-01'), '2025-12');
+});
+
+test('campanha a cada N vendidos paga separado e diz quanto falta', () => {
+  const c = { tipoPremio: 'CADA', cada: 3, valorCada: 100, teto: 0 };
+  assert.deepEqual(ganhoCampanha(c, 0), { ganho: 0, pagamentos: 0, falta: 3, noLimite: false, atingiu: false });
+  assert.deepEqual(ganhoCampanha(c, 7), { ganho: 200, pagamentos: 2, falta: 2, noLimite: false, atingiu: true });
+  assert.deepEqual(ganhoCampanha(c, 9), { ganho: 300, pagamentos: 3, falta: 3, noLimite: false, atingiu: true });
+  const t = ganhoCampanha({ ...c, teto: 250 }, 12);
+  assert.equal(t.ganho, 250); assert.equal(t.noLimite, true); assert.equal(t.falta, 0);
+  const rs = ganhoCampanha({ tipoPremio: 'CADA', cada: 1000, valorCada: 50 }, 2999.99);
+  assert.equal(rs.ganho, 100); assert.equal(rs.falta, 0.01);
+  assert.equal(ganhoCampanha({ tipoPremio: 'CADA', cada: 0.1, valorCada: 1 }, 0.3).pagamentos, 3);
+});
+test('campanha de alvo continua igual: prêmio único para quem bater', () => {
+  const c = { alvo: 10, premio: 150 };
+  assert.deepEqual(ganhoCampanha(c, 9), { ganho: 0, pagamentos: 0, falta: 1, noLimite: false, atingiu: false });
+  assert.deepEqual(ganhoCampanha(c, 25), { ganho: 150, pagamentos: 1, falta: 0, noLimite: false, atingiu: true });
 });
