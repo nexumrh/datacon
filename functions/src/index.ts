@@ -1,4 +1,4 @@
-export { solicitarCadastroEmpresa, aprovarEmpresa, reprovarEmpresa, alterarSituacaoEmpresa, salvarPlano, definirAssinatura, salvarMembroPlataforma, bloquearAcessoPlataforma, salvarConfigPlataforma } from './plataforma';
+export { solicitarCadastroEmpresa, solicitarContratacao, reenviarAcessoSite, aprovarEmpresa, reprovarEmpresa, alterarSituacaoEmpresa, salvarPlano, definirAssinatura, salvarMembroPlataforma, bloquearAcessoPlataforma, salvarConfigPlataforma } from './plataforma';
 export { salvarConfiguracoes, salvarLoja, alterarSituacaoLoja, lojasDaEmpresa, salvarGuiaGarantia } from './empresa';
 export { cadastrarUsuario, aprovarConvite, aprovarUsuarioPlataforma, novoLinkAtivacao, verAtivacao, ativarConta, alterarUsuario, bloquearUsuario, minhasEmpresas, minhasLojas, selecionarEmpresa, linkNovaSenha, listarEquipeLoja } from './usuarios';
 export { concederAcessoSuporte, revogarAcessoSuporte, consultaDelegada, expirarAcessosDelegados } from './delegado';
@@ -54,3 +54,4 @@ export { enviarNovoAutenticador, lerNovoAutenticador } from './doisfatores';
 export { resetarSistemaUsuario } from './centralSuporte';
 export { diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, salvarModeloTecnico, artigoDaSolucao, definirManutencao } from './tecnicoFerramentas';
 export { nexumCreditoStatus, nexumCreditoVincular, nexumCreditoDesligar, nexumEnviarProposta, nexumReenviarProposta, nexumPropostas, nexumDesistirProposta } from './creditoNexum';
+export { concluirPrimeiroAcesso } from './contratacao';

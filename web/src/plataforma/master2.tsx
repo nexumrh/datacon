@@ -44,31 +44,44 @@ export function Solicitacoes() {
     {erro && <Aviso tipo="erro">{erro}</Aviso>}
     {!itens ? <Carregando /> : !l.length ? <div className="card vazio">Nenhuma solicitação {filtro === 'PENDENTE' ? 'aguardando análise' : 'nesta situação'}.</div>
       : <div className="m2-cards">{l.map((s: any) => <div key={s.id} className="card m2-sol" onClick={() => s.status === 'PENDENTE' && setSel(s)} style={{ cursor: s.status === 'PENDENTE' ? 'pointer' : 'default' }}>
-        <div className="linha" style={{ gap: 12, flexWrap: 'nowrap' }}><Av nome={s.nomeFantasia || s.razaoSocial} t={46} /><div className="col" style={{ gap: 2, minWidth: 0, flex: 1 }}><b style={{ fontSize: 16 }}>{s.nomeFantasia || s.razaoSocial}</b><span className="peq mut">{s.razaoSocial}</span><span className="peq mono">{fmtCnpj(s.cnpj)}</span></div>
+        <div className="linha" style={{ gap: 12, flexWrap: 'nowrap' }}><Av nome={s.nomeFantasia || s.razaoSocial} t={46} /><div className="col" style={{ gap: 2, minWidth: 0, flex: 1 }}><b style={{ fontSize: 16 }}>{s.nomeFantasia || s.razaoSocial}</b><span className="peq mut">{s.origem === 'SITE' ? 'Pedido pelo site de vendas' : s.razaoSocial}</span><span className="peq mono">{fmtCnpj(s.cnpj)}</span></div>
           <span className={'selo ' + (s.status === 'PENDENTE' ? 'alerta' : s.status === 'APROVADA' ? 'ok' : 'erro')}>{s.status === 'PENDENTE' ? 'Aguardando' : s.status === 'APROVADA' ? `Aprovada · ${codigoEmpresa(s.tenantId)}` : 'Reprovada'}</span></div>
-        <div className="m2-grade3"><Kv k="Cidade" v={`${s.cidade}/${s.uf}`} /><Kv k="Lojas" v={s.qtdLojas} /><Kv k="Plano desejado" v={s.planoDesejado} /><Kv k="Ramo" v={RAMOS[ramoDe(s.ramo)].nome} /><Kv k="Responsável" v={s.responsavel?.nome} /><Kv k="Contato" v={s.responsavel?.telefone ? fmtTel(s.responsavel.telefone) : s.responsavel?.email} /><Kv k="Enviada" v={`${fmtData(s.criadoEm).slice(0, 10)} (${dias(s.criadoEm)})`} /></div>
+        <div className="m2-grade3"><Kv k="Cidade" v={s.cidade ? `${s.cidade}/${s.uf}` : s.origem === 'SITE' ? 'informa no 1º acesso' : ''} /><Kv k="Lojas" v={s.qtdLojas} /><Kv k="Plano desejado" v={s.planoDesejado} /><Kv k="Ramo" v={RAMOS[ramoDe(s.ramo)].nome} /><Kv k="Responsável" v={s.responsavel?.nome} /><Kv k="Contato" v={s.responsavel?.telefone ? fmtTel(s.responsavel.telefone) : s.responsavel?.email} /><Kv k="Enviada" v={`${fmtData(s.criadoEm).slice(0, 10)} (${dias(s.criadoEm)})`} /></div>
         {s.status === 'REPROVADA' && s.motivo && <Aviso tipo="erro">Motivo: {s.motivo}</Aviso>}
-        {s.status === 'PENDENTE' && <div className="linha fim"><button className="btn">Analisar</button></div>}</div>)}</div>}
+        {s.status === 'PENDENTE' && <div className="linha fim"><button className="btn">Analisar</button></div>}
+        {s.status === 'APROVADA' && s.origem === 'SITE' && <div className="linha fim" onClick={(e) => e.stopPropagation()}><ReenviarAcesso id={s.id} /></div>}</div>)}</div>}
     {env && <EnviarMensagem modelo="cadastro" aoFechar={() => setEnv(false)} />}
     {boas && <EnviarMensagem modelo="aprovada" destino={boas} aoFechar={() => setBoas(null)} />}
     {sel && <AnalisarSolicitacao s={sel} aoFechar={() => setSel(null)} aprovada={(d) => { setSel(null); setBoas(d); }} />}
   </div>;
 }
+/** Como o acesso chegou ao cliente do site (a senha nunca aparece para a plataforma). */
+function textoAcesso(r: any): string {
+  if (r.acesso === 'PROVISORIA') return 'Matrícula e senha provisória enviadas para o e-mail do cliente.';
+  if (r.acesso === 'SENHA_ATUAL') return 'Acesso enviado: o cliente já tinha login e usa a senha dele.';
+  if (r.acesso === 'LINK_SENHA') return 'O e-mail automático do DATACON está desligado: o cliente recebeu do Firebase o link para criar a senha.';
+  return `O acesso NÃO foi enviado${r.emailErro ? ` (${r.emailErro})` : ''}. Ligue o e-mail automático e use Reenviar acesso, ou peça ao cliente para tocar em "Esqueci a senha" com o e-mail dele.`;
+}
+function ReenviarAcesso({ id }: { id: string }) {
+  const toast = useToast();
+  return <BotaoAcao classe="btn sec sm" confirmar="Reenviar o acesso? Uma senha provisória nova vai só para o e-mail do cliente e a anterior deixa de valer." acao={async () => { const r = await api('reenviarAcessoSite', { solicitacaoId: id }); toast(textoAcesso(r), !r.emailEnviado); }}><Send size={14} />Reenviar acesso</BotaoAcao>;
+}
 function AnalisarSolicitacao({ s, aoFechar, aprovada }: { s: any; aoFechar: () => void; aprovada: (d: Destino) => void }) {
   const toast = useToast(), [motivo, setMotivo] = useState(''), [conf, setConf] = useState<Record<string, boolean>>({});
-  const CHECK = [['cnpj', 'CNPJ confere com a razão social (consulta na Receita)'], ['resp', 'Responsável e contato conferidos'], ['endereco', 'Cidade/UF conferem com o CNPJ']];
+  const site = s.origem === 'SITE';
+  const CHECK = site ? [['cnpj', 'CNPJ confere com o nome da empresa (consulta na Receita)'], ['resp', 'Telefone e e-mail conferidos']] : [['cnpj', 'CNPJ confere com a razão social (consulta na Receita)'], ['resp', 'Responsável e contato conferidos'], ['endereco', 'Cidade/UF conferem com o CNPJ']];
   const MOT = ['CNPJ inválido ou inativo na Receita', 'Dados do responsável não conferem', 'Empresa já cadastrada', 'Atividade fora do segmento atendido', 'Não conseguimos contato com o responsável'];
   return <Modal larga titulo={`Analisar · ${s.nomeFantasia || s.razaoSocial}`} aoFechar={aoFechar} rodape={<>
     <BotaoAcao classe="btn perigo" desabilitado={motivo.trim().length < 5} confirmar="Reprovar a solicitação? A empresa recebe o motivo." acao={async () => { await api('reprovarEmpresa', { solicitacaoId: s.id, motivo }); toast('Solicitação reprovada'); aoFechar(); }}><XCircle size={16} />Reprovar</BotaoAcao>
-    <BotaoAcao desabilitado={CHECK.some(([k]) => !conf[k])} acao={async () => { const r = await api('aprovarEmpresa', { solicitacaoId: s.id }); toast(`Aprovada. Empresa código ${codigoEmpresa(r.tid)} criada.${r.emailEnviado ? ' E-mail de boas-vindas enviado.' : ''}`); aprovada({ nome: s.responsavel?.nome, empresa: s.nomeFantasia || s.razaoSocial, telefone: s.responsavel?.telefone, email: s.responsavel?.email }); }}><CheckCircle2 size={16} />Aprovar e criar a empresa</BotaoAcao></>}>
+    <BotaoAcao desabilitado={CHECK.some(([k]) => !conf[k])} acao={async () => { const r = await api('aprovarEmpresa', { solicitacaoId: s.id }); toast(`Aprovada. Empresa código ${codigoEmpresa(r.tid)} criada.${site ? ' ' + textoAcesso(r) : r.emailEnviado ? ' E-mail de boas-vindas enviado.' : ''}`, site && !r.emailEnviado); aprovada({ nome: s.responsavel?.nome, empresa: s.nomeFantasia || s.razaoSocial, telefone: s.responsavel?.telefone, email: s.responsavel?.email, ...(site ? { acesso: r.acesso === 'SENHA_ATUAL' ? 'SENHA_ATUAL' : 'ENVIADO', matricula: r.matricula || undefined } : {}) }); }}><CheckCircle2 size={16} />Aprovar e criar a empresa</BotaoAcao></>}>
     <div className="m2-duas">
       <div className="col">
-        <div className="m2-sec"><h4><Building2 size={14} /> Empresa</h4><Kv k="Razão social" v={s.razaoSocial} /><Kv k="Nome fantasia" v={s.nomeFantasia} /><Kv k="CNPJ" v={<span className="linha" style={{ gap: 6 }}>{fmtCnpj(s.cnpj)}<a className="peq" target="_blank" rel="noopener" href={`https://casadosdados.com.br/solucao/cnpj?q=${String(s.cnpj).replace(/\D/g, '')}`}>consultar <ExternalLink size={11} /></a></span>} /><Kv k="Cidade" v={`${s.cidade}/${s.uf}`} /><Kv k="Lojas informadas" v={s.qtdLojas} /><Kv k="Plano desejado" v={s.planoDesejado} /></div>
+        <div className="m2-sec"><h4><Building2 size={14} /> Empresa</h4><Kv k="Razão social" v={s.razaoSocial} /><Kv k="Nome fantasia" v={s.nomeFantasia} /><Kv k="CNPJ" v={<span className="linha" style={{ gap: 6 }}>{fmtCnpj(s.cnpj)}<a className="peq" target="_blank" rel="noopener" href={`https://casadosdados.com.br/solucao/cnpj?q=${String(s.cnpj).replace(/\D/g, '')}`}>consultar <ExternalLink size={11} /></a></span>} /><Kv k="Cidade" v={s.cidade ? `${s.cidade}/${s.uf}` : s.origem === 'SITE' ? 'informa no 1º acesso' : ''} /><Kv k="Lojas informadas" v={s.qtdLojas} /><Kv k="Plano desejado" v={s.planoDesejado} /></div>
         <div className="m2-sec"><h4><Users size={14} /> Responsável</h4><Kv k="Nome" v={s.responsavel?.nome} /><Kv k="CPF" v={fmtCpf(s.responsavel?.cpf)} /><Kv k="E-mail" v={s.responsavel?.email && <a href={`mailto:${s.responsavel.email}`}>{s.responsavel.email}</a>} /><Kv k="WhatsApp" v={s.responsavel?.telefone && <a target="_blank" rel="noopener" href={`https://wa.me/55${String(s.responsavel.telefone).replace(/\D/g, '')}`}>{fmtTel(s.responsavel.telefone)}</a>} /><Kv k="Enviada em" v={fmtData(s.criadoEm)} /></div>
       </div>
       <div className="col">
         <div className="m2-sec"><h4><ShieldCheck size={14} /> Conferência antes de aprovar</h4>{CHECK.map(([k, t]) => <label key={k} className="linha peq" style={{ gap: 8, padding: '4px 0' }}><input type="checkbox" checked={!!conf[k]} onChange={(e) => setConf({ ...conf, [k]: e.target.checked })} />{t}</label>)}
-          <span className="peq mut">Ao aprovar, o sistema cria a empresa, o código, o acesso do administrador e manda o e-mail de boas-vindas.</span></div>
+          <span className="peq mut">{site ? 'Ao aprovar, o sistema cria a empresa, o código e o login do dono, e manda só para o e-mail dele a matrícula e uma senha provisória (você não vê a senha). No primeiro acesso ele cria a senha e informa endereço, lojas e funcionários.' : 'Ao aprovar, o sistema cria a empresa, o código, o acesso do administrador e manda o e-mail de boas-vindas.'}</span></div>
         <div className="m2-sec"><h4><XCircle size={14} /> Para reprovar</h4><div className="am-chips">{MOT.map((m) => <button key={m} className={motivo === m ? 'on' : ''} onClick={() => setMotivo(m)}>{m}</button>)}</div>
           <Campo rotulo="Motivo (vai para a empresa)"><textarea className="inp" rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Campo></div>
       </div></div></Modal>;

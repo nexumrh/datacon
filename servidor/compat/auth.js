@@ -60,6 +60,11 @@ const auth = {
     const agora = Math.floor(Date.now() / 1000);
     return assinarJwt({ aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: agora, exp: agora + 3600, uid, ...(claims ? { claims } : {}) });
   },
+  // manda (pelo próprio Firebase, sem Brevo) o e-mail com o link para a pessoa criar a senha
+  async enviarLinkSenha(email, continueUrl) {
+    try { await it('/accounts:sendOobCode', { requestType: 'PASSWORD_RESET', email, ...(continueUrl ? { continueUrl } : {}) }); }
+    catch (e) { if (!continueUrl) throw e; await it('/accounts:sendOobCode', { requestType: 'PASSWORD_RESET', email }); }
+  },
   async generateEmailVerificationLink(email) { const j = await it('/accounts:sendOobCode', { requestType: 'VERIFY_EMAIL', email, returnOobLink: true }); return j.oobLink; },
 };
 export const getAuth = () => auth;

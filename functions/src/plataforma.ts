@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { RAMOS, ramoDe } from './lib/ramos';
 import { garantirMatriculaMembro } from './matriculas';
 import { garantirIdEmpresa } from './idEmpresa';
@@ -7,7 +8,8 @@ import { publicarPlanosSite } from './masterExtra';
  * PARTE 1 — Administração SaaS. O proprietário só lida com dados administrativos mínimos:
  * identificação da empresa, situação cadastral, assinatura e situação de acesso (item 2).
  */
-import { enviarModelo, enviarEmail, links } from './email';
+import { enviarModelo, enviarEmail, links, emailLigado } from './email';
+import { validarContratacao, senhaTemporaria, ComoAcesso } from './lib/contratacao';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, auth, erro, exigirLogin, exigirPlataforma, agora } from './contexto';
 import { chamada, notificar } from './comum';
@@ -69,6 +71,105 @@ export const solicitarCadastroEmpresa = chamada('solicitarCadastroEmpresa', asyn
   return { id: ref.id };
 });
 
+/**
+ * 1b. Contratação pelo site de vendas, SEM login: CNPJ, nome da empresa, telefone e e-mail.
+ * Não cria conta nem pede senha agora: depois da aprovação, o acesso vai só para o e-mail informado.
+ */
+export const solicitarContratacao = chamada('solicitarContratacao', async (req) => {
+  const ok = validarContratacao(req.data);
+  if (!ok.ok) throw erro('invalid-argument', ok.msg);
+  const v = ok.v;
+  await limiteIpContratacao(req);
+  // e-mail da equipe da plataforma não vira administrador de empresa
+  const u = await auth.getUserByEmail(v.email).catch(() => null);
+  if (u && (u.customClaims || {}).plat) throw erro('failed-precondition', 'Use outro e-mail para a empresa (este e-mail é de uma conta da equipe DATACON).');
+  const pend = await SOLIC.where('responsavel.email', '==', v.email).where('status', '==', 'PENDENTE').limit(1).get();
+  if (!pend.empty) throw erro('already-exists', 'Já existe um pedido em análise com este e-mail. Você recebe a resposta por e-mail.');
+  const ref = SOLIC.doc();
+  await db.runTransaction(async (tx) => {
+    const cn = await tx.get(CNPJS.doc(v.cnpj));
+    if (cn.exists) throw erro('already-exists', 'Este CNPJ já tem ambiente no DATACON ou um pedido em análise. Se precisar de ajuda, fale com o suporte.');
+    const a = await prepararAuditoria(db, tx, 'plataforma');
+    tx.create(CNPJS.doc(v.cnpj), { situacao: 'SOLICITADO', solicitacaoId: ref.id, em: agora() });
+    tx.create(ref, {
+      razaoSocial: v.empresa, nomeFantasia: '', cnpj: v.cnpj, cidade: '', uf: '', qtdLojas: 1, planoDesejado: v.plano, ramo: v.ramo,
+      responsavel: { nome: '', cpf: '', telefone: v.telefone, email: v.email },
+      status: 'PENDENTE', origem: 'SITE', solicitanteUid: null, criadoEm: agora(), aceiteTermosEm: agora(),
+    });
+    a.registrar({ operacao: 'Pedido de contratação pelo site', uid: 'SITE', nome: v.empresa, alvo: ref.id, depois: { empresa: v.empresa, cnpj: v.cnpj, ramo: RAMOS[v.ramo].nome } });
+    a.fechar();
+  });
+  if ((await CONFIG.get()).get('aprovarEmpresasAuto') !== false) {
+    const r = await aprovarSolicitacao(ref.id, { uid: 'SISTEMA', nome: 'Aprovação automática', papel: 'PLATAFORMA' }).catch(() => null);
+    if (r) return { id: ref.id, aprovada: true, emailEnviado: r.emailEnviado, acesso: r.acesso || null };
+    // aprovou, mas algo falhou depois (ex.: o e-mail): o Admin Master reenvia o acesso pela tela da empresa
+    if ((await ref.get().catch(() => null))?.get('status') === 'APROVADA') return { id: ref.id, aprovada: true, emailEnviado: false, acesso: null };
+  }
+  await enviarModelo('recebido', { empresa: v.empresa, email: v.email, acesso: 'SITE' }, 'solicitacao:' + ref.id);
+  const donos = await EQUIPE.where('papel', '==', 'OWNER').get().catch(() => null);
+  for (const d of donos?.docs || []) if (d.get('email') && d.get('teste') !== true && d.get('ativo') !== false)
+    await enviarEmail(d.get('email'), `Nova empresa para aprovar: ${v.empresa}`, `Olá!\n\nA empresa ${v.empresa} (CNPJ ${v.cnpj}) pediu o DATACON pelo site.\nRamo: ${RAMOS[v.ramo].nome}${v.plano ? `\nPlano: ${v.plano}` : ''}\nContato: ${v.email}\n\nAnalise em Solicitações de empresas:\n${links().sistema}plataforma\n\nEquipe DATACON`, 'aviso-dono:' + ref.id);
+  return { id: ref.id, aprovada: false };
+});
+
+/** Até 5 pedidos por hora a partir da mesma conexão (o formulário é público). Só o resumo do IP fica gravado. */
+async function limiteIpContratacao(req: any, max = 5) {
+  const ip = String(req.rawRequest?.ip || req.rawRequest?.headers?.['cf-connecting-ip'] || '').trim();
+  if (!ip) return;
+  const hora = new Date(agora()).toISOString().slice(0, 13).replace(/\D/g, '');
+  const ref = db.collection('contratacaoIp').doc(createHash('sha256').update('ip:' + ip).digest('hex').slice(0, 32) + '_' + hora);
+  const n = Number((await ref.get()).get('n')) || 0;
+  if (n >= max) throw erro('resource-exhausted', 'Muitos pedidos a partir desta conexão. Tente de novo daqui a uma hora.');
+  await ref.set({ n: n + 1, em: agora(), expiraEm: agora() + 2 * 36e5 }, { merge: true });
+}
+
+/** Conta de login de quem contratou pelo site: usa a que já existe com o e-mail ou cria uma (sem senha conhecida). */
+async function contaDoSite(email: string, nome: string): Promise<{ uid: string; temEmpresa: boolean; nova: boolean }> {
+  let u = await auth.getUserByEmail(email).catch((e: any) => { if (e?.code === 'auth/user-not-found') return null; throw e; });
+  if (u && (u.customClaims || {}).plat) throw erro('failed-precondition', 'Este e-mail é de uma conta da equipe DATACON. Reprove o pedido e peça outro e-mail ao cliente.');
+  if (!u) { u = await auth.createUser({ email, password: senhaTemporaria(16), emailVerified: true, displayName: nome.slice(0, 100) }); return { uid: u.uid, temEmpresa: false, nova: true }; }
+  const ct = await db.collection('contas').doc(u.uid).get();
+  const temEmpresa = ((ct.get('tenants') as string[]) || []).length > 0;
+  return { uid: u.uid, temEmpresa, nova: false };
+}
+
+/**
+ * Manda o acesso de quem contratou pelo site. A senha provisória vai SÓ para o e-mail cadastrado:
+ * nunca volta para a plataforma, não fica gravada e não vai para o registro de e-mails.
+ * Sem o envio de e-mail (Brevo) ligado, o próprio Firebase manda o link para o cliente criar a senha.
+ */
+async function enviarAcessoSite(r: { tid: string; adminUid: string; email: string; empresa: string; matricula: string; temEmpresa: boolean; nova: boolean }): Promise<{ ok: boolean; acesso: ComoAcesso; erro: string | null }> {
+  const membro = db.collection('tenants').doc(r.tid).collection('membros').doc(r.adminUid);
+  if (r.temEmpresa) {
+    const em = await enviarModelo('aprovada', { empresa: r.empresa, email: r.email, matricula: r.matricula, acesso: 'SENHA_ATUAL' }, 'aprovacao:' + r.tid);
+    return { ok: em.ok, acesso: 'SENHA_ATUAL', erro: em.ok ? null : em.erro || null };
+  }
+  let erroEnvio: string | null = null;
+  if (emailLigado()) {
+    const senha = senhaTemporaria();
+    await auth.updateUser(r.adminUid, { password: senha, emailVerified: true });
+    if (!r.nova) await auth.revokeRefreshTokens(r.adminUid).catch(() => null);
+    const em = await enviarModelo('aprovada', { empresa: r.empresa, email: r.email, matricula: r.matricula, acesso: 'PROVISORIA', senhaProvisoria: senha }, 'aprovacao:' + r.tid);
+    if (em.ok) { await membro.update({ trocarSenha: true }); return { ok: true, acesso: 'PROVISORIA', erro: null }; }
+    erroEnvio = em.erro || 'falha no envio';
+  }
+  // sem Brevo (ou o envio falhou): link do próprio Firebase para o cliente criar a senha
+  const link = await enviarLinkSenha(r.email);
+  if (link.ok) {
+    if (emailLigado()) await enviarModelo('aprovada', { empresa: r.empresa, email: r.email, matricula: r.matricula, acesso: 'ENVIADO' }, 'aprovacao-link:' + r.tid);
+    return { ok: true, acesso: 'LINK_SENHA', erro: erroEnvio };
+  }
+  return { ok: false, acesso: 'NAO_ENVIADO', erro: erroEnvio || link.erro };
+}
+
+/** E-mail do Firebase (não depende do Brevo) com o link para criar a senha. */
+async function enviarLinkSenha(email: string): Promise<{ ok: boolean; erro: string | null }> {
+  const a = auth as any;
+  if (typeof a.enviarLinkSenha !== 'function') return { ok: false, erro: 'Envio do link de senha indisponível neste servidor.' };
+  try { await a.enviarLinkSenha(email, links().sistema + 'entrar'); return { ok: true, erro: null }; }
+  catch (e: any) { return { ok: false, erro: String(e?.message || e).slice(0, 200) }; }
+}
+
 /** 3-5. Proprietário aprova: o sistema cria o ambiente independente da empresa (TENANT-0001...). */
 export const aprovarEmpresa = chamada('aprovarEmpresa', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']);
@@ -79,6 +180,11 @@ export const aprovarEmpresa = chamada('aprovarEmpresa', async (req) => {
 
 /** Cria o ambiente da empresa a partir da solicitação (aprovação manual ou automática), gera a matrícula do administrador e manda as boas-vindas. */
 async function aprovarSolicitacao(id: string, p: { uid: string; nome: string; papel: string }) {
+  // pedido feito pelo site (sem conta): prepara o login do administrador antes de criar o ambiente
+  const s0 = await SOLIC.doc(id).get();
+  if (!s0.exists) throw erro('not-found', 'Solicitação não encontrada.');
+  if (s0.get('status') !== 'PENDENTE') throw erro('failed-precondition', 'Esta solicitação já foi analisada.');
+  const site = s0.get('solicitanteUid') ? null : await contaDoSite(String(s0.get('responsavel')?.email || ''), String(s0.get('nomeFantasia') || s0.get('razaoSocial') || ''));
   const r = await db.runTransaction(async (tx) => {
     const sRef = SOLIC.doc(id), cnt = CONTADORES;
     const [s, c] = await Promise.all([tx.get(sRef), tx.get(cnt)]);
@@ -87,25 +193,26 @@ async function aprovarSolicitacao(id: string, p: { uid: string; nome: string; pa
     const n = (Number(c.get('tenant')) || 0) + 1, tid = codigo('TENANT', n, 4);
     const aP = await prepararAuditoria(db, tx, 'plataforma');
     const aT = await prepararAuditoria(db, tx, `tenants/${tid}`);
-    const sol = s.data()!, adminUid = String(sol.solicitanteUid), resp = sol.responsavel;
+    const sol = s.data()!, adminUid = site ? site.uid : String(sol.solicitanteUid), resp = sol.responsavel;
     const nome = sol.nomeFantasia || sol.razaoSocial, T = db.collection('tenants').doc(tid);
     tx.set(cnt, { tenant: n }, { merge: true });
     tx.create(T, {
       nome, codigo: codigoEmpresa(tid), situacao: 'ATIVA', criadoEm: agora(), permissoes: {},
       config: { vendedorExigeAprovacaoAdmin: true, descontoMaxVendedorPct: 0, parcelasMax: 12, validadeOrcamentoDias: 7, reservaMinutos: 60, ramo: ramoDe(sol.ramo), taxaServicoPct: ramoDe(sol.ramo) === 'RESTAURANTE' ? 10 : 0 },
     });
-    tx.create(T.collection('membros').doc(adminUid), { nome: resp.nome, cpf: resp.cpf, email: resp.email, papel: 'ADMIN', lojas: [], status: 'ATIVO', criadoEm: agora(), origem: 'CADASTRO_EMPRESA' });
-    tx.create(T.collection('cpfs').doc(resp.cpf), { uid: adminUid });
+    // pelo site: o nome e o CPF do administrador vêm no primeiro acesso (primeiroAcesso: true)
+    tx.create(T.collection('membros').doc(adminUid), { nome: resp.nome || 'Administrador', cpf: resp.cpf || null, email: resp.email, papel: 'ADMIN', lojas: [], status: 'ATIVO', criadoEm: agora(), origem: site ? 'SITE' : 'CADASTRO_EMPRESA', ...(site ? { primeiroAcesso: true, telefone: resp.telefone || null } : {}) });
+    if (resp.cpf) tx.create(T.collection('cpfs').doc(resp.cpf), { uid: adminUid });
     tx.create(EMPRESAS.doc(tid), {
       tenantId: tid, codigo: codigoEmpresa(tid), razaoSocial: sol.razaoSocial, nomeFantasia: sol.nomeFantasia, cnpj: sol.cnpj, cidade: sol.cidade, uf: sol.uf,
       situacao: 'ATIVA', plano: sol.planoDesejado || null, assinatura: { situacao: 'SEM_PLANO' }, limiteLojas: null, limiteUsuarios: null,
-      qtdLojas: 0, qtdUsuarios: 1, adminUid, responsavelNome: resp.nome, responsavelEmail: resp.email, responsavelTelefone: resp.telefone || null, criadoEm: agora(), solicitacaoId: id,
+      qtdLojas: 0, qtdUsuarios: 1, adminUid, responsavelNome: resp.nome || null, responsavelEmail: resp.email, responsavelTelefone: resp.telefone || null, criadoEm: agora(), solicitacaoId: id,
     });
     tx.set(CNPJS.doc(sol.cnpj), { situacao: 'ATIVO', tenantId: tid }, { merge: true });
-    tx.update(sRef, { status: 'APROVADA', analisadoPor: p.uid, analisadoEm: agora(), tenantId: tid });
-    tx.set(db.collection('contas').doc(adminUid), { tenants: FieldValue.arrayUnion(tid) }, { merge: true });
+    tx.update(sRef, { status: 'APROVADA', analisadoPor: p.uid, analisadoEm: agora(), tenantId: tid, ...(site ? { adminUid } : {}) });
+    tx.set(db.collection('contas').doc(adminUid), { tenants: FieldValue.arrayUnion(tid), ...(site ? { email: resp.email } : {}) }, { merge: true });
     aP.registrar({ operacao: p.uid === 'SISTEMA' ? 'Empresa aprovada automaticamente e ambiente criado' : 'Empresa aprovada e ambiente criado', uid: p.uid, nome: p.nome, papel: p.papel, alvo: tid, depois: { solicitacaoId: id, razaoSocial: sol.razaoSocial } });
-    aT.registrar({ operacao: 'Ambiente da empresa criado', uid: p.uid, nome: 'Plataforma DATACON', papel: 'PLATAFORMA', alvo: tid, depois: { administrador: resp.nome } });
+    aT.registrar({ operacao: 'Ambiente da empresa criado', uid: p.uid, nome: 'Plataforma DATACON', papel: 'PLATAFORMA', alvo: tid, depois: { administrador: resp.nome || resp.email } });
     notificar(tx, tid, adminUid, 'APROVACAO_CADASTRO', `Cadastro aprovado. A empresa ${nome} (código ${codigoEmpresa(tid)}) está pronto: configure a empresa e cadastre as lojas.`);
     aP.fechar(); aT.fechar();
     return { tid, resp, nome, adminUid };
@@ -113,10 +220,36 @@ async function aprovarSolicitacao(id: string, p: { uid: string; nome: string; pa
   // matrícula do administrador já na aprovação; boas-vindas com a matrícula por e-mail (se o Brevo estiver configurado)
   const matricula = await garantirMatriculaMembro(r.tid, r.adminUid).catch(() => '');
   await garantirIdEmpresa(r.tid).catch(() => null);
+  if (site) {
+    const ac = await enviarAcessoSite({ tid: r.tid, adminUid: r.adminUid, email: String(r.resp?.email || ''), empresa: r.nome, matricula, temEmpresa: site.temEmpresa, nova: site.nova });
+    // a resposta diz só COMO o acesso chegou (nunca a senha)
+    return { tid: r.tid, matricula, emailEnviado: ac.ok, acesso: ac.acesso, emailErro: ac.erro };
+  }
   const em = await enviarModelo('aprovada', { nome: r.resp?.nome, empresa: r.nome, email: r.resp?.email, matricula }, 'aprovacao:' + r.tid);
-  return { tid: r.tid, matricula, emailEnviado: em.ok };
+  return { tid: r.tid, matricula, emailEnviado: em.ok, acesso: null as ComoAcesso | null, emailErro: em.ok ? null : em.erro || null };
 }
 
+
+/** Admin Master reenvia o acesso de quem contratou pelo site e ainda não fez o primeiro acesso (gera senha provisória nova). */
+export const reenviarAcessoSite = chamada('reenviarAcessoSite', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const id = String(req.data?.solicitacaoId || '');
+  const s = await SOLIC.doc(id).get();
+  if (!s.exists || s.get('origem') !== 'SITE' || s.get('status') !== 'APROVADA') throw erro('failed-precondition', 'Só para pedidos do site já aprovados.');
+  const tid = String(s.get('tenantId')), adminUid = String(s.get('adminUid') || '');
+  const [m, ct] = await Promise.all([db.collection('tenants').doc(tid).collection('membros').doc(adminUid).get(), db.collection('contas').doc(adminUid).get()]);
+  if (!m.exists) throw erro('not-found', 'Administrador da empresa não encontrado.');
+  if (m.get('primeiroAcesso') !== true) throw erro('failed-precondition', 'O cliente já fez o primeiro acesso. Se esqueceu a senha, ele toca em "Esqueci a senha" na tela de entrada.');
+  const outras = ((ct.get('tenants') as string[]) || []).filter((t) => t !== tid).length > 0;
+  const matricula = await garantirMatriculaMembro(tid, adminUid).catch(() => '');
+  const ac = await enviarAcessoSite({ tid, adminUid, email: String(s.get('responsavel')?.email || ''), empresa: String(s.get('razaoSocial') || ''), matricula, temEmpresa: outras, nova: false });
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, 'plataforma');
+    a.registrar({ operacao: 'Acesso do administrador reenviado', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: tid, depois: { como: ac.acesso } });
+    a.fechar();
+  });
+  return { emailEnviado: ac.ok, acesso: ac.acesso, emailErro: ac.erro };
+});
 
 export const reprovarEmpresa = chamada('reprovarEmpresa', async (req) => {
   const p = await exigirPlataforma(req, ['OWNER']);
