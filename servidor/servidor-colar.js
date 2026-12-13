@@ -6138,6 +6138,13 @@ __export(src_exports, {
   movimentarAcessorio: () => movimentarAcessorio,
   movimentarAparelho: () => movimentarAparelho,
   movimentoCaixa: () => movimentoCaixa,
+  nexumCreditoDesligar: () => nexumCreditoDesligar,
+  nexumCreditoStatus: () => nexumCreditoStatus,
+  nexumCreditoVincular: () => nexumCreditoVincular,
+  nexumDesistirProposta: () => nexumDesistirProposta,
+  nexumEnviarProposta: () => nexumEnviarProposta,
+  nexumPropostas: () => nexumPropostas,
+  nexumReenviarProposta: () => nexumReenviarProposta,
   notaInternaChamado: () => notaInternaChamado,
   novoLinkAtivacao: () => novoLinkAtivacao,
   opcaoChamado: () => opcaoChamado,
@@ -14578,6 +14585,304 @@ var enviarTutorial = chamada("enviarTutorial", async (req) => {
 init_centralSuporte();
 init_tecnicoFerramentas();
 
+// ../functions/src/creditoNexum.ts
+init_contexto();
+init_comum();
+init_auditoria();
+init_valida();
+init_cifra();
+init_chaves();
+import { createHmac as createHmac5, randomBytes as randomBytes10 } from "node:crypto";
+var nxcEnv = (k) => String(process.env[k] || "");
+var nxcErro = (tipo, msg) => erro(tipo, msg);
+var nxcMeta = (c) => c.tenantRef.collection("meta").doc("creditoNexum");
+var nxcCol = (c) => c.tenantRef.collection("propostasNexum");
+var NXC_ABERTAS = ["ENVIADA", "EM_ANALISE", "APROVADA"];
+var NXC_DADOS_HORAS = 24;
+var nxcDig = (v) => String(v ?? "").replace(/\D/g, "");
+var nxcMasc = (cpf) => cpf.length === 11 ? `***.${cpf.slice(3, 6)}.***-${cpf.slice(9)}` : "";
+var nxcNomeCurto = (n) => {
+  const p = n.split(" ").filter(Boolean);
+  return p.length > 1 ? `${p[0]} ${p[p.length - 1][0]}.` : p[0] || "";
+};
+var NXC_TEXTO_AUTORIZACAO = "O cliente autorizou a loja a enviar nome, CPF, data de nascimento, WhatsApp, cidade, renda e profiss\xE3o \xE0 NexumCell para an\xE1lise de cr\xE9dito do aparelho.";
+async function nxcDestino() {
+  let base = nxcEnv("MINHAS_METAS_URL") || "https://nexumcell-servidor.wevellenerrera21.workers.dev/api/datacon-metas", segredo = "";
+  if (nxcEnv("MINHAS_METAS_SEGREDO").length >= 32) segredo = nxcEnv("MINHAS_METAS_SEGREDO");
+  else {
+    const p = await db.collection("plataforma").doc("integracaoMetas").get();
+    if (!p.get("ativo") || !p.get("segredo")) return null;
+    base = String(p.get("url") || base);
+    segredo = decifrar(await chaveDaPlataforma(), p.get("segredo"));
+  }
+  let origem = "";
+  try {
+    origem = new URL(base).origin;
+  } catch {
+    return null;
+  }
+  return { url: nxcEnv("NEXUM_CREDITO_URL") || `${origem}/api/datacon-credito`, segredo };
+}
+async function nxcChamar(acao, dados) {
+  const dest = await nxcDestino();
+  if (!dest) throw erro("failed-precondition", "A liga\xE7\xE3o com a NexumCell ainda n\xE3o foi configurada na plataforma DATACON. Fale com o suporte DATACON.");
+  const corpo = JSON.stringify({ origem: "DATACON", ...dados, acao }), ts = String(agora()), idMsg = randomBytes10(16).toString("hex");
+  const v12 = createHmac5("sha256", dest.segredo).update(`${ts}.${corpo}`).digest("hex");
+  const v2 = createHmac5("sha256", dest.segredo).update(`v2.${ts}.${idMsg}.datacon-credito.${corpo}`).digest("hex");
+  const r = await fetch(dest.url, { method: "POST", headers: { "Content-Type": "application/json", "X-Datacon-Ts": ts, "X-Datacon-Assinatura": v12, "X-Datacon-Versao": "2", "X-Datacon-Id": idMsg, "X-Datacon-Destino": "datacon-credito", "X-Datacon-Assinatura-V2": v2 }, body: corpo, signal: AbortSignal.timeout(2e4) }).catch((e) => {
+    throw Object.assign(nxcErro("unavailable", e?.name === "TimeoutError" ? "A NexumCell n\xE3o respondeu. Tente de novo em instantes." : "N\xE3o foi poss\xEDvel falar com a NexumCell agora. Tente de novo em instantes."), { rede: true });
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = texto(j?.erro, 300) || `A NexumCell recusou o pedido (HTTP ${r.status}).`;
+    const tipo = r.status === 401 ? "permission-denied" : r.status === 404 ? "not-found" : r.status === 409 ? "already-exists" : r.status === 429 ? "resource-exhausted" : r.status >= 500 ? "unavailable" : "invalid-argument";
+    throw Object.assign(nxcErro(tipo, msg), { rede: r.status >= 500, http: r.status });
+  }
+  return j;
+}
+async function nxcPonte(c) {
+  const m = await nxcMeta(c).get();
+  if (!m.get("ativo") || !m.get("token") || !m.get("parceiroId")) throw erro("failed-precondition", "O financiamento NexumCell n\xE3o est\xE1 ligado nesta empresa. Quem administra a empresa liga em Configura\xE7\xF5es, Integra\xE7\xF5es.");
+  return { parceiroId: String(m.get("parceiroId")), token: decifrar(await chaveDaEmpresa(c.tid), m.get("token")), empresaTid: c.tid };
+}
+function nxcAplicar(s) {
+  return {
+    situacao: ["EM_ANALISE", "APROVADA", "NEGADA", "CONTRATO_INICIADO", "CANCELADA"].includes(s?.situacao) ? s.situacao : "EM_ANALISE",
+    resposta: texto(s?.resposta, 400),
+    limite: Number(s?.limite) || 0,
+    parcelaMax: Number(s?.parcelaMax) || 0,
+    parcelas: Number(s?.parcelas) || 0,
+    contratoNumero: texto(s?.contratoNumero, 40) || null,
+    novaTentativaEm: Number(s?.novaTentativaEm) || null,
+    atualizadoEm: agora()
+  };
+}
+var nxcSaida = (d) => {
+  const x = d.data() || {};
+  return {
+    id: d.id,
+    lojaId: x.lojaId,
+    lojaNome: x.lojaNome || "",
+    clienteNome: x.clienteNome || "",
+    cpfMasc: x.cpfMasc || "",
+    aparelho: x.aparelho || "",
+    preco: Number(x.preco) || 0,
+    situacao: x.situacao,
+    resposta: x.resposta || "",
+    erro: x.erro || "",
+    limite: x.limite || 0,
+    parcelaMax: x.parcelaMax || 0,
+    parcelas: x.parcelas || 0,
+    contratoNumero: x.contratoNumero || null,
+    novaTentativaEm: x.novaTentativaEm || null,
+    criadaEm: x.criadaEm,
+    atualizadoEm: x.atualizadoEm || x.criadaEm,
+    operadorNome: x.operadorNome || "",
+    podeReenviar: x.situacao === "NAO_ENVIADA" && !!x.dados
+  };
+};
+var nexumCreditoStatus = chamada("nexumCreditoStatus", async (req) => {
+  const c = await exigirEmpresa(req), m = await nxcMeta(c).get();
+  const admin = c.papel === "ADMIN";
+  return {
+    ativo: !!m.get("ativo"),
+    vinculadoEm: m.get("vinculadoEm") || null,
+    vinculadoPor: admin ? m.get("vinculadoPor") || "" : "",
+    desligadoEm: m.get("desligadoEm") || null,
+    plataformaPronta: admin ? !!await nxcDestino().catch(() => null) : void 0,
+    admin
+  };
+});
+var nexumCreditoVincular = chamada("nexumCreditoVincular", async (req) => {
+  const c = await exigirEmpresa(req);
+  if (c.papel !== "ADMIN") throw erro("permission-denied", "S\xF3 quem administra a empresa liga o financiamento NexumCell.");
+  const codigo3 = String(req.data?.codigo || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^NXC/, "");
+  if (codigo3.length !== 8) throw erro("invalid-argument", "C\xF3digo inv\xE1lido. Ele tem o formato NXC-XXXX-XXXX.");
+  if (req.data?.concordo !== true) throw erro("failed-precondition", "Confirme que a empresa quer enviar propostas de financiamento \xE0 NexumCell.");
+  const ref = nxcMeta(c), hora = agora() - 36e5;
+  const tent = ((await ref.get()).get("tentativas") || []).filter((t) => t > hora);
+  if (tent.length >= 5) throw erro("resource-exhausted", "Muitas tentativas na \xFAltima hora. Confira o c\xF3digo com a NexumCell e tente de novo mais tarde.");
+  await ref.set({ tentativas: [...tent, agora()] }, { merge: true });
+  const emp = await c.tenantRef.get();
+  const r = await nxcChamar("vincular", { codigo: codigo3, empresaTid: c.tid, empresaCodigo: c.tid.startsWith("DEMO-") ? c.tid : String(emp.get("codigo") || codigoEmpresa(c.tid)), empresaNome: c.empresaNome, por: c.nome });
+  if (!r?.parceiroId || !r?.token) throw nxcErro("unavailable", "A NexumCell n\xE3o confirmou a liga\xE7\xE3o. Tente de novo.");
+  const token = cifrar(await chaveDaEmpresa(c.tid), String(r.token));
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(ref, { ativo: true, parceiroId: String(r.parceiroId), token, vinculadoEm: agora(), vinculadoPor: c.nome, vinculadoUid: c.uid, desligadoEm: null, tentativas: [] }, { merge: true });
+    a.registrar({ operacao: "Financiamento NexumCell ligado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: "NexumCell", depois: { parceiro: String(r.parceiroId) } });
+    a.fechar();
+  });
+  return { ok: true, ativo: true };
+});
+var nexumCreditoDesligar = chamada("nexumCreditoDesligar", async (req) => {
+  const c = await exigirEmpresa(req);
+  if (c.papel !== "ADMIN") throw erro("permission-denied", "S\xF3 quem administra a empresa desliga o financiamento NexumCell.");
+  let avisoNexum = "";
+  try {
+    await nxcChamar("desligar", { ...await nxcPonte(c), por: c.nome });
+  } catch {
+    avisoNexum = "A NexumCell n\xE3o confirmou agora, mas o DATACON parou de enviar propostas.";
+  }
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.set(nxcMeta(c), { ativo: false, token: null, desligadoEm: agora(), desligadoPor: c.nome }, { merge: true });
+    a.registrar({ operacao: "Financiamento NexumCell desligado", uid: c.uid, nome: c.nome, papel: c.papel, alvo: "NexumCell" });
+    a.fechar();
+  });
+  return { ok: true, aviso: avisoNexum };
+});
+async function nxcEnviar(c, ref, dados, consentimento) {
+  try {
+    const r = await nxcChamar("proposta", {
+      ...await nxcPonte(c),
+      propostaId: ref.id,
+      empresaNome: c.empresaNome,
+      operador: c.nome,
+      loja: { id: dados.lojaId, nome: dados.lojaNome },
+      cliente: dados.cliente,
+      aparelho: dados.aparelho,
+      entrada: dados.entrada,
+      consentimento: { aceite: true, em: consentimento.em, por: consentimento.por, texto: NXC_TEXTO_AUTORIZACAO }
+    });
+    await ref.set({ ...nxcAplicar(r), dados: null, erro: "", enviadaEm: agora() }, { merge: true });
+  } catch (e) {
+    const guardar = e?.rede === true;
+    await ref.set({ situacao: "NAO_ENVIADA", erro: texto(e?.message, 300), atualizadoEm: agora(), ...guardar ? {} : { dados: null } }, { merge: true });
+  }
+  return nxcSaida(await ref.get());
+}
+var nexumEnviarProposta = chamada("nexumEnviarProposta", async (req) => {
+  const c = await exigirEmpresa(req), d = req.data || {};
+  exigirPermissao(c, "caixa.receber");
+  const lojaId = String(d.lojaId || "");
+  exigirLoja(c, lojaId);
+  if (d.autorizado !== true) throw erro("failed-precondition", "Marque que o cliente autorizou o envio dos dados \xE0 NexumCell.");
+  const cl = d.cliente || {}, cpf = nxcDig(cl.cpf), nome = texto(cl.nome, 120), tel = nxcDig(cl.telefone), nasc = String(cl.nasc || "");
+  if (!cpfValido(cpf)) throw erro("invalid-argument", "CPF inv\xE1lido.");
+  if (nome.split(" ").filter(Boolean).length < 2) throw erro("invalid-argument", "Informe o nome completo do cliente.");
+  if (tel.length < 10 || tel.length > 13) throw erro("invalid-argument", "Informe o WhatsApp do cliente com DDD.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(nasc)) throw erro("invalid-argument", "Informe a data de nascimento.");
+  const idade = Math.floor((agora() - Date.parse(nasc + "T12:00:00Z")) / 315576e5);
+  if (!(idade >= 18 && idade <= 110)) throw erro("invalid-argument", "O cliente precisa ter 18 anos ou mais.");
+  const descricao = texto(d.aparelho?.descricao, 120), preco = Math.round((Number(d.aparelho?.preco) || 0) * 100) / 100;
+  if (descricao.length < 2) throw erro("invalid-argument", "Informe o aparelho.");
+  if (!(preco > 0)) throw erro("invalid-argument", "Informe o pre\xE7o do aparelho.");
+  await nxcPonte(c);
+  const loja = await c.tenantRef.collection("lojas").doc(lojaId).get();
+  if (!loja.exists) throw erro("not-found", "Loja n\xE3o encontrada.");
+  const dados = {
+    lojaId,
+    lojaNome: String(loja.get("nome") || "Loja"),
+    entrada: Math.max(0, Number(d.entrada) || 0),
+    cliente: { nome, cpf, nasc, telefone: tel, cidade: texto(cl.cidade, 60), renda: Math.max(0, Number(cl.renda) || 0), profissao: texto(cl.profissao, 60) },
+    aparelho: { descricao, preco }
+  };
+  let dadosCifrados = null;
+  try {
+    dadosCifrados = cifrar(await chaveDaEmpresa(c.tid), dados);
+  } catch {
+    dadosCifrados = null;
+  }
+  const ref = nxcCol(c).doc(), consentimento = { em: agora(), por: c.nome };
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    tx.create(ref, {
+      lojaId,
+      lojaNome: dados.lojaNome,
+      operadorUid: c.uid,
+      operadorNome: c.nome,
+      clienteNome: nxcNomeCurto(nome),
+      cpfMasc: nxcMasc(cpf),
+      aparelho: descricao,
+      preco,
+      situacao: "ENVIANDO",
+      criadaEm: agora(),
+      consentimento: { ...consentimento, texto: NXC_TEXTO_AUTORIZACAO },
+      dados: dadosCifrados,
+      dadosAte: agora() + NXC_DADOS_HORAS * 36e5
+    });
+    a.registrar({ operacao: "Proposta de financiamento enviada \xE0 NexumCell", uid: c.uid, nome: c.nome, papel: c.papel, loja: lojaId, alvo: ref.id, depois: { cliente: nxcMasc(cpf), aparelho: descricao, preco, autorizacaoDoCliente: true } });
+    a.fechar();
+  });
+  return nxcEnviar(c, ref, dados, consentimento);
+});
+var nexumReenviarProposta = chamada("nexumReenviarProposta", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "caixa.receber");
+  const ref = nxcCol(c).doc(String(req.data?.id || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 40) || "-"), s = await ref.get();
+  if (!s.exists) throw erro("not-found", "Proposta n\xE3o encontrada.");
+  exigirLoja(c, s.get("lojaId"));
+  if (s.get("situacao") !== "NAO_ENVIADA") throw erro("failed-precondition", "Esta proposta j\xE1 chegou \xE0 NexumCell.");
+  if (!s.get("dados") || Number(s.get("dadosAte")) < agora()) {
+    if (s.get("dados")) await ref.set({ dados: null }, { merge: true });
+    throw erro("failed-precondition", "Os dados desta proposta j\xE1 foram apagados. Fa\xE7a uma proposta nova com o cliente.");
+  }
+  const dados = decifrar(await chaveDaEmpresa(c.tid), s.get("dados"));
+  return nxcEnviar(c, ref, dados, { em: Number(s.get("consentimento")?.em) || agora(), por: String(s.get("consentimento")?.por || c.nome) });
+});
+var nexumPropostas = chamada("nexumPropostas", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "caixa.ver");
+  const lojaId = String(req.data?.lojaId || "");
+  if (lojaId) exigirLoja(c, lojaId);
+  const docs = (await nxcCol(c).orderBy("criadaEm", "desc").limit(150).get()).docs.filter((d) => (lojaId ? d.get("lojaId") === lojaId : true) && (c.escopo === "todas" || (c.escopo === "lojas" ? c.lojas.includes(d.get("lojaId")) : d.get("operadorUid") === c.uid))).slice(0, 60);
+  const vencidos = docs.filter((d) => d.get("dados") && Number(d.get("dadosAte")) < agora());
+  if (vencidos.length) {
+    const b = db.batch();
+    vencidos.forEach((d) => b.set(d.ref, { dados: null }, { merge: true }));
+    await b.commit();
+  }
+  const abertas = docs.filter((d) => NXC_ABERTAS.includes(d.get("situacao")) || d.get("situacao") === "ENVIANDO");
+  let aviso2 = "", saida = docs;
+  const m = await nxcMeta(c).get();
+  if (abertas.length && m.get("ativo") && agora() - (Number(m.get("consultaEm")) || 0) > 15e3) {
+    try {
+      await nxcMeta(c).set({ consultaEm: agora() }, { merge: true });
+      const r = await nxcChamar("status", { ...await nxcPonte(c), ids: abertas.map((d) => d.id) });
+      const porId = new Map((r?.propostas || []).map((p) => [String(p.propostaId), p]));
+      const b = db.batch();
+      let n = 0;
+      for (const d of abertas) {
+        const p = porId.get(d.id);
+        if (p) {
+          b.set(d.ref, { ...nxcAplicar(p), dados: null, erro: "" }, { merge: true });
+          n++;
+        } else if (d.get("situacao") === "ENVIANDO" && agora() - Number(d.get("criadaEm")) > 12e4) {
+          b.set(d.ref, { situacao: "NAO_ENVIADA", erro: "A proposta n\xE3o chegou \xE0 NexumCell.", atualizadoEm: agora() }, { merge: true });
+          porId.set(d.id, null);
+          n++;
+        }
+      }
+      if (n) await b.commit();
+      if (n) saida = await Promise.all(docs.map((d) => porId.has(d.id) ? d.ref.get() : Promise.resolve(d)));
+    } catch (e) {
+      aviso2 = texto(e?.message, 200);
+    }
+  }
+  return { propostas: saida.map(nxcSaida), ativo: !!m.get("ativo"), aviso: aviso2 };
+});
+var nexumDesistirProposta = chamada("nexumDesistirProposta", async (req) => {
+  const c = await exigirEmpresa(req);
+  exigirPermissao(c, "caixa.receber");
+  const ref = nxcCol(c).doc(String(req.data?.id || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 40) || "-"), s = await ref.get();
+  if (!s.exists) throw erro("not-found", "Proposta n\xE3o encontrada.");
+  exigirLoja(c, s.get("lojaId"));
+  const motivo = texto(req.data?.motivo, 200);
+  if (s.get("situacao") === "NAO_ENVIADA") await ref.set({ situacao: "CANCELADA", dados: null, resposta: "Cancelada antes de chegar \xE0 NexumCell.", atualizadoEm: agora() }, { merge: true });
+  else {
+    if (["CONTRATO_INICIADO", "CANCELADA"].includes(s.get("situacao"))) throw erro("failed-precondition", s.get("situacao") === "CANCELADA" ? "Esta proposta j\xE1 est\xE1 cancelada." : "A NexumCell j\xE1 iniciou o contrato. Para cancelar, fale com a NexumCell.");
+    const r = await nxcChamar("desistir", { ...await nxcPonte(c), propostaId: ref.id, motivo, por: c.nome });
+    await ref.set({ ...nxcAplicar(r), dados: null }, { merge: true });
+  }
+  await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, `tenants/${c.tid}`);
+    a.registrar({ operacao: "Cliente desistiu da proposta de financiamento NexumCell", uid: c.uid, nome: c.nome, papel: c.papel, loja: s.get("lojaId"), alvo: ref.id, motivo: motivo || null });
+    a.fechar();
+  });
+  return nxcSaida(await ref.get());
+});
+
 // nucleo.js
 init_env();
 init_firestore();
@@ -14626,7 +14931,7 @@ async function comGatilhos(fn) {
 // ../functions/src/nexumPay.ts
 init_contexto();
 init_suporteMais();
-import { createHmac as createHmac5, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { createHmac as createHmac6, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 var P7 = db.collection("plataforma");
 var EMPRESAS10 = P7.doc("registro").collection("empresas");
 var COB3 = db.collection("cobrancas");
@@ -14635,7 +14940,7 @@ function conferirNexumPay(ts, ass, corpo) {
   const seg2 = String(process.env.NEXUM_PAY_SEGREDO || "");
   if (seg2.length < 32) throw falha("Integra\xE7\xE3o com o Nexum Pay n\xE3o configurada no DATACON (segredo NEXUM_PAY_SEGREDO).", 503);
   if (!/^\d{13}$/.test(ts) || Math.abs(Date.now() - Number(ts)) > 5 * 6e4) throw falha("Assinatura vencida.", 401);
-  const esp = createHmac5("sha256", seg2).update(`${ts}.${corpo}`).digest("hex");
+  const esp = createHmac6("sha256", seg2).update(`${ts}.${corpo}`).digest("hex");
   if (ass.length !== esp.length || !timingSafeEqual2(Buffer.from(ass), Buffer.from(esp))) throw falha("Assinatura inv\xE1lida.", 401);
 }
 async function integracaoNexumPay(b) {
