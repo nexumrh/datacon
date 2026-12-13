@@ -2,6 +2,7 @@
  * 13/12: MINHAS METAS DENTRO DO DATACON. Antes, as vendas iam para o servidor da NexumCell e o app lia o Firebase da NexumCell.
  * Agora tudo fica aqui, dentro da empresa (tenants/{tid}/mm…), e o app fala só com o DATACON:
  *   mmEscopos (lojas), mmPessoas (equipe), mmPlano (categorias, metas, bônus e o realizado de cada mês), mmCampanhas,
+ *   mmCampanhaImg (imagem da campanha), mmCampanhaVisto (quem já tocou em Entendido no aviso da campanha),
  *   mmFechamento (mês fechado e ajustes), mmDiario (foto do dia das vendas), mmAcesso (quem entra e em que lojas), mmEnvios.
  * As regras do Firestore negam leitura e escrita nessas coleções: só este servidor lê e grava (nada para colar nas regras).
  * Os nomes das lojas (escopos "dc{empresa}_{loja}") e as contas são os mesmos de antes, então os dados que já estavam
@@ -325,7 +326,7 @@ async function acCampanhas(q: QuemNo, b: any) {
   const pessoas = q.leitor ? (await pessoasDe(q.tid, escopo)).filter((p) => p.ativo !== false && p.cargo !== 'GERENTE') : [];
   const out = [];
   for (const c of lista) {
-    const pr: any = await progressoCampanha(q.tid, c.ref, c, hj), base: Doc = { id: c.id, nome: c.nome, fonte: c.fonte, inicio: c.inicio, fim: c.fim, alvo: c.alvo, premio: c.premio, situacao: pr.situacao, semBase: !!pr.semBase, semDados: !!pr.semDados, motivoCancelamento: c.motivoCancelamento || '' };
+    const pr: any = await progressoCampanha(q.tid, c.ref, c, hj), base: Doc = { id: c.id, nome: c.nome, fonte: c.fonte, inicio: c.inicio, fim: c.fim, alvo: c.alvo, premio: c.premio, situacao: pr.situacao, semBase: !!pr.semBase, semDados: !!pr.semDados, motivoCancelamento: c.motivoCancelamento || '', temImagem: c.temImagem === true };
     if (q.leitor) base.pessoas = pessoas.map((p) => { const v = Number(pr.valores[p.cpf]) || 0; return { nome: p.nome, valor: v, atingiu: !pr.semBase && !pr.semDados && v >= c.alvo }; }).sort((a, c2) => c2.valor - a.valor || String(a.nome).localeCompare(String(c2.nome)));
     else { const v = Number(pr.valores[q.cpf]) || 0; base.eu = { valor: v, atingiu: !pr.semBase && !pr.semDados && pr.situacao !== 'AGENDADA' && v >= c.alvo, falta: Math.max(0, r2(c.alvo - v)) }; }
     out.push(base);
@@ -348,8 +349,55 @@ async function acCampanhaSalvar(q: QuemNo, b: any) {
   if (!(premio >= 0 && premio <= 1e5)) throw erro('invalid-argument', 'Prêmio inválido.');
   if ((await campanhasDe(q.tid, escopo)).filter((c) => c.situacao !== 'CANCELADA' && c.fim >= hj).length >= 10) throw erro('failed-precondition', 'Já há 10 campanhas abertas nesta loja.');
   const ref = C(q.tid, 'mmCampanhas').doc(), unidade = fonte === 'sis_rs' || fonte === 'sis_acess' || fonte === 'sis_fat' || /_rs$/.test(fonte) ? 'rs' : 'qtd';
-  await ref.set({ escopo, mes: inicio.slice(0, 7), nome, fonte, unidade, inicio, fim, alvo: unidade === 'rs' ? r2(alvo) : Math.round(alvo), premio: r2(premio), situacao: 'ATIVA', criadoPor: { uid: q.uid, nome: q.nome }, criadoEm: agora() });
+  const img = b.imagem ? imagemOk(b.imagem) : null;
+  await ref.set({ escopo, mes: inicio.slice(0, 7), nome, fonte, unidade, inicio, fim, alvo: unidade === 'rs' ? r2(alvo) : Math.round(alvo), premio: r2(premio), situacao: 'ATIVA', temImagem: !!img, criadoPor: { uid: q.uid, nome: q.nome }, criadoEm: agora() });
+  if (img) await C(q.tid, 'mmCampanhaImg').doc(ref.id).set({ escopo, imagem: img, em: agora(), por: { uid: q.uid, nome: q.nome } });
   return { ok: true, id: ref.id };
+}
+// 13/12 (pedido dela): imagem da campanha (o banner que a equipe vê). Fica num documento à parte para a lista de campanhas continuar leve.
+const IMG_MAX = 500000;
+function imagemOk(x: unknown): string {
+  const s = String(x || '');
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(s)) throw erro('invalid-argument', 'A imagem precisa ser JPG, PNG ou WEBP.');
+  if (s.length > IMG_MAX) throw erro('invalid-argument', 'A imagem ficou grande demais. Escolha uma imagem menor.');
+  return s;
+}
+async function campanhaDaLoja(q: QuemNo, b: any) {
+  const ref = C(q.tid, 'mmCampanhas').doc(String(b.id || 'x').replace(/[^\w-]/g, '').slice(0, 60) || 'x'), c = (await ref.get()).data();
+  if (!c || c.escopo !== String(b.escopo)) throw erro('not-found', 'Campanha não encontrada.');
+  return { ref, c: c as Doc };
+}
+async function acCampanhaImagemSalvar(q: QuemNo, b: any) {
+  exigirAdm(q);
+  const { ref, c } = await campanhaDaLoja(q, b);
+  if (c.situacao === 'CANCELADA') throw erro('failed-precondition', 'A campanha foi cancelada.');
+  const iref = C(q.tid, 'mmCampanhaImg').doc(ref.id);
+  if (b.imagem === null) { await iref.delete(); await ref.set({ temImagem: false }, { merge: true }); return { ok: true }; }
+  await iref.set({ escopo: c.escopo, imagem: imagemOk(b.imagem), em: agora(), por: { uid: q.uid, nome: q.nome } });
+  await ref.set({ temImagem: true }, { merge: true });
+  return { ok: true };
+}
+async function acCampanhaImagem(q: QuemNo, b: any) {
+  const { ref } = await campanhaDaLoja(q, b);
+  const i = await doc(q.tid, 'mmCampanhaImg', ref.id);
+  return { ok: true, imagem: i && i.escopo === String(b.escopo) ? String(i.imagem || '') : '' };
+}
+/** Campanhas em andamento ou que ainda vão começar, que esta pessoa ainda não marcou como "Entendido" (o aviso da entrada). */
+async function acCampanhasNovas(q: QuemNo, b: any) {
+  const escopo = String(b.escopo), hj = hojeMm();
+  const abertas = (await campanhasDe(q.tid, escopo)).filter((c) => c.situacao !== 'CANCELADA' && c.fim >= hj).sort((a, c) => (a.inicio < c.inicio ? -1 : 1)).slice(0, 10);
+  const out: Doc[] = [];
+  for (const c of abertas) {
+    if ((await C(q.tid, 'mmCampanhaVisto').doc(`${c.id}_${q.uid}`.slice(0, 200)).get()).exists) continue;
+    const img = c.temImagem ? await doc(q.tid, 'mmCampanhaImg', c.id) : null;
+    out.push({ id: c.id, nome: c.nome, fonte: c.fonte, inicio: c.inicio, fim: c.fim, alvo: c.alvo, premio: c.premio, situacao: situacaoCampanha(c, hj), imagem: img ? String(img.imagem || '') : '' });
+  }
+  return { ok: true, campanhas: out };
+}
+async function acCampanhaVista(q: QuemNo, b: any) {
+  const { ref } = await campanhaDaLoja(q, b);
+  await C(q.tid, 'mmCampanhaVisto').doc(`${ref.id}_${q.uid}`.slice(0, 200)).set({ campanha: ref.id, uid: q.uid, escopo: String(b.escopo), em: agora() });
+  return { ok: true };
 }
 async function acCampanhaCancelar(q: QuemNo, b: any) {
   exigirAdm(q);
@@ -502,7 +550,7 @@ async function acMeuPlano(q: QuemNo, b: any) {
 }
 async function acImportar(q: QuemNo) { exigirAdm(q); return importarDaNexum(q.tid, true); }
 
-const ACOES: Record<string, (q: QuemNo, b: any) => Promise<any>> = { meuPlano: acMeuPlano, ranking: acRanking, campanhas: acCampanhas, campanhaSalvar: acCampanhaSalvar, campanhaCancelar: acCampanhaCancelar, fechar: acFechar, fechamento: acFechamento, ajuste: acAjuste, medalhas: acMedalhas, alertas: acAlertas, importarNexum: acImportar };
+const ACOES: Record<string, (q: QuemNo, b: any) => Promise<any>> = { meuPlano: acMeuPlano, ranking: acRanking, campanhas: acCampanhas, campanhaSalvar: acCampanhaSalvar, campanhaCancelar: acCampanhaCancelar, campanhaImagemSalvar: acCampanhaImagemSalvar, campanhaImagem: acCampanhaImagem, campanhasNovas: acCampanhasNovas, campanhaVista: acCampanhaVista, fechar: acFechar, fechamento: acFechamento, ajuste: acAjuste, medalhas: acMedalhas, alertas: acAlertas, importarNexum: acImportar };
 
 // =====================================================================================================================
 // Funções chamadas pelo app Minhas Metas
