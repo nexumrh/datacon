@@ -53,3 +53,13 @@ test('pendentes e senha/código do link', () => {
   assert.equal(senhaLink(b).length, 10);
   assert.match(codigoLink(b), /^TR-[A-Z2-9]{8}$/);
 });
+
+test('links da equipe da empresa usam o curso do papel e levam o código no endereço', async () => {
+  const { cursoDoPapel, enderecoLink, CURSOS_EQUIPE } = await import('../lib/treinamento');
+  assert.equal(cursoDoPapel('VENDEDOR'), 'VENDEDOR');
+  assert.equal(cursoDoPapel('FINANCEIRO'), null);
+  for (const k of ['VENDEDOR', 'GERENTE', 'ADMIN', 'CAIXA']) assert.deepEqual(CURSO_LINK[k].modulos, CURSO_PAPEL[k]);
+  assert.deepEqual(CURSOS_EQUIPE, ['SOLUTION', 'TECNICO', 'MASTER']);
+  assert.equal(enderecoLink('https://x.io/T', 'TR-AB'), 'https://x.io/T/?codigo=TR-AB');
+  assert.equal(enderecoLink('https://x.io/T/', 'TR-AB'), 'https://x.io/T/?codigo=TR-AB');
+});

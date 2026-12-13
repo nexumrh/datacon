@@ -22,7 +22,24 @@ export const CURSO_LINK: Record<string, { nome: string; modulos: string[] }> = {
   SOLUTION: { nome: 'SOLUTION (central de suporte)', modulos: ['solution'] },
   TECNICO: { nome: 'Suporte técnico', modulos: ['tecnico', 'solution'] },
   MASTER: { nome: 'Admin Master completo', modulos: ['master', 'tecnico', 'solution'] },
+  // equipe das empresas (pedido de 13/12 16:22): o mesmo curso do portal, enviado por link; o que a pessoa concluir
+  // pelo link também libera as vendas dela no sistema
+  VENDEDOR: { nome: 'Vendedor', modulos: CURSO_PAPEL.VENDEDOR },
+  GERENTE: { nome: 'Gerente', modulos: CURSO_PAPEL.GERENTE },
+  ADMIN: { nome: 'Administrador da empresa', modulos: CURSO_PAPEL.ADMIN },
+  CAIXA: { nome: 'Operador de caixa', modulos: CURSO_PAPEL.CAIXA },
 };
+
+/** Cursos da equipe da plataforma (os outros são do papel da pessoa na empresa). */
+export const CURSOS_EQUIPE = ['SOLUTION', 'TECNICO', 'MASTER'];
+
+/** Curso do link de um membro da empresa: o do papel dele (FINANCEIRO e suporte interno não têm). */
+export const cursoDoPapel = (papel: string): string | null => (CURSO_PAPEL[papel] ? papel : null);
+
+/** Endereço do link já com o código (a pessoa só digita a senha). */
+export function enderecoLink(base: string, codigo: string): string {
+  return base.replace(/\/?$/, '/') + '?codigo=' + encodeURIComponent(codigo);
+}
 
 export const MODULOS_EMPRESA = new Set(['vendedor', 'caixa', 'gerente', 'admin']);
 
