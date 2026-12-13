@@ -41,6 +41,7 @@ export { statusPagamentoIntegrado, salvarPagamentoIntegrado, listarTerminaisPaga
 export { procurarChamados, ordemSuporte, abrirChamadoSuporte, prioridadeChamado, enviarTranscricao, encaminharRespostaTecnico, enviarCobrancaPessoa, listarEmpresasSuporte } from './suporteExtra';
 export { minhaMatricula, gerarMatriculasTodas, entrarComMatricula } from './matriculas';
 export { fichaEmpresaPlataforma, reenviarAcessoMembro, publicarSite, listarModelosIA } from './masterExtra';
+export { contasTesteListar, contasTesteApagar } from './contasTeste';
 export { enviarFormularioChamado, iaTecnico, emailRetornoTecnico } from './centralSuporte';
 export { responderFormularioChamado } from './suporte';
 export { statusAsaas, salvarAsaas, gerarBoletoAsaas, conferirPagamentosAsaas, cancelarBoletoAsaas } from './asaas';
