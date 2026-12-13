@@ -56,3 +56,4 @@ export { diagnosticarUsuario, corrigirDiagnostico, acaoTecnicaEmail, salvarModel
 export { nexumCreditoStatus, nexumCreditoVincular, nexumCreditoDesligar, nexumEnviarProposta, nexumReenviarProposta, nexumPropostas, nexumDesistirProposta } from './creditoNexum';
 export { concluirPrimeiroAcesso } from './contratacao';
 export { linkTrocaEmail, verTrocaEmail, codigoTrocaEmail, confirmarTrocaEmail } from './trocaEmail';
+export { mmEquipe, mmPedirAcesso } from './metasEquipe';
