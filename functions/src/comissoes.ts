@@ -29,10 +29,11 @@ const metasNaPlataforma = async () => !!(await metasPlataforma());
 import { r2 } from './lib/vendas';
 import { cifrar, decifrar } from './lib/cifra';
 import { chaveDaEmpresa, chaveDaPlataforma } from './chaves';
-import { sincronizarLogins } from './metasLogins';
+import { sincronizarLogins, liberadosMetas } from './metasLogins';
 import {
   calcularComissoes, situacaoCalculada, transicao, Regra, Campanha, CATEGORIAS, INDICADORES, zerados, somarVenda, Indicadores,
   progressoMeta, diasDoMes, limitesMes, CRITERIOS, valorCriterio, classificar, premiar, ABERTAS, VALIDAS, ItemMeta,
+  IndMetas, zeradosMetas, somarVendaMetas, indicadoresDeMetas,
 } from './lib/comissoes';
 
 const T = (tid: string) => db.collection('tenants').doc(tid);
@@ -475,26 +476,53 @@ export async function contagemConversao(tid: string, de: number, ate: number) {
   return r;
 }
 
-/** Monta e envia ao Minhas Metas (NexumCell) o realizado do mês de cada vendedor e gerente, loja a loja. Pessoas sem venda vão com zero. */
-export async function enviarMinhasMetas(tid: string, mes: string) {
+/**
+ * 13/12: realizado de cada vendedor no mês para o Minhas Metas, pela data da baixa de recebido no caixa (pagaEm): o total e loja a loja
+ * (quem trabalha em mais de uma loja tem cada venda na loja em que vendeu). Cada produto vai em quantidade e em R$.
+ */
+export async function realizadosMetas(tid: string, de: number, ate: number) {
+  const vs = (await T(tid).collection('vendas').where('pagaEm', '>=', de).where('pagaEm', '<=', ate).get()).docs.map((d) => d.data() as any).filter((v) => VALIDAS.includes(v.status));
+  const r: Record<string, { total: IndMetas; porLoja: Record<string, IndMetas> }> = {};
+  for (const v of vs) {
+    const k = String(v.vendedorUid || ''); if (!k) continue;
+    const x = (r[k] ??= { total: zeradosMetas(), porLoja: {} });
+    somarVendaMetas(x.total, v);
+    if (v.lojaId) somarVendaMetas((x.porLoja[String(v.lojaId)] ??= zeradosMetas()), v);
+  }
+  return r;
+}
+
+/**
+ * Monta e envia ao Minhas Metas (NexumCell) o realizado do mês de cada vendedor e gerente, loja a loja. Pessoas sem venda vão com zero.
+ * rapido (13/12, envio na hora da baixa no caixa): só lê quem já tem o login liberado, sem acertar os logins (isso fica para o envio completo).
+ */
+export async function enviarMinhasMetas(tid: string, mes: string, op: { rapido?: boolean } = {}) {
   const dest = await destinoMetas(tid);
   if (!dest) return { ok: false, mensagem: 'O envio ao Minhas Metas está desligado nesta empresa. Quem administra a empresa liga em Metas, no quadro do Minhas Metas.', pessoas: 0 };
-  const { de, ate } = limitesMes(mes), por = await realizados(tid, de, ate);
+  const { de, ate } = limitesMes(mes), por = await realizadosMetas(tid, de, ate);
   // Fase 12: sem a contagem (falha na leitura), o envio segue sem os campos da conversão, e o Minhas Metas mantém os de antes
+  // a conversão vai também no envio rápido: o Minhas Metas troca o realizado da pessoa inteiro a cada envio
   const conv = await contagemConversao(tid, de, ate).catch(() => null);
+  // 13/12: o mesmo período do mês anterior (do dia 1 até o mesmo ponto do mês), para a variação do mês no Minhas Metas. No envio rápido não vai, e o Minhas Metas guarda o último.
+  const ant = op.rapido ? null : await (async () => { const [a, m] = mes.split('-').map(Number), mesAnt = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`, la = limitesMes(mesAnt);
+    return realizadosMetas(tid, la.de, mes === mesAtual() ? Math.min(la.ate, la.de + (agora() - de)) : la.ate); })().catch(() => null);
   const [emp, lojasSnap, membros] = await Promise.all([T(tid).get(), T(tid).collection('lojas').get(), T(tid).collection('membros').where('status', '==', 'ATIVO').get()]);
   const lojas = lojasSnap.docs.filter((l) => l.get('ativa') !== false && l.get('situacao') !== 'INATIVA').map((l) => ({ id: l.id, codigo: String(l.get('codigo') || l.id), nome: String(l.get('nome') || l.get('codigo') || 'Loja') }));
   // o Admin Master na Empresa de teste entra no Minhas Metas como dono, com qualquer perfil que escolheu no DATACON
   const master = (m: { get(c: string): any }) => m.get('origem') === 'ADMIN_MASTER_TESTE';
   // só entra no Minhas Metas quem o Admin Master liberou (login com a matrícula do DATACON); a equipe vai toda, para as vendas contarem
-  const liberados = await sincronizarLogins(tid, String(emp.get('nome') || ''), membros.docs).catch(() => new Set<string>());
+  const liberados = await (op.rapido ? liberadosMetas(tid) : sincronizarLogins(tid, String(emp.get('nome') || ''), membros.docs)).catch(() => new Set<string>());
   const ms = membros.docs.filter((m) => !master(m) && ['VENDEDOR', 'GERENTE'].includes(m.get('papel')) && m.get('cpf'));
   // uid e matrícula: a pessoa entra no Minhas Metas com o mesmo login do DATACON
-  const pessoas = ms.map((m) => { const i = (por.VENDEDOR[m.id] as Indicadores) || zerados(); return { uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), aprovado: liberados.has(m.id), lojas: (m.get('lojas') as string[]) || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento, ...(conv ? { vendasQtd: conv[m.id]?.vendas || 0, perdidas: conv[m.id]?.perdidas || 0 } : {}) }; });
+  // 13/12: cada produto em quantidade e em R$ (o Minhas Metas usa o que o administrador configurou em cada categoria) e as vendas loja a loja
+  const idsLojas = new Set(lojas.map((l) => l.id));
+  const pessoas = ms.map((m) => { const pm = por[m.id], tot = pm?.total || zeradosMetas(), i = indicadoresDeMetas(tot);
+    const porLoja = Object.fromEntries(Object.entries(pm?.porLoja || {}).filter(([id]) => idsLojas.has(id)));
+    return { uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf'), nome: m.get('nome'), papel: m.get('papel'), aprovado: liberados.has(m.id), lojas: (m.get('lojas') as string[]) || [], aparelhos: i.aparelhos, aparelhosValor: i.aparelhosValor, capas: i.capas, peliculas: i.peliculas, acessorios: i.acessorios, acessoriosValor: i.acessoriosValor, outrosAcessoriosValor: i.outrosAcessoriosValor, faturamento: i.faturamento, ...(conv ? { vendasQtd: conv[m.id]?.vendas || 0, perdidas: conv[m.id]?.perdidas || 0 } : {}), produtos: tot, porLoja, ...(ant ? { anterior: ant[m.id]?.total || zeradosMetas(), anteriorPorLoja: Object.fromEntries(Object.entries(ant[m.id]?.porLoja || {}).filter(([id]) => idsLojas.has(id))) } : {}) }; });
   // administradores da empresa: entram como dono no Minhas Metas e configuram as metas de todas as lojas (não entram na equipe medida)
   const donos = membros.docs.filter((m) => m.get('papel') === 'ADMIN' || master(m)).map((m) => ({ uid: m.id, matricula: m.get('matricula') || '', cpf: m.get('cpf') || '', nome: m.get('nome') || '', aprovado: liberados.has(m.id) }));
   // a Empresa de teste de cada Admin Master vai com o próprio código (DEMO-...), para não misturar com a de outra conta da plataforma
-  const corpo = JSON.stringify({ origem: 'DATACON', acao: 'datacon', empresa: tid, empresaCodigo: tid.startsWith('DEMO-') ? tid : emp.get('codigo') || codigoEmpresa(tid), empresaNome: emp.get('nome') || '', mes, enviadoEm: agora(), completo: true, lojas, pessoas, donos }), ts = String(agora());
+  const corpo = JSON.stringify({ origem: 'DATACON', acao: 'datacon', empresa: tid, empresaCodigo: tid.startsWith('DEMO-') ? tid : emp.get('codigo') || codigoEmpresa(tid), empresaNome: emp.get('nome') || '', mes, enviadoEm: agora(), completo: true, versaoMetas: 2, lojas, pessoas, donos }), ts = String(agora());
   const assinatura = createHmac('sha256', dest.segredo).update(`${ts}.${corpo}`).digest('hex');
   // Fase 5: assinatura v2 com identificador unico e destino dentro do texto assinado (a v1 segue junto para servidores antigos)
   const idMsg = randomBytes(16).toString('hex'), assinaturaV2 = createHmac('sha256', dest.segredo).update(`v2.${ts}.${idMsg}.datacon-metas.${corpo}`).digest('hex');
@@ -556,19 +584,34 @@ export const integracaoMetasAgendada = onSchedule({ schedule: 'every 60 minutes'
   }
 });
 
-// Vendas no Minhas Metas logo depois da venda: cada mudança numa venda marca a empresa como pendente (uma gravação)
-// e a rotina de 5 em 5 minutos envia as pendentes. Assim a venda aparece nas metas em poucos minutos, sem esperar a hora cheia,
-// e sem refazer a conta do mês a cada gravação da venda (o Firestore grátis tem limite diário de leituras).
-const PENDENTES = db.collection('metasPendentes');
+// 13/12: a venda aparece no Minhas Metas na hora em que o caixa dá a baixa de recebido (pagaEm). Venda aberta não conta.
+// Cada mudança que mexe nas metas (situação, total, devolução, vendedor ou loja) envia o mês da venda na hora, inclusive
+// cancelamento ou devolução de uma venda de um mês anterior. Se o envio na hora não der certo, a empresa fica pendente
+// (com o mês) e a rotina manda depois. A marca de cada venda evita reenviar quando a venda muda em algo que não conta.
+const PENDENTES = db.collection('metasPendentes'), MARCAS_METAS = db.collection('metasVendaMarca');
+export const marcaVendaMetas = (v: any) => JSON.stringify([v.status, Number(v.total) || 0, v.vendedorUid || '', v.lojaId || '', (v.devolucoes || []).length, Number(v.pagaEm) || 0, (v.itens || []).length]);
 export const metasPorVenda = onDocumentWritten({ document: 'tenants/{tid}/vendas/{vid}', region: REGIAO }, async (ev) => {
-  await PENDENTES.doc(String(ev.params.tid)).set({ em: agora() }, { merge: true });
+  const tid = String(ev.params.tid), vid = String(ev.params.vid);
+  const v: any = ev.data?.after?.exists ? ev.data.after.data() : null, pg = Number(v?.pagaEm) || 0;
+  const ref = MARCAS_METAS.doc(`${tid}_${vid}`.replace(/\//g, '_').slice(0, 1400)), ant = await ref.get();
+  if (!pg && !ant.exists) return; // ainda não passou pelo caixa
+  const marca = v ? marcaVendaMetas(v) : '';
+  if (ant.exists && ant.get('marca') === marca) return; // mudou algo que não conta nas metas
+  const mes = pg ? mesDe(pg) : String(ant.get('mes') || '');
+  if (!MES.test(mes)) return;
+  const marcadaEm = agora();
+  await PENDENTES.doc(tid).set({ em: marcadaEm, meses: FieldValue.arrayUnion(mes) }, { merge: true });
+  const r = await enviarMinhasMetas(tid, mes, { rapido: true }).catch(() => ({ ok: false }));
+  if (!r.ok) return; // a rotina tenta de novo
+  await ref.set({ marca, mes, tid, em: agora() });
+  const p = await PENDENTES.doc(tid).get();
+  if (p.exists && Number(p.get('em')) === marcadaEm) await p.ref.delete().catch(() => null);
 });
 export const metasPendentesAgendada = onSchedule({ schedule: 'every 5 minutes', region: REGIAO, timeZone: 'America/Sao_Paulo' }, async () => {
-  const mes = mesAtual();
   for (const p of (await PENDENTES.limit(100).get()).docs) {
-    const marcada = Number(p.get('em')) || 0;
+    const marcada = Number(p.get('em')) || 0, meses = ((p.get('meses') as string[]) || []).filter((m) => MES.test(m));
     const e = await T(p.id).get();
-    if (e.exists && e.get('situacao') === 'ATIVA') await enviarMinhasMetas(p.id, mes).catch(() => null);
+    if (e.exists && e.get('situacao') === 'ATIVA') for (const m of meses.length ? [...new Set(meses)].sort() : [mesAtual()]) await enviarMinhasMetas(p.id, m).catch(() => null);
     // só tira da fila se não chegou outra venda enquanto enviava
     const agoraP = await p.ref.get();
     if (!agoraP.exists || Number(agoraP.get('em')) <= marcada) await p.ref.delete().catch(() => null);
