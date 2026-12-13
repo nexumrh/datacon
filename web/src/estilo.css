@@ -523,6 +523,7 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .ft-it b{display:block;font-size:13px}.ft-it span{color:var(--mut);line-height:1.4;display:block}
 .ft-it.erro{border-color:#FECACA;background:#FEF2F2}.ft-it.alerta{border-color:#FDE68A;background:#FFFBEB}
 .ft-it .btn{flex:none;white-space:nowrap}
+.ft-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
 .ft-acoes{display:flex;flex-wrap:wrap;gap:6px}
 /* ===== chamado técnico: conversa sempre visível, ferramentas em aba ===== */
 .tec2{overflow:hidden;padding:0!important;gap:0!important}

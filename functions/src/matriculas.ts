@@ -222,3 +222,21 @@ export const pedirNovaSenha = chamada('pedirNovaSenha', async (req) => {
   }
   return { ok: true };
 });
+
+/** Equipe técnica: tira a trava de 15 minutos por senha errada (matrícula, CPF e CNPJ). Devolve quantas travas havia. */
+export async function destravarEntrada(d: { matricula?: string; cpf?: string; cnpj?: string }) {
+  const refs = [d.matricula ? MAT.doc(String(d.matricula)) : null, d.cpf ? FALHAS.doc(hashLogin(String(d.cpf))) : null, d.cnpj ? FALHAS.doc(hashLogin(String(d.cnpj))) : null].filter(Boolean) as FirebaseFirestore.DocumentReference[];
+  let travas = 0;
+  for (const r of refs) {
+    const s = await r.get().catch(() => null); if (!s?.exists) continue;
+    if (Number(s.get('bloqueadoAte')) > agora() || Number(s.get('falhas')) > 0) { travas++; await r.update({ falhas: 0, bloqueadoAte: 0 }).catch(() => null); }
+  }
+  return travas;
+}
+/** Situação da trava de entrada (para mostrar à equipe técnica). */
+export async function travaEntrada(d: { matricula?: string; cpf?: string; cnpj?: string }) {
+  const refs = [d.matricula ? MAT.doc(String(d.matricula)) : null, d.cpf ? FALHAS.doc(hashLogin(String(d.cpf))) : null, d.cnpj ? FALHAS.doc(hashLogin(String(d.cnpj))) : null].filter(Boolean) as FirebaseFirestore.DocumentReference[];
+  let falhas = 0, ate = 0;
+  for (const r of refs) { const s = await r.get().catch(() => null); if (!s?.exists) continue; falhas = Math.max(falhas, Number(s.get('falhas')) || 0); ate = Math.max(ate, Number(s.get('bloqueadoAte')) || 0); }
+  return { falhas, bloqueadoAte: ate > agora() ? ate : 0 };
+}
