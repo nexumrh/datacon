@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles, Hammer, BarChart3, BookOpen, Wallet, SlidersHorizontal, Megaphone, Activity, SmilePlus, FlaskConical, Target, UserX, GraduationCap } from 'lucide-react';
+import { Link2, Building2, Inbox, UserCheck, CreditCard, Users, ShieldBan, KeyRound, ScrollText, Wrench, Settings, ShieldCheck, Ban, LifeBuoy, Sparkles, Hammer, BarChart3, BookOpen, Wallet, SlidersHorizontal, Megaphone, Activity, SmilePlus, FlaskConical, Target, UserX, GraduationCap, ToggleRight } from 'lucide-react';
 import Casca, { ItemMenu } from '../Casca';
 import { useSessao } from '../sessao';
 import Seguranca from '../paginas/Seguranca';
@@ -10,6 +10,7 @@ import { EmpresaTeste } from './teste';
 import { MetasLogins } from './metasLogins';
 import { ContasTeste } from './contasTeste';
 import { Treinamentos } from './treinamentos';
+import { RecursosEmpresas } from './recursos';
 import { IncidentesFaixa } from './central';
 import { Desempenho, BaseConhecimento, Mensalidades, ConfigSuporte, AvisosPlataforma, StatusSistemaEditor, NpsResultados } from './gestao';
 import { Solicitacoes, Empresas, AprovacoesUsuarios, Planos, Delegacoes, AuditoriaSaaS, Tecnico, ConfigPlataforma } from './paginas';
@@ -28,6 +29,7 @@ export default function Painel() {
       { para: '/plataforma/bloqueios', rotulo: 'Bloqueio de acesso', icone: <ShieldBan />, grupo: 'Acessos' },
       { para: '/plataforma/contas-teste', rotulo: 'Apagar contas de teste', icone: <UserX /> },
       { para: '/plataforma/treinamentos', rotulo: 'Treinamentos', icone: <GraduationCap /> },
+      { para: '/plataforma/recursos', rotulo: 'Minhas Metas e treinamento por empresa', icone: <ToggleRight /> },
     ] : []),
     ...(owner ? [{ para: '/plataforma/equipe', rotulo: 'Equipe SOLUTION', icone: <Users />, grupo: 'SOLUTION' }] : []),
     { para: owner ? '/plataforma/suporte' : '/plataforma', rotulo: 'Chamados', icone: <LifeBuoy />, ...(owner ? {} : { grupo: 'SOLUTION' }) },
@@ -57,7 +59,7 @@ export default function Painel() {
       {owner ? <Route index element={<Solicitacoes />} /> : <Route index element={<MesaEmbutida />} />}
       <Route path="suporte" element={<MesaEmbutida />} /><Route path="delegacoes" element={<Delegacoes />} />
       {owner && <>
-        <Route path="empresas" element={<Empresas />} /><Route path="links" element={<LinksDatacon />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} /><Route path="metas-logins" element={<MetasLogins />} /><Route path="contas-teste" element={<ContasTeste />} /><Route path="treinamentos" element={<Treinamentos />} />
+        <Route path="empresas" element={<Empresas />} /><Route path="links" element={<LinksDatacon />} /><Route path="aprovacoes" element={<AprovacoesUsuarios />} /><Route path="metas-logins" element={<MetasLogins />} /><Route path="contas-teste" element={<ContasTeste />} /><Route path="treinamentos" element={<Treinamentos />} /><Route path="recursos" element={<RecursosEmpresas />} />
         <Route path="planos" element={<Planos />} /><Route path="bloqueios" element={<Bloqueios />} /><Route path="equipe" element={<Equipe />} />
         <Route path="cancelamento" element={<CancelamentoAdm />} /><Route path="tecnicos" element={<TecnicosPlataforma />} /><Route path="desempenho" element={<Desempenho />} /><Route path="base" element={<BaseConhecimento />} /><Route path="config-suporte" element={<ConfigSuporte />} /><Route path="mensalidades" element={<Mensalidades />} /><Route path="avisos" element={<AvisosPlataforma />} /><Route path="status" element={<StatusSistemaEditor />} /><Route path="nps" element={<NpsResultados />} /><Route path="auditoria" element={<AuditoriaSaaS />} />
         <Route path="tecnico" element={<Tecnico />} /><Route path="ia" element={<ProvedorIA />} /><Route path="config" element={<ConfigPlataforma />} />

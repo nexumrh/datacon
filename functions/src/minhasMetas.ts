@@ -17,6 +17,7 @@ import { codigoEmpresa } from './lib/valida';
 import { MOTOR_METAS } from './lib/motorMetas';
 import { tidDemo } from './demo';
 import { destinoMetas, garantirMetasNoLogin } from './comissoes';
+import { metasDesligadasEm, MSG_METAS_DESLIGADO } from './lib/recursos';
 
 type Doc = Record<string, any>;
 const T = (tid: string) => db.collection('tenants').doc(tid);
@@ -223,6 +224,8 @@ export async function quemMm(req: any): Promise<Quem> {
   const [emp, ac] = await Promise.all([T(tid).get(), C(tid, 'mmAcesso').doc(de).get()]);
   if (!emp.exists || (master && emp.get('demoDe') !== de)) throw erro('permission-denied', 'A empresa deste login não foi encontrada no DATACON. Fale com o administrador.');
   if (emp.get('situacao') !== 'ATIVA') throw erro('permission-denied', 'A empresa deste login não está ativa no DATACON. Fale com o administrador.');
+  // 14/12: o Admin Master desligou o Minhas Metas desta empresa: ninguém entra nem vê os números (nada foi apagado)
+  if (metasDesligadasEm(emp)) throw erro('permission-denied', MSG_METAS_DESLIGADO);
   const a: Doc = ac.exists ? (ac.data() as Doc) : {};
   if (ac.exists && a.ativo === false && !master) throw erro('permission-denied', 'O seu acesso ao Minhas Metas foi tirado no DATACON. Fale com o administrador da sua empresa.');
   let papel = (['DONO', 'GERENTE', 'VENDEDOR'].includes(a.papel) ? a.papel : 'VENDEDOR') as Quem['papel'], escopos: string[] = (Array.isArray(a.escopos) ? a.escopos : []).map(String).filter((x: string) => ID.test(x));

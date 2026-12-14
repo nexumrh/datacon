@@ -4,6 +4,7 @@
  * a exigência do treinamento nos portais das empresas e a liberação de emergência (tudo com motivo e auditoria).
  */
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { collection, query, orderBy, limit } from 'firebase/firestore';
 import { GraduationCap, Link2, Copy, Ban, ShieldAlert, ShieldCheck, Building2, KeyRound, Send, Users, Mail, CheckCircle2 } from 'lucide-react';
 import { db, api } from '../fb';
@@ -37,7 +38,7 @@ function LinkFixo() {
 }
 
 export function Treinamentos() {
-  const toast = useToast();
+  const toast = useToast(), nav = useNavigate();
   const [d, setD] = useState<Plat | null>(null), [erro, setErro] = useState('');
   const carregar = useCallback(async () => { try { setD(await api<Plat>('treinamentoPlataforma')); setErro(''); } catch (e: any) { setErro(e.message); } }, []);
   useEffect(() => { void carregar(); }, [carregar]);
@@ -148,7 +149,7 @@ export function Treinamentos() {
         : <BotaoAcao acao={async () => { await api('treinamentoDefinirObrigatorio', { ativo: true }); toast('Treinamento obrigatório ligado'); await carregar(); }}>Ligar de novo</BotaoAcao>}</div>
       <hr style={{ border: 0, borderTop: '1px solid var(--linha)', width: '100%' }} />
       <b><Building2 size={16} style={{ verticalAlign: -3 }} /> Liberar uma empresa por alguns dias</b>
-      <span className="mut" style={{ fontSize: 13 }}>Use em emergência: a equipe da empresa vende sem o treinamento até a data. Fica registrado na auditoria.</span>
+      <span className="mut" style={{ fontSize: 13 }}>Use em emergência: a equipe da empresa vende sem o treinamento até a data. Fica registrado na auditoria. Para desligar o treinamento de uma empresa sem prazo, use <a href="#" onClick={(e) => { e.preventDefault(); nav('/plataforma/recursos'); }}>Minhas Metas e treinamento por empresa</a>.</span>
       <div className="grade g3">
         <Campo rotulo="Empresa"><select className="inp" value={lib.tid} onChange={(e) => setLib({ ...lib, tid: e.target.value })}><option value="">Escolha…</option>{empresas.filter((e: any) => e.tenantId).map((e: any) => <option key={e.tenantId} value={e.tenantId}>{e.nomeFantasia || e.razaoSocial || e.tenantId}</option>)}</select></Campo>
         <Campo rotulo="Dias (até 30)"><input className="inp" type="number" min={1} max={30} value={lib.dias} onChange={(e) => setLib({ ...lib, dias: e.target.value })} /></Campo>

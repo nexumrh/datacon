@@ -18,7 +18,8 @@ export { criarPedidoCompra, aprovarPedidoCompra, enviarPedidoCompra, cancelarPed
 export { painelEmpresarial } from './gestao';
 export { comissaoPorVenda, comissaoPorRecebivel, salvarRegraComissao, recalcularComissoes, aprovarComissoes, pagarComissoes, salvarMeta, excluirMeta, painelMetas, fecharMesMetas, salvarCampanha, resultadoCampanha, encerrarCampanha, ranking, salvarIntegracaoMetas, statusIntegracaoMetas, enviarMinhasMetasAgora, integracaoMetasAgendada, metasPorVenda, metasPendentesAgendada, statusMetasPlataforma, salvarMetasPlataforma } from './comissoes';
 export { mmEntrar, mmDados, mmAcao } from './minhasMetas';
-export { metasLoginsLista, metasLoginsConfig, metasLoginsAcao, entrarMinhasMetas } from './metasLogins';
+export { metasLoginsLista, metasLoginsConfig, metasLoginsAcao, entrarMinhasMetas, mmLinkEnviar } from './metasLogins';
+export { recursosEmpresa, recursosLista, recursoDefinir } from './recursosEmpresa';
 export { abrirChamado, opcaoChamado, mensagemChamado, pedirAtendente, concluirChamado, avaliarChamado, atualizarChamado } from './suporte';
 export { baixarAnexoSuporte, assumirChamado, responderChamadoPlataforma, marcarChamadoLidoPlataforma, notaInternaChamado, transferirChamado, listarEquipeSuporte, presencaSuporte, fichaChamado, membrosEmpresaSuporte, buscarEmpresaSuporte, acaoSuporte, abrirChamadoTecnico, responderChamadoTecnico, lerChamadoTecnico, cadastrarAtendente, ativarAtendente, senhaTrocadaSuporte , conversaChamado, enviarConversaEmail, enviarChatEquipe } from './centralSuporte';
 export { consultarGarantia, abrirAssistencia, atualizarAssistencia, garantiasVencendo, alertasGarantia } from './garantias';
