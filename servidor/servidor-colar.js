@@ -3405,7 +3405,7 @@ function proximaAbertura(c, ms2 = agora()) {
 async function avisoForaDoHorario() {
   const c = await configSuporte();
   if (dentroDoHorario(c)) return null;
-  return `${c.horario.mensagem || "Estamos fora do hor\xE1rio de atendimento humano"} (${resumoHorario(c)}). Seu chamado ficou registrado e a equipe responde ${proximaAbertura(c)}. Enquanto isso, o assistente continua respondendo por aqui.${c.horario.plantao ? `
+  return `${c.horario.mensagem || "Estamos fora do hor\xE1rio de atendimento humano"} (${resumoHorario(c)}). Seu chamado ficou registrado e a equipe responde ${proximaAbertura(c)}. Enquanto isso, a VIVI continua respondendo por aqui.${c.horario.plantao ? `
 
 Urg\xEAncia (sistema parado): ${c.horario.plantao}` : ""}`;
 }
@@ -3454,7 +3454,7 @@ async function motorFila(cfg) {
           atualizadoEm: agora(),
           msgs: [...ms2, { de: "bot", t: `Como n\xE3o recebemos resposta ${limE >= 120 ? `em ${Math.round(limE / 60)} horas` : `em ${limE} minuto(s)`}, este atendimento foi encerrado automaticamente. Se ainda precisar de ajuda, \xE9 s\xF3 iniciar um novo chat.
 
-Conta pra gente como foi o atendimento?`, em: agora(), por: "Assistente DATACON" }].slice(-MAX_MSGS)
+Conta pra gente como foi o atendimento?`, em: agora(), por: "VIVI" }].slice(-MAX_MSGS)
         });
         notificar(tx, s.get("tid"), s.get("uid"), "CHAMADO_RESPONDIDO", `Atendimento ${protFmt(s.get("protocolo"))} encerrado por falta de resposta. Avalie o atendimento.`, c.ref.id);
         return true;
@@ -3690,7 +3690,7 @@ async function respostaIAChat(pergunta) {
   const m = await modeloPlataforma().catch(() => null);
   if (!m || pergunta.trim().length < 8) return null;
   const base = (await artigosDaBase()).slice(0, 60).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 400)}`).join("\n");
-  const sis = `Voc\xEA \xE9 o Assistente DATACON, que tira d\xFAvidas de quem usa o sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, Minhas Metas). Responda em portugu\xEAs do Brasil, em no m\xE1ximo 6 linhas, com passo a passo numerado, USANDO S\xD3 as informa\xE7\xF5es dos artigos abaixo. ${FATOS_SUPORTE} Se os artigos n\xE3o respondem, se a pessoa relata erro, bloqueio, cobran\xE7a, cancelamento ou pede uma pessoa, responda exatamente NAO_SEI. Nunca pe\xE7a senha nem dados de clientes.
+  const sis = `Voc\xEA \xE9 a VIVI, assistente virtual do DATACON, que tira d\xFAvidas de quem usa o sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, Minhas Metas). Responda em portugu\xEAs do Brasil, em no m\xE1ximo 6 linhas, com passo a passo numerado, USANDO S\xD3 as informa\xE7\xF5es dos artigos abaixo. ${FATOS_SUPORTE} Se os artigos n\xE3o respondem, se a pessoa relata erro, bloqueio, cobran\xE7a, cancelamento ou pede uma pessoa, responda exatamente NAO_SEI. Nunca pe\xE7a senha nem dados de clientes.
 
 Artigos:
 ${base || "(nenhum)"}`;
@@ -4144,7 +4144,7 @@ var init_suporteMais = __esm({
     };
     limiteEncerrarMin = (ms2, abertoPeloSuporte, cfg) => abertoPeloSuporte && !(ms2 || []).some((m) => m?.de === "user") ? 48 * 60 : cfg.encerrarSemRespostaMin;
     ultimaReal = (ms2) => [...ms2 || []].reverse().find((m) => !m?.aviso);
-    avisoBot = (t) => ({ de: "bot", t, em: agora(), por: "Assistente DATACON", aviso: true });
+    avisoBot = (t) => ({ de: "bot", t, em: agora(), por: "VIVI", aviso: true });
     suporteMotorAgendado = onSchedule({ schedule: "every 5 minutes", region: REGIAO, timeZone: "America/Sao_Paulo" }, async () => {
       await rodarMotor();
     });
@@ -4951,7 +4951,7 @@ SOLUTION`;
       if (!email) throw erro("failed-precondition", "A pessoa n\xE3o tem e-mail cadastrado.");
       if (!emailLigado()) throw erro("failed-precondition", "E-mail autom\xE1tico desligado (Brevo n\xE3o configurado).");
       const dt = (ms2) => new Date(ms2 - 3 * 36e5).toISOString().slice(0, 16).replace("T", " ").replace(/^(\d{4})-(\d\d)-(\d\d)/, "$3/$2/$1");
-      const linhas = (s.get("msgs") || []).filter((m) => m.de !== "interno").map((m) => `[${dt(Number(m.em))}] ${m.de === "user" ? s.get("nome") : m.de === "bot" ? "Assistente DATACON" : String(m.por || "SOLUTION").replace(/ · .*$/, " (SOLUTION)")}:
+      const linhas = (s.get("msgs") || []).filter((m) => m.de !== "interno").map((m) => `[${dt(Number(m.em))}] ${m.de === "user" ? s.get("nome") : m.de === "bot" ? "VIVI" : String(m.por || "SOLUTION").replace(/ · .*$/, " (SOLUTION)")}:
 ${m.t}${m.arquivo ? ` [arquivo: ${m.arquivo.nome}]` : ""}`);
       const corpo = `Ol\xE1, ${primeiro3(s.get("nome"))}!
 
@@ -15232,7 +15232,7 @@ var OPCOES = {
 };
 var BOTOES_AJUDA = [{ id: "resolvido", t: "Resolveu" }, { id: "atendente", t: "N\xE3o resolveu, falar com um atendente" }, { id: "menu", t: "Outro assunto" }];
 var FRASE_HUMANO = "Sua solicita\xE7\xE3o precisa de detalhamentos mais precisos, ent\xE3o vou chamar um atendente.";
-var ASSISTENTE = "Assistente DATACON";
+var ASSISTENTE = "VIVI";
 var PRAZO_RET = 72;
 var msgHumano = (_protocolo, fora) => ({ de: "bot", t: `${FRASE_HUMANO}
 
@@ -15415,7 +15415,7 @@ var pedirAtendente = chamada("pedirAtendente", async (req) => {
     if (s.get("status") !== "BOT") throw erro("failed-precondition", "O chamado j\xE1 est\xE1 com a equipe ou foi conclu\xEDdo.");
     tx.update(ref, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true, atualizadoEm: agora(), msgs: [...s.get("msgs") || [], { de: "bot", t: `Certo. Passei o seu chamado para a equipe do SOLUTION. Voc\xEA recebe uma notifica\xE7\xE3o quando responderem.${fora ? `
 
-${fora}` : ""}`, em: agora(), por: "Assistente DATACON" }].slice(-MAX_MSGS4) });
+${fora}` : ""}`, em: agora(), por: "VIVI" }].slice(-MAX_MSGS4) });
   });
   return { ok: true };
 });

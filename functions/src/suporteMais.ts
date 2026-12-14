@@ -95,7 +95,7 @@ function proximaAbertura(c: ConfigSuporte, ms = agora()) {
 /** Texto que o chat mostra quando o chamado vai para a equipe fora do horário (ou null dentro do horário). */
 export async function avisoForaDoHorario(): Promise<string | null> {
   const c = await configSuporte(); if (dentroDoHorario(c)) return null;
-  return `${c.horario.mensagem || 'Estamos fora do horário de atendimento humano'} (${resumoHorario(c)}). Seu chamado ficou registrado e a equipe responde ${proximaAbertura(c)}. Enquanto isso, o assistente continua respondendo por aqui.${c.horario.plantao ? `\n\nUrgência (sistema parado): ${c.horario.plantao}` : ''}`;
+  return `${c.horario.mensagem || 'Estamos fora do horário de atendimento humano'} (${resumoHorario(c)}). Seu chamado ficou registrado e a equipe responde ${proximaAbertura(c)}. Enquanto isso, a VIVI continua respondendo por aqui.${c.horario.plantao ? `\n\nUrgência (sistema parado): ${c.horario.plantao}` : ''}`;
 }
 export const lerConfigSuporte = chamada('lerConfigSuporte', async (req) => { await exigirPlataforma(req, ['OWNER', 'SUPORTE']); return configSuporte(); });
 export const salvarConfigSuporte = chamada('salvarConfigSuporte', async (req) => {
@@ -149,7 +149,7 @@ const ultimaDoUsuario = (msgs: any[]) => { const u = [...(msgs || [])].reverse()
 export const limiteEncerrarMin = (ms: any[], abertoPeloSuporte: boolean, cfg: ConfigSuporte) => (abertoPeloSuporte && !(ms || []).some((m) => m?.de === 'user') ? 48 * 60 : cfg.encerrarSemRespostaMin);
 /** Última mensagem que conta para o encerramento (os avisos automáticos do sistema não contam). */
 export const ultimaReal = (ms: any[]) => [...(ms || [])].reverse().find((m) => !m?.aviso);
-const avisoBot = (t: string) => ({ de: 'bot', t, em: agora(), por: 'Assistente DATACON', aviso: true });
+const avisoBot = (t: string) => ({ de: 'bot', t, em: agora(), por: 'VIVI', aviso: true });
 /** Mensagens automáticas da fila: posição na fila, demora do atendente e "ainda está aí?" antes de encerrar. */
 async function avisar(ref: FirebaseFirestore.DocumentReference, campo: string, t: string, confere: (s: FirebaseFirestore.DocumentSnapshot) => boolean = (s) => !s.get(campo)) {
   return db.runTransaction(async (tx) => {
@@ -177,7 +177,7 @@ async function motorFila(cfg: ConfigSuporte) {
         const s = await tx.get(c.ref); if (!s.exists || s.get('status') !== 'HUMANO') return false;
         const ms = s.get('msgs') || [], u = ultimaReal(ms); if (u?.de !== 'atendente' || u.auto || agora() - Number(u.em) <= limE * MIN) return false;
         tx.update(c.ref, { status: 'CONCLUIDO', concluidoEm: agora(), concluidoPor: 'Encerrado automaticamente (sem resposta)', concluidoUid: s.get('atendente.uid') || null, motivoConclusao: 'Encerrado por falta de resposta', encerradoAuto: true, naoLidoUsuario: true, atualizadoEm: agora(),
-          msgs: [...ms, { de: 'bot', t: `Como não recebemos resposta ${limE >= 120 ? `em ${Math.round(limE / 60)} horas` : `em ${limE} minuto(s)`}, este atendimento foi encerrado automaticamente. Se ainda precisar de ajuda, é só iniciar um novo chat.\n\nConta pra gente como foi o atendimento?`, em: agora(), por: 'Assistente DATACON' }].slice(-MAX_MSGS) });
+          msgs: [...ms, { de: 'bot', t: `Como não recebemos resposta ${limE >= 120 ? `em ${Math.round(limE / 60)} horas` : `em ${limE} minuto(s)`}, este atendimento foi encerrado automaticamente. Se ainda precisar de ajuda, é só iniciar um novo chat.\n\nConta pra gente como foi o atendimento?`, em: agora(), por: 'VIVI' }].slice(-MAX_MSGS) });
         notificar(tx, s.get('tid'), s.get('uid'), 'CHAMADO_RESPONDIDO', `Atendimento ${protFmt(s.get('protocolo'))} encerrado por falta de resposta. Avalie o atendimento.`, c.ref.id);
         return true;
       });
@@ -462,7 +462,7 @@ export async function respostaIAChat(pergunta: string): Promise<string | null> {
   if ((await configSuporte()).iaNoChat === false) return null;
   const m = await modelo().catch(() => null); if (!m || pergunta.trim().length < 8) return null;
   const base = (await artigosDaBase()).slice(0, 60).map((a) => `- ${a.titulo}: ${a.texto.slice(0, 400)}`).join('\n');
-  const sis = `Você é o Assistente DATACON, que tira dúvidas de quem usa o sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, Minhas Metas). Responda em português do Brasil, em no máximo 6 linhas, com passo a passo numerado, USANDO SÓ as informações dos artigos abaixo. ${FATOS_SUPORTE} Se os artigos não respondem, se a pessoa relata erro, bloqueio, cobrança, cancelamento ou pede uma pessoa, responda exatamente NAO_SEI. Nunca peça senha nem dados de clientes.\n\nArtigos:\n${base || '(nenhum)'}`;
+  const sis = `Você é a VIVI, assistente virtual do DATACON, que tira dúvidas de quem usa o sistema DATACON (lojas de celular: vendas, caixa, estoque com IMEI, clientes, nota fiscal, Minhas Metas). Responda em português do Brasil, em no máximo 6 linhas, com passo a passo numerado, USANDO SÓ as informações dos artigos abaixo. ${FATOS_SUPORTE} Se os artigos não respondem, se a pessoa relata erro, bloqueio, cobrança, cancelamento ou pede uma pessoa, responda exatamente NAO_SEI. Nunca peça senha nem dados de clientes.\n\nArtigos:\n${base || '(nenhum)'}`;
   try { const t = (await chat(m, sis, pergunta.slice(0, 800))).trim(); return !t || /NAO_SEI|NÃO_SEI/i.test(t) ? null : t.slice(0, 1500); } catch { return null; }
 }
 

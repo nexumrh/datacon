@@ -261,7 +261,7 @@ export function pdfConversa(c: any, senha?: string) {
   y += 38;
   if (c.atendente || c.ordem || c.avaliacao) { pdf.setFontSize(8.5); pdf.setTextColor(90, 100, 118); pdf.text([c.atendente ? `Atendente: ${c.atendente}` : '', c.ordem ? `Ordem: ${c.ordem}` : '', c.avaliacao?.nota ? `Avaliação: ${c.avaliacao.nota} de 5` : ''].filter(Boolean).join('   ·   '), m, y); pdf.setTextColor(0); y += 7; }
   // mensagens em balões
-  const NOME: Record<string, string> = { user: c.nome, bot: 'Assistente DATACON', atendente: 'Suporte DATACON' };
+  const NOME: Record<string, string> = { user: c.nome, bot: 'VIVI', atendente: 'Suporte DATACON' };
   for (const x of c.msgs || []) {
     const eu = x.de === 'user', larg = L * 0.74, txt = pdf.splitTextToSize(String(x.t || '') + (x.arquivo ? `\n[anexo: ${x.arquivo}]` : ''), larg - 8);
     pdf.setFontSize(9); const alt = txt.length * 4.2 + 11;

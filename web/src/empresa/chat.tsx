@@ -14,7 +14,7 @@ import { ArtigoVisor } from '../artigoVisor';
 import { TOURS, iniciarTour } from '../tours';
 
 export const visivelNaEmpresa = (c: any) => c.status !== 'CONCLUIDO' || (!c.avaliacao && Date.now() - Number(c.concluidoEm || c.atualizadoEm || 0) < 30 * 60e3);
-const ST: Record<string, string> = { BOT: 'Com o assistente', HUMANO: 'Com o atendente', CONCLUIDO: 'Concluído' };
+const ST: Record<string, string> = { BOT: 'Com a VIVI', HUMANO: 'Com o atendente', CONCLUIDO: 'Concluído' };
 const hora = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const dia = (t: number) => new Date(t).toLocaleDateString('pt-BR');
 const negrito = (t: string) => t.split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? <b key={i}>{x}</b> : x));
@@ -77,7 +77,7 @@ export default function ChatSuporte({ embutido = false }: { embutido?: boolean }
   return <>
     {aberto && <div className={'dc-chat' + (embutido ? ' embutido' : '')} role="dialog" aria-label="Atendimento DATACON">
       <div className="h">
-        <b>Atendimento DATACON<small>{tela === 'lista' ? 'Meus atendimentos' : tela === 'chat' && ch ? `${ch.protocolo ? `Protocolo ${ch.protocolo}` : 'Atendimento'}${ch.ordemProtocolo ? ` · Ordem ${ch.ordemProtocolo}` : ''} · ${ST[ch.status]}` : 'Tire suas dúvidas a qualquer hora'}</small></b>
+        <b>Atendimento DATACON<small>{tela === 'lista' ? 'Meus atendimentos' : tela === 'chat' && ch ? `${ch.protocolo ? `Protocolo ${ch.protocolo}` : 'Atendimento'}${ch.ordemProtocolo ? ` · Ordem ${ch.ordemProtocolo}` : ''} · ${ST[ch.status]}` : 'VIVI, sua assistente virtual'}</small></b>
         <button title="Meus atendimentos" aria-label="Meus atendimentos" onClick={() => setTela('lista')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
         {!embutido && <button title="Fechar" aria-label="Fechar" onClick={() => setAberto(false)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>}
       </div>
@@ -88,14 +88,14 @@ export default function ChatSuporte({ embutido = false }: { embutido?: boolean }
             : <p className="vz">Você ainda não abriu nenhum atendimento.</p>}
           <button className="ini" onClick={iniciar} disabled={ocupado}>Iniciar novo chat</button>
         </div> : tela === 'inicio' || !ch ? <>
-          <div className="m bot"><div className="bb">Olá, {(s.membro?.nome || '').split(' ')[0]}! Sou o assistente do DATACON. Resolvo na hora dúvidas sobre <b>vendas</b>, <b>caixa</b>, <b>estoque</b>, <b>acesso</b> e <b>Minhas Metas</b>. Se precisar, chamo um atendente.{hor?.ativo && <><br /><br /><span style={{ fontSize: 12.5, opacity: .8 }}>Atendimento humano: {hor.resumo}.</span></>}</div></div>
+          <div className="m bot"><div className="bb">Olá, {(s.membro?.nome || '').split(' ')[0]}! Sou a VIVI, assistente virtual do DATACON. Resolvo na hora dúvidas sobre <b>vendas</b>, <b>caixa</b>, <b>estoque</b>, <b>acesso</b> e <b>Minhas Metas</b>. Se precisar, chamo um atendente.{hor?.ativo && <><br /><br /><span style={{ fontSize: 12.5, opacity: .8 }}>Atendimento humano: {hor.resumo}.</span></>}</div></div>
           {hor?.pedirOrdem !== false && <label className="ord">Se for sobre uma venda, informe o número da ordem (opcional)<input value={ordem} onChange={(e) => setOrdem(e.target.value.toUpperCase())} placeholder="VEN-000123" maxLength={12} /></label>}
           <button className="ini" onClick={iniciar} disabled={ocupado}>Iniciar chat</button>
           {lista.length > 0 && <button className="ini sec" onClick={() => setTela('lista')}>Meus atendimentos</button>}
         </> : <>
           {msgs.map((m, i) => { const dd = dia(m.em), mostraDia = dd !== d0; d0 = dd; const lado = m.de === 'user' ? 'user' : m.de === 'atendente' || m.de === 'interno' ? 'atendente' : 'bot';
             return <div key={i}>{mostraDia && <div className="dia">{dd}</div>}
-              <div className={'m ' + lado}><div className="bb">{lado === 'atendente' && <b className="quem">{m.por || 'SOLUTION'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}{m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}>Passo a passo com imagens</button>}{m.link?.url && /^https:\/\//.test(m.link.url) && <a className="kb-link" href={m.link.url} target="_blank" rel="noopener noreferrer">{m.link.texto || 'Abrir o link'}</a>}{m.tour && TOURS[m.tour] && <button className="kb-link" onClick={() => { setAberto(false); iniciarTour(m.tour); }}>Começar o tutorial: {TOURS[m.tour].titulo}</button>}
+              <div className={'m ' + lado}><div className="bb">{lado === 'bot' && <b className="quem">VIVI</b>}{lado === 'atendente' && <b className="quem">{m.por || 'SOLUTION'}</b>}{!(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && negrito(m.t)}{m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: ch.id, arquivo: m.arquivo.id })} />}{m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}>Passo a passo com imagens</button>}{m.link?.url && /^https:\/\//.test(m.link.url) && <a className="kb-link" href={m.link.url} target="_blank" rel="noopener noreferrer">{m.link.texto || 'Abrir o link'}</a>}{m.tour && TOURS[m.tour] && <button className="kb-link" onClick={() => { setAberto(false); iniciarTour(m.tour); }}>Começar o tutorial: {TOURS[m.tour].titulo}</button>}
                 {m.formulario && (m.formulario.respondido ? <div className="frm ok">{m.formulario.campos.map((f: any) => <div key={f.k}><span>{f.rot}</span><b>{m.formulario.valores?.[f.k] || '—'}</b></div>)}<small>✓ Enviado</small></div>
                   : <div className="frm">{m.formulario.campos.map((f: any) => <label key={f.k}><span>{f.rot}{f.obrig ? ' *' : ''}</span><input value={form[f.k] ?? f.v ?? ''} readOnly={!!f.fixo} placeholder={f.dica || ''} onChange={(e) => setForm({ ...form, [f.k]: e.target.value })} /></label>)}
                     <button disabled={ocupado || ch.status === 'CONCLUIDO'} onClick={() => fazer(async () => { await api('responderFormularioChamado', { id: ch.id, valores: Object.fromEntries(m.formulario.campos.map((f: any) => [f.k, form[f.k] ?? f.v ?? ''])) }); setForm({}); toast('Dados enviados'); })}>Enviar</button></div>)}</div></div>

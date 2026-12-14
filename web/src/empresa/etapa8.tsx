@@ -189,7 +189,7 @@ function DetalheAssistencia({ id, aoFechar }: { id: string; aoFechar: () => void
 // ====================================================================================================== SOLUTION
 
 const CAT_SUP: Record<string, string> = { LOGIN: 'Login e acesso', CADASTRO: 'Cadastro', FUNCIONALIDADE: 'Dúvida sobre o sistema', PROBLEMA: 'Problema técnico', CANCELAMENTO: 'Solicitação de cancelamento', OUTRO: 'Outro assunto' };
-const ST_SUP: Record<string, [string, string]> = { BOT: ['Com o assistente', ''], HUMANO: ['Com o atendente', 'azul'], CONCLUIDO: ['Concluído', 'ok'] };
+const ST_SUP: Record<string, [string, string]> = { BOT: ['Com a VIVI', ''], HUMANO: ['Com o atendente', 'azul'], CONCLUIDO: ['Concluído', 'ok'] };
 
 const ST_COR: Record<string, string> = { BOT: '#7C3AED', HUMANO: '#D97706', CONCLUIDO: '#16A34A' };
 const protFmt = (p: string) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)}.${p.slice(4)}` : p || '—');
@@ -208,11 +208,11 @@ export function Suporte() {
   const kb: any[] = useLista(useMemo(() => query(collection(db, 'baseConhecimento'), where('ativo', '==', true), limit(200)), []), []).itens || [];
   const artigos = [...kb.map((k) => ({ id: 'kb_' + k.id, titulo: k.titulo, texto: k.texto, palavras: k.palavras || [] })), ...ARTIGOS].filter((a) => !nb || `${a.titulo} ${a.texto} ${(a.palavras || []).join(' ')}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(nb)).slice(0, nb ? 8 : 6);
   return <div className="col">
-    <Topo titulo="SOLUTION" sub="Ajuda na hora com o assistente, atendimento humano quando precisar e o histórico de todos os seus atendimentos." />
+    <Topo titulo="SOLUTION" sub="Ajuda na hora com a VIVI, a assistente virtual, atendimento humano quando precisar e o histórico de todos os seus atendimentos." />
     <div className="sup-hero">
       <div className="col" style={{ gap: 6, flex: 1, minWidth: 260 }}>
         <b style={{ fontSize: 20 }}>Como podemos ajudar, {(s.membro?.nome || '').split(' ')[0]}?</b>
-        <span style={{ opacity: .85 }}>O assistente responde na hora sobre vendas, caixa, estoque, acesso e Minhas Metas. Se não resolver, um atendente do SOLUTION assume a conversa e informa o número do protocolo.</span>
+        <span style={{ opacity: .85 }}>A VIVI, assistente virtual, responde na hora sobre vendas, caixa, estoque, acesso e Minhas Metas. Se não resolver, um atendente do SOLUTION assume a conversa e informa o número do protocolo.</span>
         <div className="linha" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
           {s.pode('suporte.cadastrar') && <button className="btn sup-btn" onClick={abrirChat}>Conversar agora</button>}
           {s.pode('suporte.cadastrar') && <button className="btn sup-btn sec" onClick={() => setNovo({ categoria: 'FUNCIONALIDADE', assunto: '', mensagem: '', lojaId: '', referencia: '', atendente: false })}>Abrir chamado detalhado</button>}
@@ -222,7 +222,7 @@ export function Suporte() {
     </div>
     <div className="grade g2" style={{ alignItems: 'start' }}>
       <div className="card col"><b>{nb ? 'Resultados da ajuda' : 'Perguntas frequentes'}</b>
-        {!artigos.length ? <span className="peq mut">Nada encontrado. Converse com o assistente: ele procura por você.</span> : artigos.map((a) => <div key={a.id} className="sup-art">
+        {!artigos.length ? <span className="peq mut">Nada encontrado. Converse com a VIVI: ela procura por você.</span> : artigos.map((a) => <div key={a.id} className="sup-art">
           <button onClick={() => setArt(art === a.id ? null : a.id)}><span>{a.titulo}</span><span>{art === a.id ? '−' : '+'}</span></button>
           {art === a.id && <div className="peq" style={{ whiteSpace: 'pre-wrap', padding: '4px 2px 8px', lineHeight: 1.6 }}>{a.texto}</div>}</div>)}</div>
       <div className="col" style={{ gap: 12 }}>
@@ -232,7 +232,7 @@ export function Suporte() {
           <div className="card col" style={{ gap: 2 }}><span className="peq mut">Concluídos no mês</span><b style={{ fontSize: 22 }}>{(itens || []).filter((c: any) => c.status === 'CONCLUIDO' && c.atualizadoEm >= inicioMes).length}</b></div>
           <div className="card col" style={{ gap: 2 }}><span className="peq mut">Avaliação média</span><b style={{ fontSize: 22 }}>{notas.length ? (notas.reduce((a: number, x: number) => a + x, 0) / notas.length).toFixed(1).replace('.', ',') : '—'}<span className="peq mut"> / 5</span></b></div>
         </div>
-        <div className="card col peq" style={{ gap: 4 }}><b>Como funciona</b><span className="mut">O assistente atende a qualquer hora. Quando passa para um atendente, ele informa o número do protocolo e o chat mostra um aviso.</span><span className="mut">Nunca escreva CPF, telefone ou dados de clientes: o suporte não precisa deles.</span></div>
+        <div className="card col peq" style={{ gap: 4 }}><b>Como funciona</b><span className="mut">A VIVI atende a qualquer hora. Quando passa para um atendente, ele informa o número do protocolo e o chat mostra um aviso.</span><span className="mut">Nunca escreva CPF, telefone ou dados de clientes: o suporte não precisa deles.</span></div>
       </div>
     </div>
     <div className="card col">

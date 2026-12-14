@@ -85,7 +85,7 @@ const OPCOES: Record<string, { categoria: string; artigo?: string; pede?: string
 };
 const BOTOES_AJUDA: Botao[] = [{ id: 'resolvido', t: 'Resolveu' }, { id: 'atendente', t: 'Não resolveu, falar com um atendente' }, { id: 'menu', t: 'Outro assunto' }];
 const FRASE_HUMANO = 'Sua solicitação precisa de detalhamentos mais precisos, então vou chamar um atendente.';
-const ASSISTENTE = 'Assistente DATACON';
+const ASSISTENTE = 'VIVI';
 let PRAZO_RET = 72;
 const msgHumano = (_protocolo?: string | null, fora?: string | null): Msg => ({ de: 'bot', t: `${FRASE_HUMANO}\n\nO atendente vai te passar o número do protocolo assim que assumir. Ele responde por aqui, mesmo se você fechar e abrir o chat. O prazo de retorno é de até ${PRAZO_RET} horas (normalmente bem antes).${fora ? `\n\n${fora}` : ''}`, em: agora() + 1, por: ASSISTENTE });
 const pedeHumano = (t: string) => /(falar|chamar|quero|preciso).{0,15}(atendente|humano|pessoa|suporte)/.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
@@ -220,7 +220,7 @@ export const pedirAtendente = chamada('pedirAtendente', async (req) => {
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref); exigirChamado(c, s);
     if (s.get('status') !== 'BOT') throw erro('failed-precondition', 'O chamado já está com a equipe ou foi concluído.');
-    tx.update(ref, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true, atualizadoEm: agora(), msgs: [...(s.get('msgs') || []), { de: 'bot', t: `Certo. Passei o seu chamado para a equipe do SOLUTION. Você recebe uma notificação quando responderem.${fora ? `\n\n${fora}` : ''}`, em: agora(), por: 'Assistente DATACON' }].slice(-MAX_MSGS) });
+    tx.update(ref, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true, atualizadoEm: agora(), msgs: [...(s.get('msgs') || []), { de: 'bot', t: `Certo. Passei o seu chamado para a equipe do SOLUTION. Você recebe uma notificação quando responderem.${fora ? `\n\n${fora}` : ''}`, em: agora(), por: 'VIVI' }].slice(-MAX_MSGS) });
   });
   return { ok: true };
 });

@@ -169,7 +169,7 @@ export const enviarTranscricao = chamada('enviarTranscricao', async (req) => {
   if (!email) throw erro('failed-precondition', 'A pessoa não tem e-mail cadastrado.');
   if (!emailLigado()) throw erro('failed-precondition', 'E-mail automático desligado (Brevo não configurado).');
   const dt = (ms: number) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4})-(\d\d)-(\d\d)/, '$3/$2/$1');
-  const linhas = (s.get('msgs') || []).filter((m: any) => m.de !== 'interno').map((m: any) => `[${dt(Number(m.em))}] ${m.de === 'user' ? s.get('nome') : m.de === 'bot' ? 'Assistente DATACON' : String(m.por || 'SOLUTION').replace(/ · .*$/, ' (SOLUTION)')}:\n${m.t}${m.arquivo ? ` [arquivo: ${m.arquivo.nome}]` : ''}`);
+  const linhas = (s.get('msgs') || []).filter((m: any) => m.de !== 'interno').map((m: any) => `[${dt(Number(m.em))}] ${m.de === 'user' ? s.get('nome') : m.de === 'bot' ? 'VIVI' : String(m.por || 'SOLUTION').replace(/ · .*$/, ' (SOLUTION)')}:\n${m.t}${m.arquivo ? ` [arquivo: ${m.arquivo.nome}]` : ''}`);
   const corpo = `Olá, ${primeiro(s.get('nome'))}!\n\nSegue a cópia do seu atendimento no SOLUTION.\n\nProtocolo: ${protFmt(s.get('protocolo'))}\nAssunto: ${s.get('assunto')}${s.get('ordemProtocolo') ? `\nOrdem: ${s.get('ordemProtocolo')}` : ''}\nAberto em: ${dt(s.get('criadoEm'))}\nSituação: ${s.get('status') === 'CONCLUIDO' ? 'Concluído' : 'Em atendimento'}\n\n────────────────────────\n${linhas.join('\n\n')}\n────────────────────────\n\nSOLUTION`;
   const r = await enviarEmail(email, `Cópia do atendimento ${protFmt(s.get('protocolo'))} · SOLUTION`, corpo.slice(0, 90000), 'suporte-transcricao');
   if (!r.ok) throw erro('failed-precondition', `Não foi possível enviar o e-mail: ${r.erro || 'falha'}`);

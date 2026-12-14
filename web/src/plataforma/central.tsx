@@ -265,7 +265,7 @@ function ConversaCompleta({ id, aoVoltar, abrir }: { id: string; aoVoltar: () =>
   return <Modal xl titulo={c ? `Atendimento ${protFmt(c.protocolo)}` : 'Conversa do atendimento'} sub={c ? `${c.nome} · ${c.papel} · ${c.empresa}${c.loja ? ` · ${c.loja}` : ''}` : 'Carregando…'} icone={<FileText />} aoFechar={aoVoltar}
     rodape={c && <div className="linha entre" style={{ width: '100%' }}><button className="btn sec" onClick={aoVoltar}>Voltar à busca</button><div className="linha"><button className="btn sec" onClick={abrir}>Abrir o chamado</button><button className="btn sec" onClick={() => entregarPdf(gerar(), nome, 'baixar')}><FileDown size={15} />Baixar PDF</button></div></div>}>
     {erro ? <Aviso tipo="erro">{erro}</Aviso> : !c ? <p className="mut">Carregando a conversa…</p> : <div className="conv-grade">
-      <div className="conv-msgs">{c.msgs.map((m: any, k: number) => <div key={k} className={'conv-m ' + m.de}><div className="conv-q"><b>{m.de === 'user' ? c.nome : m.de === 'bot' ? 'Assistente DATACON' : `Suporte DATACON${m.por ? ` · ${m.por}` : ''}`}</b><small>{fmtData(m.em).slice(0, 16)}</small></div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div>{m.arquivo && <small className="mut">Anexo: {m.arquivo}</small>}</div>)}</div>
+      <div className="conv-msgs">{c.msgs.map((m: any, k: number) => <div key={k} className={'conv-m ' + m.de}><div className="conv-q"><b>{m.de === 'user' ? c.nome : m.de === 'bot' ? 'VIVI' : `Suporte DATACON${m.por ? ` · ${m.por}` : ''}`}</b><small>{fmtData(m.em).slice(0, 16)}</small></div><div style={{ whiteSpace: 'pre-wrap' }}>{m.t}</div>{m.arquivo && <small className="mut">Anexo: {m.arquivo}</small>}</div>)}</div>
       <div className="col conv-lado">
         <div className="card col" style={{ gap: 6 }}><b className="peq">Resumo</b><Kv k="Assunto" v={c.assunto} /><Kv k="Aberto em" v={fmtData(c.criadoEm).slice(0, 16)} /><Kv k="Situação" v={ST[c.status]?.[0] || c.status} />{c.atendente && <Kv k="Atendente" v={c.atendente} />}{c.ordem && <Kv k="Ordem" v={c.ordem} />}<Kv k="Mensagens" v={String(c.msgs.length)} /></div>
         <div className="card col" style={{ gap: 8 }}><b className="linha" style={{ gap: 6 }}><Mail size={16} />Enviar por e-mail</b>
@@ -360,7 +360,7 @@ function Conversa({ c, uid, plat, cfg, eu }: { c: any; uid: string; plat: string
           if (m.k === 'n') return <div key={'n' + i} className="cs-nota"><StickyNote size={14} /><div><b>{m.acao ? 'Ação registrada' : 'Nota interna'} · {m.por}</b><span>{m.t}</span><small>{fmtData(m.em)} · só a equipe vê</small></div></div>;
           const lado = m.de === 'atendente' ? 'eu' : m.de === 'user' ? 'ele' : m.de === 'interno' ? 'int' : 'bot';
           return <div key={i} className={'cs-msg ' + lado}>
-            <small className="cs-por">{lado === 'eu' ? m.por || 'SOLUTION' : lado === 'bot' ? m.por || 'Assistente DATACON' : m.por || c.nome}{m.auto ? ' · automática' : ''}</small>
+            <small className="cs-por">{lado === 'eu' ? m.por || 'SOLUTION' : lado === 'bot' ? m.por || 'VIVI' : m.por || c.nome}{m.auto ? ' · automática' : ''}</small>
             {m.t && !(m.arquivo && m.t === `Arquivo: ${m.arquivo.nome}`) && <div className="cs-txt"><TextoMsg t={m.t} /></div>}
             {m.arquivo && <ChipArquivo a={m.arquivo} baixar={() => baixarArquivo({ id: c.id, arquivo: m.arquivo.id })} />}
             {m.artigo && <button className="kb-link" onClick={() => setVerArt(m.artigo)}><BookOpen size={14} />Passo a passo com imagens</button>}
