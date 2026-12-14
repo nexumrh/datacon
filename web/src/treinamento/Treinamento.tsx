@@ -8,7 +8,7 @@ import { GraduationCap, PlayCircle, CheckCircle2, Clock, Lock, Users, Volume2 } 
 import { api } from '../fb';
 import { useSessao } from '../sessao';
 import { Topo, Aviso, Carregando, useToast, fmtData } from '../ui';
-import { abrirPlayer, escolherVoz, vozEhFeminina, ModuloPub } from './player';
+import { abrirPlayer, ModuloPub } from './player';
 
 export const URL_TREINAMENTO = String(import.meta.env.VITE_TREINO_URL || 'https://nexumrh.github.io/TREINAMENTO-DATACON/').replace(/\/?$/, '/');
 
@@ -27,13 +27,6 @@ export function useTreino() {
   useEffect(() => { if (s.membro?.status === 'ATIVO') void recarregar(); }, [s.tid, s.membro?.papel, s.membro?.status, recarregar]);
   const travado = !!status && status.exigido && !status.vendasLiberadas;
   return { status, travado, recarregar };
-}
-
-function Voz() {
-  const [v, setV] = useState<string | null>(null);
-  useEffect(() => { void escolherVoz().then((x) => setV(x ? (vozEhFeminina(x) ? 'ok' : 'masc') : 'nenhuma')); }, []);
-  if (!v || v === 'ok') return null;
-  return <Aviso tipo="alerta">{v === 'nenhuma' ? 'Este aparelho não tem voz em português. O texto de cada tela aparece escrito; para ouvir, abra no Edge ou no Chrome.' : 'Este aparelho não tem voz feminina em português. No Edge (voz Francisca) ou no Chrome (voz do Google) a explicação sai com voz de mulher.'}</Aviso>;
 }
 
 export function PaginaTreinamento({ status, recarregar }: { status: StatusTreino | null; recarregar: () => Promise<void> }) {
@@ -64,7 +57,6 @@ export function PaginaTreinamento({ status, recarregar }: { status: StatusTreino
     {status.exigido && !status.vendasLiberadas && <Aviso tipo="alerta"><b>Treinamento obrigatório.</b> Conclua todos os módulos abaixo para liberar o sistema e as vendas. Você pode parar e continuar depois: o sistema guarda onde você parou.</Aviso>}
     {status.vendasLiberadas && mods.length > 0 && feitos === mods.length && <Aviso tipo="ok">Treinamento concluído. Você pode rever qualquer módulo quando quiser.</Aviso>}
     {status.empresaLiberada && feitos < mods.length && <Aviso tipo="info">A plataforma liberou as vendas da sua empresa sem o treinamento até {fmtData(status.liberadoAte)}. Aproveite para concluir os módulos.</Aviso>}
-    <Voz />
     {!mods.length && <Aviso tipo="info">Seu perfil não tem treinamento obrigatório.</Aviso>}
     <div className="col">
       {mods.map((m, k) => {

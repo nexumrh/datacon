@@ -2,7 +2,7 @@
  * Página do treinamento por link com senha (SOLUTION, suporte técnico e Admin Master), sem login no sistema.
  * O Admin Master gera o código e a senha em Treinamentos; a pessoa abre esta página, digita os dois e faz os módulos.
  */
-import { abrirPlayer, escolherVoz, vozEhFeminina, ModuloPub } from './player';
+import { abrirPlayer, ModuloPub } from './player';
 
 declare const __SERVIDOR__: string;
 const SERVIDOR = (typeof __SERVIDOR__ !== 'undefined' ? __SERVIDOR__ : 'https://datacon.nexumrh1.workers.dev').replace(/\/$/, '');
@@ -54,7 +54,6 @@ function telaCurso(aviso = '') {
     }).join('')}
     <p class="mut peq">As telas do treinamento são do DATACON com dados de exemplo.</p>
     <button class="btn sec" id="sair">Sair</button></div>`;
-  void escolherVoz().then((v) => { const el = document.getElementById('voz'); if (el && (!v || !vozEhFeminina(v))) el.innerHTML = `<div class="aviso">${!v ? 'Este aparelho não tem voz em português: o texto aparece escrito. Para ouvir, abra no Edge ou no Chrome.' : 'Este aparelho não tem voz feminina em português. No Edge ou no Chrome a explicação sai com voz de mulher.'}</div>`; });
   document.getElementById('sair')!.onclick = () => { S = null; telaEntrar(); };
   document.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) => (b.onclick = () => abrir(b.dataset.m!)));
 }

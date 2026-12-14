@@ -1,6 +1,6 @@
 // DATACON — service worker. Guarda SÓ o aplicativo (HTML, JS, CSS, ícones) para abrir sem internet.
 // Dados de empresa nunca passam por aqui: Firestore e funções são de outros endereços e não são interceptados.
-const VERSAO = 'datacon-v3';
+const VERSAO = 'datacon-v4';
 const B = new URL(self.registration.scope).pathname; // '/' ou '/datacon/'
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSAO).then((c) => c.addAll([B, B + 'index.html', B + 'manifest.webmanifest', B + 'icone.svg', B + 'icone-192.png']))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSAO).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
