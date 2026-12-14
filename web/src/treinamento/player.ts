@@ -49,12 +49,39 @@ export const vozEhFeminina = (v: SpeechSynthesisVoice | null) => !!v && !MASCULI
 
 /* ------------------------------------------------------------ voz gravada
  * A mesma voz humana do treinamento da NexumCell: voz neural feminina (Thalita) gravada em mp3 pelo site do treinamento
- * (audio/<modulo>-<passo>.mp3 e audio/versao.json, gerados no GitHub sem custo). Sem o áudio, fala a voz do aparelho. */
+ * (audio/<modulo>-<passo>.mp3 e audio/versao.json, gerados no GitHub sem custo). A voz do aparelho não é usada: sem o áudio, a tela mostra o texto e um aviso. */
 type ListaAudios = Record<string, { h: string; texto: string }>;
 const _audios: Record<string, Promise<ListaAudios>> = {};
+/** Lista dos áudios gravados. Só guarda quando veio certa: se falhou (sem internet, site ainda publicando), tenta de novo na próxima tela. */
 export function carregarAudios(base: string): Promise<ListaAudios> {
-  return (_audios[base] ||= fetch(base + 'versao.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
+  const p = (_audios[base] ||= fetch(base + 'versao.json', { cache: 'no-cache' })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('sem lista'))))
+    .then((j) => (j && typeof j === 'object' && Object.keys(j).length ? (j as ListaAudios) : Promise.reject(new Error('lista vazia')))));
+  return p.catch(() => { if (_audios[base] === p) delete _audios[base]; return {} as ListaAudios; });
 }
+
+/* Um só tocador para todo o treinamento. iPhone e alguns navegadores só tocam som que começou num toque da pessoa:
+ * no primeiro toque em qualquer lugar ele toca um silêncio curto e fica liberado para as telas seguintes. */
+let somUnico: HTMLAudioElement | null = null, somLiberado = false, urlSilencio = '';
+function silencio(): string {
+  if (urlSilencio) return urlSilencio;
+  const n = 1600, b = new Uint8Array(44 + n), v = new DataView(b.buffer), txt = (o: number, t: string) => { for (let k = 0; k < t.length; k++) b[o + k] = t.charCodeAt(k); };
+  txt(0, 'RIFF'); v.setUint32(4, 36 + n, true); txt(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); txt(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44);
+  return (urlSilencio = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
+}
+function tocador(): HTMLAudioElement { return (somUnico ||= new Audio()); }
+/** Chamada num toque da pessoa: deixa o tocador liberado para tocar sozinho depois. */
+export function liberarSom() {
+  if (somLiberado || typeof Audio === 'undefined') return;
+  const a = tocador(); if (a.src && !a.paused) { somLiberado = true; return; }
+  try {
+    a.src = silencio(); somLiberado = true;
+    const r = a.play(); r?.then(() => { if (a.src === urlSilencio) a.pause(); }).catch((e) => { if (e?.name === 'NotAllowedError') somLiberado = false; });
+  } catch { somLiberado = false; }
+}
+if (typeof document !== 'undefined') for (const ev of ['pointerdown', 'touchend', 'keydown', 'click']) document.addEventListener(ev, liberarSom, { capture: true, passive: true });
+
 /** Texto lido em cada passo (o mesmo que gera o áudio gravado). */
 export const textoFalado = (ps: { titulo: string; texto: string }) => ps.titulo + '. ' + ps.texto;
 export const FRASE_PROVA = 'Hora da prova. Leia cada pergunta e escolha a resposta certa.';
@@ -171,7 +198,7 @@ export function abrirPlayer(o: OpcoesPlayer) {
   const ajustar = () => { const r = palco.getBoundingClientRect(); const k = Math.min((r.width - 16) / W, (r.height - 16) / H, 1); tela.style.transform = `translate(-50%,-50%) scale(${Math.max(k, 0.1)})`; };
   ajustar(); const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(ajustar) : null; ro?.observe(palco); addEventListener('resize', ajustar);
 
-  void Promise.all([escolherVoz(), carregarAudios(AUDIO)]).then(([v, a]) => { if (m.passos.some((x) => a[m.id + '-' + x.id]?.texto === textoFalado(x))) return; if (!v) aviso.textContent = 'Este aparelho não tem voz em português: leia o texto ou abra no Edge ou no Chrome.'; else if (!vozEhFeminina(v)) aviso.textContent = 'Sem voz feminina neste aparelho: no Edge ou no Chrome a voz é feminina.'; });
+  liberarSom();
 
   /* ---- vitrine ---- */
   const caixaVit = m.vitrine === 'caixa', base = o.baseVitrine + 'vitrine/' + m.vitrine + '/';
@@ -243,44 +270,53 @@ export function abrirPlayer(o: OpcoesPlayer) {
   /* ---- voz ---- */
   function calar() {
     fala++; clearTimeout(tVigia); aoTerminar = null;
-    try { speechSynthesis.cancel(); } catch { /* sem voz */ }
     if (audio) { audio.onended = null; audio.onerror = null; try { audio.pause(); } catch { /* ok */ } audio = null; }
     falando = false;
   }
-  /** Fala o texto (áudio gravado quando existe, senão a voz do aparelho) e chama aoFim quando termina. */
+  /** Toca a voz gravada da tela e chama aoFim quando termina. Nunca usa a voz do aparelho (soa robótica):
+   *  se o navegador barrar o som, pede um toque em Ouvir; se o áudio não existir ou não carregar, avisa e conta o tempo de leitura. */
   async function falar(t: string, id: string | null, aoFim?: () => void) {
     calar(); const meu = fala;
     const fim = () => { if (meu !== fala) return; clearTimeout(tVigia); audio = null; falando = false; aoTerminar = null; bPausa.textContent = 'Pausar'; aoFim?.(); };
-    aoTerminar = aoFim || null; pausado = false; bPausa.textContent = 'Pausar';
+    aoTerminar = aoFim || null; pausado = false; bPausa.textContent = 'Pausar'; aviso.textContent = ''; bOuvir.textContent = 'Ouvir de novo'; bOuvir.classList.remove('pri');
     const leitura = Math.max(5000, t.length * 65);
-    // sem som (ou a voz não avisa que terminou): conta o tempo de leitura; pausado, espera
+    // sem som: conta o tempo de leitura; pausado, espera
     const vigiar = (ms: number) => { clearTimeout(tVigia); tVigia = setTimeout(() => { if (meu !== fala) return; if (pausado) vigiar(1000); else fim(); }, ms); };
     if (mudo) { falando = true; vigiar(leitura); return; }
     falando = true;
     const lista = id ? await carregarAudios(AUDIO) : {};
     if (meu !== fala) return;
-    const tts = async () => {
-      if (meu !== fala) return;
-      if (typeof speechSynthesis === 'undefined') { vigiar(leitura); return; }
-      const v = await escolherVoz(); if (meu !== fala) return;
-      const u = new SpeechSynthesisUtterance(t); u.lang = 'pt-BR'; if (v) u.voice = v; u.rate = 1; u.pitch = 1.05;
-      u.onend = fim; u.onerror = fim; speechSynthesis.speak(u); vigiar(leitura * 2);
-    };
+    const semAudio = (msg: string) => { if (meu !== fala) return; audio = null; aviso.textContent = msg; vigiar(leitura); };
     const a = id ? lista[id] : undefined;
-    if (a && a.texto === t) {
-      const au = new Audio(AUDIO + id + '.mp3?h=' + a.h); au.preload = 'auto'; audio = au;
-      const falhou = () => { if (audio === au) { audio = null; void tts(); } };
-      au.onended = fim; au.onerror = falhou; if (!pausado) au.play().catch(falhou); return;
-    }
-    void tts();
+    if (!a || a.texto !== t) { semAudio(Object.keys(lista).length ? 'Esta tela está sem áudio: leia o texto.' : 'O áudio não carregou: leia o texto ou toque em Ouvir de novo.'); return; }
+    const au = tocador(); audio = au;
+    const falhou = () => { if (audio === au && meu === fala) semAudio('O áudio não carregou: leia o texto ou toque em Ouvir de novo.'); };
+    const barrado = () => {
+      if (audio !== au || meu !== fala) return;
+      somLiberado = false; falando = false; aviso.textContent = 'Toque em Ouvir para escutar a explicação.'; bOuvir.textContent = 'Ouvir'; bOuvir.classList.add('pri');
+    };
+    au.onended = fim; au.onerror = falhou; au.src = AUDIO + id + '.mp3?h=' + a.h;
+    // vigia: se o áudio parar de andar sem avisar que terminou (travou carregando), segue em frente
+    let ultimo = -1;
+    const vigiarAudio = (ms: number) => {
+      clearTimeout(tVigia);
+      tVigia = setTimeout(() => {
+        if (meu !== fala || audio !== au) return;
+        if (pausado) return vigiarAudio(1000);
+        if (!au.ended && au.currentTime > ultimo + 0.2) { ultimo = au.currentTime; return vigiarAudio(3000); }
+        fim();
+      }, ms);
+    };
+    vigiarAudio(Math.max(8000, leitura));
+    au.play().then(() => { if (audio === au) somLiberado = true; }).catch((e) => (e?.name === 'NotAllowedError' ? (clearTimeout(tVigia), barrado()) : e?.name === 'AbortError' ? null : falhou()));
   }
   function pausar() {
     pausado = true; bPausa.textContent = 'Continuar'; clearTimeout(tAuto);
-    if (audio) audio.pause(); else try { speechSynthesis.pause(); } catch { /* ok */ }
+    audio?.pause();
   }
   function continuar() {
     pausado = false; bPausa.textContent = 'Pausar';
-    if (audio) void audio.play().catch(() => null); else try { speechSynthesis.resume(); } catch { /* ok */ }
+    if (audio) void audio.play().catch(() => null);
     if (!falando && avancoPendente) avancoPendente();
   }
   let avancoPendente: (() => void) | null = null;
