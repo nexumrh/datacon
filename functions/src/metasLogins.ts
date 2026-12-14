@@ -14,6 +14,7 @@ import { hashSenha, senhaConfere, senhaNovaOk, PRIMEIRO_DIAS, hashTokenMetas, no
 import { ehMatricula, normMatricula, garantirMatriculaMembro, garantirMatriculaSuporte } from './matriculas';
 import { garantirMetasNoLogin, ligarMetasLocal } from './comissoes';
 import { tidDemo } from './demo';
+import { metasDesligadasEm, mensagemMetas } from './lib/recursos';
 
 const LOG = db.collection('metasLogins'), CFG = db.collection('plataforma').doc('metasLogins');
 const URL_METAS = () => String(process.env.METAS_URL || 'https://nexumrh.github.io/metas/');
@@ -72,14 +73,22 @@ async function emailLogin(l: { nome: string; email: string; matricula: string; p
   return enviarEmail(l.email, 'Seu acesso ao Minhas Metas', corpo, 'metas-login');
 }
 
-/** Libera o login (a senha anterior deixa de valer) e manda o e-mail com o link do primeiro acesso. */
-export async function liberar(mat: string, por: { uid: string; nome: string }, automatico = false) {
+/** Minhas Metas desligado pelo Admin Master para a empresa do login (14/12): não libera nem manda e-mail. */
+async function exigirMetasLigado(tid: string) {
+  if (tid && metasDesligadasEm(await db.collection('tenants').doc(tid).get())) throw erro('failed-precondition', 'O Minhas Metas está desligado para esta empresa. Ligue de novo em Minhas Metas e treinamento por empresa.');
+}
+
+/** Libera o login (a senha anterior deixa de valer) e manda o e-mail com o link do primeiro acesso (email: false só gera o link, para copiar). */
+export async function liberar(mat: string, por: { uid: string; nome: string }, automatico = false, op: { email?: boolean } = {}) {
   const ref = LOG.doc(mat), s = await ref.get();
   if (!s.exists) throw erro('not-found', `Matrícula ${mat} não encontrada nos logins do Minhas Metas.`);
+  await exigirMetasLigado(String(s.get('tid') || ''));
   await ref.update({ situacao: 'APROVADO', falhas: 0, falhasDia: 0, bloqueadoAte: 0, aprovadoEm: agora(), aprovadoPor: por.nome, aprovadoPorUid: por.uid, automatico, atualizadoEm: agora() });
   const link = await novoLinkPrimeiro(ref, mat);
-  const env = await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: mat, papel: s.get('papel'), empresaNome: s.get('empresaNome'), link }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
-  await ref.update({ emailEm: env.ok ? agora() : null, emailErro: env.ok ? null : (env.erro || 'Não enviado').slice(0, 200) });
+  const env: { ok: boolean; erro?: string; link?: string } = op.email === false ? { ok: false, erro: 'Não enviado por e-mail (mensagem copiada).' }
+    : await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: mat, papel: s.get('papel'), empresaNome: s.get('empresaNome'), link }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
+  if (op.email !== false) await ref.update({ emailEm: env.ok ? agora() : null, emailErro: env.ok ? null : (env.erro || 'Não enviado').slice(0, 200) });
+  env.link = link;
   await db.collection('metasPendentes').doc(String(s.get('tid'))).set({ em: agora() }, { merge: true }).catch(() => null);
   // 13/12: com alguém liberado, o Minhas Metas da empresa liga sozinho (sem o administrador marcar a autorização)
   await ligarMetasLocal(String(s.get('tid') || '')).catch(() => null);
@@ -164,6 +173,7 @@ export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
       ok++;
     } else if (acao === 'REENVIAR') {
       if (s.get('situacao') !== 'APROVADO') { falhas.push(`${s.get('nome') || mat}: ainda não liberado`); continue; }
+      if (metasDesligadasEm(await db.collection('tenants').doc(String(s.get('tid') || '')).get())) { falhas.push(`${s.get('nome') || mat}: o Minhas Metas está desligado para a empresa`); continue; }
       // quem ainda não criou a senha recebe um link novo (o anterior deixa de valer)
       const link = s.get('senhaPadrao') === true ? await novoLinkPrimeiro(ref, mat) : undefined;
       const env = await emailLogin({ nome: s.get('nome'), email: s.get('email'), matricula: mat, papel: s.get('papel'), empresaNome: s.get('empresaNome'), link }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
@@ -171,7 +181,8 @@ export const metasLoginsAcao = chamada('metasLoginsAcao', async (req) => {
       if (env.ok) ok++; else falhas.push(`${s.get('nome') || mat}: ${env.erro}`);
     } else {
       if (acao === 'APROVAR' && s.get('situacao') === 'APROVADO') { falhas.push(`${s.get('nome') || mat}: já estava liberado`); continue; }
-      const env = await liberar(mat, { uid: p.uid, nome: p.nome });
+      const env = await liberar(mat, { uid: p.uid, nome: p.nome }).catch((e: any) => ({ ok: false, erro: String(e?.message || e), falhou: true }));
+      if ((env as any).falhou) { falhas.push(`${s.get('nome') || mat}: ${env.erro}`); continue; }
       if (acao === 'APROVAR') await avisarAdminEmpresa(s, `O Admin Master liberou ${s.get('nome') || mat} no Minhas Metas. O link para criar a senha ${env.ok ? 'foi para o e-mail da pessoa' : 'não foi por e-mail: confira o e-mail do cadastro'}.`).catch(() => null);
       ok++; if (!env.ok) falhas.push(`${s.get('nome') || mat}: liberado, mas o e-mail não foi (${env.erro})`);
     }
@@ -340,3 +351,64 @@ async function entrarComTokenDatacon(idToken: string, login: string) {
   await garantirMetasNoLogin(String(s.get('tid') || ''), Number(s.get('aprovadoEm')) || 0);
   return { token: await tokenMetas(String(s.get('uid')), claimsEmpresa(s)) };
 }
+
+// ----------------------------------------------------------------------------- 14/12: enviar o link do Minhas Metas a uma empresa
+
+const emailReal = (e: unknown) => { const x = String(e || '').toLowerCase().trim(); return emailValido(x) && !x.endsWith('@cpf.datacon.app') ? x : ''; };
+
+/**
+ * Admin Master > Minhas Metas e treinamento por empresa > Enviar o link (pedido dela, 14/12).
+ * Para cada pessoa escolhida da empresa (dono, gerente ou vendedor ativo): quem ainda não estava liberado é liberado agora,
+ * quem ainda não criou a senha recebe um link novo de criar senha (o anterior deixa de valer) e quem já tem senha recebe só
+ * o endereço e o login. enviarEmail false não manda e-mail: devolve a mensagem para copiar e mandar pelo WhatsApp.
+ * Recusado ou bloqueado antes fica de fora (decide em Logins do Minhas Metas). Tudo na auditoria da plataforma.
+ */
+export const mmLinkEnviar = chamada('mmLinkEnviar', async (req) => {
+  const p = await exigirPlataforma(req, ['OWNER']);
+  const tid = String(req.data?.tid || '').trim(), mandar = req.data?.enviarEmail !== false;
+  const ids = [...new Set((Array.isArray(req.data?.ids) ? req.data.ids : []).map((x: unknown) => String(x)).filter((x: string) => /^[A-Za-z0-9_-]{6,128}$/.test(x)))].slice(0, 60) as string[];
+  if (!/^[A-Za-z0-9_-]{3,60}$/.test(tid)) throw erro('invalid-argument', 'Escolha a empresa.');
+  if (!ids.length) throw erro('invalid-argument', 'Escolha ao menos uma pessoa.');
+  const T = db.collection('tenants').doc(tid), t = await T.get();
+  if (!t.exists) throw erro('not-found', 'Empresa não encontrada.');
+  if (metasDesligadasEm(t)) throw erro('failed-precondition', 'O Minhas Metas está desligado para esta empresa. Ligue de novo antes de enviar o link.');
+  const empresaNome = texto(t.get('nome') || tid, 80);
+  const resultado: { id: string; nome: string; email: string | null; matricula?: string; novo?: boolean; emailOk?: boolean; emailErro?: string | null; mensagem?: string; erro?: string }[] = [];
+  let liberados = 0;
+  for (const id of ids) {
+    const m = await T.collection('membros').doc(id).get();
+    const nome = texto(m.get('nome') || '', 80), email = emailReal(m.get('email'));
+    if (!m.exists || m.get('status') !== 'ATIVO' || m.get('removido')) { resultado.push({ id, nome: nome || id, email: email || null, erro: 'Pessoa não encontrada ou inativa.' }); continue; }
+    if (!PAPEIS_METAS.includes(String(m.get('papel')))) { resultado.push({ id, nome, email: email || null, erro: 'Só administrador, gerente e vendedor usam o Minhas Metas.' }); continue; }
+    const atual = (await LOG.where('tid', '==', tid).where('uid', '==', id).limit(1).get()).docs[0];
+    let mat = atual ? atual.id : String(m.get('matricula') || '');
+    if (!ehMatricula(mat)) mat = await garantirMatriculaMembro(tid, id).catch(() => '');
+    if (!ehMatricula(mat)) { resultado.push({ id, nome, email: email || null, erro: 'Não foi possível criar a matrícula.' }); continue; }
+    const ref = LOG.doc(mat), s = atual || await ref.get();
+    if (s.exists && String(s.get('uid')) !== id) { resultado.push({ id, nome, email: email || null, erro: `A matrícula ${mat} é de outra pessoa.` }); continue; }
+    const sit = s.exists ? String(s.get('situacao') || 'PENDENTE') : '';
+    if (sit === 'BLOQUEADO' || sit === 'RECUSADO') { resultado.push({ id, nome, email: email || null, matricula: mat, erro: sit === 'BLOQUEADO' ? 'Bloqueado no Minhas Metas. Para liberar, use Logins do Minhas Metas.' : 'Pedido recusado antes. Para liberar, use Logins do Minhas Metas.' }); continue; }
+    if (!s.exists) await ref.set({ matricula: mat, uid: id, tid, empresaNome, nome, email, cpf: String(m.get('cpf') || '').replace(/\D/g, ''), papel: String(m.get('papel')), origem: 'MEMBRO', situacao: 'PENDENTE', pedidoPor: `${p.nome} (Admin Master)`, pedidoPorUid: p.uid, pedidoEm: agora(), criadoEm: agora(), atualizadoEm: agora() });
+    let link: string | undefined, env: { ok: boolean; erro?: string } = { ok: false };
+    if (sit !== 'APROVADO') {
+      const r = await liberar(mat, { uid: p.uid, nome: p.nome }, false, { email: mandar });
+      link = r.link; env = r; liberados++;
+    } else {
+      // quem ainda não criou a senha precisa de um link novo; quem já criou recebe só o endereço e o login
+      if (s.get('senhaPadrao') === true) link = await novoLinkPrimeiro(ref, mat);
+      if (mandar) {
+        env = await emailLogin({ nome: s.get('nome') || nome, email: s.get('email') || email, matricula: mat, papel: s.get('papel'), empresaNome: s.get('empresaNome') || empresaNome, link }).catch((e) => ({ ok: false, erro: String(e?.message || e) }));
+        await ref.update({ emailEm: env.ok ? agora() : s.get('emailEm') || null, emailErro: env.ok ? null : (env.erro || 'Não enviado').slice(0, 200) });
+      }
+    }
+    resultado.push({ id, nome, email: email || null, matricula: mat, novo: sit !== 'APROVADO', emailOk: mandar ? env.ok : false, emailErro: mandar ? (env.ok ? null : (env.erro || 'Não enviado').slice(0, 200)) : null,
+      mensagem: mensagemMetas({ nome, empresaNome, matricula: mat, url: URL_METAS(), link, diasLink: PRIMEIRO_DIAS }) });
+  }
+  const certos = resultado.filter((x) => !x.erro);
+  if (certos.length) await db.runTransaction(async (tx) => {
+    const a = await prepararAuditoria(db, tx, 'plataforma');
+    a.registrar({ operacao: mandar ? 'Minhas Metas: link enviado à empresa' : 'Minhas Metas: mensagem do link copiada', uid: p.uid, nome: p.nome, papel: 'OWNER', alvo: tid, depois: { empresa: empresaNome, pessoas: certos.map((x) => x.nome).join(', ').slice(0, 300), liberados } });
+    a.fechar();
+  });
+  return { resultado, url: URL_METAS() };
+});

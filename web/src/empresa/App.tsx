@@ -39,6 +39,8 @@ export default function AppEmpresa() {
   const p = s.pode, ger = s.membro?.papel === 'GERENTE', ven = s.membro?.papel === 'VENDEDOR';
   // o ramo do negócio decide as telas: IMEI e capas só no ramo de celulares, mesas e cozinha só no restaurante...
   const ramo = perfilRamo(s.empresa.config?.ramo);
+  // 14/12: o Admin Master pode desligar o Minhas Metas desta empresa (some o menu; nada é apagado)
+  const mmLigado = !s.empresa.mmDesligado;
   const itens: ItemMenu[] = [
     { para: '/app', rotulo: 'Início', icone: <LayoutDashboard /> },
     ...(treino.status?.modulos.length ? [{ para: '/app/treinamento', rotulo: 'Treinamento', icone: <GraduationCap /> }] : []),
@@ -72,7 +74,7 @@ export default function AppEmpresa() {
     ...(p('campanhas.ver') && !ger ? [{ para: '/app/campanhas', rotulo: 'Campanhas', icone: <Medal /> }] : []),
     ...(p('ranking.ver') ? [{ para: '/app/ranking', rotulo: 'Ranking', icone: <Trophy /> }] : []),
     // 13/12: o administrador cadastra a equipe no Minhas Metas (o Admin Master aprova) e define metas, campanhas e bônus
-    ...(s.membro?.papel === 'ADMIN' ? [{ para: '/app/minhas-metas', rotulo: 'Minhas Metas', icone: <Target /> }] : []),
+    ...(s.membro?.papel === 'ADMIN' && mmLigado ? [{ para: '/app/minhas-metas', rotulo: 'Minhas Metas', icone: <Target /> }] : []),
     ...(p('intelligence.ver') ? [{ para: '/app/intelligence', rotulo: 'DATACON Intelligence', icone: <Sparkles /> }] : []),
     ...(p('administracao.ver') || p('financeiro.ver') || p('vendas.relatorios') || (p('estoque.ver') && (p('relatorios.ver') || p('estoque.alterar'))) ? [{ para: '/app/indicadores', rotulo: 'Indicadores da empresa', icone: <FileBarChart /> }] : []),
     ...(p('auditoria.ver') ? [{ para: '/app/fraudes', rotulo: 'Prevenção de fraudes', icone: <ShieldAlert /> }] : []),
@@ -122,7 +124,7 @@ export default function AppEmpresa() {
       {p('suporte.ver') && <Route path="suporte" element={<Suporte />} />}
       {p('campanhas.ver') && <Route path="campanhas" element={<Campanhas />} />}
       {p('ranking.ver') && <Route path="ranking" element={<RankingPag />} />}
-      {s.membro?.papel === 'ADMIN' && <Route path="minhas-metas" element={<MinhasMetasAdm />} />}
+      {s.membro?.papel === 'ADMIN' && mmLigado && <Route path="minhas-metas" element={<MinhasMetasAdm />} />}
       {p('intelligence.ver') && <Route path="intelligence" element={<Intelligence />} />}
       {(p('administracao.ver') || p('financeiro.ver') || p('vendas.relatorios') || (p('estoque.ver') && (p('relatorios.ver') || p('estoque.alterar')))) && <Route path="indicadores" element={<Indicadores />} />}
       {p('auditoria.ver') && <Route path="fraudes" element={<Fraudes />} />}

@@ -16,6 +16,7 @@ import {
   CURSO_PAPEL, CURSO_LINK, CURSOS_EQUIPE, MODULOS_EMPRESA, EstadoTreino, moduloPorId, moduloPublico, pendentes, corrigir, telasVistas, senhaLink, codigoLink,
   cursoDoPapel, enderecoLink,
 } from './lib/treinamento';
+import { desligado } from './lib/recursos';
 
 const CFG = db.collection('plataforma').doc('treinamento');
 const LINKS = CFG.collection('links');
@@ -43,9 +44,11 @@ async function situacao(c: CtxEmpresa, t?: FirebaseFirestore.DocumentSnapshot, m
   const faltam = pendentes(estado, curso);
   const liberadoAte = Number(tt.get('treinamentoLiberado.ate')) || 0;
   const empresaLiberada = liberadoAte > agora();
-  const exigido = exigidoGeral && !teste;
+  // 14/12: o Admin Master desligou o treinamento desta empresa (sem prazo): sem trava de venda e de caixa, e sem o menu
+  const desligadoEmpresa = desligado(tt, 'TREINAMENTO') !== null;
+  const exigido = exigidoGeral && !teste && !desligadoEmpresa;
   return {
-    curso, estado, faltam, exigido: exigido && curso.length > 0, empresaLiberada, liberadoAte: empresaLiberada ? liberadoAte : null,
+    curso, estado, faltam, exigido: exigido && curso.length > 0, empresaLiberada, liberadoAte: empresaLiberada ? liberadoAte : null, desligadoEmpresa,
     vendasLiberadas: !curso.length || !exigido || empresaLiberada || faltam.length === 0,
   };
 }
@@ -61,6 +64,8 @@ export async function exigirTreinamento(c: CtxEmpresa, t?: FirebaseFirestore.Doc
 export const treinamentoStatus = chamada('treinamentoStatus', async (req) => {
   const c = await exigirEmpresa(req);
   const s = await situacao(c);
+  // desligado pelo Admin Master: o portal não mostra o treinamento (o andamento fica guardado para quando ligar de novo)
+  if (s.desligadoEmpresa) return { papel: c.papel, exigido: false, vendasLiberadas: true, empresaLiberada: false, liberadoAte: null, desligado: true, modulos: [] };
   return {
     papel: c.papel, exigido: s.exigido, vendasLiberadas: s.vendasLiberadas, empresaLiberada: s.empresaLiberada, liberadoAte: s.liberadoAte,
     modulos: s.curso.map((id) => {

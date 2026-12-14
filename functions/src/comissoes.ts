@@ -31,6 +31,7 @@ import { cifrar, decifrar } from './lib/cifra';
 import { chaveDaEmpresa, chaveDaPlataforma } from './chaves';
 import { sincronizarLogins, liberadosMetas } from './metasLogins';
 import { gravarMetasLocal } from './minhasMetas';
+import { metasDesligadasEm, MSG_METAS_DESLIGADO } from './lib/recursos';
 import {
   calcularComissoes, situacaoCalculada, transicao, Regra, Campanha, CATEGORIAS, INDICADORES, zerados, somarVenda, Indicadores,
   progressoMeta, diasDoMes, limitesMes, CRITERIOS, valorCriterio, classificar, premiar, ABERTAS, VALIDAS, ItemMeta,
@@ -520,6 +521,8 @@ export async function realizadosMetas(tid: string, de: number, ate: number) {
  * rapido (13/12, envio na hora da baixa no caixa): só lê quem já tem o login liberado, sem acertar os logins (isso fica para o envio completo).
  */
 export async function enviarMinhasMetas(tid: string, mes: string, op: { rapido?: boolean } = {}) {
+  // 14/12: desligado pelo Admin Master para esta empresa: nada é calculado nem gravado (os dados de antes ficam guardados)
+  if (metasDesligadasEm(await T(tid).get())) return { ok: false, mensagem: 'O Minhas Metas está desligado para esta empresa pelo Admin Master.', pessoas: 0 };
   if (!(await metasLigadas(tid))) return { ok: false, mensagem: 'Ninguém desta empresa está liberado no Minhas Metas ainda. O administrador envia a equipe em Minhas Metas > Equipe e aprovação.', pessoas: 0 };
   const dest = await destinoMetas(tid);
   const { de, ate } = limitesMes(mes), por = await realizadosMetas(tid, de, ate);
@@ -585,6 +588,7 @@ export async function garantirMetasNoLogin(tid: string, liberadoEm = 0, opcional
   if (!tid) return;
   const e = await T(tid).get();
   if (!e.exists) { if (opcional) return; throw erro('failed-precondition', 'A empresa deste login não foi encontrada no DATACON. Fale com o administrador.'); }
+  if (metasDesligadasEm(e)) { if (opcional) return; throw erro('permission-denied', MSG_METAS_DESLIGADO); }
   // 13/12: o Minhas Metas agora fica no próprio DATACON; vale a última gravação certa dele (mmLocal)
   const cfg = await metaInt(tid).get(), u: any = cfg.get('mmLocal') || null;
   if (u?.ok === true && Number(u.em) > Math.max(agora() - 30 * 60e3, Number(liberadoEm) || 0)) return;
@@ -649,7 +653,7 @@ export const metasPendentesAgendada = onSchedule({ schedule: 'every 5 minutes', 
   for (const p of (await PENDENTES.limit(100).get()).docs) {
     const marcada = Number(p.get('em')) || 0, meses = ((p.get('meses') as string[]) || []).filter((m) => MES.test(m));
     const e = await T(p.id).get();
-    if (e.exists && e.get('situacao') === 'ATIVA') for (const m of meses.length ? [...new Set(meses)].sort() : [mesAtual()]) await enviarMinhasMetas(p.id, m).catch(() => null);
+    if (e.exists && e.get('situacao') === 'ATIVA' && !metasDesligadasEm(e)) for (const m of meses.length ? [...new Set(meses)].sort() : [mesAtual()]) await enviarMinhasMetas(p.id, m).catch(() => null);
     // só tira da fila se não chegou outra venda enquanto enviava
     const agoraP = await p.ref.get();
     if (!agoraP.exists || Number(agoraP.get('em')) <= marcada) await p.ref.delete().catch(() => null);
@@ -658,7 +662,7 @@ export const metasPendentesAgendada = onSchedule({ schedule: 'every 5 minutes', 
   for (const f of (await FILA_INT.where('situacao', '==', 'PENDENTE').limit(50).get()).docs) {
     if ((Number(f.get('proximaEm')) || 0) > agora()) continue;
     const tid = String(f.get('tid') || ''), e = await T(tid).get();
-    if (!e.exists || e.get('situacao') !== 'ATIVA' || !(await metasLigadas(tid))) { await f.ref.delete().catch(() => null); continue; }
+    if (!e.exists || e.get('situacao') !== 'ATIVA' || metasDesligadasEm(e) || !(await metasLigadas(tid))) { await f.ref.delete().catch(() => null); continue; }
     await enviarMinhasMetas(tid, String(f.get('mes'))).catch(() => null);
   }
 });

@@ -14,6 +14,7 @@ import { texto, emailValido, DOMINIO_CPF } from './lib/valida';
 import { ehMatricula, garantirMatriculaMembro } from './matriculas';
 import { aprovacaoAutomatica, liberar } from './metasLogins';
 import { ligarMetasLocal } from './comissoes';
+import { metasDesligadasEm } from './lib/recursos';
 
 const LOG = db.collection('metasLogins');
 const PAPEIS = ['ADMIN', 'GERENTE', 'VENDEDOR'];
@@ -23,6 +24,7 @@ const T = (tid: string) => db.collection('tenants').doc(tid);
 async function admin(req: any) {
   const c = await exigirEmpresa(req);
   if (c.papel !== 'ADMIN') throw erro('permission-denied', 'Só o administrador da empresa cadastra a equipe no Minhas Metas.');
+  if (metasDesligadasEm(await T(c.tid).get())) throw erro('failed-precondition', 'O Minhas Metas está desligado para a sua empresa. Para usar, fale com o suporte DATACON.');
   return c;
 }
 const emailReal = (e: unknown) => { const x = String(e || '').toLowerCase().trim(); return emailValido(x) && !x.endsWith('@' + DOMINIO_CPF) ? x : ''; };

@@ -290,7 +290,7 @@ export function Configuracoes() {
       </div>
     </div>
     </>}
-    {sec === 'integracoes' && <>{RAMOS[ramoDe(c.ramo)].imei && <IntegracaoMinhasMetas />}
+    {sec === 'integracoes' && <>{RAMOS[ramoDe(c.ramo)].imei && !s.empresa?.mmDesligado && <IntegracaoMinhasMetas />}
     {RAMOS[ramoDe(c.ramo)].imei && <FinanciamentoNexumCell />}
     <MaquininhaIntegrada /></>}
     {sec === 'vendas' && <div className="card col">
