@@ -291,7 +291,7 @@ export function Configuracoes() {
     </div>
     {s.membro?.papel === 'ADMIN' && <div className="card col" style={{ borderColor: '#FECACA' }}>
       <h2 className="linha" style={{ gap: 8, color: '#B91C1C' }}><AlertTriangle size={18} /> Cancelar contrato</h2>
-      <p className="mut peq" style={{ margin: 0 }}>O cancelamento do contrato do DATACON é feito no NEXUM PAY: lá aparece se há multa pelo prazo que falta e você confirma. O termo de encerramento e o boleto, quando houver, chegam no e-mail da empresa. Depois do cancelamento ninguém da empresa consegue entrar, então baixe antes o que precisar.</p>
+      <p className="mut peq" style={{ margin: 0 }}>O cancelamento do contrato do DATACON é feito no NEXUM PAY: lá aparece se há multa das mensalidades que faltam da fidelidade e você confirma. O termo de encerramento e o boleto, quando houver, chegam no e-mail da empresa. Depois do cancelamento ninguém da empresa consegue entrar, então baixe antes o que precisar.</p>
       <div><a className="btn sec" style={{ color: '#B91C1C', borderColor: '#FECACA' }} href="https://pay.nexumdp.com.br/#cancelar" target="_blank" rel="noopener noreferrer">Cancelar contrato no NEXUM PAY</a></div>
     </div>}
     </>}
