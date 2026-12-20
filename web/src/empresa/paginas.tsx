@@ -289,6 +289,11 @@ export function Configuracoes() {
         {RAMOS[ramoDe(c.ramo)].lotes && <Campo rotulo="Alerta de validade (dias antes)"><input className="inp" type="number" disabled={!podeAlterar} value={c.alertaValidadeDias ?? 60} onChange={(e) => setC({ ...c, alertaValidadeDias: e.target.value })} /></Campo>}
       </div>
     </div>
+    {s.membro?.papel === 'ADMIN' && <div className="card col" style={{ borderColor: '#FECACA' }}>
+      <h2 className="linha" style={{ gap: 8, color: '#B91C1C' }}><AlertTriangle size={18} /> Cancelar contrato</h2>
+      <p className="mut peq" style={{ margin: 0 }}>O cancelamento do contrato do DATACON é feito no NEXUM PAY: lá aparece se há multa pelo prazo que falta e você confirma. O termo de encerramento e o boleto, quando houver, chegam no e-mail da empresa. Depois do cancelamento ninguém da empresa consegue entrar, então baixe antes o que precisar.</p>
+      <div><a className="btn sec" style={{ color: '#B91C1C', borderColor: '#FECACA' }} href="https://pay.nexumdp.com.br/#cancelar" target="_blank" rel="noopener noreferrer">Cancelar contrato no NEXUM PAY</a></div>
+    </div>}
     </>}
     {sec === 'integracoes' && <>{RAMOS[ramoDe(c.ramo)].imei && !s.empresa?.mmDesligado && <IntegracaoMinhasMetas />}
     {RAMOS[ramoDe(c.ramo)].imei && <FinanciamentoNexumCell />}

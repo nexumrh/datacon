@@ -19,7 +19,7 @@ function contratoAssinado(contratante: { nome: string; doc: string; email: strin
   if (!/^https:/.test(location.protocol)) return;
   fetch(CONTRATO_SRV + '/api/contrato/aceite', {
     method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sistema: 'datacon', canal: 'site', plano: plano || '', versao: '1.0 (15/12/2026)', contratante }),
+    body: JSON.stringify({ sistema: 'datacon', canal: 'site', plano: plano || '', versao: '2.0 (20/12/2026)', contratante }),
   }).catch(() => { /* o pedido já foi feito; o contrato pode ser reenviado pelo CRM */ });
 }
 
