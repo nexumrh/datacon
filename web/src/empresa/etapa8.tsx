@@ -273,7 +273,7 @@ function ChatChamado({ id, aoFechar }: { id: string; aoFechar: () => void }) {
   if (!c) return null;
   const cor: Record<string, string> = { user: 'var(--pri)', interno: '#6b7280', bot: '#475569', atendente: '#0f766e' };
   return <Modal larga titulo={`${c.protocolo ? `Protocolo ${protFmt(c.protocolo)}` : 'Atendimento'} · ${c.assunto}`} aoFechar={aoFechar} rodape={c.status !== 'CONCLUIDO' ? <>
-    {c.status === 'BOT' && meu && <><BotaoAcao classe="btn sec" acao={() => api('concluirChamado', { id })}>Isso resolveu</BotaoAcao><BotaoAcao classe="btn sec" acao={() => api('pedirAtendente', { id })}>Falar com um atendente</BotaoAcao></>}
+    {c.status === 'BOT' && meu && <><BotaoAcao classe="btn sec" acao={() => api('concluirChamado', { id })}>Isso resolveu</BotaoAcao></>}
     {c.status === 'HUMANO' && meu && <BotaoAcao classe="btn sec" confirmar="Concluir o chamado?" acao={() => api('concluirChamado', { id })}>Concluir</BotaoAcao>}</> : null}>
     <div className="col">
       <div className="linha entre peq"><span className={'selo ' + ST_SUP[c.status][1]}>{ST_SUP[c.status][0]}</span><span className="mut">{CAT_SUP[c.categoria]}{c.lojaNome ? ` · ${c.lojaNome}` : ''} · aberto por {c.nome} em {fmtData(c.criadoEm)}</span></div>

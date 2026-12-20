@@ -57,7 +57,7 @@ export function sinaisDeRisco(t: string): string[] {
   const x = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   return SINAIS_RISCO.filter(([r]) => r.test(x)).map(([, m]) => m);
 }
-const BOTOES_ORDEM: Botao[] = [{ id: 'ordem', t: 'Consultar outra ordem' }, { id: 'cancelar', t: 'Preciso cancelar esta ordem' }, { id: 'resolvido', t: 'Resolveu' }, { id: 'atendente', t: 'Falar com um atendente' }];
+const BOTOES_ORDEM: Botao[] = [{ id: 'ordem', t: 'Consultar outra ordem' }, { id: 'cancelar', t: 'Preciso cancelar esta ordem' }, { id: 'resolvido', t: 'Resolveu' }];
 const MAX_MSGS = 300;
 type Botao = { id: string; t: string };
 type Msg = { de: 'user' | 'bot' | 'atendente' | 'interno'; t: string; em: number; por: string; botoes?: Botao[]; arquivo?: Arquivo; auto?: boolean; artigo?: string; ia?: boolean };
@@ -73,7 +73,7 @@ const botoesOrdem = (papel: string) => BOTOES_ORDEM.filter((b) => b.id !== 'canc
 const MENU_CHAT: Botao[] = [
   { id: 'ordem', t: 'Consultar ordem' }, { id: 'venda', t: 'Fazer uma venda' }, { id: 'caixa', t: 'Caixa e pagamento' }, { id: 'estoque', t: 'Estoque e IMEI' }, { id: 'cliente', t: 'Cadastro de cliente' },
   { id: 'acesso', t: 'Acesso e senha' }, { id: 'metas', t: 'Minhas Metas e comissões' }, { id: 'troca', t: 'Troca e devolução' }, { id: 'cancelar', t: 'Cancelar uma venda' },
-  { id: 'erro', t: 'Erro no sistema' }, { id: 'outro', t: 'Outro assunto' }, { id: 'atendente', t: 'Falar com um atendente' },
+  { id: 'erro', t: 'Erro no sistema' }, { id: 'outro', t: 'Outro assunto' },
 ];
 const OPCOES: Record<string, { categoria: string; artigo?: string; pede?: string }> = {
   ordem: { categoria: 'FUNCIONALIDADE', pede: 'Me passe o número da ordem (está no comprovante e em Ordens e protocolos). Pode ser VEN-000123 ou só o número, por exemplo 123.' },
@@ -83,12 +83,16 @@ const OPCOES: Record<string, { categoria: string; artigo?: string; pede?: string
   erro: { categoria: 'PROBLEMA', pede: 'Descreva o erro: em qual tela aconteceu, o que você tocou e a mensagem que apareceu.' },
   outro: { categoria: 'OUTRO', pede: 'Pode escrever a sua dúvida (ex.: “como faço uma venda?”, “como abro o caixa?”).' },
 };
-const BOTOES_AJUDA: Botao[] = [{ id: 'resolvido', t: 'Resolveu' }, { id: 'atendente', t: 'Não resolveu, falar com um atendente' }, { id: 'menu', t: 'Outro assunto' }];
+const BOTOES_AJUDA: Botao[] = [{ id: 'resolvido', t: 'Resolveu' }, { id: 'menu', t: 'Outro assunto' }];
 const FRASE_HUMANO = 'Sua solicitação precisa de detalhamentos mais precisos, então vou chamar um atendente.';
 const ASSISTENTE = 'VIVI';
 let PRAZO_RET = 72;
 const msgHumano = (_protocolo?: string | null, fora?: string | null): Msg => ({ de: 'bot', t: `${FRASE_HUMANO}\n\nO atendente vai te passar o número do protocolo assim que assumir. Ele responde por aqui, mesmo se você fechar e abrir o chat. O prazo de retorno é de até ${PRAZO_RET} horas (normalmente bem antes).${fora ? `\n\n${fora}` : ''}`, em: agora() + 1, por: ASSISTENTE });
-const pedeHumano = (t: string) => /(falar|chamar|quero|preciso).{0,15}(atendente|humano|pessoa|suporte)/.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+const pedeHumano = (t: string) => { const x = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); return /(falar|chamar|quero|preciso).{0,15}(atendente|humano|pessoa|suporte)/.test(x) || (x.trim().split(/\s+/).length <= 8 && /\b(atendente|humano)\b/.test(x)); };
+// sem botão de atendente (20/12/2026): o atendente entra quando a VIVI não entende ou na 3ª vez que a pessoa pede
+const ROTULO_ATENDENTE = 'Falar com um atendente', PEDIDOS_ATENDENTE = 3;
+const contaPedidos = (msgs: Msg[]) => msgs.filter((m) => m.de === 'user' && (m.t === ROTULO_ATENDENTE || pedeHumano(m.t))).length;
+const msgPedido = (n: number, papel: string): Msg => ({ de: 'bot', t: n === 1 ? 'Eu resolvo quase tudo por aqui, na hora. Me conte em uma frase o que aconteceu (ou mande uma foto da tela pelo clipe), ou escolha o assunto:' : 'Ainda quero tentar te ajudar. Escreva com um pouco mais de detalhe o que aparece na tela. Se mesmo assim preferir falar com uma pessoa, escreva "atendente" mais uma vez.', em: agora() + 1, por: ASSISTENTE, botoes: n === 1 ? menuPara(papel) : [{ id: 'menu', t: 'Outro assunto' }] });
 
 const ehDono = (c: CtxEmpresa, ch: FirebaseFirestore.DocumentSnapshot) => ch.get('uid') === c.uid;
 /** Quem pode mexer no chamado dentro da empresa: quem abriu, ou o suporte interno/administrador (suporte.alterar). */
@@ -143,7 +147,7 @@ export const abrirChamado = chamada('abrirChamado', async (req) => {
 export const opcaoChamado = chamada('opcaoChamado', async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {}, opcao = String(d.opcao || ''), ref = CH.doc(String(d.id || ''));
   exigirPermissao(c, 'suporte.cadastrar');
-  const rotulo = MENU_CHAT.find((b) => b.id === opcao)?.t || (opcao === 'menu' ? 'Outro assunto' : '');
+  const rotulo = MENU_CHAT.find((b) => b.id === opcao)?.t || (opcao === 'menu' ? 'Outro assunto' : opcao === 'atendente' ? ROTULO_ATENDENTE : '');
   const fora = opcao === 'atendente' ? await avisoForaDoHorario() : null;
   const kb = OPCOES[opcao]?.artigo ? (await artigosDaBase()).find((x) => x.substitui === OPCOES[opcao].artigo) : null;
   if (!rotulo) throw erro('invalid-argument', 'Opção inválida.');
@@ -152,7 +156,11 @@ export const opcaoChamado = chamada('opcaoChamado', async (req) => {
     if (!ehDono(c, s)) throw erro('permission-denied', 'Este chamado é de outra pessoa.');
     if (s.get('status') !== 'BOT') throw erro('failed-precondition', 'O chamado já está com um atendente ou foi concluído.');
     const msgs: Msg[] = [{ de: 'user', t: rotulo, em: agora(), por: c.nome }], up: any = { atualizadoEm: agora() };
-    if (opcao === 'atendente') { msgs.push(msgHumano(null, fora)); Object.assign(up, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true }); }
+    if (opcao === 'atendente') {
+      const n = contaPedidos([...(s.get('msgs') || []), ...msgs]);
+      if (n >= PEDIDOS_ATENDENTE) { msgs.push(msgHumano(null, fora)); Object.assign(up, { status: 'HUMANO', encaminhadoEm: agora(), naoLidoEquipe: true }); }
+      else msgs.push(msgPedido(n, c.papel));
+    }
     else if (opcao === 'cancelar' && !podeCancelar(c.papel)) {
       msgs.push({ de: 'bot', t: 'O cancelamento de uma venda só pode ser pedido pelo gerente ou pelo administrador da loja. Peça ao seu gerente para chamar o SOLUTION com o número da ordem e o motivo.', em: agora() + 1, por: ASSISTENTE, botoes: [{ id: 'ordem', t: 'Consultar uma ordem' }, { id: 'menu', t: 'Outro assunto' }] });
     }
@@ -196,6 +204,7 @@ export const mensagemChamado = chamada('mensagemChamado', async (req) => {
     const msgs: Msg[] = [{ de: interno ? 'interno' : 'user', t: t || (arquivo ? `Arquivo: ${arquivo.nome}` : ''), em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome, ...(arquivo ? { arquivo } : {}) }];
     let status = s.get('status');
     if (status === 'BOT' && !interno && ordemBot) msgs.push({ de: 'bot', t: ordemBot.t, em: agora() + 1, por: ASSISTENTE, botoes: botoesOrdem(c.papel) });
+    else if (status === 'BOT' && !interno && !arquivo && pedeHumano(t) && contaPedidos([...(s.get('msgs') || []), ...msgs]) < PEDIDOS_ATENDENTE) msgs.push(msgPedido(contaPedidos([...(s.get('msgs') || []), ...msgs]), c.papel));
     else if (status === 'BOT' && !interno) {
       const auto = arquivo || pedeHumano(t) ? null : respostaAutomatica(t, base);
       msgs.push(auto ? { de: 'bot', t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos, base) } : viaIA ? { de: 'bot', t: `${viaIA}\n\nIsso resolveu?`, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ia: true } as Msg : msgHumano(null, fora));

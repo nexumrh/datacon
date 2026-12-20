@@ -2064,7 +2064,7 @@ ${p.artigo.texto}${outros.length ? `
 
 Talvez ajude tamb\xE9m: ${outros.map((x) => x.artigo.titulo).join("; ")}.` : ""}
 
-Isso resolveu? Se n\xE3o, toque em "Falar com um atendente".`
+Isso resolveu?`
   };
 }
 var ARTIGOS, norm, CATEGORIAS_SUPORTE;
@@ -9928,7 +9928,7 @@ var VENDEDOR = {
       "SOLUTION, o suporte",
       "/app/suporte",
       "texto:Conversar agora",
-      "O SOLUTION \xE9 o suporte do DATACON. Em Conversar agora o assistente responde na hora pela base de ajuda. Se n\xE3o resolver, toque em Falar com um atendente. D\xE1 para mandar prints e arquivos pelo clipe. Abrir chamado detalhado serve para problemas que precisam de mais explica\xE7\xE3o. As perguntas frequentes ficam logo abaixo.",
+      "O SOLUTION \xE9 o suporte do DATACON. Em Conversar agora o assistente responde na hora pela base de ajuda. Se ela n\xE3o entender, ela mesma chama um atendente. D\xE1 para mandar prints e arquivos pelo clipe. Abrir chamado detalhado serve para problemas que precisam de mais explica\xE7\xE3o. As perguntas frequentes ficam logo abaixo.",
       []
     ),
     P4(
@@ -15435,7 +15435,7 @@ function sinaisDeRisco(t) {
   const x = String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   return SINAIS_RISCO.filter(([r]) => r.test(x)).map(([, m]) => m);
 }
-var BOTOES_ORDEM = [{ id: "ordem", t: "Consultar outra ordem" }, { id: "cancelar", t: "Preciso cancelar esta ordem" }, { id: "resolvido", t: "Resolveu" }, { id: "atendente", t: "Falar com um atendente" }];
+var BOTOES_ORDEM = [{ id: "ordem", t: "Consultar outra ordem" }, { id: "cancelar", t: "Preciso cancelar esta ordem" }, { id: "resolvido", t: "Resolveu" }];
 var MAX_MSGS4 = 300;
 var comArtigo = (ids, base = []) => {
   const k = ids?.[0];
@@ -15455,8 +15455,7 @@ var MENU_CHAT = [
   { id: "troca", t: "Troca e devolu\xE7\xE3o" },
   { id: "cancelar", t: "Cancelar uma venda" },
   { id: "erro", t: "Erro no sistema" },
-  { id: "outro", t: "Outro assunto" },
-  { id: "atendente", t: "Falar com um atendente" }
+  { id: "outro", t: "Outro assunto" }
 ];
 var OPCOES = {
   ordem: { categoria: "FUNCIONALIDADE", pede: "Me passe o n\xFAmero da ordem (est\xE1 no comprovante e em Ordens e protocolos). Pode ser VEN-000123 ou s\xF3 o n\xFAmero, por exemplo 123." },
@@ -15471,7 +15470,7 @@ var OPCOES = {
   erro: { categoria: "PROBLEMA", pede: "Descreva o erro: em qual tela aconteceu, o que voc\xEA tocou e a mensagem que apareceu." },
   outro: { categoria: "OUTRO", pede: "Pode escrever a sua d\xFAvida (ex.: \u201Ccomo fa\xE7o uma venda?\u201D, \u201Ccomo abro o caixa?\u201D)." }
 };
-var BOTOES_AJUDA = [{ id: "resolvido", t: "Resolveu" }, { id: "atendente", t: "N\xE3o resolveu, falar com um atendente" }, { id: "menu", t: "Outro assunto" }];
+var BOTOES_AJUDA = [{ id: "resolvido", t: "Resolveu" }, { id: "menu", t: "Outro assunto" }];
 var FRASE_HUMANO = "Sua solicita\xE7\xE3o precisa de detalhamentos mais precisos, ent\xE3o vou chamar um atendente.";
 var ASSISTENTE = "VIVI";
 var PRAZO_RET = 72;
@@ -15480,7 +15479,13 @@ var msgHumano = (_protocolo, fora) => ({ de: "bot", t: `${FRASE_HUMANO}
 O atendente vai te passar o n\xFAmero do protocolo assim que assumir. Ele responde por aqui, mesmo se voc\xEA fechar e abrir o chat. O prazo de retorno \xE9 de at\xE9 ${PRAZO_RET} horas (normalmente bem antes).${fora ? `
 
 ${fora}` : ""}`, em: agora() + 1, por: ASSISTENTE });
-var pedeHumano = (t) => /(falar|chamar|quero|preciso).{0,15}(atendente|humano|pessoa|suporte)/.test(t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+var pedeHumano = (t) => {
+  const x = String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return /(falar|chamar|quero|preciso).{0,15}(atendente|humano|pessoa|suporte)/.test(x) || x.trim().split(/\s+/).length <= 8 && /\b(atendente|humano)\b/.test(x);
+};
+var ROTULO_ATENDENTE = "Falar com um atendente", PEDIDOS_ATENDENTE = 3;
+var contaPedidos = (msgs) => msgs.filter((m) => m.de === "user" && (m.t === ROTULO_ATENDENTE || pedeHumano(m.t))).length;
+var msgPedido = (n, papel) => ({ de: "bot", t: n === 1 ? "Eu resolvo quase tudo por aqui, na hora. Me conte em uma frase o que aconteceu (ou mande uma foto da tela pelo clipe), ou escolha o assunto:" : 'Ainda quero tentar te ajudar. Escreva com um pouco mais de detalhe o que aparece na tela. Se mesmo assim preferir falar com uma pessoa, escreva "atendente" mais uma vez.', em: agora() + 1, por: ASSISTENTE, botoes: n === 1 ? menuPara(papel) : [{ id: "menu", t: "Outro assunto" }] });
 var ehDono = (c, ch) => ch.get("uid") === c.uid;
 function exigirChamado(c, ch) {
   if (!ch.exists || ch.get("tid") !== c.tid) throw erro("not-found", "Chamado n\xE3o encontrado.");
@@ -15560,7 +15565,7 @@ Como posso ajudar? Escolha um assunto abaixo ou escreva a sua d\xFAvida. Se for 
 var opcaoChamado = chamada("opcaoChamado", async (req) => {
   const c = await exigirEmpresa(req), d = req.data || {}, opcao = String(d.opcao || ""), ref = CH5.doc(String(d.id || ""));
   exigirPermissao(c, "suporte.cadastrar");
-  const rotulo = MENU_CHAT.find((b) => b.id === opcao)?.t || (opcao === "menu" ? "Outro assunto" : "");
+  const rotulo = MENU_CHAT.find((b) => b.id === opcao)?.t || (opcao === "menu" ? "Outro assunto" : opcao === "atendente" ? ROTULO_ATENDENTE : "");
   const fora = opcao === "atendente" ? await avisoForaDoHorario() : null;
   const kb = OPCOES[opcao]?.artigo ? (await artigosDaBase()).find((x) => x.substitui === OPCOES[opcao].artigo) : null;
   if (!rotulo) throw erro("invalid-argument", "Op\xE7\xE3o inv\xE1lida.");
@@ -15571,8 +15576,11 @@ var opcaoChamado = chamada("opcaoChamado", async (req) => {
     if (s.get("status") !== "BOT") throw erro("failed-precondition", "O chamado j\xE1 est\xE1 com um atendente ou foi conclu\xEDdo.");
     const msgs = [{ de: "user", t: rotulo, em: agora(), por: c.nome }], up = { atualizadoEm: agora() };
     if (opcao === "atendente") {
-      msgs.push(msgHumano(null, fora));
-      Object.assign(up, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true });
+      const n = contaPedidos([...s.get("msgs") || [], ...msgs]);
+      if (n >= PEDIDOS_ATENDENTE) {
+        msgs.push(msgHumano(null, fora));
+        Object.assign(up, { status: "HUMANO", encaminhadoEm: agora(), naoLidoEquipe: true });
+      } else msgs.push(msgPedido(n, c.papel));
     } else if (opcao === "cancelar" && !podeCancelar(c.papel)) {
       msgs.push({ de: "bot", t: "O cancelamento de uma venda s\xF3 pode ser pedido pelo gerente ou pelo administrador da loja. Pe\xE7a ao seu gerente para chamar o SOLUTION com o n\xFAmero da ordem e o motivo.", em: agora() + 1, por: ASSISTENTE, botoes: [{ id: "ordem", t: "Consultar uma ordem" }, { id: "menu", t: "Outro assunto" }] });
     } else if (opcao === "cancelar") {
@@ -15620,6 +15628,7 @@ var mensagemChamado = chamada("mensagemChamado", async (req) => {
     const msgs = [{ de: interno ? "interno" : "user", t: t || (arquivo2 ? `Arquivo: ${arquivo2.nome}` : ""), em: agora(), por: interno ? `${c.nome} (suporte interno)` : c.nome, ...arquivo2 ? { arquivo: arquivo2 } : {} }];
     let status = s.get("status");
     if (status === "BOT" && !interno && ordemBot) msgs.push({ de: "bot", t: ordemBot.t, em: agora() + 1, por: ASSISTENTE, botoes: botoesOrdem(c.papel) });
+    else if (status === "BOT" && !interno && !arquivo2 && pedeHumano(t) && contaPedidos([...s.get("msgs") || [], ...msgs]) < PEDIDOS_ATENDENTE) msgs.push(msgPedido(contaPedidos([...s.get("msgs") || [], ...msgs]), c.papel));
     else if (status === "BOT" && !interno) {
       const auto = arquivo2 || pedeHumano(t) ? null : respostaAutomatica(t, base);
       msgs.push(auto ? { de: "bot", t: auto.texto, em: agora() + 1, por: ASSISTENTE, botoes: BOTOES_AJUDA, ...comArtigo(auto.artigos, base) } : viaIA ? { de: "bot", t: `${viaIA}

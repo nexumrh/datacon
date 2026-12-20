@@ -79,7 +79,7 @@ export default function ChatSuporte({ embutido = false }: { embutido?: boolean }
       <div className="h">
         <b>Atendimento DATACON<small>{tela === 'lista' ? 'Meus atendimentos' : tela === 'chat' && ch ? `${ch.protocolo ? `Protocolo ${ch.protocolo}` : 'Atendimento'}${ch.ordemProtocolo ? ` · Ordem ${ch.ordemProtocolo}` : ''} · ${ST[ch.status]}` : 'VIVI, sua assistente virtual'}</small></b>
         <button title="Meus atendimentos" aria-label="Meus atendimentos" onClick={() => setTela('lista')}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
-        {!embutido && <button title="Fechar" aria-label="Fechar" onClick={() => setAberto(false)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>}
+        {!embutido && <button className="sair" title="Sair do atendimento" aria-label="Sair do atendimento" onClick={() => setAberto(false)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></svg>Sair</button>}
       </div>
       <div className="c" ref={corpo}>
         {tela === 'lista' ? <div className="lst">
@@ -100,7 +100,7 @@ export default function ChatSuporte({ embutido = false }: { embutido?: boolean }
                   : <div className="frm">{m.formulario.campos.map((f: any) => <label key={f.k}><span>{f.rot}{f.obrig ? ' *' : ''}</span><input value={form[f.k] ?? f.v ?? ''} readOnly={!!f.fixo} placeholder={f.dica || ''} onChange={(e) => setForm({ ...form, [f.k]: e.target.value })} /></label>)}
                     <button disabled={ocupado || ch.status === 'CONCLUIDO'} onClick={() => fazer(async () => { await api('responderFormularioChamado', { id: ch.id, valores: Object.fromEntries(m.formulario.campos.map((f: any) => [f.k, form[f.k] ?? f.v ?? ''])) }); setForm({}); toast('Dados enviados'); })}>Enviar</button></div>)}</div></div>
               <div className={'hr ' + lado}>{hora(m.em)}</div>
-              {m === ultimo && m.botoes && ch.status === 'BOT' && !ocupado && <div className="ops">{m.botoes.map((b: any) => <button key={b.id} onClick={() => botao(b.id)}>{b.t}</button>)}</div>}</div>; })}
+              {m === ultimo && m.botoes && ch.status === 'BOT' && !ocupado && <div className="ops">{m.botoes.filter((b: any) => b.id !== 'atendente').map((b: any) => <button key={b.id} onClick={() => botao(b.id)}>{b.t}</button>)}</div>}</div>; })}
           {ocupado && <div className="m bot"><div className="bb dig"><i /><i /><i /></div></div>}
           {ch.status === 'CONCLUIDO' && <>
             <div className="dia">Atendimento concluído.</div>

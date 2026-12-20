@@ -114,6 +114,7 @@ table.tab{width:100%;border-collapse:collapse;font-size:13.5px}.tab th{text-alig
 .dc-chat{position:fixed;right:20px;bottom:90px;z-index:901;width:min(390px,calc(100vw - 24px));height:min(620px,calc(100vh - 120px));background:#fff;border-radius:16px;box-shadow:0 18px 50px rgba(10,23,51,.3);display:flex;flex-direction:column;overflow:hidden;font-size:14px;color:#14203D}
 .dc-chat .h{background:var(--azul);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:6px}.dc-chat .h b{flex:1;line-height:1.2}.dc-chat .h small{display:block;font-weight:400;opacity:.8;font-size:12px}
 .dc-chat .h button{background:none;border:0;color:#fff;cursor:pointer;padding:4px 6px;display:flex}
+.dc-chat .h .sair{align-items:center;gap:5px;border:1px solid rgba(255,255,255,.35);border-radius:9px;background:rgba(255,255,255,.14);font-weight:600;font-size:13px;padding:6px 10px;white-space:nowrap}
 .dc-chat .c{flex:1;overflow:auto;padding:12px;background:#F4F6FB}.dc-chat .m{display:flex;margin:6px 0}.dc-chat .m .bb{max-width:84%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word;background:#fff;border:1px solid #E3E8F2}
 .dc-chat .m.user{justify-content:flex-end}.dc-chat .m.user .bb{background:var(--pri);color:#fff;border-color:var(--pri)}.dc-chat .m.atendente .bb{border-color:#F2B34A;background:#FFF8EA}
 .dc-chat .quem{display:block;font-size:12px;color:#9A5F0C}

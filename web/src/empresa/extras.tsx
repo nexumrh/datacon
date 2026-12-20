@@ -66,7 +66,7 @@ const GUIAS: Record<string, { t: string; passos: string[] }> = {
   recebimentos: { t: 'Recebimentos', passos: ['Mostra tudo o que entrou nos caixas, por forma de pagamento.', 'Financeiras aparecem com o nome de cada uma.', 'Escolha o período e a loja; imprima ou salve em PDF.'] },
   inventario: { t: 'Inventário', passos: ['Crie a contagem para a loja.', 'Bipe os IMEIs e conte os acessórios.', 'Ao concluir, o sistema mostra as divergências para o administrador aprovar.'] },
   transferencias: { t: 'Transferências', passos: ['A loja de origem cria a transferência com os itens.', 'A loja de destino confirma o recebimento bipando os itens.', 'Enquanto não for recebida, o item fica "em trânsito".'] },
-  suporte: { t: 'SOLUTION', passos: ['A VIVI, assistente virtual, responde na hora pela base de ajuda.', 'Se não resolver, toque em "Falar com um atendente".', 'Você pode mandar prints e arquivos pelo clipe do chat.', 'Quando aparecer um erro, toque em "Reportar o erro": o print vai junto.'] },
+  suporte: { t: 'SOLUTION', passos: ['A VIVI, assistente virtual, responde na hora pela base de ajuda.', 'Se a VIVI não entender, ela mesma chama um atendente.', 'Você pode mandar prints e arquivos pelo clipe do chat.', 'Quando aparecer um erro, toque em "Reportar o erro": o print vai junto.'] },
 };
 export function GuiaTela() {
   const loc = useLocation(), chave = loc.pathname.replace(/\/+$/, '').split('/').pop() || '', g = GUIAS[chave];

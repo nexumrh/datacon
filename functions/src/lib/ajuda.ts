@@ -72,7 +72,7 @@ export function respostaAutomatica(pergunta: string, extras: Artigo[] = []): { t
   if (!r.length) return null;
   const [p, ...outros] = r;
   return { artigos: r.map((x) => x.artigo.id),
-    texto: `${p.artigo.titulo}\n${p.artigo.texto}${outros.length ? `\n\nTalvez ajude também: ${outros.map((x) => x.artigo.titulo).join('; ')}.` : ''}\n\nIsso resolveu? Se não, toque em "Falar com um atendente".` };
+    texto: `${p.artigo.titulo}\n${p.artigo.texto}${outros.length ? `\n\nTalvez ajude também: ${outros.map((x) => x.artigo.titulo).join('; ')}.` : ''}\n\nIsso resolveu?` };
 }
 
 export const CATEGORIAS_SUPORTE: Record<string, string> = {

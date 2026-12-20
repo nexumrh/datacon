@@ -13,7 +13,7 @@ test('assistente: acha a resposta certa e não inventa quando não sabe', () => 
   assert.equal(buscarAjuda('a NFC-e deu rejeição')[0].artigo.id, 'nota');
   assert.equal(buscarAjuda('cliente voltou com defeito na garantia')[0].artigo.id, 'garantia');
   assert.equal(respostaAutomatica('quero falar sobre o tempo em Curitiba'), null);
-  assert.ok(respostaAutomatica('como abrir o caixa')!.texto.includes('Falar com um atendente'));
+  assert.ok(respostaAutomatica('como abrir o caixa')!.texto.includes('Isso resolveu?'));
   assert.equal(new Set(ARTIGOS.map((a) => a.id)).size, ARTIGOS.length);
 });
 
