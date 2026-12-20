@@ -15460,7 +15460,8 @@ var pedeHumano = (t) => {
   const x = String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   return /(falar|chamar|quero|preciso).{0,15}(atendente|humano|pessoa|suporte)/.test(x) || x.trim().split(/\s+/).length <= 8 && /\b(atendente|humano)\b/.test(x);
 };
-var ROTULO_ATENDENTE = "Falar com um atendente", PEDIDOS_ATENDENTE = 3;
+var ROTULO_ATENDENTE = "Falar com um atendente";
+var PEDIDOS_ATENDENTE = 3;
 var contaPedidos = (msgs) => msgs.filter((m) => m.de === "user" && (m.t === ROTULO_ATENDENTE || pedeHumano(m.t))).length;
 var msgPedido = (n, papel) => ({ de: "bot", t: n === 1 ? "Eu resolvo quase tudo por aqui, na hora. Me conte em uma frase o que aconteceu (ou mande uma foto da tela pelo clipe), ou escolha o assunto:" : 'Ainda quero tentar te ajudar. Escreva com um pouco mais de detalhe o que aparece na tela. Se mesmo assim preferir falar com uma pessoa, escreva "atendente" mais uma vez.', em: agora() + 1, por: ASSISTENTE, botoes: n === 1 ? menuPara(papel) : [{ id: "menu", t: "Outro assunto" }] });
 var ehDono = (c, ch) => ch.get("uid") === c.uid;
