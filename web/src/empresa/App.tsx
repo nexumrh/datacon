@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, Link } from 'react-router-dom';
-import { Download, LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert, History, UtensilsCrossed, ChefHat, Bike, CalendarClock, Handshake, FileBarChart, GraduationCap } from 'lucide-react';
+import { Download, LayoutDashboard, Store, Users, ScrollText, KeyRound, Settings, Bell, ShieldCheck, Repeat, Smartphone, Shield, Layers, Package, Tag, ScanLine, ArrowLeftRight, Truck, ClipboardCheck, Repeat2, BarChart3, ShoppingCart, Receipt, FileText, Contact, Wallet, Landmark, GitCompare, PackageCheck, Building, Target, Trophy, Medal, BadgeDollarSign, FolderOpen, LifeBuoy, Sparkles, ShieldAlert, History, UtensilsCrossed, ChefHat, Bike, CalendarClock, Handshake, FileBarChart, GraduationCap, BadgeCheck } from 'lucide-react';
 import { perfilRamo } from '@nucleo/ramos';
 import { Restaurante, Cozinha, Delivery } from './restaurante';
 import Casca, { ItemMenu } from '../Casca';
@@ -26,6 +26,7 @@ import { AvisosFaixa, GuiaTela, PesquisaNps, ExportarDados } from './extras';
 import { Intelligence, Fraudes } from './intel';
 import { MinhasAtividades, Contingencia } from './movel';
 import { useTreino, PaginaTreinamento } from '../treinamento/Treinamento';
+import { PlanoFidelidade } from './fidelidade';
 
 /**
  * Aplicação da empresa. O menu mostra só os módulos já entregues E permitidos ao perfil (item 48 e regra 18:
@@ -82,7 +83,9 @@ export default function AppEmpresa() {
     ...(p('auditoria.ver') ? [{ para: '/app/auditoria', rotulo: 'Auditoria', icone: <ScrollText />, grupo: 'Segurança' }] : []),
     ...(s.membro?.papel === 'ADMIN' ? [{ para: '/app/exportar', rotulo: 'Exportar dados', icone: <Download /> }] : []),
     ...(p('configuracoes.ver') ? [{ para: '/app/configuracoes', rotulo: 'Configurações', icone: <Settings /> }] : []),
-    ...(p('suporte.ver') ? [{ para: '/app/suporte', rotulo: 'SOLUTION', icone: <LifeBuoy />, grupo: 'Conta' }] : []),
+    // 21/12: o administrador vê e contrata o Plano Fidelidade (a assinatura é no NEXUM PAY)
+    ...(s.membro?.papel === 'ADMIN' ? [{ para: '/app/fidelidade', rotulo: 'Plano Fidelidade', icone: <BadgeCheck />, grupo: 'Conta' }] : []),
+    ...(p('suporte.ver') ? [{ para: '/app/suporte', rotulo: 'SOLUTION', icone: <LifeBuoy />, grupo: s.membro?.papel === 'ADMIN' ? undefined : 'Conta' }] : []),
     ...(p('auditoria.ver') ? [] : [{ para: '/app/atividades', rotulo: 'Auditoria', icone: <ScrollText />, grupo: 'Conta' }]),
     { para: '/app/conta', rotulo: 'Minha conta', icone: <ShieldCheck /> },
     { para: '/empresas', rotulo: 'Trocar de empresa', icone: <Repeat /> },
@@ -134,6 +137,7 @@ export default function AppEmpresa() {
       {p('auditoria.ver') && <Route path="auditoria" element={<Auditoria />} />}
       {p('configuracoes.ver') && <Route path="configuracoes" element={<Configuracoes />} />}
       {s.membro?.papel === 'ADMIN' && <Route path="exportar" element={<ExportarDados />} />}
+      {s.membro?.papel === 'ADMIN' && <Route path="fidelidade" element={<PlanoFidelidade />} />}
       <Route path="atividades" element={<Auditoria />} /><Route path="contingencia" element={<Contingencia />} />
       <Route path="conta" element={<Seguranca />} />
       <Route path="treinamento" element={<PaginaTreinamento status={treino.status} recarregar={treino.recarregar} />} />
